@@ -53,7 +53,11 @@ Do not finalize any major architecture decision during wave 1.
 ### T-004 Fix factual/attribution findings T003-01..05  [Documentation] status: hand-back (55 prior findings recounted: accept 42, partial 13, dispute 0)
 - Output: revised requirements/traceability.md, reviews/T-004-responses.md (one entry per T003 finding, per-finding tally of the 55 T-001 findings recounted individually).
 ### T-005 Make acceptance criteria measurable (T003-06..08, V91, V92)  [Architecture/Validation] status: backlog (Phase 2)
-### T-006 Narrow verification of T-004 fixes (Codex, read-only)  [Review] status: assigned
+### T-006 Narrow verification of T-004 fixes  [Review] status: hand-back CHANGES-REQUIRED (1H 2M: line refs/labels only; T003-01,03,04,05 resolved; 21/25 sampled rows passed; no invented facts)
 
 ### R-016b Opus review of R-016 determinism questions  [Research] status: assigned (Opus)
 - Questions: fixed-point range, 'within tolerance' for discontinuous decisions, snap-boundary flips (R-016 sec 9.1, 10). Output research/reports/R-016b-determinism-review.md.
+
+### T-007 Apply T-006 line-reference/label fixes  [Documentation] status: assigned (Sonnet). No further full review; coordinator mechanically greps afterwards; T-001 closes as ACCEPT-WITH-RESIDUALS (residuals: T003-06/07/08 -> T-005; T-007 fix not independently re-reviewed).
+### T-008 Codex review of R-001c comparison for same-family bias  [Review] status: assigned (Codex)
+### R-021b Existing-systems follow-up: academic coverage and unsurveyed items  [Research] status: assigned (Sonnet)
