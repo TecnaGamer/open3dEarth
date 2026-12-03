@@ -1,0 +1,23 @@
+{
+  "schema": "bne-workload-v0",
+  "tag": "OBSERVED-BNE",
+  "generated": null,
+  "windows": ["7d", "30d", "90d"],
+  "metrics": {
+    "cdn_bandwidth": null, "origin_bandwidth": null,
+    "cdn_byte_hit_rate": null, "cdn_request_hit_rate": null,
+    "storage_read_ops": null, "storage_write_ops": null,
+    "storage_by_dataset": null, "storage_growth": null, "object_counts": null,
+    "object_size_p50_p90_p99": null, "requests_per_sec_mean_peak": null,
+    "concurrent_players_mean_peak": null, "player_hours": null,
+    "download_per_player_hour": null, "cold_vs_cached_traffic": null,
+    "first_vs_repeat_visit_traffic": null, "monthly_cost_by_line_item": null
+  },
+  "geographic_demand": {
+    "cell_scale": null, "k_suppression": 20,
+    "unique_cells_visited": null, "revisit_frequency": null, "new_cell_discovery_rate": null,
+    "cells_for_activity_share": {"p50": null, "p80": null, "p90": null, "p95": null, "p99": null},
+    "coarse_distribution": null
+  },
+  "definitions_and_caveats": []
+}
