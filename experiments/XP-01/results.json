@@ -1,0 +1,1887 @@
+{
+  "task": "XP-01",
+  "status": "EXPLORATORY",
+  "evidence": "LOCAL-MEASURED",
+  "seed": 1,
+  "python": "3.14.10",
+  "machine": "x86_64",
+  "negative_controls": "passed",
+  "grid_search": {
+    "orient2d": {
+      "normalized_magnitude": 4,
+      "points": [
+        [
+          -1,
+          -1
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          1,
+          -1
+        ]
+      ],
+      "combinations": 84
+    },
+    "orient3d": {
+      "normalized_magnitude": 16,
+      "points": [
+        [
+          -1,
+          -1,
+          -1
+        ],
+        [
+          -1,
+          1,
+          1
+        ],
+        [
+          1,
+          -1,
+          1
+        ],
+        [
+          1,
+          1,
+          -1
+        ]
+      ],
+      "combinations": 17550
+    },
+    "origin-side": {
+      "normalized_magnitude": 4,
+      "points": [
+        [
+          -1,
+          -1,
+          -1
+        ],
+        [
+          -1,
+          -1,
+          1
+        ],
+        [
+          -1,
+          1,
+          -1
+        ]
+      ],
+      "combinations": 2925
+    },
+    "incircle": {
+      "normalized_magnitude": 8,
+      "points": [
+        [
+          -1,
+          -1
+        ],
+        [
+          -1,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          -1
+        ]
+      ],
+      "combinations": 126
+    },
+    "insphere": {
+      "normalized_magnitude": 48,
+      "points": [
+        [
+          -1,
+          -1,
+          -1
+        ],
+        [
+          -1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          -1,
+          1
+        ],
+        [
+          1,
+          1,
+          -1
+        ]
+      ],
+      "combinations": 80730
+    }
+  },
+  "cells": [
+    {
+      "exponent": 17,
+      "endpoint": "strict",
+      "k": 1099511627775,
+      "predicate": "orient2d",
+      "expansion_width": 84,
+      "tested_final_bound": 84,
+      "maximum": {
+        "magnitude_bits": 82,
+        "signed_bits": 83,
+        "exact": 4835703278449720605802500,
+        "points": [
+          [
+            -1099511627775,
+            1099511627775
+          ],
+          [
+            -1099511627775,
+            -1099511627775
+          ],
+          [
+            1099511627775,
+            -1099511627775
+          ]
+        ],
+        "fixture": "grid",
+        "swap": [
+          0,
+          1
+        ]
+      },
+      "widths": {
+        "64": {
+          "trials": 2064,
+          "value_matches": 404,
+          "sign_matches": 956,
+          "wrapped_operations": 1724,
+          "zero_trials": 8,
+          "swaps": 1548,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "128": {
+          "trials": 2064,
+          "value_matches": 2064,
+          "sign_matches": 2064,
+          "wrapped_operations": 0,
+          "zero_trials": 8,
+          "swaps": 1548,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "192": {
+          "trials": 2064,
+          "value_matches": 2064,
+          "sign_matches": 2064,
+          "wrapped_operations": 0,
+          "zero_trials": 8,
+          "swaps": 1548,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "256": {
+          "trials": 2064,
+          "value_matches": 2064,
+          "sign_matches": 2064,
+          "wrapped_operations": 0,
+          "zero_trials": 8,
+          "swaps": 1548,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        }
+      },
+      "examples_128": {}
+    },
+    {
+      "exponent": 17,
+      "endpoint": "strict",
+      "k": 1099511627775,
+      "predicate": "orient3d",
+      "expansion_width": 127,
+      "tested_final_bound": 127,
+      "maximum": {
+        "magnitude_bits": 124,
+        "signed_bits": 125,
+        "exact": 21267647932500625527119463540657750000,
+        "points": [
+          [
+            -1099511627775,
+            1099511627775,
+            1099511627775
+          ],
+          [
+            -1099511627775,
+            -1099511627775,
+            -1099511627775
+          ],
+          [
+            1099511627775,
+            -1099511627775,
+            1099511627775
+          ],
+          [
+            1099511627775,
+            1099511627775,
+            -1099511627775
+          ]
+        ],
+        "fixture": "grid",
+        "swap": [
+          0,
+          1
+        ]
+      },
+      "widths": {
+        "64": {
+          "trials": 3619,
+          "value_matches": 140,
+          "sign_matches": 2184,
+          "wrapped_operations": 3586,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "128": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "192": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "256": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        }
+      },
+      "examples_128": {}
+    },
+    {
+      "exponent": 17,
+      "endpoint": "strict",
+      "k": 1099511627775,
+      "predicate": "origin-side",
+      "expansion_width": 124,
+      "tested_final_bound": 124,
+      "maximum": {
+        "magnitude_bits": 122,
+        "signed_bits": 123,
+        "exact": 5316911983125156381779865885164437500,
+        "points": [
+          [
+            -1099511627775,
+            -1099511627775,
+            -1099511627775
+          ],
+          [
+            -1099511627775,
+            -1099511627775,
+            1099511627775
+          ],
+          [
+            -1099511627775,
+            1099511627775,
+            -1099511627775
+          ]
+        ],
+        "fixture": "grid",
+        "swap": null
+      },
+      "widths": {
+        "64": {
+          "trials": 2060,
+          "value_matches": 228,
+          "sign_matches": 1412,
+          "wrapped_operations": 1970,
+          "zero_trials": 8,
+          "swaps": 1545,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "128": {
+          "trials": 2060,
+          "value_matches": 2060,
+          "sign_matches": 2060,
+          "wrapped_operations": 0,
+          "zero_trials": 8,
+          "swaps": 1545,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "192": {
+          "trials": 2060,
+          "value_matches": 2060,
+          "sign_matches": 2060,
+          "wrapped_operations": 0,
+          "zero_trials": 8,
+          "swaps": 1545,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "256": {
+          "trials": 2060,
+          "value_matches": 2060,
+          "sign_matches": 2060,
+          "wrapped_operations": 0,
+          "zero_trials": 8,
+          "swaps": 1545,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        }
+      },
+      "examples_128": {}
+    },
+    {
+      "exponent": 17,
+      "endpoint": "strict",
+      "k": 1099511627775,
+      "predicate": "incircle",
+      "expansion_width": 169,
+      "tested_final_bound": 169,
+      "maximum": {
+        "magnitude_bits": 163,
+        "signed_bits": 164,
+        "exact": 11692013098604688049764419382236683798334503125000,
+        "points": [
+          [
+            -1099511627775,
+            -1099511627775
+          ],
+          [
+            -1099511627775,
+            1099511627775
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            1099511627775,
+            -1099511627775
+          ]
+        ],
+        "fixture": "grid",
+        "swap": null
+      },
+      "widths": {
+        "64": {
+          "trials": 3619,
+          "value_matches": 448,
+          "sign_matches": 1932,
+          "wrapped_operations": 3612,
+          "zero_trials": 14,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "128": {
+          "trials": 3619,
+          "value_matches": 1141,
+          "sign_matches": 2156,
+          "wrapped_operations": 3005,
+          "zero_trials": 14,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "192": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 14,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "256": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 14,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        }
+      },
+      "examples_128": {
+        "R-016d": [
+          {
+            "swap": null,
+            "points": [
+              [
+                -1099511627775,
+                1099511627775
+              ],
+              [
+                1099511627775,
+                1099511627775
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                1099511627775,
+                -1099511627775
+              ]
+            ],
+            "exact": 11692013098604688049764419382236683798334503125000,
+            "actual": -42535295865059279493580358912957218808,
+            "value_match": false,
+            "sign_match": false,
+            "intermediate_wrapped": true
+          },
+          {
+            "swap": [
+              0,
+              1
+            ],
+            "points": [
+              [
+                1099511627775,
+                1099511627775
+              ],
+              [
+                -1099511627775,
+                1099511627775
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                1099511627775,
+                -1099511627775
+              ]
+            ],
+            "exact": -11692013098604688049764419382236683798334503125000,
+            "actual": 42535295865059279493580358912957218808,
+            "value_match": false,
+            "sign_match": false,
+            "intermediate_wrapped": true
+          }
+        ]
+      }
+    },
+    {
+      "exponent": 17,
+      "endpoint": "strict",
+      "k": 1099511627775,
+      "predicate": "insphere",
+      "expansion_width": 213,
+      "tested_final_bound": 213,
+      "maximum": {
+        "magnitude_bits": 206,
+        "signed_bits": 207,
+        "exact": 77133026124080772833055401761444896740548436189487445781250000,
+        "points": [
+          [
+            -1099511627775,
+            1099511627775,
+            1099511627775
+          ],
+          [
+            -1099511627775,
+            -1099511627775,
+            -1099511627775
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1099511627775,
+            -1099511627775,
+            1099511627775
+          ],
+          [
+            1099511627775,
+            1099511627775,
+            -1099511627775
+          ]
+        ],
+        "fixture": "grid",
+        "swap": [
+          0,
+          1
+        ]
+      },
+      "widths": {
+        "64": {
+          "trials": 5687,
+          "value_matches": 165,
+          "sign_matches": 3300,
+          "wrapped_operations": 5687,
+          "zero_trials": 22,
+          "swaps": 5170,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "128": {
+          "trials": 5687,
+          "value_matches": 363,
+          "sign_matches": 2893,
+          "wrapped_operations": 5621,
+          "zero_trials": 22,
+          "swaps": 5170,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "192": {
+          "trials": 5687,
+          "value_matches": 1243,
+          "sign_matches": 2662,
+          "wrapped_operations": 5244,
+          "zero_trials": 22,
+          "swaps": 5170,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "256": {
+          "trials": 5687,
+          "value_matches": 5687,
+          "sign_matches": 5687,
+          "wrapped_operations": 0,
+          "zero_trials": 22,
+          "swaps": 5170,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        }
+      },
+      "examples_128": {
+        "R-016d": [
+          {
+            "swap": null,
+            "points": [
+              [
+                -1099511627775,
+                1099511627775,
+                -1099511627775
+              ],
+              [
+                -1099511627775,
+                -1099511627775,
+                1099511627775
+              ],
+              [
+                1099511627775,
+                -1099511627775,
+                -1099511627775
+              ],
+              [
+                1099511627775,
+                1099511627775,
+                1099511627775
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "exact": -77133026124080772833055401761444896740548436189487445781250000,
+            "actual": 42535295865697592326336584050039324720,
+            "value_match": false,
+            "sign_match": false,
+            "intermediate_wrapped": true
+          },
+          {
+            "swap": [
+              0,
+              1
+            ],
+            "points": [
+              [
+                -1099511627775,
+                -1099511627775,
+                1099511627775
+              ],
+              [
+                -1099511627775,
+                1099511627775,
+                -1099511627775
+              ],
+              [
+                1099511627775,
+                -1099511627775,
+                -1099511627775
+              ],
+              [
+                1099511627775,
+                1099511627775,
+                1099511627775
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "exact": 77133026124080772833055401761444896740548436189487445781250000,
+            "actual": -42535295865697592326336584050039324720,
+            "value_match": false,
+            "sign_match": false,
+            "intermediate_wrapped": true
+          }
+        ]
+      }
+    },
+    {
+      "exponent": 17,
+      "endpoint": "inclusive",
+      "k": 1099511627776,
+      "predicate": "orient2d",
+      "expansion_width": 85,
+      "tested_final_bound": 85,
+      "maximum": {
+        "magnitude_bits": 83,
+        "signed_bits": 84,
+        "exact": 4835703278458516698824704,
+        "points": [
+          [
+            -1099511627776,
+            1099511627776
+          ],
+          [
+            -1099511627776,
+            -1099511627776
+          ],
+          [
+            1099511627776,
+            -1099511627776
+          ]
+        ],
+        "fixture": "grid",
+        "swap": [
+          0,
+          1
+        ]
+      },
+      "widths": {
+        "64": {
+          "trials": 2064,
+          "value_matches": 420,
+          "sign_matches": 932,
+          "wrapped_operations": 1736,
+          "zero_trials": 8,
+          "swaps": 1548,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "128": {
+          "trials": 2064,
+          "value_matches": 2064,
+          "sign_matches": 2064,
+          "wrapped_operations": 0,
+          "zero_trials": 8,
+          "swaps": 1548,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "192": {
+          "trials": 2064,
+          "value_matches": 2064,
+          "sign_matches": 2064,
+          "wrapped_operations": 0,
+          "zero_trials": 8,
+          "swaps": 1548,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "256": {
+          "trials": 2064,
+          "value_matches": 2064,
+          "sign_matches": 2064,
+          "wrapped_operations": 0,
+          "zero_trials": 8,
+          "swaps": 1548,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        }
+      },
+      "examples_128": {}
+    },
+    {
+      "exponent": 17,
+      "endpoint": "inclusive",
+      "k": 1099511627776,
+      "predicate": "orient3d",
+      "expansion_width": 127,
+      "tested_final_bound": 127,
+      "maximum": {
+        "magnitude_bits": 125,
+        "signed_bits": 126,
+        "exact": 21267647932558653966460912964485513216,
+        "points": [
+          [
+            -1099511627776,
+            1099511627776,
+            1099511627776
+          ],
+          [
+            -1099511627776,
+            -1099511627776,
+            -1099511627776
+          ],
+          [
+            1099511627776,
+            -1099511627776,
+            1099511627776
+          ],
+          [
+            1099511627776,
+            1099511627776,
+            -1099511627776
+          ]
+        ],
+        "fixture": "grid",
+        "swap": [
+          0,
+          1
+        ]
+      },
+      "widths": {
+        "64": {
+          "trials": 3619,
+          "value_matches": 252,
+          "sign_matches": 2128,
+          "wrapped_operations": 3541,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "128": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "192": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "256": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        }
+      },
+      "examples_128": {}
+    },
+    {
+      "exponent": 17,
+      "endpoint": "inclusive",
+      "k": 1099511627776,
+      "predicate": "origin-side",
+      "expansion_width": 124,
+      "tested_final_bound": 124,
+      "maximum": {
+        "magnitude_bits": 123,
+        "signed_bits": 124,
+        "exact": 5316911983139663491615228241121378304,
+        "points": [
+          [
+            -1099511627776,
+            -1099511627776,
+            -1099511627776
+          ],
+          [
+            -1099511627776,
+            -1099511627776,
+            1099511627776
+          ],
+          [
+            -1099511627776,
+            1099511627776,
+            -1099511627776
+          ]
+        ],
+        "fixture": "grid",
+        "swap": null
+      },
+      "widths": {
+        "64": {
+          "trials": 2060,
+          "value_matches": 296,
+          "sign_matches": 1248,
+          "wrapped_operations": 1939,
+          "zero_trials": 8,
+          "swaps": 1545,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "128": {
+          "trials": 2060,
+          "value_matches": 2060,
+          "sign_matches": 2060,
+          "wrapped_operations": 0,
+          "zero_trials": 8,
+          "swaps": 1545,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "192": {
+          "trials": 2060,
+          "value_matches": 2060,
+          "sign_matches": 2060,
+          "wrapped_operations": 0,
+          "zero_trials": 8,
+          "swaps": 1545,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "256": {
+          "trials": 2060,
+          "value_matches": 2060,
+          "sign_matches": 2060,
+          "wrapped_operations": 0,
+          "zero_trials": 8,
+          "swaps": 1545,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        }
+      },
+      "examples_128": {}
+    },
+    {
+      "exponent": 17,
+      "endpoint": "inclusive",
+      "k": 1099511627776,
+      "predicate": "incircle",
+      "expansion_width": 169,
+      "tested_final_bound": 169,
+      "maximum": {
+        "magnitude_bits": 164,
+        "signed_bits": 165,
+        "exact": 11692013098647223345629478661730264157247460343808,
+        "points": [
+          [
+            -1099511627776,
+            -1099511627776
+          ],
+          [
+            -1099511627776,
+            1099511627776
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            1099511627776,
+            -1099511627776
+          ]
+        ],
+        "fixture": "grid",
+        "swap": null
+      },
+      "widths": {
+        "64": {
+          "trials": 3619,
+          "value_matches": 329,
+          "sign_matches": 1995,
+          "wrapped_operations": 3619,
+          "zero_trials": 14,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "128": {
+          "trials": 3619,
+          "value_matches": 1064,
+          "sign_matches": 1967,
+          "wrapped_operations": 3076,
+          "zero_trials": 14,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "192": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 14,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "256": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 14,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        }
+      },
+      "examples_128": {
+        "R-016d": [
+          {
+            "swap": null,
+            "points": [
+              [
+                -1099511627776,
+                1099511627776
+              ],
+              [
+                1099511627776,
+                1099511627776
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                1099511627776,
+                -1099511627776
+              ]
+            ],
+            "exact": 11692013098647223345629478661730264157247460343808,
+            "actual": 0,
+            "value_match": false,
+            "sign_match": false,
+            "intermediate_wrapped": true
+          },
+          {
+            "swap": [
+              0,
+              1
+            ],
+            "points": [
+              [
+                1099511627776,
+                1099511627776
+              ],
+              [
+                -1099511627776,
+                1099511627776
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                1099511627776,
+                -1099511627776
+              ]
+            ],
+            "exact": -11692013098647223345629478661730264157247460343808,
+            "actual": 0,
+            "value_match": false,
+            "sign_match": false,
+            "intermediate_wrapped": true
+          }
+        ]
+      }
+    },
+    {
+      "exponent": 17,
+      "endpoint": "inclusive",
+      "k": 1099511627776,
+      "predicate": "insphere",
+      "expansion_width": 213,
+      "tested_final_bound": 213,
+      "maximum": {
+        "magnitude_bits": 206,
+        "signed_bits": 207,
+        "exact": 77133026124431533226014180432375804921065743701574056094466048,
+        "points": [
+          [
+            -1099511627776,
+            1099511627776,
+            1099511627776
+          ],
+          [
+            -1099511627776,
+            -1099511627776,
+            -1099511627776
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            1099511627776,
+            -1099511627776,
+            1099511627776
+          ],
+          [
+            1099511627776,
+            1099511627776,
+            -1099511627776
+          ]
+        ],
+        "fixture": "grid",
+        "swap": [
+          0,
+          1
+        ]
+      },
+      "widths": {
+        "64": {
+          "trials": 5687,
+          "value_matches": 231,
+          "sign_matches": 2882,
+          "wrapped_operations": 5687,
+          "zero_trials": 22,
+          "swaps": 5170,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "128": {
+          "trials": 5687,
+          "value_matches": 396,
+          "sign_matches": 2794,
+          "wrapped_operations": 5603,
+          "zero_trials": 22,
+          "swaps": 5170,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "192": {
+          "trials": 5687,
+          "value_matches": 1474,
+          "sign_matches": 2915,
+          "wrapped_operations": 5125,
+          "zero_trials": 22,
+          "swaps": 5170,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "256": {
+          "trials": 5687,
+          "value_matches": 5687,
+          "sign_matches": 5687,
+          "wrapped_operations": 0,
+          "zero_trials": 22,
+          "swaps": 5170,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        }
+      },
+      "examples_128": {
+        "R-016d": [
+          {
+            "swap": null,
+            "points": [
+              [
+                -1099511627776,
+                1099511627776,
+                -1099511627776
+              ],
+              [
+                -1099511627776,
+                -1099511627776,
+                1099511627776
+              ],
+              [
+                1099511627776,
+                -1099511627776,
+                -1099511627776
+              ],
+              [
+                1099511627776,
+                1099511627776,
+                1099511627776
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "exact": -77133026124431533226014180432375804921065743701574056094466048,
+            "actual": 0,
+            "value_match": false,
+            "sign_match": false,
+            "intermediate_wrapped": true
+          },
+          {
+            "swap": [
+              0,
+              1
+            ],
+            "points": [
+              [
+                -1099511627776,
+                -1099511627776,
+                1099511627776
+              ],
+              [
+                -1099511627776,
+                1099511627776,
+                -1099511627776
+              ],
+              [
+                1099511627776,
+                -1099511627776,
+                -1099511627776
+              ],
+              [
+                1099511627776,
+                1099511627776,
+                1099511627776
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "exact": 77133026124431533226014180432375804921065743701574056094466048,
+            "actual": 0,
+            "value_match": false,
+            "sign_match": false,
+            "intermediate_wrapped": true
+          }
+        ]
+      }
+    },
+    {
+      "exponent": 18,
+      "endpoint": "strict",
+      "k": 2199023255551,
+      "predicate": "orient3d",
+      "expansion_width": 130,
+      "tested_final_bound": 128,
+      "maximum": {
+        "magnitude_bits": 127,
+        "signed_bits": 128,
+        "exact": 170141183460237117974321400467456786416,
+        "points": [
+          [
+            -2199023255551,
+            2199023255551,
+            2199023255551
+          ],
+          [
+            -2199023255551,
+            -2199023255551,
+            -2199023255551
+          ],
+          [
+            2199023255551,
+            -2199023255551,
+            2199023255551
+          ],
+          [
+            2199023255551,
+            2199023255551,
+            -2199023255551
+          ]
+        ],
+        "fixture": "grid",
+        "swap": [
+          0,
+          1
+        ]
+      },
+      "widths": {
+        "64": {
+          "trials": 3619,
+          "value_matches": 140,
+          "sign_matches": 2254,
+          "wrapped_operations": 3586,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "128": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "192": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "256": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        }
+      },
+      "examples_128": {
+        "alternating": [
+          {
+            "swap": null,
+            "points": [
+              [
+                -2199023255551,
+                -2199023255551,
+                -2199023255551
+              ],
+              [
+                -2199023255551,
+                2199023255551,
+                2199023255551
+              ],
+              [
+                2199023255551,
+                -2199023255551,
+                2199023255551
+              ],
+              [
+                2199023255551,
+                2199023255551,
+                -2199023255551
+              ]
+            ],
+            "exact": -170141183460237117974321400467456786416,
+            "actual": -170141183460237117974321400467456786416,
+            "value_match": true,
+            "sign_match": true,
+            "intermediate_wrapped": false
+          },
+          {
+            "swap": [
+              0,
+              1
+            ],
+            "points": [
+              [
+                -2199023255551,
+                2199023255551,
+                2199023255551
+              ],
+              [
+                -2199023255551,
+                -2199023255551,
+                -2199023255551
+              ],
+              [
+                2199023255551,
+                -2199023255551,
+                2199023255551
+              ],
+              [
+                2199023255551,
+                2199023255551,
+                -2199023255551
+              ]
+            ],
+            "exact": 170141183460237117974321400467456786416,
+            "actual": 170141183460237117974321400467456786416,
+            "value_match": true,
+            "sign_match": true,
+            "intermediate_wrapped": false
+          },
+          {
+            "swap": [
+              0,
+              2
+            ],
+            "points": [
+              [
+                2199023255551,
+                -2199023255551,
+                2199023255551
+              ],
+              [
+                -2199023255551,
+                2199023255551,
+                2199023255551
+              ],
+              [
+                -2199023255551,
+                -2199023255551,
+                -2199023255551
+              ],
+              [
+                2199023255551,
+                2199023255551,
+                -2199023255551
+              ]
+            ],
+            "exact": 170141183460237117974321400467456786416,
+            "actual": 170141183460237117974321400467456786416,
+            "value_match": true,
+            "sign_match": true,
+            "intermediate_wrapped": false
+          },
+          {
+            "swap": [
+              0,
+              3
+            ],
+            "points": [
+              [
+                2199023255551,
+                2199023255551,
+                -2199023255551
+              ],
+              [
+                -2199023255551,
+                2199023255551,
+                2199023255551
+              ],
+              [
+                2199023255551,
+                -2199023255551,
+                2199023255551
+              ],
+              [
+                -2199023255551,
+                -2199023255551,
+                -2199023255551
+              ]
+            ],
+            "exact": 170141183460237117974321400467456786416,
+            "actual": 170141183460237117974321400467456786416,
+            "value_match": true,
+            "sign_match": true,
+            "intermediate_wrapped": false
+          },
+          {
+            "swap": [
+              1,
+              2
+            ],
+            "points": [
+              [
+                -2199023255551,
+                -2199023255551,
+                -2199023255551
+              ],
+              [
+                2199023255551,
+                -2199023255551,
+                2199023255551
+              ],
+              [
+                -2199023255551,
+                2199023255551,
+                2199023255551
+              ],
+              [
+                2199023255551,
+                2199023255551,
+                -2199023255551
+              ]
+            ],
+            "exact": 170141183460237117974321400467456786416,
+            "actual": 170141183460237117974321400467456786416,
+            "value_match": true,
+            "sign_match": true,
+            "intermediate_wrapped": false
+          },
+          {
+            "swap": [
+              1,
+              3
+            ],
+            "points": [
+              [
+                -2199023255551,
+                -2199023255551,
+                -2199023255551
+              ],
+              [
+                2199023255551,
+                2199023255551,
+                -2199023255551
+              ],
+              [
+                2199023255551,
+                -2199023255551,
+                2199023255551
+              ],
+              [
+                -2199023255551,
+                2199023255551,
+                2199023255551
+              ]
+            ],
+            "exact": 170141183460237117974321400467456786416,
+            "actual": 170141183460237117974321400467456786416,
+            "value_match": true,
+            "sign_match": true,
+            "intermediate_wrapped": false
+          },
+          {
+            "swap": [
+              2,
+              3
+            ],
+            "points": [
+              [
+                -2199023255551,
+                -2199023255551,
+                -2199023255551
+              ],
+              [
+                -2199023255551,
+                2199023255551,
+                2199023255551
+              ],
+              [
+                2199023255551,
+                2199023255551,
+                -2199023255551
+              ],
+              [
+                2199023255551,
+                -2199023255551,
+                2199023255551
+              ]
+            ],
+            "exact": 170141183460237117974321400467456786416,
+            "actual": 170141183460237117974321400467456786416,
+            "value_match": true,
+            "sign_match": true,
+            "intermediate_wrapped": false
+          }
+        ],
+        "intermediate": [
+          {
+            "swap": null,
+            "points": [
+              [
+                -2199023255551,
+                2199023255551,
+                2199023255551
+              ],
+              [
+                -2199023255551,
+                -2199023255551,
+                2199023255551
+              ],
+              [
+                -2199023255551,
+                2199023255551,
+                2199023255551
+              ],
+              [
+                2199023255551,
+                -2199023255551,
+                -2199023255551
+              ]
+            ],
+            "exact": 0,
+            "actual": 0,
+            "value_match": true,
+            "sign_match": true,
+            "intermediate_wrapped": false
+          }
+        ]
+      }
+    },
+    {
+      "exponent": 18,
+      "endpoint": "inclusive",
+      "k": 2199023255552,
+      "predicate": "orient3d",
+      "expansion_width": 130,
+      "tested_final_bound": 129,
+      "maximum": {
+        "magnitude_bits": 128,
+        "signed_bits": 129,
+        "exact": 170141183460469231731687303715884105728,
+        "points": [
+          [
+            -2199023255552,
+            2199023255552,
+            2199023255552
+          ],
+          [
+            -2199023255552,
+            -2199023255552,
+            -2199023255552
+          ],
+          [
+            2199023255552,
+            -2199023255552,
+            2199023255552
+          ],
+          [
+            2199023255552,
+            2199023255552,
+            -2199023255552
+          ]
+        ],
+        "fixture": "grid",
+        "swap": [
+          0,
+          1
+        ]
+      },
+      "widths": {
+        "64": {
+          "trials": 3619,
+          "value_matches": 252,
+          "sign_matches": 2044,
+          "wrapped_operations": 3541,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "128": {
+          "trials": 3619,
+          "value_matches": 3607,
+          "sign_matches": 3607,
+          "wrapped_operations": 14,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 12,
+          "swap_sign_nonreversals": 12
+        },
+        "192": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        },
+        "256": {
+          "trials": 3619,
+          "value_matches": 3619,
+          "sign_matches": 3619,
+          "wrapped_operations": 0,
+          "zero_trials": 21,
+          "swaps": 3102,
+          "swap_value_nonnegations": 0,
+          "swap_sign_nonreversals": 0
+        }
+      },
+      "examples_128": {
+        "alternating": [
+          {
+            "swap": null,
+            "points": [
+              [
+                -2199023255552,
+                -2199023255552,
+                -2199023255552
+              ],
+              [
+                -2199023255552,
+                2199023255552,
+                2199023255552
+              ],
+              [
+                2199023255552,
+                -2199023255552,
+                2199023255552
+              ],
+              [
+                2199023255552,
+                2199023255552,
+                -2199023255552
+              ]
+            ],
+            "exact": -170141183460469231731687303715884105728,
+            "actual": -170141183460469231731687303715884105728,
+            "value_match": true,
+            "sign_match": true,
+            "intermediate_wrapped": false
+          },
+          {
+            "swap": [
+              0,
+              1
+            ],
+            "points": [
+              [
+                -2199023255552,
+                2199023255552,
+                2199023255552
+              ],
+              [
+                -2199023255552,
+                -2199023255552,
+                -2199023255552
+              ],
+              [
+                2199023255552,
+                -2199023255552,
+                2199023255552
+              ],
+              [
+                2199023255552,
+                2199023255552,
+                -2199023255552
+              ]
+            ],
+            "exact": 170141183460469231731687303715884105728,
+            "actual": -170141183460469231731687303715884105728,
+            "value_match": false,
+            "sign_match": false,
+            "intermediate_wrapped": true
+          },
+          {
+            "swap": [
+              0,
+              2
+            ],
+            "points": [
+              [
+                2199023255552,
+                -2199023255552,
+                2199023255552
+              ],
+              [
+                -2199023255552,
+                2199023255552,
+                2199023255552
+              ],
+              [
+                -2199023255552,
+                -2199023255552,
+                -2199023255552
+              ],
+              [
+                2199023255552,
+                2199023255552,
+                -2199023255552
+              ]
+            ],
+            "exact": 170141183460469231731687303715884105728,
+            "actual": -170141183460469231731687303715884105728,
+            "value_match": false,
+            "sign_match": false,
+            "intermediate_wrapped": true
+          },
+          {
+            "swap": [
+              0,
+              3
+            ],
+            "points": [
+              [
+                2199023255552,
+                2199023255552,
+                -2199023255552
+              ],
+              [
+                -2199023255552,
+                2199023255552,
+                2199023255552
+              ],
+              [
+                2199023255552,
+                -2199023255552,
+                2199023255552
+              ],
+              [
+                -2199023255552,
+                -2199023255552,
+                -2199023255552
+              ]
+            ],
+            "exact": 170141183460469231731687303715884105728,
+            "actual": -170141183460469231731687303715884105728,
+            "value_match": false,
+            "sign_match": false,
+            "intermediate_wrapped": true
+          },
+          {
+            "swap": [
+              1,
+              2
+            ],
+            "points": [
+              [
+                -2199023255552,
+                -2199023255552,
+                -2199023255552
+              ],
+              [
+                2199023255552,
+                -2199023255552,
+                2199023255552
+              ],
+              [
+                -2199023255552,
+                2199023255552,
+                2199023255552
+              ],
+              [
+                2199023255552,
+                2199023255552,
+                -2199023255552
+              ]
+            ],
+            "exact": 170141183460469231731687303715884105728,
+            "actual": -170141183460469231731687303715884105728,
+            "value_match": false,
+            "sign_match": false,
+            "intermediate_wrapped": true
+          },
+          {
+            "swap": [
+              1,
+              3
+            ],
+            "points": [
+              [
+                -2199023255552,
+                -2199023255552,
+                -2199023255552
+              ],
+              [
+                2199023255552,
+                2199023255552,
+                -2199023255552
+              ],
+              [
+                2199023255552,
+                -2199023255552,
+                2199023255552
+              ],
+              [
+                -2199023255552,
+                2199023255552,
+                2199023255552
+              ]
+            ],
+            "exact": 170141183460469231731687303715884105728,
+            "actual": -170141183460469231731687303715884105728,
+            "value_match": false,
+            "sign_match": false,
+            "intermediate_wrapped": true
+          },
+          {
+            "swap": [
+              2,
+              3
+            ],
+            "points": [
+              [
+                -2199023255552,
+                -2199023255552,
+                -2199023255552
+              ],
+              [
+                -2199023255552,
+                2199023255552,
+                2199023255552
+              ],
+              [
+                2199023255552,
+                2199023255552,
+                -2199023255552
+              ],
+              [
+                2199023255552,
+                -2199023255552,
+                2199023255552
+              ]
+            ],
+            "exact": 170141183460469231731687303715884105728,
+            "actual": -170141183460469231731687303715884105728,
+            "value_match": false,
+            "sign_match": false,
+            "intermediate_wrapped": true
+          }
+        ],
+        "intermediate": [
+          {
+            "swap": null,
+            "points": [
+              [
+                -2199023255552,
+                2199023255552,
+                2199023255552
+              ],
+              [
+                -2199023255552,
+                -2199023255552,
+                2199023255552
+              ],
+              [
+                -2199023255552,
+                2199023255552,
+                2199023255552
+              ],
+              [
+                2199023255552,
+                -2199023255552,
+                -2199023255552
+              ]
+            ],
+            "exact": 0,
+            "actual": 0,
+            "value_match": true,
+            "sign_match": true,
+            "intermediate_wrapped": true
+          }
+        ]
+      }
+    }
+  ],
+  "findings": [],
+  "process_cpu_seconds": 8.580984199
+}
