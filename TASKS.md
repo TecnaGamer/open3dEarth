@@ -25,10 +25,10 @@ Every architecture-related report must compare multiple fundamentally different 
 | R-001b | 01 | Same question, independent family; neither sees the other's report until both done | Codex | - | A1,A3,A8,B1 | hand-back (citations UNVERIFIED; no decision) |
 | R-003 | 03 | Transportation: alignment, cross-sections, junctions, plus interactions with terrain, rail, bridges, tunnels, retaining walls, water, structures, navigation | Opus | - | A1,A2,A5-A7,A9,A11 | hand-back (8 experiments; thresholds need approval) |
 | R-002 | 02 | Conflation, identity, uncertainty, corrections layer | Sonnet | R-014 partial | D1-D3 | dispatched |
-| R-016 | 16 | Offline compilation, determinism, content-addressed incremental builds, heterogeneous CPU/GPU (AMD ROCm/Vulkan + CUDA) workers | Sonnet (escalate determinism to Opus) | - | E1-E4 | queued |
+| R-016 | 16 | Offline compilation, determinism, content-addressed incremental builds, heterogeneous CPU/GPU (AMD ROCm/Vulkan + CUDA) workers | Sonnet (escalate determinism to Opus) | - | E1-E4 | dispatched |
 | R-017 | 17 | Storage, compression, dedup, hosting economics (separate from R-016) | Sonnet | - | E1,E6 | queued |
 | R-019 | 19 | Interop standards: Haiku discovery/catalog; architectural conclusions reviewed by stronger model | Haiku then review (Opus) | - | F-series | queued |
-| R-021 | 21 | Existing systems survey: academia, OSS reconstruction, national 3D mapping, digital twins, civil engineering software, AV simulation, photogrammetry/semantic recon, planetary renderers, standards, reusable algorithms/libraries; output = reuse vs build | Sonnet (+Opus synthesis) | - | all | dispatched |
+| R-021 | 21 | Existing systems survey: academia, OSS reconstruction, national 3D mapping, digital twins, civil engineering software, AV simulation, photogrammetry/semantic recon, planetary renderers, standards, reusable algorithms/libraries; output = reuse vs build | Sonnet (+Opus synthesis) | - | all | hand-back (thin academic coverage; follow-up R-021b proposed) |
 | R-022 | - | Data-sharing with BeamNG.Earth: shared cache feasibility (licence + reproducibility) | Sonnet; reads only authorized BNE inputs, none yet | R-014 | E1,D4 | backlog |
 Not started: WS04-13, 18, 20.
 Do not finalize any major architecture decision during wave 1.
