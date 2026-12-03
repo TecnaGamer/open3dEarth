@@ -27,3 +27,8 @@ Use `research/templates/REPORT_TEMPLATE.md` (11 sections).
 
 ## Model routing (capability-based; refine from outcomes)
 See PROJECT_STATE.md "Model routing". Reviewer family should differ from designer/implementer family.
+
+## Invariant-first method (user-specified)
+For every non-trivial design or implementation: read requirements/design/review history; identify root invariants not symptoms; enumerate every owner, reader, writer, interface and dependent; write a concise design note first; specify ONE authoritative mechanism/ownership rule and what it replaces; list failure cases (partial writes, crashes, restarts, races, missing data, reused IDs, stale versions, cross-platform differences); define measurable acceptance criteria; test the whole invariant, not only the triggering case; adversarial self-review before hand-back. Use fail-first regression tests where an old implementation exists; for greenfield work show validation detects deliberately invalid fixtures. Never weaken acceptance criteria to pass.
+A second substantive repair round on related findings triggers root-cause reassessment (stop patching); repeated defects mean redesign or a scope-cut proposal to the user.
+Process-tooling rule: track owned PIDs; never signal processes you did not start; use bracketed patterns in pgrep/pkill.
