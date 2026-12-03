@@ -20,3 +20,8 @@ Purpose: learn which agents/tools produce useful research. NOT a productivity sc
 - Desk-synthesis tasks that do not fetch new sources add little discovery value.
 - Wrapper agents for Codex frequently hand back before the Codex job ends or report "not checked"; the coordinator must read files and reproduce results directly (done for XP-01/02/04).
 - Not yet measured: citation accuracy for Codex web research (R-014b), Deep Research tools, cost per finding in money terms.
+
+## EXT-006 Codex (discovery, 2026-12-03)
+- New: 20 candidate open datasets with licence/access metadata; no measurements (metadata-only by design).
+- Citation accuracy: 3/3 spot-checked primary claims confirmed on the points checked; two licence-to-product inferences (swisstopo per-product, PLATEAU commercial) went beyond what the cited page states. Source table marks all "Partial" access.
+- Cost: one agent run; verification 3 cheap fetches. Not independent of any prior agent (new area).
