@@ -40,8 +40,17 @@ Do not finalize any major architecture decision during wave 1.
 - Inputs: reviews/T-001-verdict.md, source report, matrix. Output: revised requirements/traceability.md; disputes (with evidence) in reviews/T-002-responses.md.
 - Then: T-003 re-review by Codex (read-only) before technical acceptance of T-000/T-001.
 
-### T-003 Re-review of revised matrix  [Review] status: assigned (Codex, read-only)
+### T-003 Re-review of revised matrix  [Review] status: hand-back; verdict CHANGES-REQUIRED (3H 4M 1L)
 - Verify T-001 findings are resolved, no new inaccuracies from T-002, responses file honest; verdict to reviews/T-003-verdict.md.
 
 ### R-001c Compare R-001a vs R-001b, source overlap, citation spot-check  [Research] status: assigned (Opus)
 - Output: research/reports/R-001c-comparison.md. No architecture decision.
+
+### Root-cause reassessment after 2nd repair round (coordinator, 2026-12-03)
+- T-001 and T-003 findings split into (a) factual/attribution errors (T003-01..05) and (b) draft acceptance criteria not yet measurable (T003-06..08, repeated V91/V92). (b) recurs because drafts are being reviewed as if final; matrix states criteria are drafts to be made measurable in Phase 2.
+- Decision (reversible, coordinator): fix (a) in T-004; defer (b) to T-005 (Phase 2 acceptance-criteria task, with architecture); finish with narrow verification T-006 of T-004 fixes only, not a third full review. User may overrule.
+
+### T-004 Fix factual/attribution findings T003-01..05  [Documentation] status: assigned (Sonnet)
+- Output: revised requirements/traceability.md, reviews/T-004-responses.md (one entry per T003 finding, per-finding tally of the 55 T-001 findings recounted individually).
+### T-005 Make acceptance criteria measurable (T003-06..08, V91, V92)  [Architecture/Validation] status: backlog (Phase 2)
+### T-006 Narrow verification of T-004 fixes (Codex, read-only)  [Review] status: blocked on T-004
