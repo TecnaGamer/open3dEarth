@@ -1,0 +1,43 @@
+# R-021 catalog. evidence: PUBLISHED unless noted. accessed 2026-12-03. assessment values: Reuse|Adapt|Reference-only|Not-suitable. licences: as read from repo/standards pages; "unverified" where not shown.
+items:
+  - {id: osm2world, cat: oss-reconstruction, licence: MIT, lang: "Java (inferred)", assess: Reference-only, ws: [03-06,12,19]}
+  - {id: 3dfier, cat: oss-reconstruction, licence: GPL-3.0, lang: "C++ (inferred)", assess: Reference-only}
+  - {id: roofer, cat: building-lod2, licence: GPLv3, lang: "C++ + Python", assess: "Adapt (process boundary) / Reference"}
+  - {id: 3dbag-pipeline, cat: pipeline, licence: "Apache-2.0 or MIT", lang: Python, assess: "Reference-only / Adapt"}
+  - {id: cjio, cat: tooling, licence: MIT, lang: Python, assess: Reuse}
+  - {id: val3dity, cat: validation, licence: GPL-3.0, lang: C++, assess: "Reuse (external validator)"}
+  - {id: meshlab, cat: tooling, licence: GPL-3.0, lang: C++, assess: Reference-only}
+  - {id: colmap, cat: photogrammetry, licence: BSD, lang: "C++ (inferred)+Python", assess: Reuse}
+  - {id: openmvs, cat: photogrammetry, licence: AGPL-3.0, lang: "C++ (inferred)", assess: Reference-only}
+  - {id: gaussian-splatting-ref, cat: radiance-field, licence: "Inria/MPII non-commercial research", lang: "Python/CUDA", assess: Not-suitable}
+  - {id: google-photorealistic-3d-tiles, cat: commercial-data, licence: "Google ToS: no caching/offline/derived 3D", assess: Not-suitable}
+  - {id: cesiumjs, cat: renderer, licence: Apache-2.0, lang: JavaScript, assess: "Reuse / Reference"}
+  - {id: cesium-native, cat: renderer, licence: Apache-2.0, lang: "C++", assess: "Reuse / Reference"}
+  - {id: osgearth, cat: renderer, licence: MIT, lang: "C++17", assess: Reference-only}
+  - {id: worldwind-java, cat: renderer, licence: Apache-2.0, lang: Java, assess: Reference-only}
+  - {id: mapterhorn, cat: terrain-data, licence: "product licence unverified; per-source attribution", assess: "Reference / candidate source"}
+  - {id: gdal, cat: library, licence: MIT, assess: Reuse}
+  - {id: proj, cat: library, licence: "unverified on page", assess: Reuse}
+  - {id: pdal, cat: library, licence: BSD, assess: Reuse}
+  - {id: cgal, cat: library, licence: "LGPL foundation / GPL higher-level; per-package unverified", assess: "Adapt / Reference"}
+  - {id: meshoptimizer, cat: library, licence: MIT, lang: "C++", assess: Reuse}
+  - {id: 3d-tiles, cat: standard, status: "1.1 main; OGC Community Std (1.0) 2018-12-14", assess: "Reference (candidate; not decided)"}
+  - {id: gltf, cat: standard, status: "ISO/IEC 12113:2022", assess: "Reference (candidate)"}
+  - {id: citygml3, cat: standard, status: "Part 2 status inconsistent on OGC page", assess: Reference}
+  - {id: cityjson, cat: standard, status: "v2.0 per cjio", assess: Reference}
+  - {id: i3s, cat: standard, status: "1.3 OGC Community Std", assess: Reference-only}
+  - {id: geopackage, cat: standard, status: "1.4.0", assess: Reference}
+  - {id: opendrive, cat: standard, status: "1.9.0 (2026-05-19), free download under ASAM terms", assess: Reference}
+  - {id: openusd, cat: standard, licence: "unverified on page", assess: Reference}
+  - {id: 3dbag-data, cat: national-data, licence: "CC BY 4.0", assess: "Reuse (data) subject to catalog review"}
+  - {id: swissbuildings3d, cat: national-data, licence: "terms not on page", assess: "Reuse pending terms"}
+  - {id: plateau, cat: national-data+tools, licence: "per repo; data licence unread", assess: Reference}
+  - {id: usgs-3dep-ept, cat: national-data, licence: "unverified; see catalog", assess: "Reuse (data) w/ QL checks"}
+  - {id: nyc-3d-model, cat: city-data, licence: "none found", assess: "Reference; licence UNCLEAR"}
+  - {id: virtual-singapore, cat: digital-twin, licence: proprietary, assess: Reference-only}
+  - {id: overture, cat: data+tools, licence: "tools MIT; data per theme", assess: "Reuse (data) / Reference (GERS)"}
+  - {id: carla, cat: av-sim, licence: "MIT code, CC-BY assets, UE dependency", assess: Reference-only}
+  - {id: sumo, cat: av-sim, licence: EPL-2.0, assess: Reference}
+  - {id: building3d, cat: academic-dataset, licence: "CC BY-NC-SA 4.0", assess: Reference-only}
+  - {id: csf-zhang-2016, cat: academic, doi: "10.3390/RS8060501", assess: Reference}
+not_surveyed: [Microsoft Flight Simulator, Google Earth, Esri CityEngine, RoadRunner, Omniverse, Lanelet2, COG, Zarr, IndoorGML, LandXML, IFC, OGC CDB, IGN, German LoD2, Denmark, Estonia, Vienna, PolyFit, City3D, SMRF, procedural city generation, conflation libraries, straight-skeleton libraries beyond CGAL]
