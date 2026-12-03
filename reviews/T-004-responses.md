@@ -82,3 +82,11 @@ Separately, the T-003 independent audit: 32 resolved (incl. textual/draft-level)
 | M02 | accept | Residual | deferred to T-005 (T003-07) |
 
 Residuals outside T-004 scope are carried to T-005 (T003-06/07/08). AGENTS.md was not edited; its current lines 31-34 are cited as written.
+
+## T-007 (response to reviews/T-006-verdict.md)
+| ID | Response | Change in requirements/traceability.md |
+|---|---|---|
+| T006-01 | accept | A2 root cause cites S43-44; A7 split into S91-93 (banking) and S95-97 (width/lane causes, user request). All lines verified against the source. |
+| T006-02 | accept | F4 adds S153-154 (priority/edge nodes); F5 adds S136-137 (ownership/artifact); S280/S281 retained. |
+| T006-03 | accept | B3, B5, B6 carry precise S refs per assertion; Conventions state BNE attribution is DEDUCED from the supplied source while retaining BNE-reported; B2 fine-mesh contribution is HYPOTHESIS alone. |
+46 IDs unchanged; all remain UNVERIFIED.

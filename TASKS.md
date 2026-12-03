@@ -10,7 +10,7 @@ Limits (user, 2026-12-03): max 4 concurrent research agents, max 2 concurrent re
 - Correction log: initial report claimed "56 issues"; correct count is 46 (11+8+5+5+7+10). Matrix contains 46 entries. Fixed 2026-12-03.
 - Residual: matrix prevention/acceptance fields are hypotheses; acceptance criteria not yet measurable.
 
-### T-001 Independent review of traceability matrix  [Review] status: changes-requested -> addressed by T-002; re-review T-003
+### T-001 Independent review of traceability matrix  [Review] status: technically-accepted WITH RESIDUALS (3 review rounds; residuals: T003-06/07/08 deferred to T-005; T-007 line-ref fixes only mechanically verified by coordinator, not independently re-reviewed)
 - Verify: count (46), completeness vs full original report, accidental duplication, fidelity of root causes, no resolved claims, all UNVERIFIED.
 - Output: reviews/T-001-verdict.md (structured verdict).
 
@@ -58,6 +58,6 @@ Do not finalize any major architecture decision during wave 1.
 ### R-016b Opus review of R-016 determinism questions  [Research] status: assigned (Opus)
 - Questions: fixed-point range, 'within tolerance' for discontinuous decisions, snap-boundary flips (R-016 sec 9.1, 10). Output research/reports/R-016b-determinism-review.md.
 
-### T-007 Apply T-006 line-reference/label fixes  [Documentation] status: assigned (Sonnet). No further full review; coordinator mechanically greps afterwards; T-001 closes as ACCEPT-WITH-RESIDUALS (residuals: T003-06/07/08 -> T-005; T-007 fix not independently re-reviewed).
+### T-007 Apply T-006 fixes  [Documentation] status: hand-back; coordinator spot-checked
 ### T-008 Codex review of R-001c comparison for same-family bias  [Review] status: assigned (Codex)
 ### R-021b Existing-systems follow-up: academic coverage and unsurveyed items  [Research] status: assigned (Sonnet)
