@@ -19,16 +19,16 @@ Reports: research/reports/<task>-*.md; template research/templates/REPORT_TEMPLA
 Every architecture-related report must compare multiple fundamentally different alternatives, not justify a preferred one.
 | ID | WS | Title | Model | Needs | Issues | Status |
 |---|---|---|---|---|---|---|
-| R-014 | 14 | Source catalog + per-dimension licensing -> datasets/ (not legal advice) | Sonnet | - | D1-D5 | slot 1 |
+| R-014 | 14 | Source catalog + per-dimension licensing -> datasets/ (not legal advice) | Sonnet | - | D1-D5 | hand-back (29 sources; several UNCLEAR-BLOCKING; not legal advice) |
 | R-015 | 15 | Geodesy, global index, antimeridian/poles, spatial indexing | Opus | - | B3,B4,E4 | slot 2 |
-| R-001a | 01 | Canonical world representation: multiple fundamentally different families | Opus (Claude) | - | A1,A3,A8,B1 | slot 3 |
+| R-001a | 01 | Canonical world representation: multiple fundamentally different families | Opus (Claude) | - | A1,A3,A8,B1 | hand-back (no decision; 9 experiment thresholds need approval) |
 | R-001b | 01 | Same question, independent family; neither sees the other's report until both done | Codex | - | A1,A3,A8,B1 | hand-back (citations UNVERIFIED; no decision) |
 | R-003 | 03 | Transportation: alignment, cross-sections, junctions, plus interactions with terrain, rail, bridges, tunnels, retaining walls, water, structures, navigation | Opus | - | A1,A2,A5-A7,A9,A11 | slot 4 (dispatched) |
 | R-002 | 02 | Conflation, identity, uncertainty, corrections layer | Sonnet | R-014 partial | D1-D3 | queued |
 | R-016 | 16 | Offline compilation, determinism, content-addressed incremental builds, heterogeneous CPU/GPU (AMD ROCm/Vulkan + CUDA) workers | Sonnet (escalate determinism to Opus) | - | E1-E4 | queued |
 | R-017 | 17 | Storage, compression, dedup, hosting economics (separate from R-016) | Sonnet | - | E1,E6 | queued |
 | R-019 | 19 | Interop standards: Haiku discovery/catalog; architectural conclusions reviewed by stronger model | Haiku then review (Opus) | - | F-series | queued |
-| R-021 | 21 | Existing systems survey: academia, OSS reconstruction, national 3D mapping, digital twins, civil engineering software, AV simulation, photogrammetry/semantic recon, planetary renderers, standards, reusable algorithms/libraries; output = reuse vs build | Sonnet (+Opus synthesis) | - | all | queued |
+| R-021 | 21 | Existing systems survey: academia, OSS reconstruction, national 3D mapping, digital twins, civil engineering software, AV simulation, photogrammetry/semantic recon, planetary renderers, standards, reusable algorithms/libraries; output = reuse vs build | Sonnet (+Opus synthesis) | - | all | dispatched |
 | R-022 | - | Data-sharing with BeamNG.Earth: shared cache feasibility (licence + reproducibility) | Sonnet; reads only authorized BNE inputs, none yet | R-014 | E1,D4 | backlog |
 Not started: WS04-13, 18, 20.
 Do not finalize any major architecture decision during wave 1.
@@ -42,3 +42,6 @@ Do not finalize any major architecture decision during wave 1.
 
 ### T-003 Re-review of revised matrix  [Review] status: assigned (Codex, read-only)
 - Verify T-001 findings are resolved, no new inaccuracies from T-002, responses file honest; verdict to reviews/T-003-verdict.md.
+
+### R-001c Compare R-001a vs R-001b, source overlap, citation spot-check  [Research] status: assigned (Opus)
+- Output: research/reports/R-001c-comparison.md. No architecture decision.

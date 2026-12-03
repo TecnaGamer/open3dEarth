@@ -1,0 +1,539 @@
+# Source and licensing catalog (R-014). NOT LEGAL ADVICE. Compiled 2026-12-03 by research agent (Sonnet).
+# Evidence labels: PUBLISHED (read on cited page 2026-12-03) | UNVERIFIED (from agent memory, page not fetched/readable) | DEDUCED.
+# Verdict codes for redistribution_of_derived: OK | OK-WITH-NOTICE | SHARE-ALIKE | RESTRICTED | UNCLEAR-BLOCKING.
+# UNCLEAR-BLOCKING means: do not redistribute any product containing it until resolved (R-LIC).
+# Rights dims: Y = permitted, N = not permitted, C = conditional (see note), ? = unverified/unclear.
+schema_version: 1
+fields: [id, name, url, licence, rights, attribution, share_alike, coverage_resolution, accuracy, approx_size, update_cadence, redistribution_of_derived, shared_upstream, open_questions, evidence]
+sources:
+
+- id: osm
+  name: OpenStreetMap
+  url: https://www.openstreetmap.org/copyright
+  licence: "ODbL 1.0 (data); CC BY-SA 2.0 (documentation)"
+  rights: {access: Y, bulk: "Y via planet.osm/extracts; editing API and tile servers not for bulk (2-thread cap)", storage: Y, modify: Y, derive: C, ml_cv: "Y as input; ML outputs that extract/re-utilise a substantial part into a database are Derivative Database (UNVERIFIED legal reading)", commercial: Y, redistribute_source: "Y under ODbL with notice", redistribute_derived: "C: produced work (image/rendered) any licence + notice; derivative database must be ODbL", api: "C: editing API/Overpass limits, no bulk", privacy: "C: contributor usernames are in data; GPS traces have separate rules; GDPR applies to redistributors (UNVERIFIED)"}
+  attribution: "© OpenStreetMap contributors (and make clear data is ODbL)"
+  share_alike: "YES for Derivative Database made public (ODbL 4.4); NO for Produced Work (4.3 notice only) and Collective Database (4.5a); internal use exempt (4.5c)"
+  coverage_resolution: "Global vector; variable completeness"
+  accuracy: "Not guaranteed; crowd sourced; 3D attributes sparse"
+  approx_size: "planet PBF tens of GB (UNVERIFIED, not measured)"
+  update_cadence: "minutely diffs; weekly planet"
+  redistribution_of_derived: SHARE-ALIKE
+  shared_upstream: "Overture Base/Buildings/Divisions/Transportation embed OSM; Mapillary-derived edits flow into OSM; Wikidata IDs cross-linked"
+  open_questions: ["Is a compiled world tile package a Produced Work or a Derivative Database? OSMF test: if 'intended for extraction of the original data' it is a database. Mesh/tiles from which roads/buildings can be re-extracted are at risk. UNCLEAR, needs counsel.", "Does ML-derived geometry fused with OSM count as Derivative Database (substantial part, 4.4b)?"]
+  evidence: "PUBLISHED: https://opendatacommons.org/licenses/odbl/1-0/ ; https://osmfoundation.org/wiki/Licence/Community_Guidelines/Produced_Work_-_Guideline ; https://operations.osmfoundation.org/policies/api/ (all accessed 2026-12-03)"
+
+- id: overture_base
+  name: Overture Maps Base theme
+  url: https://docs.overturemaps.org/attribution/
+  licence: "ODbL (theme); embeds ESA WorldCover CC BY 4.0, ETOPO1 ODC-PDDL, GLOBathy CC0 (assumed per Overture), OSM ODbL, Daylight"
+  rights: {access: Y, bulk: "Y (cloud-hosted releases; not downloaded)", storage: Y, modify: Y, derive: C, ml_cv: "? not stated", commercial: Y, redistribute_source: "Y under ODbL + per-source attributions", redistribute_derived: C, api: "n/a", privacy: "low"}
+  attribution: "© OpenStreetMap contributors, Overture Maps Foundation (+ per-source list on attribution page)"
+  share_alike: "YES (ODbL)"
+  coverage_resolution: "Global vector"
+  accuracy: "inherits sources"
+  approx_size: "unverified"
+  update_cadence: "monthly-ish releases (page lists v2.0.0, v1.18.0)"
+  redistribution_of_derived: SHARE-ALIKE
+  shared_upstream: "OSM (primary), ESA WorldCover"
+  open_questions: ["Per-feature source attribution must be carried through; confirm via release 'sources' property."]
+  evidence: "PUBLISHED https://docs.overturemaps.org/attribution/ 2026-12-03"
+
+- id: overture_buildings
+  name: Overture Maps Buildings theme
+  url: https://docs.overturemaps.org/attribution/
+  licence: "ODbL (theme); contains OSM ODbL, Microsoft ML footprints ODbL, Google Open Buildings CC BY 4.0, Esri Community Maps CC BY 4.0, municipal sets (e.g. Vancouver OGL-Vancouver), USGS 3DEP (no licence stated on page), others CC BY 4.0"
+  rights: {access: Y, bulk: Y, storage: Y, modify: Y, derive: C, ml_cv: "? ML-derived footprints from Microsoft/Google are themselves ML products; rights to re-train not stated", commercial: Y, redistribute_source: "Y under ODbL with per-source credits", redistribute_derived: C, api: "n/a", privacy: "low"}
+  attribution: "© OpenStreetMap contributors, Overture Maps Foundation, plus Esri Community Maps contributors, Google Open Buildings etc. per page"
+  share_alike: "YES (ODbL)"
+  coverage_resolution: "Global footprints; height/levels partial"
+  accuracy: "mixed; ML footprints have positional/ topology errors (UNVERIFIED)"
+  approx_size: "unverified"
+  update_cadence: "per release"
+  redistribution_of_derived: SHARE-ALIKE
+  shared_upstream: "OSM, Microsoft, Google, Esri; USGS 3DEP listed with no licence stated"
+  open_questions: ["'USGS 3D Elevation Program: no license stated' on Overture page: US gov works are normally public domain (UNVERIFIED) but Overture does not say; UNCLEAR for that subset."]
+  evidence: "PUBLISHED https://docs.overturemaps.org/attribution/ 2026-12-03"
+
+- id: overture_transportation
+  name: Overture Maps Transportation theme
+  url: https://docs.overturemaps.org/attribution/
+  licence: "ODbL; OSM plus TomTom (no licence stated on page)"
+  rights: {access: Y, bulk: Y, storage: Y, modify: Y, derive: C, ml_cv: "?", commercial: "Y for ODbL part; ? TomTom part", redistribute_source: "C", redistribute_derived: C, api: n/a, privacy: low}
+  attribution: "© OpenStreetMap contributors, Overture Maps Foundation; TomTom credit (wording unverified)"
+  share_alike: "YES (ODbL)"
+  coverage_resolution: "Global road/rail/segment network"
+  accuracy: "inherits OSM/TomTom"
+  approx_size: unverified
+  update_cadence: per release
+  redistribution_of_derived: UNCLEAR-BLOCKING
+  shared_upstream: "OSM"
+  open_questions: ["TomTom-sourced features: licence not stated on attribution page. Blocking for that subset until Overture confirms per-feature source filtering."]
+  evidence: "PUBLISHED https://docs.overturemaps.org/attribution/ 2026-12-03"
+
+- id: overture_divisions
+  name: Overture Maps Divisions theme
+  url: https://docs.overturemaps.org/attribution/
+  licence: "ODbL; OSM, geoBoundaries CC BY 4.0, Esri Community Maps CC BY 4.0, LINZ CC BY 4.0"
+  rights: {access: Y, bulk: Y, storage: Y, modify: Y, derive: C, ml_cv: "?", commercial: Y, redistribute_source: Y, redistribute_derived: C, api: n/a, privacy: low}
+  attribution: "© OpenStreetMap contributors, Overture Maps Foundation (+ per-source)"
+  share_alike: "YES (ODbL)"
+  coverage_resolution: "Global admin boundaries"
+  accuracy: "political/administrative; not survey grade"
+  approx_size: unverified
+  update_cadence: per release
+  redistribution_of_derived: SHARE-ALIKE
+  shared_upstream: "OSM"
+  open_questions: ["Disputed borders policy not investigated."]
+  evidence: "PUBLISHED https://docs.overturemaps.org/attribution/ 2026-12-03"
+
+- id: overture_places
+  name: Overture Maps Places theme
+  url: https://docs.overturemaps.org/attribution/
+  licence: "No theme-level licence. Per provider: Meta, Microsoft, PinMeTo, Krick, RenderSEO, DAC, BrightQuery, Birdeye, Uberall, OpenTravel Alliance CDLA-Permissive-2.0; Foursquare Apache-2.0 (NOTICE required); AllThePlaces CC0"
+  rights: {access: Y, bulk: Y, storage: Y, modify: Y, derive: Y, ml_cv: "?", commercial: Y, redistribute_source: "Y with notices", redistribute_derived: Y, api: n/a, privacy: "C: business/POI data may include personal names/phones (UNVERIFIED)"}
+  attribution: "Per provider; Foursquare copyright notice + NOTICE.txt"
+  share_alike: "NO (permissive set)"
+  coverage_resolution: "Global POIs"
+  accuracy: "variable; stale POIs common (UNVERIFIED)"
+  approx_size: unverified
+  update_cadence: per release
+  redistribution_of_derived: OK-WITH-NOTICE
+  shared_upstream: "Meta/Microsoft overlap not established"
+  open_questions: ["Relevance to terrain/3D reconstruction is low; include only if needed."]
+  evidence: "PUBLISHED https://docs.overturemaps.org/attribution/ 2026-12-03"
+
+- id: overture_addresses
+  name: Overture Maps Addresses theme
+  url: https://docs.overturemaps.org/attribution/
+  licence: "Mixed per source: CC BY 4.0 (AT, BE, CO, JP, IT), CC0 (NL BAG via PDOK), Australia G-NAF under Geoscape EULA, US National Address Database under its own terms plus county sources"
+  rights: {access: Y, bulk: Y, storage: Y, modify: C, derive: C, ml_cv: "?", commercial: "C: G-NAF EULA conditions not read", redistribute_source: C, redistribute_derived: C, api: n/a, privacy: "C: addresses are personal-data-adjacent under GDPR (DEDUCED)"}
+  attribution: "per source and country"
+  share_alike: "NO for CC BY/CC0; G-NAF/NAD terms unread"
+  coverage_resolution: "country subsets"
+  accuracy: "per source"
+  approx_size: unverified
+  update_cadence: per release
+  redistribution_of_derived: UNCLEAR-BLOCKING
+  shared_upstream: "BAG also feeds 3DBAG"
+  open_questions: ["G-NAF EULA and NAD terms not read; address data not needed for geometry; recommend exclusion until required."]
+  evidence: "PUBLISHED https://docs.overturemaps.org/attribution/ 2026-12-03"
+
+- id: copernicus_glo30
+  name: Copernicus DEM GLO-30 / GLO-90
+  url: https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM
+  licence: "Copernicus 'full, free and open' licence with product-specific notice (ESA User Licence / Mission Annex referenced by the page)"
+  rights: {access: "Y GLO-30/90 for general public (page); other instances restricted", bulk: "Y (AWS open data bucket exists: UNVERIFIED)", storage: Y, modify: "Y with 'produced using' notice", derive: Y, ml_cv: "? not stated", commercial: "UNCLEAR: page does not address; defers to ESA licence not read", redistribute_source: "Y to public with source notice (page)", redistribute_derived: "C notice 'Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved'", api: n/a, privacy: none}
+  attribution: "© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS. Modified: 'produced using' notice naming WorldDEM-30/-90"
+  share_alike: "NO (not stated)"
+  coverage_resolution: "Global land; 1 arc-sec (~30 m) GLO-30, 3 arc-sec GLO-90; 1x1 degree tiles"
+  accuracy: "abs vertical <4 m LE90; rel <2 m (slope<=20%), <4 m (>20%); abs horizontal <6 m CE90. DSM (includes buildings/trees)"
+  approx_size: "page gives none; unverified"
+  update_cadence: "static (2010-2015 acquisition, 2019 release; 2023 additions for AM/AZ/MD)"
+  redistribution_of_derived: OK-WITH-NOTICE
+  shared_upstream: "TanDEM-X/WorldDEM; embedded in Mapterhorn global base and GEBCO? (GEBCO use not verified)"
+  open_questions: ["Commercial and ML terms rest on ESA licence text not read. Verify before redistribution of derived products.", "Is GLO-30 public instance licence identical to Copernicus Sentinel-style legal notice?"]
+  evidence: "PUBLISHED CDSE page 2026-12-03; Mapterhorn attribution.json lists glo30 as 'COPERNICUS full, free and open license'"
+
+- id: mapterhorn
+  name: Mapterhorn terrain tiles
+  url: https://mapterhorn.com/
+  licence: "Software BSD-3; data = mosaic of ~70 national/regional DEMs + GLO-30, each with own licence (attribution.json). Mapterhorn-level data licence UNCLEAR."
+  rights: {access: Y, bulk: "Y planet.pmtiles z0-12, pmtiles extract; no usage terms found on data-access page", storage: Y, modify: C, derive: C, ml_cv: "? per source", commercial: "C per source (all listed are open licences; none NC seen but list not exhaustively checked)", redistribute_source: "C per-source attribution", redistribute_derived: C, api: "tiles.mapterhorn.com: no rate limits stated; Cloudflare-sponsored", privacy: "privacy policy exists, unread"}
+  attribution: "Per source producer strings in https://download.mapterhorn.com/attribution.json (e.g. 'Kartverket', 'swisstopo', 'AHN.nl', 'IGN', 'GeoBasis-DE ...')"
+  share_alike: "NO among listed (CC BY, CC0, OGL, dl-de/by-2.0, Licence Ouverte, public domain); Datenlizenz Deutschland, Estonia 2025 licence, GSI Japan terms, Romanian OGL need individual review"
+  coverage_resolution: "global 30 m; 1-2 m for many countries; 0.25 m BW and Zurich; Terrarium-encoded webp 512 px"
+  accuracy: "inherits each source; mixed vertical datums unverified"
+  approx_size: "not stated on fetched pages"
+  update_cadence: "unverified"
+  redistribution_of_derived: OK-WITH-NOTICE
+  shared_upstream: "Aggregates glo30, swissalti3d, ahn, IGN RGEALTI/LiDAR HD, 3DEP, German state DGMs etc.: NOT independent of those sources"
+  open_questions: ["Using Mapterhorn AND the original national DEM = same data counted once.", "Must carry the per-region attribution; a global product needs the full attribution list or per-tile provenance."]
+  evidence: "PUBLISHED mapterhorn.com, /data-access/, /attribution.json 2026-12-03"
+
+- id: usgs_3dep
+  name: USGS 3D Elevation Program (DEM and lidar point clouds)
+  url: https://www.usgs.gov/3d-elevation-program
+  licence: "US Government work; public domain (listed 'Public Domain (U.S. Government Work)' in Mapterhorn attribution.json for usgs3dep13); USGS policy page itself not readable"
+  rights: {access: Y, bulk: "Y (AWS open data; USGS TNM; sizes large)", storage: Y, modify: Y, derive: Y, ml_cv: Y, commercial: Y, redistribute_source: Y, redistribute_derived: Y, api: "TNM Access API limits unverified", privacy: none}
+  attribution: "Courtesy of USGS requested; not legally required (UNVERIFIED for 3DEP specifically)"
+  share_alike: "NO"
+  coverage_resolution: "US: 1/3 arc-sec (~10 m) national, 1 m widespread, 1/9 arc-sec partial, lidar QL0-QL2"
+  accuracy: "lidar quality level dependent (QL2 RMSEz <=10 cm spec UNVERIFIED)"
+  approx_size: "national 1 m: many TB (unverified)"
+  update_cadence: "rolling project-by-project"
+  redistribution_of_derived: OK
+  shared_upstream: "feeds Mapterhorn US layer, Overture Buildings (listed), ASPRS/OpenTopography"
+  open_questions: ["Contributing third-party lidar projects may carry other terms (UNVERIFIED).", "USGS policy page returned 404; re-check."]
+  evidence: "PUBLISHED (secondary) Mapterhorn attribution.json 2026-12-03; primary USGS policy page not retrieved"
+
+- id: ahn
+  name: Actueel Hoogtebestand Nederland (AHN)
+  url: https://www.ahn.nl/open-data
+  licence: "Open data, 'free of charge and without restrictions' per PDOK page; Mapterhorn lists CC BY 4.0 for AHN. CC0 vs CC BY: CONFLICT"
+  rights: {access: Y, bulk: Y, storage: Y, modify: Y, derive: Y, ml_cv: Y, commercial: Y, redistribute_source: Y, redistribute_derived: "Y (attribution possibly required)", api: "PDOK services fair use unverified", privacy: low}
+  attribution: "'AHN.nl' (per Mapterhorn); confirm"
+  share_alike: "NO"
+  coverage_resolution: "Netherlands; avg ~10 pts/m2 (AHN3/4), DSM/DTM 0.5 m"
+  accuracy: "high; numeric spec not on fetched page"
+  approx_size: "unverified"
+  update_cadence: "AHN4 2020-2022; AHN5 in progress (UNVERIFIED)"
+  redistribution_of_derived: OK-WITH-NOTICE
+  shared_upstream: "AHN is an input to 3DBAG and Mapterhorn"
+  open_questions: ["Record exact licence (CC0 vs CC BY 4.0) from the AHN dataset metadata."]
+  evidence: "PUBLISHED PDOK AHN page and Mapterhorn attribution.json 2026-12-03"
+
+- id: three_dbag
+  name: 3DBAG (3D buildings of the Netherlands)
+  url: https://3dbag.nl/
+  licence: "CC BY 4.0 (docs repo declares CC-BY-4.0; dataset licence statement not read directly)"
+  rights: {access: Y, bulk: Y, storage: Y, modify: Y, derive: Y, ml_cv: Y, commercial: Y, redistribute_source: Y, redistribute_derived: Y, api: "unverified", privacy: "low (BAG address linkage)"}
+  attribution: "3DBAG by tudelft3d and 3DGI (wording UNVERIFIED), plus underlying BAG and AHN credit"
+  share_alike: "NO (CC BY)"
+  coverage_resolution: "all NL buildings, LoD1.2/1.3/2.2"
+  accuracy: "derived from AHN + BAG; roof geometry reconstructed (inferred, not measured)"
+  approx_size: unverified
+  update_cadence: "periodic releases"
+  redistribution_of_derived: OK-WITH-NOTICE
+  shared_upstream: "BAG (also Overture Addresses NL), AHN"
+  open_questions: ["Confirm dataset-level licence text and required attribution wording."]
+  evidence: "PUBLISHED (partial) github.com/3DBAG/3dbag-docs shows CC-BY-4.0; docs site 404"
+
+- id: swisstopo
+  name: swisstopo OGD (swissALTI3D, swissBUILDINGS3D, swissSURFACE3D)
+  url: https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices
+  licence: "Swiss Open Government Data terms: free incl. commercial use, process and enrich, distribute; source reference mandatory"
+  rights: {access: Y, bulk: Y, storage: Y, modify: Y, derive: Y, ml_cv: "Y (not excluded)", commercial: Y, redistribute_source: Y, redistribute_derived: Y, api: "excessive use of geoservices may be restricted and require contract", privacy: low}
+  attribution: "'Federal Office of Topography swisstopo' or '©swisstopo'; swissALTIRegio/swissEO need other wording"
+  share_alike: "NO"
+  coverage_resolution: "Switzerland; swissALTI3D 0.5/2 m; buildings 3D"
+  accuracy: "swissALTI3D ~0.5 m (UNVERIFIED)"
+  approx_size: unverified
+  update_cadence: "swissALTI3D 6-year cycle (UNVERIFIED)"
+  redistribution_of_derived: OK-WITH-NOTICE
+  shared_upstream: "Mapterhorn Swiss layer"
+  open_questions: ["Check each product page for exceptions; Canton Zurich DTM is CC0 separately (Mapterhorn list)."]
+  evidence: "PUBLISHED swisstopo terms page 2026-12-03"
+
+- id: ign_france
+  name: IGN LiDAR HD, RGE ALTI, BD TOPO
+  url: https://geoservices.ign.fr/
+  licence: "Licence Ouverte / Open Licence 2.0 (Etalab) for MNT LiDAR HD and RGE ALTI per Mapterhorn list; BD TOPO licence UNVERIFIED (believed Etalab 2.0)"
+  rights: {access: Y, bulk: Y, storage: Y, modify: Y, derive: Y, ml_cv: "Y (Etalab allows any reuse)", commercial: Y, redistribute_source: Y, redistribute_derived: Y, api: "unverified", privacy: "low"}
+  attribution: "'Institut national de l'information géographique et forestière IGN' + Etalab licence mention"
+  share_alike: "NO"
+  coverage_resolution: "France; LiDAR HD ~10 pts/m2 target (UNVERIFIED), MNT 1 m, RGE ALTI 1/5 m"
+  accuracy: unverified
+  approx_size: "LiDAR HD ~ tens of TB (UNVERIFIED)"
+  update_cadence: "progressive coverage to ~2026"
+  redistribution_of_derived: OK-WITH-NOTICE
+  shared_upstream: "Mapterhorn France"
+  open_questions: ["Primary dataset pages are JS shells; licence for point clouds and BD TOPO unread."]
+  evidence: "PUBLISHED (secondary) Mapterhorn attribution.json; primary IGN pages not readable"
+
+- id: dk_dhm
+  name: Denmark Danmarks Højdemodel (DHM)
+  url: https://dataforsyningen.dk/data/930
+  licence: "CC BY 4.0 (Klimadatastyrelsen) per Mapterhorn list"
+  rights: {access: "Y (Dataforsyningen token/registration may be needed UNVERIFIED)", bulk: Y, storage: Y, modify: Y, derive: Y, ml_cv: Y, commercial: Y, redistribute_source: Y, redistribute_derived: Y, api: "token", privacy: low}
+  attribution: "Klimadatastyrelsen Danmark"
+  share_alike: "NO"
+  coverage_resolution: "Denmark 0.4 m DTM/DSM (UNVERIFIED)"
+  accuracy: unverified
+  approx_size: unverified
+  update_cadence: unverified
+  redistribution_of_derived: OK-WITH-NOTICE
+  shared_upstream: "Mapterhorn"
+  open_questions: ["Primary page not read; account/token acceptance of terms may be required (project forbids account registration)."]
+  evidence: "PUBLISHED (secondary) Mapterhorn attribution.json"
+
+- id: german_states
+  name: German state DGM/DOM and 3D building data (LoD2)
+  url: https://download.mapterhorn.com/attribution.json
+  licence: "Per Land: dl-de/by-2.0 (BW, BB, HH, RP, SL, SN, ST, TH), dl-de/zero-2.0 (BE, HE, NRW), CC BY 4.0 (BY, HB, MV, NI, SH) per Mapterhorn list"
+  rights: {access: Y, bulk: Y, storage: Y, modify: Y, derive: Y, ml_cv: "Y (DL-DE does not exclude) UNVERIFIED", commercial: Y, redistribute_source: Y, redistribute_derived: Y, api: "per Land", privacy: "low (but orthophotos/ building data may show persons; not assessed)"}
+  attribution: "Per Land string, e.g. 'LGL, www.lgl-bw.de, dl-de/by-2.0', 'GeoBasis-DE / LGB'"
+  share_alike: "NO"
+  coverage_resolution: "1 m DGM nearly all Länder"
+  accuracy: "per Land"
+  approx_size: unverified
+  update_cadence: "per Land"
+  redistribution_of_derived: OK-WITH-NOTICE
+  shared_upstream: "Mapterhorn; LoD2 buildings from the same Landesvermessung"
+  open_questions: ["dl-de/by-2.0 requires change notice and source link; not read in full. LoD2 and orthophoto licences per Land not investigated."]
+  evidence: "PUBLISHED (secondary) Mapterhorn attribution.json 2026-12-03"
+
+- id: sentinel2
+  name: Copernicus Sentinel-2 imagery
+  url: https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice
+  licence: "Copernicus Sentinel Data Terms: free, full and open; commercial use and redistribution permitted with attribution; no warranty (PDF unreadable; summary only)"
+  rights: {access: Y, bulk: "Y (CDSE, AWS open data; some portals need registration)", storage: Y, modify: Y, derive: Y, ml_cv: "Y (not excluded; UNVERIFIED)", commercial: Y, redistribute_source: Y, redistribute_derived: Y, api: "CDSE quotas, registration required (forbidden here)", privacy: "10 m too coarse for persons"}
+  attribution: "Contains modified Copernicus Sentinel data [year]"
+  share_alike: "NO"
+  coverage_resolution: "Global; 10/20/60 m bands"
+  accuracy: "geolocation <~10 m (UNVERIFIED)"
+  approx_size: "TB/yr scale"
+  update_cadence: "5-day revisit"
+  redistribution_of_derived: OK-WITH-NOTICE
+  shared_upstream: "Same data underlies WorldCover, EOX cloudless, NLCD? (no, NLCD uses Landsat)"
+  open_questions: ["Read legal notice PDF text directly (saved locally by tool; binary)."]
+  evidence: "PUBLISHED (summary only) 2026-12-03"
+
+- id: landsat
+  name: USGS Landsat
+  url: https://www.usgs.gov/landsat-missions/landsat-data-access
+  licence: "USGS public domain / free and open; page timed out"
+  rights: {access: Y, bulk: "Y (AWS requester-pays buckets UNVERIFIED)", storage: Y, modify: Y, derive: Y, ml_cv: Y, commercial: Y, redistribute_source: Y, redistribute_derived: Y, api: "EarthExplorer needs account (forbidden here)", privacy: none}
+  attribution: "'Landsat-X image courtesy of the U.S. Geological Survey' (requested, UNVERIFIED)"
+  share_alike: "NO"
+  coverage_resolution: "30 m; pan 15 m"
+  accuracy: unverified
+  approx_size: "PB archive"
+  update_cadence: "8-16 day"
+  redistribution_of_derived: OK
+  shared_upstream: "NLCD derived from Landsat"
+  open_questions: ["Primary page not retrieved."]
+  evidence: "UNVERIFIED"
+
+- id: esa_worldcover
+  name: ESA WorldCover 2020/2021
+  url: https://esa-worldcover.org/en/data-access
+  licence: "CC BY 4.0"
+  rights: {access: Y, bulk: "Y (3x3 deg tiles)", storage: Y, modify: Y, derive: Y, ml_cv: Y, commercial: Y, redistribute_source: Y, redistribute_derived: Y, api: n/a, privacy: none}
+  attribution: "© ESA WorldCover project [year] / Contains modified Copernicus Sentinel data ([year]) processed by ESA WorldCover consortium"
+  share_alike: "NO"
+  coverage_resolution: "global 10 m, 11 classes"
+  accuracy: "overall 74.4% (2020 v100), 76.7% (2021 v200)"
+  approx_size: "map layer ~117 GB"
+  update_cadence: "2020, 2021 only (later versions UNVERIFIED)"
+  redistribution_of_derived: OK-WITH-NOTICE
+  shared_upstream: "Sentinel-1/2; embedded in Overture Base"
+  open_questions: ["v100 vs v200 not change-comparable."]
+  evidence: "PUBLISHED esa-worldcover.org 2026-12-03"
+
+- id: nlcd
+  name: NLCD (USGS/MRLC)
+  url: https://www.mrlc.gov/
+  licence: "UNVERIFIED (US Government work, public domain expected); page fetched gave no licence text"
+  rights: {access: Y, bulk: Y, storage: "?", modify: "?", derive: "?", ml_cv: "?", commercial: "?", redistribute_source: "?", redistribute_derived: "?", api: "WMS/WCS", privacy: none}
+  attribution: "cite NLCD per MRLC"
+  share_alike: "NO (expected)"
+  coverage_resolution: "CONUS 30 m (also AK, HI, PR)"
+  accuracy: "class accuracy modest"
+  approx_size: unverified
+  update_cadence: annual
+  redistribution_of_derived: UNCLEAR-BLOCKING
+  shared_upstream: "Landsat"
+  open_questions: ["Obtain explicit data-use statement."]
+  evidence: "page fetched, no licence text"
+
+- id: naip
+  name: NAIP aerial orthophotos (USDA FSA)
+  url: https://www.fsa.usda.gov/resources/programs/naip-imagery
+  licence: "US Government work, public domain expected; page timed out"
+  rights: {access: Y, bulk: "Y (AWS, requester pays UNVERIFIED)", storage: "?", modify: "?", derive: "?", ml_cv: "Y expected", commercial: "Y expected", redistribute_source: "Y expected", redistribute_derived: "Y expected", api: "?", privacy: "0.3-1 m imagery can show people/vehicles/ private property (DEDUCED); no legal bar noted"}
+  attribution: "USDA FSA credit (unverified)"
+  share_alike: NO
+  coverage_resolution: "CONUS 0.3-1 m RGB+NIR"
+  accuracy: "~6 m horizontal to reference (UNVERIFIED)"
+  approx_size: "tens of TB"
+  update_cadence: "3-year cycle per state (UNVERIFIED)"
+  redistribution_of_derived: UNCLEAR-BLOCKING
+  shared_upstream: "none"
+  open_questions: ["Fetch failed. Confirm terms."]
+  evidence: "UNVERIFIED"
+
+- id: eox_cloudless
+  name: EOX Sentinel-2 cloudless
+  url: https://cloudless.eox.at/documentation/license
+  licence: "Non-commercial: CC BY-NC-SA 4.0. Commercial: EOX Commercial Attribution-RestrictedUse 1.2 licence (paid; resale/sublicensing not allowed by default)"
+  rights: {access: Y, bulk: "C", storage: C, modify: C, derive: C, ml_cv: "?", commercial: "N without paid licence", redistribute_source: "N for commercial; NC-SA for non-commercial", redistribute_derived: "C: NC + SA propagates", api: "EOX WMTS terms unread", privacy: none}
+  attribution: "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data \"year\")"
+  share_alike: "YES (NC-SA 4.0)"
+  coverage_resolution: "global mosaic yearly; ~10 m"
+  accuracy: "visual mosaic only"
+  approx_size: unverified
+  update_cadence: yearly
+  redistribution_of_derived: RESTRICTED
+  shared_upstream: "Sentinel-2"
+  open_questions: ["Page does not say which year layers differ in licence; any NC layer cannot go into an open/commercial product. Prefer building own mosaic from Sentinel-2."]
+  evidence: "PUBLISHED EOX license page summary 2026-12-03 (summary not binding; binding text at https://cloudless.eox.at/license-legal/ not read)"
+
+- id: mapillary
+  name: Mapillary street-level imagery and derived map data
+  url: https://www.mapillary.com/terms
+  licence: "User content CC BY-SA 4.0 unless stated otherwise; some datasets CC BY-NC-SA; Mapillary Terms apply to API/tools"
+  rights: {access: "C: API needs registered app client_id (account; forbidden here)", bulk: "N: unapproved scraping/data mining prohibited", storage: "C", modify: C, derive: "C (CC BY-SA propagation to adaptations)", ml_cv: "C: commercial users may use for improving/training algorithms/datasets (Terms s12), subject to safeguards against unblurring and incident reporting", commercial: "C (s12)", redistribute_source: "C: CC BY-SA but API terms bar redistributing content without added value", redistribute_derived: "UNCLEAR: whether ML-extracted features or models trained on CC BY-SA images are adaptations", api: "app must add value; throttle/revoke; no real-time nav; no AV control", privacy: "faces/plates blurred; re-identification/unblurring prohibited; incidents must be reported"}
+  attribution: "Mapillary logo + link when serving images or API-derived data; CC BY-SA credit to contributor"
+  share_alike: "YES (CC BY-SA 4.0); INCOMPATIBLE with ODbL combination (see report)"
+  coverage_resolution: "crowd, uneven, global roads"
+  accuracy: "GPS-limited, variable"
+  approx_size: "N/A"
+  update_cadence: continuous
+  redistribution_of_derived: UNCLEAR-BLOCKING
+  shared_upstream: "feeds OSM edits (separate permission UNVERIFIED), Overture? (not verified)"
+  open_questions: ["Is a mesh/texture/ML label derived from Mapillary a CC BY-SA adaptation? Counsel needed.", "Terms are version-dated; re-check before use.", "Mapillary is Meta-owned; long-term API stability unknown."]
+  evidence: "PUBLISHED https://www.mapillary.com/terms 2026-12-03 (summary via fetch tool)"
+
+- id: kartaview
+  name: KartaView
+  url: https://kartaview.org/terms
+  licence: "Imagery CC BY-SA 4.0 (page text minimal)"
+  rights: {access: "?", bulk: "?", storage: "?", modify: "?", derive: "C (SA)", ml_cv: "?", commercial: "?", redistribute_source: "?", redistribute_derived: "UNCLEAR", api: "?", privacy: "blurring claimed, unverified"}
+  attribution: "unverified"
+  share_alike: "YES (CC BY-SA 4.0)"
+  coverage_resolution: "crowd"
+  accuracy: unverified
+  approx_size: unverified
+  update_cadence: unverified
+  redistribution_of_derived: UNCLEAR-BLOCKING
+  shared_upstream: "none known"
+  open_questions: ["Terms page is a JS shell; read from repo/terms PDF."]
+  evidence: "PUBLISHED (thin) 2026-12-03"
+
+- id: fhwa_nbi
+  name: FHWA National Bridge Inventory
+  url: https://www.fhwa.dot.gov/bridge/nbi/ascii.cfm
+  licence: "US Government work; no licence statement on page (public domain expected, UNVERIFIED)"
+  rights: {access: Y, bulk: "Y annual ASCII files 1992-2025", storage: Y, modify: Y, derive: Y, ml_cv: "?", commercial: "Y expected", redistribute_source: "Y expected", redistribute_derived: "Y expected", api: n/a, privacy: low}
+  attribution: "FHWA NBI (suggested)"
+  share_alike: NO
+  coverage_resolution: "US highway bridges, tabular (location lat/long approximate)"
+  accuracy: "coordinates coarse; page warns NBI not for route clearance (data can be 24+ months stale)"
+  approx_size: "tens of MB per year (UNVERIFIED)"
+  update_cadence: "annual, final by 15 June; transition to SNBI format"
+  redistribution_of_derived: OK
+  shared_upstream: "state DOT inventories"
+  open_questions: ["Disclaimer: not for route clearance; keep out of safety-relevant products. SNBI schema change."]
+  evidence: "PUBLISHED FHWA page 2026-12-03"
+
+- id: wikidata
+  name: Wikidata
+  url: https://www.wikidata.org/wiki/Wikidata:Licensing
+  licence: "CC0 for main/property/lexeme/EntitySchema namespaces; CC BY-SA 4.0 for other namespaces (talk pages etc.)"
+  rights: {access: Y, bulk: "Y dumps", storage: Y, modify: Y, derive: Y, ml_cv: Y, commercial: Y, redistribute_source: Y, redistribute_derived: Y, api: "WMF user-agent/rate policy unread", privacy: "C: items about living people"}
+  attribution: "none required (CC0)"
+  share_alike: "NO for statements"
+  coverage_resolution: "global entity metadata"
+  accuracy: "variable; claims have references"
+  approx_size: "dump ~100+ GB compressed (UNVERIFIED)"
+  update_cadence: continuous
+  redistribution_of_derived: OK
+  shared_upstream: "imports from many datasets: CC0 label does not guarantee upstream rights (page says case-by-case community review); OSM IDs cross-linked"
+  open_questions: ["Wikidata sitelinks/linked Wikipedia text are CC BY-SA."]
+  evidence: "PUBLISHED Wikidata:Licensing 2026-12-03"
+
+- id: gebco
+  name: GEBCO global bathymetric grid
+  url: https://www.gebco.net/data-products/gridded-bathymetry-data
+  licence: "'placed in the public domain and may be used free of charge'; terms of use and disclaimer page applies (not read)"
+  rights: {access: Y, bulk: Y, storage: Y, modify: Y, derive: Y, ml_cv: Y, commercial: "Y (free of charge)", redistribute_source: "Y per terms page (unread)", redistribute_derived: Y, api: n/a, privacy: none}
+  attribution: "GEBCO Compilation Group (2026) GEBCO 2026 Grid, doi:10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa"
+  share_alike: NO
+  coverage_resolution: "global 15 arc-sec (~450 m); includes land and under-ice"
+  accuracy: "mixed; much of seafloor interpolated; TID grid marks measured vs predicted; some shallow data non-MSL datum"
+  approx_size: "~4 GB zipped GeoTIFF/netCDF; TID ~92 MB"
+  update_cadence: annual
+  redistribution_of_derived: OK-WITH-NOTICE
+  shared_upstream: "compiles many national/ multibeam sources and SRTM15+; includes land DEM sources (not independent of those)"
+  open_questions: ["Not for navigation (DEDUCED from nature, page silent). Read the terms-of-use page."]
+  evidence: "PUBLISHED gebco.net page 2026-12-03"
+
+- id: noaa_bathymetry
+  name: NOAA NCEI bathymetry (coastal relief, multibeam, ETOPO 2022)
+  url: https://www.ncei.noaa.gov/products/etopo-global-relief-model
+  licence: "US Government work; public domain expected; page not fetched"
+  rights: {access: Y, bulk: Y, storage: "?", modify: "?", derive: "?", ml_cv: "?", commercial: "?", redistribute_source: "?", redistribute_derived: "?", api: "?", privacy: none}
+  attribution: unverified
+  share_alike: unverified
+  coverage_resolution: "ETOPO 2022: 15 arc-sec / 30 arc-sec / 60 arc-sec (UNVERIFIED)"
+  accuracy: unverified
+  approx_size: unverified
+  update_cadence: unverified
+  redistribution_of_derived: UNCLEAR-BLOCKING
+  shared_upstream: "ETOPO1 listed in Overture Base as ODC-PDDL"
+  open_questions: ["Not investigated; confirm NCEI use statement."]
+  evidence: "UNVERIFIED"
+
+- id: open_meteo_era5
+  name: Open-Meteo API and ERA5 reanalysis
+  url: https://open-meteo.com/en/terms
+  licence: "Open-Meteo API data CC BY 4.0; free API for non-commercial use only; paid plans for commercial. ERA5: Copernicus licence to use Copernicus Products (free, any lawful purpose, attribution)"
+  rights: {access: "Y (free tier <10,000/day, 5,000/h, 600/min)", bulk: "C: ERA5 via CDS requires account (forbidden here); Open-Meteo free tier non-commercial", storage: Y, modify: Y, derive: "C: CDS licence s6.2 says items created via ECMWF portal workflows belong to EU", ml_cv: "?", commercial: "N on free Open-Meteo API; Y via paid plan or ERA5 licence s4.2", redistribute_source: "Y with attribution", redistribute_derived: "OK-WITH-NOTICE", api: "rate limits per IP; shared hosts hit sooner", privacy: none}
+  attribution: "Generated using Copernicus Climate Change Service information [Year]; modified: Contains modified Copernicus Climate Change Service information [Year]; plus ECMWF/EC non-responsibility statement (s5.1.3); Open-Meteo CC BY 4.0 credit"
+  share_alike: NO
+  coverage_resolution: "ERA5 0.25 deg (~31 km) hourly; Open-Meteo downscaling"
+  accuracy: "climate-scale; not for local microclimate"
+  approx_size: unverified
+  update_cadence: "ERA5 5-day latency (UNVERIFIED)"
+  redistribution_of_derived: OK-WITH-NOTICE
+  shared_upstream: "Open-Meteo historical = ERA5 / other reanalyses (DEDUCED, page silent); not independent"
+  open_questions: ["Open-Meteo page does not mention ERA5; confirm which backends are CC BY 4.0.", "Use dynamic weather only as conditions layer (R-DYN)."]
+  evidence: "PUBLISHED Open-Meteo terms and CDS licence page 2026-12-03"
+
+- id: arcticdem_rema
+  name: ArcticDEM and REMA (PGC)
+  url: https://www.pgc.umn.edu/data/arcticdem/
+  licence: "UNCLEAR. No licence named on page; use must follow PGC Acknowledgement Policy; Alaska 2022-present withheld (EOCL contract); OpenTopography 2 m restricted to education/research"
+  rights: {access: Y, bulk: "Y (very large)", storage: "?", modify: "?", derive: "?", ml_cv: "?", commercial: "?", redistribute_source: "?", redistribute_derived: "?", api: "?", privacy: none}
+  attribution: "Cite Porter et al. 2022 (strips) doi:10.7910/DVN/C98DVS / 2023 (mosaic) doi:10.7910/DVN/3VDC4W plus PGC acknowledgement"
+  share_alike: unverified
+  coverage_resolution: "Arctic 2 m (10/32/100 m reduced); REMA Antarctica (not described)"
+  accuracy: "unverified; ellipsoid heights vs WGS84"
+  approx_size: "strips 236 TB; 2 m mosaic 17 TB (page)"
+  update_cadence: "version 4.1"
+  redistribution_of_derived: UNCLEAR-BLOCKING
+  shared_upstream: "commercial Maxar imagery (EOCL) source (NGA); NSF funded"
+  open_questions: ["Obtain licence and PGC acknowledgement policy; REMA page not read.", "Derived from commercial imagery: possible upstream constraints."]
+  evidence: "PUBLISHED (partial) PGC page 2026-12-03"
+
+- id: other_national_open_dem
+  name: Other national DEM/lidar sets (Mapterhorn list: DK, SE, NO, FI, UK, AT, BE, ES, IT regions, PL, PT, CZ, SI, SK, LU, NZ, AU, CA, JP, TW, EE, RO, IS, RW, TAS etc.)
+  url: https://download.mapterhorn.com/attribution.json
+  licence: "mostly CC BY 4.0, CC0 (SE Lantmäteriet, LU, Bolzano, Zurich), OGL UK, Etalab FR, OGL Canada, national OGD licences; JP GSI own terms; EE 2025 own licence; RO OGL-ROU-1.0; PL art.40a; TW OGDL 1.0; trentino CC BY 2.5; ASTER GDEM public domain (Israel set)"
+  rights: {access: Y, bulk: Y, storage: Y, modify: Y, derive: Y, ml_cv: "? per licence", commercial: "Y for CC BY/CC0/OGL; ? for JP, PL, EE, RO, TW", redistribute_source: Y, redistribute_derived: "OK-WITH-NOTICE (JP, PL, EE, RO, TW UNCLEAR)", api: "per portal", privacy: low}
+  attribution: "per producer string in attribution.json"
+  share_alike: "NO among checked"
+  coverage_resolution: "1-5 m typically"
+  accuracy: "per country"
+  approx_size: unverified
+  update_cadence: "per country"
+  redistribution_of_derived: UNCLEAR-BLOCKING
+  shared_upstream: "all in Mapterhorn"
+  open_questions: ["Licence texts of the national non-CC licences were not read; treat each country as a separate ingestion decision."]
+  evidence: "PUBLISHED (secondary) Mapterhorn attribution.json 2026-12-03"
+
+# ---------------------------------------------------------------------------
+incompatible_combinations:
+  - items: [osm, overture_base, overture_buildings, overture_transportation, overture_divisions]
+    with: [mapillary, kartaview]
+    reason: "ODbL derivative database must be ODbL (4.4); CC BY-SA 4.0 adaptation must be BY-SA. One database cannot satisfy both (DEDUCED). Keep in separate layers/databases (Collective Database ODbL 4.5a) and do not merge features into one inseparable product."
+  - items: [eox_cloudless]
+    with: [osm, overture_base, any_commercial_product, any_non_SA_licence]
+    reason: "CC BY-NC-SA forbids commercial use and requires SA; cannot be inseparably combined with ODbL or any commercial product."
+  - items: [osm, overture_base, overture_buildings]
+    with: [any_proprietary_or_closed_release]
+    reason: "Inseparable product containing ODbL data that is publicly used becomes derivative database and must be offered under ODbL (4.4/4.6). Applies to tile/mesh packages from which features can be re-extracted (OSMF test: 'intended for extraction')."
+  - items: [open_meteo_free_tier]
+    with: [commercial_distribution]
+    reason: "Free API is non-commercial only; use paid plan or ERA5 directly."
+  - items: [copernicus_glo30]
+    with: [any_licence_prohibiting_additional_notices]
+    reason: "Requires specific source notice; compatible with CC BY/ODbL as notice-only (DEDUCED)."
+shared_upstream_groups:
+  - group: "TanDEM-X / Copernicus WorldDEM"
+    members: [copernicus_glo30, mapterhorn]
+  - group: "OSM"
+    members: [osm, overture_base, overture_buildings, overture_transportation, overture_divisions]
+  - group: "Sentinel-2"
+    members: [sentinel2, esa_worldcover, eox_cloudless, overture_base]
+  - group: "Landsat"
+    members: [landsat, nlcd]
+  - group: "AHN lidar and BAG"
+    members: [ahn, three_dbag, mapterhorn, overture_addresses]
+  - group: "National mapping agencies (same DEM published in multiple places)"
+    members: [swisstopo, ign_france, dk_dhm, german_states, usgs_3dep, mapterhorn, other_national_open_dem]
+  - group: "ERA5 / ECMWF"
+    members: [open_meteo_era5]
+  - group: "Compilations including other listed data (not independent)"
+    members: [gebco, noaa_bathymetry, overture_base]
