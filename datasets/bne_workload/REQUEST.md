@@ -33,3 +33,10 @@ See report_template.json (all values null until measured; each with definition, 
 
 ## 6. Research application
 Observed BNE figures are labelled OBSERVED-BNE. New-platform workloads are PROJECTED and modelled separately per class: interactive streaming, high-speed driving, flight simulation, browser visualization, regional downloads, bulk exports, compiler-side data acquisition. Do not assume new platform bandwidth equals BNE bandwidth. Use geographic demand only to evaluate progressive offline compilation, storage tiering and CDN caching hypotheses.
+
+## 7. User-named public sources (2026-12-03)
+User named two PUBLIC pages as a source: https://earth.tgforever.net/players/ and https://earth.tgforever.net/players/advanced ("public beamng.earth stats").
+Fetch result: pages are JS-rendered shells; every value is a placeholder, so NO numbers were obtained. No data endpoint is visible in the page text.
+Nominal content (from labels only): online now, 24 h peak, all-time peak, unique players (today/7d/30d/all time), players-over-time chart (1 h to all time), countries with >=5 players (else "other"), versions, systems, per-map-source request counts last 24 h, requests per hour last 7 days; "updated every minute".
+Gaps vs this request: no bandwidth, cache-hit, storage ops, object sizes, cost, player-hours or geographic cells. Telemetry carries a random install id (not exposed on the pages).
+Status: sources named; values still unobtained. Decision pending from user on how to obtain them (see TASKS.md M-001).
