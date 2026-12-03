@@ -115,3 +115,9 @@ Do not finalize any major architecture decision during wave 1.
 - Document: architecture/experiment-methodology.md (419 lines); checkpoints handoffs/T-010-1.md, -2.md. Nothing run/installed/downloaded; no architecture chosen.
 - Agent-reported: 3 tracks separated (Track 3 deferred); all 7 T-009 findings mapped to fixes (sec 0); EX-0..EX-6 minimal first set (CPU-only, own code, <=2 GB, ~1-4 CPU-h ESTIMATE). All thresholds PROPOSED; several new with no source support. Own-code prototypes => prototype-level evidence only.
 - GATE: no comparative experiment runs until Codex methodology review passes AND user approves thresholds.
+
+### R-024 Storage/hosting/distribution alternatives (Sonnet) status: awaiting-review (Codex challenge)
+- Files: research/reports/R-024/ (R-024-report.md, provider-comparison.md, prices.json, cost_model.py, workload-assumptions.md, architecture-and-risk.md, samples). Checkpoint handoffs/R-024-1.md.
+- Agent-reported: no single best vendor; R2 not cheapest for storage ($15/TB-mo vs $6-8 B2/OVH/Hetzner/IDrive); R2 request fees $0.36/TB delivered at 1 MB objects, $18 at 20 KB (DEDUCED) => pack small artifacts; egress terms differ (listed-free / ratio-capped / metered); Cloudflare CDN terms restrict large-file serving outside paid services.
+- UNVERIFIED: AUP/fair-use for sustained public geospatial streaming; S3 Deep Archive price; STRG; Akamai/Vultr/DO/Fastly not evaluated; colo/hardware quotes none; B2/IDrive/Wasabi/Bunny figures came via a summarising fetch tool (recheck); OVH free egress/requests least-explained. All workloads PROJECTED; labor 1500 USD/mo, EUR/USD 1.10 are ESTIMATES.
+- Agent requests NOT approved (user decisions): BNE aggregate stats (covered by M-001, pending source approval); written provider-terms inquiries X-C6 (outward contact: NOT authorized).
