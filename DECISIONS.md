@@ -20,3 +20,4 @@ Native-component language(s); database/task system; canonical world representati
 coordinate reference/ellipsoid handling and global index (F); spatial index; tile/product format; mesh/texture formats;
 compression; renderer/streaming protocol; interchange formats (glTF, 3D Tiles, CityGML, OGC I3S, USD, etc. are candidates only);
 determinism contract per subsystem; content-addressing scheme; hosting/CDN; project name and licence; repository host.
+- 2026-12-03 L (coordinator, reversible): Rotterdam first slice uses AHN4 (CC0 verified), BGT/NWB (CC0), 3D BAG/Basisvoorziening (CC BY 4.0); AHN5 deferred until licence is verified. Bergen: NVDB anonymous with generic X-Client 'open3dearth-research-client'; Hoydedata terrain only via anonymous download (no registration); Norwegian buildings from OSM (ODbL) as fallback because FKB-Bygning is restricted.
