@@ -76,3 +76,19 @@ Do not finalize any major architecture decision during wave 1.
 ### T-010 Experiment protocol design and hardening (all candidate experiments across reports)  [Architecture/Validation] status: backlog (after user decisions from R-023)
 
 ### R-023 result: hand-back (23 experiment clusters XR-01..23; first batch B1-B9 needs no downloads; 11 user decisions U-01..U-11; wave-2 proposals W2-A..W2-M). Wave 1 complete.
+
+## WAVE 2 (approved 2026-12-03). See REVIEW_POLICY.md. Directives: separate representation/reconstruction/real-world experiment tracks (never give inference experiments the answer); keep both representation proposals + evaluate hybrid; extend R-003 to joint transport+terrain+structure incl. grade-separation inference; revise lane connectivity to legal directed connectivity; roundabouts need not be circular; complete T-010 before comparative experiments; reproducibility contracts per class; T2.5 storage tier; licensing reinvestigation incl. Mapillary; full scope coverage.
+| ID | Task | Model | Status |
+|---|---|---|---|
+| T-010 | Experiment methodology: 3 tracks, oracles, requirement->measurement map, frozen schedules, equal-fidelity admission incl. tunnel/water gates, independent clean/incremental validation, citation accounting; then methodology review (Codex) | Opus | assigned |
+| R-024 | Storage/hosting/distribution provider research + cost calculator (Sonnet), then Codex challenge | Sonnet | assigned |
+| R-003b | Joint transportation+terrain+structure reconstruction; grade-separation inference experiments; directed connectivity | Opus | assigned |
+| R-001e | Hybrid authority (unified semantic authority + heterogeneous geometry) evaluation, independent family | Codex | assigned |
+| W2-B | Non-Claude review of R-015 + R-016b determinism/coordinate claims | Codex | queued (reviewer slot) |
+| R-014b | Licensing reinvestigation: Mapillary/street-level, ODbL, CC BY-SA, GPL/AGPL, CV-derived info; primary evidence | Codex | queued |
+| R-016c | Reproducibility contracts per class (11 classes), frozen versioned inference observations | Opus | queued |
+| R-025 | T2.5 tier: semantic geometry + reusable materials/assets vs unique textures | Sonnet | queued |
+| R-026 | WS05-07: tunnels/underground, terrain/retaining walls, water/hydrology | Opus/Sonnet | queued |
+| R-027 | WS09-12: street-level reconstruction, buildings/facades, vegetation, materials | Sonnet (+Codex) | queued |
+| R-028 | WS13,18: navigation/dynamic infrastructure; streaming/client install costs | Sonnet | queued |
+| R-029 | WS20: automated reconstruction validation (may merge into T-010) | Opus | queued |

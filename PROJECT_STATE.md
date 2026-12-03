@@ -1,6 +1,6 @@
 # PROJECT_STATE (updated 2026-12-03)
 
-- Phase: 1 (independent research). Wave 1 COMPLETE. Production implementation NOT authorized. Local git only (no remote/push/publish). Name provisional.
+- Phase: 1 (independent research). Wave 1 ACCEPTED as completed exploratory research (not an architecture). Wave 2 APPROVED 2026-12-03. Production implementation NOT authorized. Local git only (no remote/push/publish). Name provisional.
 - Accepted decisions: none (foundational choices deliberately open; see DECISIONS.md "Undecided").
 - Agents running: none. Research slots 0/4, reviewers 0/2. R-022 idle (no authorized BNE inputs).
 - User limits: no purchases, large/model downloads, installs, SSH/remote, GPU experiments or storage-heavy work without approval; data policy in DATA_POLICY.md; compute inventory in RESOURCES.md.
@@ -17,3 +17,9 @@ Coverage gaps: no research yet for WS04-07, 09, 11-13, 18, 20; issues with littl
 T-000 awaiting-user. T-005 (measurable acceptance criteria, Phase 2) backlog. T-010 (experiment protocol design) backlog. R-022 backlog. Wave-2 proposals W2-A..W2-M in R-023 sec 5.2.
 
 ## Next actions (need user): decisions U-01..U-11 in research/reports/R-023-wave1-synthesis.md sec 6.
+
+## Standing authorizations (user, 2026-12-03)
+- Wave 2 research approved. CPU-only, no-download, no-install, no-remote experiments up to 2 GB CONDITIONALLY approved: each comparative experiment must pass methodology review (REVIEW_POLICY.md E1) BEFORE execution. Small bounded disposable prototypes allowed (E0).
+- Not authorized: spending, large data acquisition, system modification, remote connections, provider contact/accounts/uploads, production implementation.
+- Reports/decisions: report decisions that experiments actually support; avoid report volume. Use Codex for independent research as well as review.
+- Licensing: unresolved questions block public redistribution, not permitted research. Process/layer separation is NOT assumed to resolve legal obligations.
