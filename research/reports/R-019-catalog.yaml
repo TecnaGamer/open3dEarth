@@ -1,0 +1,530 @@
+# R-019 interop/export/streaming catalog. Discovery only. Date 2026-12-03. Model claude-haiku-5-5.
+# verification: VERIFIED = primary page opened via WebFetch (small-model summary; re-check before citing)
+#               UNVERIFIED = not opened; prior knowledge only, do not cite as fact.
+# Missing fields are UNVERIFIED unless marked otherwise. Null = not found on the opened page.
+
+candidates:
+  - name: glTF 2.0
+    steward: Khronos 3D Formats Working Group
+    version: "2.0.1"
+    date: "2021-10-11 (build stamp on spec page)"
+    spec_url: https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html
+    spec_licence: "Conditional copyright licence to reproduce unmodified spec; no patent/TM rights granted"
+    ref_impl_licence: UNVERIFIED
+    represents: "runtime 3D asset: scenes, nodes, meshes, materials, cameras, animations; binary buffers and images"
+    streaming_lod: "Not a streaming format; binary buffers fetchable incrementally; no LOD guidance seen (section 3.12+ not read)"
+    extension_mechanism: "extensionsUsed / extensionsRequired; 'Specifying Extensions' section 3.12"
+    known_limits: "Spec page says not a streaming format"
+    ecosystem: UNVERIFIED
+    maturity: ratified standard (Khronos)
+    verification: VERIFIED (partial, first 100k of 826k chars)
+
+  - name: KHR/EXT glTF extensions - EXT_meshopt_compression
+    steward: Khronos (authors Arseny Kapoulkine, Jasper St. Pierre)
+    version: null
+    date: null
+    spec_url: https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Vendor/EXT_meshopt_compression/README.md
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "compressed bufferViews: geometry, animation, instance transforms (EXT_mesh_gpu_instancing)"
+    streaming_lod: "bufferView-level compression, each bufferView independent"
+    extension_mechanism: glTF extension
+    known_limits: "No interleaved data with compression filter; triangle strips not recommended; mode 1 triangle lists only; exponent clamping required"
+    ecosystem: UNVERIFIED
+    maturity: "Complete, Ratified by Khronos (per README status)"
+    verification: VERIFIED
+
+  - name: KHR_texture_basisu / KTX2
+    steward: Khronos
+    version: null
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "GPU-compressed textures in glTF"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: glTF extension
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: OGC 3D Tiles 1.1
+    steward: OGC / Cesium (spec repo under CesiumGS)
+    version: "1.1"
+    date: null
+    spec_url: https://github.com/CesiumGS/3d-tiles/tree/main/specification
+    spec_licence: "LICENSE.adoc present in spec directory; type not shown on page"
+    ref_impl_licence: UNVERIFIED
+    represents: "tilesets of glTF 2.0 content (primary); legacy b3dm, i3dm, pnts, cmpt deprecated in 1.1"
+    streaming_lod: "Hierarchical tileset JSON; implicit quadtree/octree tiling defined without per-tile bounding volumes"
+    extension_mechanism: "tileset extensions (not read in detail)"
+    known_limits: "Legacy formats may be removed in future versions (per page)"
+    ecosystem: "Cesium for Unreal (VERIFIED); others UNVERIFIED"
+    maturity: standard
+    verification: VERIFIED (OGC document id and date UNVERIFIED; docs.ogc.org fetch failed on size)
+
+  - name: OGC I3S (Indexed 3D Scene Layers)
+    steward: OGC
+    version: "1.3"
+    date: null
+    spec_url: https://www.ogc.org/standards/i3s/
+    spec_licence: "Not stated; page footer 'All Rights Reserved'; OGC doc 17-014r9"
+    ref_impl_licence: "Community GitHub version at Esri/i3s-spec (licence UNVERIFIED)"
+    represents: "scene layers for heterogeneous 3D geographic data (layer types not enumerated on fetched page)"
+    streaming_lod: "Designed for streaming; JSON + REST + binary ArrayBuffers; LOD model not read"
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: community standard format 1.3
+    verification: VERIFIED (truncated)
+
+  - name: OGC CityGML 3.0
+    steward: OGC
+    version: "3.0"
+    date: null
+    spec_url: https://www.ogc.org/standards/citygml/
+    spec_licence: "Not stated on fetched page; links to OGC legal notices"
+    ref_impl_licence: UNVERIFIED
+    represents: "semantic city models; indoor spaces; LOD concept; thematic modules (not read)"
+    streaming_lod: "LOD concept (not detailed)"
+    extension_mechanism: "Application Domain Extensions (ADE) via MDA tools"
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: OGC International Standard parts 20-010 (Part 1), 21-006r2 (Part 2 GML)
+    verification: VERIFIED (truncated)
+
+  - name: CityJSON
+    steward: UNVERIFIED (community)
+    version: UNVERIFIED
+    date: null
+    spec_url: https://www.cityjson.org/specs/
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "CityGML-like city objects as JSON (not confirmed)"
+    streaming_lod: "CityJSONSeq and an experimental RESTful/streaming page exist (linked, not read)"
+    extension_mechanism: "Extensions page exists (not read)"
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED (fetch returned navigation only)
+
+  - name: IndoorGML
+    steward: OGC
+    version: UNVERIFIED
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "indoor navigation space (NOT opened)"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: OGC API - Tiles (Part 1 Core)
+    steward: OGC
+    version: "1.0"
+    date: "2022-11-10 (approved 2022-08-26)"
+    spec_url: https://docs.ogc.org/is/20-057/20-057.html
+    spec_licence: "OGC standard terms (not read)"
+    ref_impl_licence: UNVERIFIED
+    represents: "tile sets of vector, map and coverage data; TileMatrixSets; alternative to WMTS"
+    streaming_lod: "HTTP tile requests via TileMatrixSet"
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: International Standard
+    verification: VERIFIED
+
+  - name: OGC API - Features / Coverages
+    steward: OGC
+    version: UNVERIFIED
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "vector features (Features); gridded coverages (Coverages)"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: 3D Tiles Next
+    steward: UNVERIFIED
+    version: UNVERIFIED
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: UNVERIFIED
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: GeoPackage
+    steward: OGC
+    version: "1.4.0"
+    date: null
+    spec_url: https://www.ogc.org/standards/geopackage/
+    spec_licence: "Not stated; footer All Rights Reserved; OGC 12-128r19 (IS)"
+    ref_impl_licence: UNVERIFIED
+    represents: "SQLite container: vector features, raster tile matrix sets, tables"
+    streaming_lod: "Not range-streamed by design (SQLite file); tile matrix sets for rasters"
+    extension_mechanism: "Extensions rules; e.g. Tiled Gridded Coverage Data 1.1 (17-066r2)"
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: International Standard
+    verification: VERIFIED
+
+  - name: GeoTIFF / Cloud Optimized GeoTIFF (COG)
+    steward: "Community project; OGC referenced (status described as both standard and convention)"
+    version: null
+    date: null
+    spec_url: https://www.cogeo.org/
+    spec_licence: "Site CC BY 4.0; COG spec licence not stated on page"
+    ref_impl_licence: UNVERIFIED
+    represents: "raster (GeoTIFF with internal organisation)"
+    streaming_lod: "HTTP GET range requests (RFC 7233); overviews/tiling in linked spec (not read)"
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: "community-driven; OGC adoption noted"
+    verification: VERIFIED
+
+  - name: Zarr
+    steward: "Community; NumFOCUS fiscal sponsor"
+    version: "v2 and v3 implementations exist (spec version not named on page)"
+    date: null
+    spec_url: https://zarr.dev/
+    spec_licence: "Site CC BY 3.0; spec licence UNVERIFIED"
+    ref_impl_licence: UNVERIFIED
+    represents: "chunked, compressed N-dimensional arrays (raster, volumes, fields)"
+    streaming_lod: "chunked access (cloud access not detailed on page)"
+    extension_mechanism: "ZEP enhancement process"
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: community standard
+    verification: VERIFIED
+
+  - name: GeoParquet
+    steward: "Community; OGC incubating standard"
+    version: "2.0.0 (also '2.0 draft' mention on same page)"
+    date: null
+    spec_url: https://geoparquet.org/
+    spec_licence: "Site CC BY 4.0; spec licence not named"
+    ref_impl_licence: UNVERIFIED
+    represents: "vector geometries (Point, Line, Polygon) in Apache Parquet"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: incubating OGC standard (per page)
+    verification: VERIFIED
+
+  - name: Apache Parquet (plain)
+    steward: Apache Software Foundation
+    version: UNVERIFIED
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "columnar tables"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: PMTiles
+    steward: "Protomaps LLC (per footer)"
+    version: "3"
+    date: null
+    spec_url: https://docs.protomaps.com/pmtiles/
+    spec_licence: "Not stated for PMTiles; site says Protomaps is BSD and ODbL"
+    ref_impl_licence: "Python pmtiles package is beta"
+    represents: "single-file tile archive: vector basemap tiles, raster, images"
+    streaming_lod: "HTTP range requests fetch tile or directory on demand"
+    extension_mechanism: UNVERIFIED
+    known_limits: "Read-only in practice (whole-file rewrite to update)"
+    ecosystem: UNVERIFIED
+    maturity: "Spec v3; Python lib beta"
+    verification: VERIFIED
+
+  - name: Mapbox Vector Tiles (MVT)
+    steward: Mapbox
+    version: "2.1 (2016-01-19)"
+    date: "2016-01-19"
+    spec_url: https://github.com/mapbox/vector-tile-spec
+    spec_licence: "CC BY 3.0 US (per page)"
+    ref_impl_licence: UNVERIFIED
+    represents: "protobuf-encoded tiled vector data (layers, features)"
+    streaming_lod: "per-tile fetch (tile pyramid, not defined on page)"
+    extension_mechanism: "protobuf fields; layer version field"
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: de facto standard
+    verification: VERIFIED
+
+  - name: Quantized Mesh (Cesium terrain)
+    steward: CesiumGS
+    version: UNVERIFIED
+    date: null
+    spec_url: https://github.com/CesiumGS/quantized-mesh
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "terrain meshes"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: FlatGeobuf
+    steward: "Community (BSD-2-Clause implementation licence)"
+    version: "no release number on page; magic bytes imply major v3"
+    date: null
+    spec_url: https://flatgeobuf.org/
+    spec_licence: "BSD 2-Clause (per page, applies to project)"
+    ref_impl_licence: "BSD 2-Clause; JS, TS, C++, C#, Go, Java, Rust implementations linked"
+    represents: "vector features: header + optional static Hilbert R-tree index + FlatBuffer features"
+    streaming_lod: "HTTP range requests with spatial index; latency-bound per page"
+    extension_mechanism: UNVERIFIED
+    known_limits: "No random writes; appendable only without index"
+    ecosystem: "packages on npm, Maven, NuGet, crates.io (per page)"
+    maturity: UNVERIFIED
+    verification: VERIFIED
+
+  - name: COPC (Cloud Optimized Point Cloud)
+    steward: "Hobu, Inc. (copyright holder); designers A. Bell, H. Butler, C. Manning"
+    version: "1.0"
+    date: null
+    spec_url: https://copc.io/
+    spec_licence: "No open licence on page; copyright 2021 Hobu"
+    ref_impl_licence: UNVERIFIED
+    represents: "LAS point clouds in LAZ 1.4 (point formats 6-8)"
+    streaming_lod: "clustered octree, page hierarchy, root spacing halves per level; HTTP range requests"
+    extension_mechanism: UNVERIFIED
+    known_limits: "Point formats 6-8 only; browsers need CORS"
+    ecosystem: UNVERIFIED
+    maturity: "1.0"
+    verification: VERIFIED
+
+  - name: LAS / LAZ (ASPRS)
+    steward: ASPRS
+    version: UNVERIFIED
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "point clouds"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: E57
+    steward: ASTM (E57 standard) - UNVERIFIED
+    version: UNVERIFIED
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "point clouds and images (scanner data)"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: OpenDRIVE
+    steward: ASAM e.V.
+    version: "1.9.0"
+    date: "2026-05-19"
+    spec_url: https://www.asam.net/standards/detail/opendrive/
+    spec_licence: "Free download; members login; non-members accept ASAM T&C (page); English authoritative"
+    ref_impl_licence: UNVERIFIED
+    represents: "static road network XML (.xodr): roads, lanes, geometry, objects, signals, junctions"
+    streaming_lod: "not a streaming format (static description)"
+    extension_mechanism: UNVERIFIED
+    known_limits: "Static only; roadside objects need other formats; dynamics via OpenSCENARIO; surfaces via OpenCRG; OpenX suite in maintenance mode"
+    ecosystem: UNVERIFIED
+    maturity: ASAM standard, current 1.9.0
+    verification: VERIFIED
+
+  - name: OpenSCENARIO
+    steward: ASAM e.V.
+    version: UNVERIFIED
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "dynamic scenario / vehicle maneuvers (per OpenDRIVE page)"
+    streaming_lod: n/a
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED (named only on OpenDRIVE page)
+
+  - name: Lanelet2
+    steward: "FZI (per name; UNVERIFIED)"
+    version: UNVERIFIED
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "lanelet road map (not opened)"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: OpenUSD (Universal Scene Description)
+    steward: "Alliance for OpenUSD / Pixar origin (copyright line Pixar 2021; AOUSD link)"
+    version: "26.11 (docs)"
+    date: null
+    spec_url: https://openusd.org/release/index.html
+    spec_licence: "Not stated on page (Pixar Terms of Use link)"
+    ref_impl_licence: UNVERIFIED
+    represents: "extensible scene composition: geometry, shading, lighting, physics; time samples (not read)"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: "composition arcs, schemas (not read)"
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: release 26.11
+    verification: VERIFIED (partial)
+
+  - name: IFC 4.3
+    steward: buildingSMART International
+    version: "4.3"
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "building/infrastructure BIM (not opened)"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: OBJ / PLY / FBX / STL
+    steward: "OBJ, PLY, STL: de facto formats; FBX: Autodesk proprietary (UNVERIFIED)"
+    version: UNVERIFIED
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "meshes (OBJ, PLY, STL, FBX)"
+    streaming_lod: "none (file formats)"
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: KML
+    steward: OGC (KML 2.3 standard, UNVERIFIED)
+    version: UNVERIFIED
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "geographic features and styling (not opened)"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: Datasmith (Unreal interchange)
+    steward: Epic Games (UNVERIFIED)
+    version: UNVERIFIED
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "engine-specific CAD/scene interchange (UNVERIFIED)"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: "Unreal (UNVERIFIED)"
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: Cesium for Unreal
+    steward: CesiumGS
+    version: "v2.28.0 cited as last release supporting UE 5.5 (page)"
+    date: null
+    spec_url: https://github.com/CesiumGS/cesium-unreal
+    spec_licence: null
+    ref_impl_licence: "Apache 2.0 (per README)"
+    represents: "3D Tiles and Cesium ion integration in Unreal Engine; WGS84 globe"
+    streaming_lod: "3D Tiles streaming (inherits from 3D Tiles 1.1)"
+    extension_mechanism: "Unreal plugin"
+    known_limits: "Supports three most recent UE versions (policy per README); latest release tag not visible"
+    ecosystem: "Unreal Engine"
+    maturity: "active project; release tag not confirmed"
+    verification: VERIFIED
+
+  - name: Cesium for Unity
+    steward: CesiumGS
+    version: UNVERIFIED
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "3D Tiles in Unity (UNVERIFIED)"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: Unity (UNVERIFIED)
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: osgEarth
+    steward: UNVERIFIED
+    version: UNVERIFIED
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: "geospatial terrain/scene toolkit on OpenSceneGraph (UNVERIFIED)"
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED
+
+  - name: Engine adapter examples - Godot / Blender / QGIS / BeamNG / Unity-Unreal digital twin
+    steward: various
+    version: UNVERIFIED
+    date: null
+    spec_url: null
+    spec_licence: UNVERIFIED
+    ref_impl_licence: UNVERIFIED
+    represents: UNVERIFIED
+    streaming_lod: UNVERIFIED
+    extension_mechanism: UNVERIFIED
+    known_limits: UNVERIFIED
+    ecosystem: UNVERIFIED
+    maturity: UNVERIFIED
+    verification: UNVERIFIED (not searched in this task)
