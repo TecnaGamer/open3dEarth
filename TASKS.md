@@ -101,3 +101,7 @@ Do not finalize any major architecture decision during wave 1.
 - Spec: datasets/bne_workload/REQUEST.md and report_template.json. NO private source accessed. Needs exact files/dashboards/tools from user before any collection; local aggregation; only sanitized report goes to agents (R-017, R-024, R-025, R-028).
 - Feeds new-platform workload models per class (interactive, high-speed, flight sim, browser, regional download, bulk export, compiler acquisition); OBSERVED-BNE vs PROJECTED kept separate.
 - Wave 2 continues without waiting.
+
+### R-001e Hybrid authority investigation (Codex) status: hand-back (awaiting independent review)
+- Report: research/reports/R-001e-hybrid-authority.md. DEDUCED: unified ownership is compatible with heterogeneous geometry; physical consistency depends on shared interfaces, conflict validation and revision-consistent publication. HYPOTHESIS: synthetic trials compare hybrid vs ground-led, volume-led, conforming-boundary candidates. No experiments run; evidence insufficient to rank; no decision made.
+- Same-family caveat: not yet reviewed by a different model family (Claude review planned).
