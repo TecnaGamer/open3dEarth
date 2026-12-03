@@ -428,7 +428,9 @@ class TestBergenRegion(unittest.TestCase):
         for f in bridges.values():
             a = _attrs(f)
             self.assertEqual(f["kind"], "INFERRED")
-            self.assertEqual(a["z_rule"], "nvdb_centreline_z_flat_crossfall")
+            # M2-b: decks edited by the landing blend / clamp carry the suffix (height INFERRED, test_m2a)
+            self.assertIn(a["z_rule"], ("nvdb_centreline_z_flat_crossfall",
+                                        "nvdb_centreline_z_flat_crossfall+landing_blend_clamp"))
         # NVDB records that never clear the ground (culverts, retaining wall, portal structures) are not decks
         rep = self.manifest["scene"]["report"]["structures"]
         self.assertTrue(any("Støttekonstruksjon" in x[2] for x in rep["bridges_not_emitted"]))
@@ -447,7 +449,10 @@ class TestBergenRegion(unittest.TestCase):
         flat = dt.copy()
         flat[:, :, 2] = float(np.median(lt[:, :, 2]))
         n = np.cross(flat[:, 1] - flat[:, 0], flat[:, 2] - flat[:, 0])
-        flat = flat[np.sqrt((n * n).sum(axis=1)) / 2.0 > 1e-6]
+        # M2-b: 1 cm^2 floor (was 1 mm^2). Deck pieces are now snap-rounded to the 1 mm lattice before triangulation;
+        # a flattened 1-2 mm^2 sliver can quantize to zero area in the shipped frame (INVALID_CLAIM), which would mask
+        # the collapse this test is about. Only the mutation input is filtered; the gate is unchanged.
+        flat = flat[np.sqrt((n * n).sum(axis=1)) / 2.0 > 1e-4]
         low_flat = lt.copy()
         low_flat[:, :, 2] = float(np.median(lt[:, :, 2]))
         bad = validate([self.qclaim(deck["feature_id"], "bridge_structure", flat),

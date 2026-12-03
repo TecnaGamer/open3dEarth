@@ -32,6 +32,7 @@
   "min_building_height_mm": 2500,
   "min_area_mm2": 500000,
   "deck_joint_mm": 5,
+  "deck_station_mm": 500,
   "deck_blend_min_mm": 10000,
   "deck_max_landing_step_mm": 1000,
   "deck_obs_clamp_report_mm": 300
@@ -43,6 +44,7 @@
   "deck_thickness_mm": "ESTIMATE: bridge slab thickness used for the underside",
   "min_gap_mm": "compiler-guaranteed vertical gap between stacked surfaces (declared as crossing min clearance)",
   "default_building_height_mm": "PROCEDURAL default for buildings without a 3D BAG match (kind INFERRED)",
+  "deck_station_mm": "construction (M2-b): outline station spacing for landing heights; stations also include every ring vertex, grid crossing and level-0 node on the outline",
   "deck_joint_mm": "construction clearance (M2-a): deck outline inset along at-grade landing zones, an expansion joint; >> V-up tilt x height (exact gate wedge rule); not a gate tolerance",
   "deck_blend_min_mm": "ESTIMATE: minimum length of the INFERRED blend between observed deck heights, rule heights and landing roads (PC-1 spec: >= 10 m at ramp_slope)",
   "deck_max_landing_step_mm": "PC-1 rule: a deck end whose road/deck height difference exceeds this is an elevated end (no landing blend), reported",

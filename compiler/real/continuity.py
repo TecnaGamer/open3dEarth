@@ -78,9 +78,15 @@ def _fp(f):
     return _footprint(f)
 
 
-def bridge_end_steps(features, sample_m: float = 1.0, off_m: float = 0.05, region_bbox=None, landing_points=None) -> dict:
+def bridge_end_steps(features, sample_m: float = 1.0, off_m: float = 0.05, region_bbox=None, landing_points=None,
+                     elevated_points=None) -> dict:
     """landing_points: optional [[x, y, ...]] of scene-detected landings; an end within 1.5 m of one is a 'landing'
-    end (the population for which the step must vanish), others are lateral/elevated adjacencies (reported)."""
+    end (the population for which the step must vanish), others are lateral/elevated adjacencies (reported).
+    elevated_points: optional [[x, y, ...]] of outline stations the scene classified as elevated ends (PC-1 rule:
+    observed deck > 1 m from the road). M2-b: the scene's stations are 0.5 m apart, so a 1 m sample within 0.6 m of a
+    landing station can sit ON an elevated-end station. A sample is 'at a landing' only if its nearest classified
+    station is a landing station (within 0.6 m); samples whose nearest station is an elevated end are reported
+    separately (landing_run_end_samples), never dropped silently."""
     decks = [f for f in features if _is_deck(f)]
     roads = [f for f in features if _is_road(f)]
     if not decks or not roads:
@@ -166,6 +172,15 @@ def bridge_end_steps(features, sample_m: float = 1.0, off_m: float = 0.05, regio
                     dd = np.hypot(p[r][:, None, 0] - lp[None, :, 0], p[r][:, None, 1] - lp[None, :, 1])
                     rec["landing"] = int(bool((dd.min() if dd.size else 9e9) <= 1.5))
                     near = dd.min(axis=1) <= 0.6 if dd.size else np.zeros(len(r), bool)   # samples AT landings
+                    if elevated_points is not None and len(elevated_points) and dd.size:
+                        ep = np.asarray(elevated_points, np.float64)[:, :2]
+                        de = np.hypot(p[r][:, None, 0] - ep[None, :, 0], p[r][:, None, 1] - ep[None, :, 1]).min(axis=1)
+                        run_end = near & (de < dd.min(axis=1))
+                        near = near & ~run_end
+                        se = s[run_end]
+                        rec["landing_run_end_samples"] = int(run_end.sum())
+                        rec["landing_run_end_max_abs_step_mm"] = int(round(float(np.nanmax(np.abs(se))) * 1000)) \
+                            if len(se) and np.isfinite(se).any() else None
                     sl = s[near]
                     rec["landing_pts_max_abs_step_mm"] = int(round(float(np.nanmax(np.abs(sl))) * 1000)) \
                         if len(sl) and np.isfinite(sl).any() else None
@@ -178,6 +193,8 @@ def bridge_end_steps(features, sample_m: float = 1.0, off_m: float = 0.05, regio
     return {"ends": ends, "n_ends": len(ends), "max_abs_step_mm": max(vals) if vals else None,
             "ends_step_over_50mm": sum(v > 50 for v in vals), "n_landing_ends": len(lv),
             "landing_max_abs_step_mm": max(lv) if lv else None, "landing_ends_step_over_50mm": sum(v > 50 for v in lv),
+            "landing_run_end_max_abs_step_mm": max((e["landing_run_end_max_abs_step_mm"] for e in ends
+                                                    if e.get("landing_run_end_max_abs_step_mm") is not None), default=None),
             "sample_m": sample_m, "off_m": off_m}
 
 

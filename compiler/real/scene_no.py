@@ -44,7 +44,7 @@ STEP_EVIDENCE = dict(NL_STEP_EVIDENCE, **{
 })
 
 # level-0 precedence (lower wins)
-PREC = {"tunnel_cut": 0, "building": 1, "road_car": 2, "road_lane": 3, "road_cycle": 4, "road_walk": 4,
+PREC = {"tunnel_cut": 0, "pier": 1, "building": 1, "road_car": 2, "road_lane": 3, "road_cycle": 4, "road_walk": 4,
         "road_sidewalk": 5, "road_stairs": 6, "water": 7}
 CAR = {"Enkel bilveg", "Kanalisert veg", "Rampe"}
 WALK = {"Gangveg": ("road_walk", "pavement"), "Gågate": ("road_walk", "pavement"),
@@ -145,57 +145,157 @@ class NorwaySceneBuilder(SceneBuilder):
 
     # ---- bridges ---------------------------------------------------------------------------------------------------
     def build_decks(self):
+        """NVDB Bru -> deck components (M2-b: the Rotterdam at-grade landing mechanism, ported).
+
+        Per bridge: footprint fp = flat buffer of the NVDB centreline by Bredde / 2. Landings are outline stations on the
+        flat end caps of fp where a NVDB road segment continues outside the deck; dz = ground - NVDB Z there. An end with
+        |dz| > deck_max_landing_step is an ELEVATED end (NVDB Z is observed; reported, no blend). The landing correction
+        is the arc-length run interpolation of scene.run_correction (exact at stations), faded over max(blend_min,
+        |dz| / ramp slope). Cells: CLEAR where the corrected top clears the cell-local level-0 bound by min_gap
+        (+50 mm sampling margin); AT-GRADE (A) = non-clear cells 4-connected to a landing cell. The deck is fp restricted
+        to CLEAR + A cells. In A there is no ground (level-0 faces dropped, compose) and no clamp; elsewhere the clamp
+        reference is the cell-local bound (as scene.py). A 5 mm joint insets the deck along its outline inside A; an
+        abutment wall closes A / non-A boundaries inside the deck."""
+        from .scene import landing_runs, run_correction
         t = self.P["deck_thickness_mm"] / 1000.0
         gap = self.P["min_gap_mm"] / 1000.0
+        slope = self.P.get("ramp_slope_permille", 50) / 1000.0
+        blend_min = self.P.get("deck_blend_min_mm", 10000) / 1000.0
+        max_step = self.P.get("deck_max_landing_step_mm", 1000) / 1000.0
         f = self.field
+        cs = f.cell
         box = shapely.box(*self.bbox)
+        inner_box = shapely.buffer(box, -1.0)
+        roads = [s.line[:, :2] for s in self.segments
+                 if s.props["detaljniva"] != "Vegtrase" and (s.props["type_veg"] in CAR or s.props["type_veg"] in WALK)]
+        road_union = shapely.union_all([shapely.linestrings(r) for r in roads if len(r) >= 2]) if roads \
+            else shapely.LineString()
+        shapely.prepare(road_union)
         decks, skipped = [], []
+        self.report["deck_ends"] = []
         for b in self.bridges:
             name = b.props.get("name", "")
             w = b.props.get("bredde_mm", 0) / 1000.0
             width_rule = "nvdb_bredde"
             if w <= 0:
                 w, width_rule = self.P["default_deck_width_mm"] / 1000.0, "default_deck_width"
+            if b.props.get("bru_kategori", "") == "St\u00f8ttekonstruksjon":
+                # a retaining structure (NVDB Brukategori), not a deck: M1/M2-a dropped it only because its mask was
+                # too small; with landings it would be emitted as a slab (M2-b: explicit rule, reported)
+                skipped.append([b.key, name, "not_a_deck (%s)" % b.props.get("bru_kategori", "")])
+                continue
             zf = CentrelineZ(b.line)
             fp = shapely.intersection(shapely.buffer(zf.line, w / 2.0, cap_style="flat"), box)
             if fp.is_empty or fp.area < 1.0:
                 skipped.append([b.key, name, "outside"])
                 continue
-            # elevated mask on field cells (each draped triangle lies inside one cell)
-            full, cut = meshing.grid_pieces(fp, f.x0, f.y0, f.cell)
+            fp = shapely.make_valid(fp)
+            fpp = [p for p in shapely.get_parts(fp) if p.geom_type == "Polygon"]
+            fp = max(fpp, key=lambda p: p.area) if len(fpp) == 1 else shapely.union_all(fpp)
+            # ---- landing stations on the end caps ----------------------------------------------------------------
+            lines = [p for p in shapely.get_parts(fp) if p.geom_type == "Polygon"]
+            P_, N_, R_, Z_, base = [], [], [], [], 0
+            for poly in lines:
+                pts, nrm, rr, _, zs = self._outline_stations(poly, self.P.get("deck_station_mm", 500) / 1000.0)
+                P_.append(pts), N_.append(nrm), R_.append(rr + base), Z_.append(zs)
+                base += int(rr.max()) + 1 if len(rr) else 0
+            pts, nrm, st_ring, st_z = (np.concatenate(P_), np.concatenate(N_), np.concatenate(R_), np.concatenate(Z_))
+            xyz = zf.xyz
+            land_idx, ends = [], []
+            for E, T in ((xyz[0, :2], xyz[1, :2] - xyz[0, :2]), (xyz[-1, :2], xyz[-2, :2] - xyz[-1, :2])):
+                T = T / max(np.hypot(*T), 1e-12)          # inward tangent at this end
+                if b.props.get("byggverkstype", "").startswith("Tunnelportal"):
+                    # NVDB says this structure is a tunnel portal (a lid over the tunnel mouth, cf. the Nygard lids):
+                    # the road passes UNDER it into the tunnel, so its ends are not road landings (M2-b: treating
+                    # them as landings dropped the Floyfjell portal cut and its road under an at-grade zone)
+                    ends.append({"end": [int(round(E[0] * 1000)), int(round(E[1] * 1000))], "status": "tunnel_portal_structure"})
+                    continue
+                if not shapely.contains_xy(inner_box, E[0], E[1]):
+                    ends.append({"end": [int(round(E[0] * 1000)), int(round(E[1] * 1000))], "status": "outside_or_region_edge"})
+                    continue
+                rel = pts - E
+                on_cap = (np.abs(rel @ T) < 0.01) & (np.hypot(rel[:, 0], rel[:, 1]) <= w / 2.0 + 0.01)
+                probe = shapely.difference(shapely.buffer(shapely.Point(E), 3.0), fp)
+                if not on_cap.any():
+                    ends.append({"end": [int(round(E[0] * 1000)), int(round(E[1] * 1000))], "status": "no_cap"})
+                    continue
+                if not shapely.intersects(road_union, probe):
+                    ends.append({"end": [int(round(E[0] * 1000)), int(round(E[1] * 1000))], "status": "no_road",
+                                 "stations": int(on_cap.sum())})
+                    continue
+                k = np.flatnonzero(on_cap)
+                dz = st_z[k] - zf(pts[k, 0], pts[k, 1])
+                rec = {"end": [int(round(E[0] * 1000)), int(round(E[1] * 1000))], "stations": int(len(k)),
+                       "dz_min_mm": int(round(float(dz.min()) * 1000)), "dz_max_mm": int(round(float(dz.max()) * 1000))}
+                # PC-1 rule per station (as scene.py): observed NVDB Z more than max_step from the road = elevated end
+                okl = np.abs(dz) <= max_step
+                rec["landing_stations"] = int(okl.sum())
+                rec["status"] = "landing" if okl.all() else ("partial_landing" if okl.any() else "elevated_end")
+                land_idx.extend(k[okl].tolist())
+                ends.append(rec)
+            gi = np.asarray(sorted(set(land_idx)), np.int64)
+            gp = pts[gi] if len(gi) else np.zeros((0, 2))
+            dz_l = st_z[gi] - zf(gp[:, 0], gp[:, 1]) if len(gi) else np.zeros(0)
+            runs = landing_runs(gi, st_ring, gp, dz_l) if len(gi) else []
+            L_corr = max(blend_min, float(np.abs(dz_l).max()) / slope) if len(dz_l) else blend_min
+            d = {"rec": b, "zf_obs": zf, "w": w, "width_rule": width_rule, "level": 1, "trimmed_m2": 0.0, "fp": fp,
+                 "runs": runs, "L_corr": L_corr, "land_idx": gi, "ends": ends}
+
+            def zpre(x, y, d=d, zf=zf):
+                return zf(x, y) + run_correction(d["runs"], d["L_corr"], x, y)
+            # ---- cells ---------------------------------------------------------------------------------------------
+            full, cut = meshing.grid_pieces(fp, f.x0, f.y0, cs)
             cells = np.concatenate([full, cut]) if len(cut) else full
             if not len(cells):
                 skipped.append([b.key, name, "no_cells"])
                 continue
             bx = shapely.bounds(cells)
-            cx = np.stack([bx[:, 0], bx[:, 2], bx[:, 2], bx[:, 0], (bx[:, 0] + bx[:, 2]) / 2], axis=1)
-            cy = np.stack([bx[:, 1], bx[:, 1], bx[:, 3], bx[:, 3], (bx[:, 1] + bx[:, 3]) / 2], axis=1)
-            ztop = zf(cx.ravel(), cy.ravel()).reshape(cx.shape).min(axis=1)
-            # cell-local bound (deck grid pieces and every level-0 surface lie inside one field cell); M1 used the 3x3
-            # neighbourhood max, which on Bergen slopes ended decks metres above the local road
-            ci = np.floor((bx[:, 0] + 1e-9 - f.x0) / f.cell).astype(np.int64)
-            cj = np.floor((bx[:, 1] + 1e-9 - f.y0) / f.cell).astype(np.int64)
+            ci = np.floor((bx[:, 0] + 1e-9 - f.x0) / cs).astype(np.int64)
+            cj = np.floor((bx[:, 1] + 1e-9 - f.y0) / cs).astype(np.int64)
+            cxs = np.stack([bx[:, 0], bx[:, 2], bx[:, 2], bx[:, 0], (bx[:, 0] + bx[:, 2]) / 2], axis=1)
+            cys = np.stack([bx[:, 1], bx[:, 1], bx[:, 3], bx[:, 3], (bx[:, 1] + bx[:, 3]) / 2], axis=1)
+            ztop = zpre(cxs.ravel(), cys.ravel()).reshape(cxs.shape).min(axis=1)
             up = self.level0_cell_max(ci, cj)
-            # M2-a (deck mask fixed at the source): the deck TOP extends to every cell where the top clears the emitted
-            # ground by min_gap; the slab underside (thickness) is drawn only where top - thickness clears it too
-            # (_deck). M1 required top - thickness - gap here, so the walkable deck ended ~thickness + gap (1.5 m)
-            # above the approach road.
-            ok = ztop - gap - 0.05 >= up
-            if not ok.any():
+            # M2-a deck mask (top clears the emitted ground by min_gap), now on the landing-corrected top
+            clear = ztop - gap - 0.05 >= up
+            if not clear.any():
                 skipped.append([b.key, name, "never_clears_ground (%s)" % b.props.get("bru_kategori", "")])
                 continue
-            boxes = shapely.box(np.floor((bx[ok, 0] - f.x0) / f.cell) * f.cell + f.x0,
-                                np.floor((bx[ok, 1] - f.y0) / f.cell) * f.cell + f.y0,
-                                np.floor((bx[ok, 0] - f.x0) / f.cell) * f.cell + f.x0 + f.cell,
-                                np.floor((bx[ok, 1] - f.y0) / f.cell) * f.cell + f.y0 + f.cell)
-            e = shapely.intersection(shapely.union_all(boxes), fp)
+            keys = ci * (1 << 32) + cj
+            key_of = {int(k): n for n, k in enumerate(keys.tolist())}
+            fail = {int(k) for k in keys[~clear].tolist()}
+            seeds = set()
+            for (x_, y_) in gp:
+                for dx in (-1e-6, 1e-6):
+                    for dy in (-1e-6, 1e-6):
+                        k = int(np.floor((x_ + dx - f.x0) / cs)) * (1 << 32) + int(np.floor((y_ + dy - f.y0) / cs))
+                        if k in fail:
+                            seeds.add(k)
+            acells, stack = set(), sorted(seeds)
+            while stack:
+                k = stack.pop()
+                if k in acells:
+                    continue
+                acells.add(k)
+                a, c = k >> 32, k & 0xFFFFFFFF
+                for nk in ((a + 1) * (1 << 32) + c, (a - 1) * (1 << 32) + c, a * (1 << 32) + c + 1, a * (1 << 32) + c - 1):
+                    if nk in fail and nk not in acells:
+                        stack.append(nk)
+            keep = clear | np.isin(keys, np.array(sorted(acells), np.int64))
+            cb = shapely.box(f.x0 + ci[keep] * cs, f.y0 + cj[keep] * cs, f.x0 + (ci[keep] + 1) * cs, f.y0 + (cj[keep] + 1) * cs)
+            e = shapely.intersection(shapely.union_all(cb), fp)
             parts = [p for p in shapely.get_parts(shapely.make_valid(e)) if p.geom_type == "Polygon"
                      and p.area >= self.P["min_deck_area_mm2"] / 1e6]
             if not parts:
                 skipped.append([b.key, name, "elevated_part_too_small (%s)" % b.props.get("bru_kategori", "")])
                 continue
-            decks.append({"rec": b, "zfn": zf, "geom": shapely.union_all(parts), "w": w, "width_rule": width_rule,
-                          "level": 1, "trimmed_m2": 0.0})
+            d.update(geom=shapely.union_all(parts), acells=acells, foot=np.sort(keys[keep]),
+                     a_arr=np.array(sorted(acells), np.int64))
+            d["zfn"] = self._deck_zfn(d, zpre, gap)
+            self.report["deck_ends"].append({"key": b.key, "name": name, "ends": ends, "at_grade_cells": len(acells),
+                                             "landing_dz_max_mm": int(round(float(np.abs(dz_l).max()) * 1000))
+                                             if len(dz_l) else 0})
+            decks.append(d)
         # overlapping decks at similar heights: the later NVDB id yields (deterministic); clearly stacked decks stay
         for i in range(len(decks)):
             for j in range(i + 1, len(decks)):
@@ -208,14 +308,196 @@ class NorwaySceneBuilder(SceneBuilder):
                 if np.all(dz >= t + 2 * gap) or np.all(-dz >= t + 2 * gap):
                     continue
                 before = c["geom"].area
-                c["geom"] = shapely.make_valid(shapely.difference(c["geom"], shapely.buffer(a["geom"], 0.01)))
+                # mitre joins (M2-b): round 1 cm arcs have ~2 mm vertices that fold under the 1 mm weld
+                c["geom"] = shapely.make_valid(shapely.difference(c["geom"], shapely.buffer(a["geom"], 0.01,
+                                                                                            join_style="mitre")))
                 c["geom"] = shapely.union_all([p for p in shapely.get_parts(c["geom"]) if p.geom_type == "Polygon"
                                                and p.area >= self.P["min_deck_area_mm2"] / 1e6] or [shapely.Polygon()])
                 c["trimmed_m2"] += before - c["geom"].area
         self.comps = [d for d in decks if not d["geom"].is_empty]
+        for d in self.comps:
+            self._deck_joint(d)
         self.report["structures"]["bridges_emitted"] = [[d["rec"].key, d["rec"].props.get("name", ""),
                                                          int(round(d["geom"].area))] for d in self.comps]
         self.report["structures"]["bridges_not_emitted"] = skipped
+
+    def _deck_zfn(self, d, zpre, gap):
+        f = self.field
+        cs = f.cell
+        nx_c, ny_c = f.z.shape[1] - 1, f.z.shape[0] - 1
+
+        def zfn(x, y):
+            """Corrected NVDB top, clamped to the cell-local level-0 bound + gap over every touched deck cell that is
+            NOT at-grade (scene.py clamp_ref rule); unclamped where every touched cell is at-grade."""
+            x = np.asarray(x, np.float64)
+            y = np.asarray(y, np.float64)
+            z = zpre(x, y)
+            ref = np.full(np.shape(x), -np.inf)
+            for dx in (-1e-6, 1e-6):
+                for dy in (-1e-6, 1e-6):
+                    ci = np.floor((x + dx - f.x0) / cs).astype(np.int64)
+                    cj = np.floor((y + dy - f.y0) / cs).astype(np.int64)
+                    k = ci * (1 << 32) + cj
+                    use = np.isin(k, d["foot"]) & ~np.isin(k, d["a_arr"])
+                    if use.any():
+                        cm = self.level0_cell_max(np.clip(ci[use], 0, nx_c - 1), np.clip(cj[use], 0, ny_c - 1))
+                        ref[use] = np.maximum(ref[use], cm)
+            return np.where(np.isfinite(ref), np.maximum(z, ref + gap), z)
+        d["zpre"] = zpre
+        return zfn
+
+    def _deck_joint(self, d):
+        """At-grade zone, 5 mm joint along the outline inside it, abutment line, and the drawn top geometry."""
+        f = self.field
+        jw = self.P.get("deck_joint_mm", 5) / 1000.0
+        g = d["geom"]
+        d["joint"] = d["abut"] = None
+        d["draw"] = g
+        d["zone"] = None
+        if not d["acells"]:
+            return
+        ks = d["a_arr"]
+        ci, cj = ks >> 32, ks & 0xFFFFFFFF
+        abox = shapely.union_all(shapely.box(f.x0 + ci * f.cell, f.y0 + cj * f.cell, f.x0 + (ci + 1) * f.cell,
+                                             f.y0 + (cj + 1) * f.cell))
+        zone = shapely.intersection(g, abox)
+        d["zone"] = zone if not zone.is_empty else None
+        seg = shapely.intersection(shapely.boundary(g), abox)
+        if jw > 0 and not seg.is_empty:
+            # flat caps / mitre joins: a round 5 mm cap has sub-mm arc vertices that fold under the 1 mm weld
+            j = shapely.intersection(shapely.buffer(seg, jw, cap_style="flat", join_style="mitre"), g)
+            if not j.is_empty and j.area > 0:
+                d["joint"] = j
+                dr = shapely.make_valid(shapely.difference(g, j))
+                d["draw"] = shapely.union_all([p for p in shapely.get_parts(dr) if p.geom_type == "Polygon"])
+        inner = shapely.intersection(shapely.boundary(abox), g)
+        inner = shapely.difference(inner, shapely.buffer(shapely.boundary(g), 1e-4))
+        d["abut"] = inner if not inner.is_empty else None
+
+    def refine_landings(self):
+        """Phase 2 (after the level-0 partition, M2-b): landing dz from the level-0 mesh nodes on the deck outline
+        (ground_z at the nodes, linear between them: what the approach-road mesh carries), same landing stations
+        as phase 1 by rule (cap + road + |dz| <= max_step); at-grade cells and geometry stay as decided."""
+        from .scene import landing_runs
+        L0f = [p.faces for p in self.L0 if p.faces is not None and len(p.faces)] + [self._unowned]
+        L0f = np.concatenate([np.asarray(a, dtype=object) for a in L0f if len(a)])
+        nv = np.unique(np.rint(shapely.get_coordinates(L0f) * 1000.0).astype(np.int64), axis=0) / 1000.0
+        self._l0_nodes, self._l0_tree = nv, shapely.STRtree(shapely.points(nv))
+        slope = self.P.get("ramp_slope_permille", 50) / 1000.0
+        blend_min = self.P.get("deck_blend_min_mm", 10000) / 1000.0
+        for d in self.comps:
+            if not len(d["land_idx"]):
+                continue
+            fp = d["fp"]
+            P_, R_, Z_, base = [], [], [], 0
+            for poly in [p for p in shapely.get_parts(fp) if p.geom_type == "Polygon"]:
+                pts, _, rr, _, zs = self._outline_stations(poly, self.P.get("deck_station_mm", 500) / 1000.0)
+                P_.append(pts), R_.append(rr + base), Z_.append(zs)
+                base += int(rr.max()) + 1 if len(rr) else 0
+            pts, st_ring, st_z = np.concatenate(P_), np.concatenate(R_), np.concatenate(Z_)
+            old = d["runs"]
+            on_run = np.zeros(len(pts), bool)
+            for line, _, _ in old:
+                on_run |= shapely.distance(line, shapely.points(pts)) < 1e-6
+            gi = np.flatnonzero(on_run)
+            if not len(gi):
+                continue
+            gp = pts[gi]
+            dz = st_z[gi] - d["zf_obs"](gp[:, 0], gp[:, 1])
+            d["runs"] = landing_runs(gi, st_ring, gp, dz)
+            d["L_corr"] = max(blend_min, float(np.abs(dz).max()) / slope)
+            d["landing_pts"] = gp
+
+    # ---- bridge supports (M2-b) ------------------------------------------------------------------------------------
+    def build_piers(self):
+        """Support rule from observed NVDB evidence: a bridge whose longest span is S ('Lengste spenn') and whose
+        centreline is Lc long has at least n = ceil(Lc / S) spans, hence n - 1 intermediate supports. They are placed
+        at equal spacing Lc / n (<= S) along the NVDB centreline. COUNT bound and span limit are observed; POSITIONS
+        are INFERRED (NVDB carries no pier positions). A support is placed only where the deck is elevated (not
+        at-grade) with >= 1 m below the slab underside; a position that hits a road, building or tunnel cut moves
+        along the line by at most (S - Lc / n) / 2 (keeps every span <= S) in 0.5 m steps, else it is skipped
+        (report.piers). Footprint: pier_len_mm along x pier_width_permille of the deck width across (ESTIMATE)."""
+        self.pier_cands = []
+        tk = self.P["deck_thickness_mm"] / 1000.0
+        gap = self.P["min_gap_mm"] / 1000.0
+        plen = self.P.get("pier_len_mm", 1000) / 1000.0
+        pwf = self.P.get("pier_width_permille", 500) / 1000.0
+        block = [g for (_, _, _, g) in self.road_cands] + [g for (_, _, _, g) in self.cut_cands] + \
+            [b.geom for b in self.osm["building"]]
+        btree = shapely.STRtree(np.array(block, dtype=object)) if block else None
+        rep = self.report.setdefault("piers", [])
+        for d in self.comps:
+            b = d["rec"]
+            S = b.props.get("lengste_spenn_mm", 0) / 1000.0
+            line = d["zf_obs"].line
+            Lc = float(line.length)
+            if S <= 0:
+                rep.append({"bridge": b.key, "status": "no_declared_span"})
+                continue
+            n = int(np.ceil(Lc / S - 1e-9))
+            if n < 2:
+                rep.append({"bridge": b.key, "status": "single_span", "span_mm": int(round(Lc * 1000))})
+                continue
+            slack = max(0.0, (S - Lc / n) / 2.0)
+            shapely.prepare(d["geom"])
+            zone = d.get("zone")
+            for k in range(1, n):
+                s0 = k * Lc / n
+                tries = [0.0] + [v for j in range(1, int(slack / 0.5) + 1) for v in (0.5 * j, -0.5 * j)]
+                placed, why = None, "outside_deck"
+                for ds in tries:
+                    s = s0 + ds
+                    a = shapely.line_interpolate_point(line, max(s - plen / 2, 0.0))
+                    c = shapely.line_interpolate_point(line, min(s + plen / 2, Lc))
+                    m = shapely.line_interpolate_point(line, s)
+                    u = np.array([c.x - a.x, c.y - a.y])
+                    if np.hypot(*u) == 0:
+                        continue
+                    u /= np.hypot(*u)
+                    nrm = np.array([-u[1], u[0]]) * (pwf * d["w"] / 2.0)
+                    q = np.array([[a.x, a.y] - nrm, [c.x, c.y] - nrm, [c.x, c.y] + nrm, [a.x, a.y] + nrm])
+                    fp = shapely.Polygon(np.rint(q * 1000.0) / 1000.0)
+                    if not d["geom"].contains(fp) or (zone is not None and zone.intersects(fp)):
+                        why = "outside_deck_or_at_grade"
+                        continue
+                    if btree is not None and len(btree.query(fp, predicate="intersects")):
+                        why = "blocked_by_road_building_or_cut"
+                        continue
+                    cq = shapely.get_coordinates(fp)
+                    room = float((d["zfn"](cq[:, 0], cq[:, 1]) - tk - gap - self.level0_upper(cq[:, 0], cq[:, 1])).min())
+                    if room < 1.0:
+                        why = "no_room_below_deck"
+                        continue
+                    placed = (fp, ds, s)
+                    break
+                if placed is None:
+                    rep.append({"bridge": b.key, "k": k, "status": why})
+                    continue
+                fp, ds, s = placed
+                key = f"{b.key}#pier{k}"
+                self.pier_cands.append((PREC["pier"], "pier", Cand(key, {"bridge": b, "k": k, "n": n, "S": S, "Lc": Lc,
+                                                                          "shift": ds, "s": s}), fp))
+                rep.append({"bridge": b.key, "k": k, "status": "placed", "n_spans": n, "spacing_mm": int(round(Lc / n * 1000)),
+                            "shift_mm": int(round(ds * 1000))})
+
+    def _pier_no(self, p, attrs):
+        d = p.rec.data
+        plan = self._plan_pier(p)
+        if plan is None:
+            return
+        base, top = plan["base"], plan["top"]
+        rv, rt = meshing.flat(p.geom, top)
+        wv, wt = meshing.walls(p.geom, lambda x, y: np.full(np.shape(x), top), lambda x, y: np.full(np.shape(x), base),
+                               levels=self._wall_levels)
+        v, t = meshing.merge((rv, rt), (wv, wt))
+        attrs.update(material="concrete", z_rule=plan["rule"], base_mm=int(round(base * 1000)), top_mm=int(round(top * 1000)),
+                     support_rule="nvdb_lengste_spenn_min_supports_equal_spacing", nvdb_bridge=d["bridge"].key,
+                     n_spans=d["n"], declared_longest_span_mm=int(round(d["S"] * 1000)),
+                     spacing_mm=int(round(d["Lc"] / d["n"] * 1000)), shift_mm=int(round(d["shift"] * 1000)), **plan["edit"])
+        self._add(None, p.rec.key, "bridge_pier", Kind.INFERRED, v, t, attrs,
+                  combine_prov(self.prov("nvdb_bru", d["bridge"]), [self.dtm_prov], ("pier-prism@1", "step-lattice@1")),
+                  fp=p.geom, assertions=(("footprint", Kind.INFERRED), ("height", Kind.INFERRED),
+                                         ("surface", Kind.INFERRED)))
 
     # ---- tunnels ---------------------------------------------------------------------------------------------------
     def build_tunnels(self):
@@ -430,7 +712,7 @@ class NorwaySceneBuilder(SceneBuilder):
     # ---- composition -----------------------------------------------------------------------------------------------
     def compose(self):
         self.features, self.relations = [], []
-        cands = self.cut_cands + self.building_cands() + self.road_cands + self.water_cands()
+        cands = self.cut_cands + self.pier_cands + self.building_cands() + self.road_cands + self.water_cands()
         # tunnel floor corridors join the SAME arrangement as a second layer: portal floors and bore floors then share
         # their boundary vertices exactly (no T-junction at the portal)
         box = shapely.box(*self.bbox)
@@ -443,8 +725,13 @@ class NorwaySceneBuilder(SceneBuilder):
                 g = shapely.intersection(shapely.buffer(sub, e["r"]["w"] / 2.0, cap_style="flat"), box)
                 if not g.is_empty:
                     self._bore_runs.append((ei, k, a, b, sub, g))
-        self.L0 = self._partition(cands, layers=[[r[5] for r in self._bore_runs]])
+        # M2-b: deck outlines are noded into the level-0 arrangement (no face straddles a deck outline, so at-grade
+        # zones drop whole faces); then landing heights are re-read from the level-0 mesh nodes (refine_landings)
+        outl = [shapely.boundary(d["geom"]) for d in self.comps]
+        self.L0 = self._partition(cands, layers=[[r[5] for r in self._bore_runs]], extra_lines=outl)
         self._bore_faces = self._layer_faces[0] if self._layer_faces else []
+        self.refine_landings()
+        self.L0, self._unowned = self._drop_level0_under_at_grade(self.L0, self._unowned)
         self._tunnel_wall_levels()
         self.water_union = shapely.union_all(np.array([p.geom for p in self.L0 if p.inp == "water"], dtype=object)) \
             if any(p.inp == "water" for p in self.L0) else shapely.Polygon()
@@ -477,6 +764,8 @@ class NorwaySceneBuilder(SceneBuilder):
             elif p.inp == "building":
                 if id(p) in plans:
                     self._building_no(p, attrs, plans[id(p)])
+            elif p.inp == "pier":
+                self._pier_no(p, attrs)
             elif p.inp == "water":
                 self._water(p, attrs)
             else:
@@ -740,10 +1029,11 @@ class NorwaySceneBuilder(SceneBuilder):
     def _deck(self, d):
         b, zf = d["rec"], d["zfn"]
         tk = self.P["deck_thickness_mm"] / 1000.0
-        g = d["geom"]
+        g = d["draw"]                                   # deck minus the at-grade joint strip (M2-b)
         gap = self.P["min_gap_mm"] / 1000.0
-        tv, tt = meshing.drape(g, self.field, zf)
-        uv, ut = meshing.drape(g, self.field, lambda x, y: zf(x, y) - tk)
+        faces = self._deck_faces(d)
+        tv, tt = meshing.drape_faces(faces, zf)
+        uv, ut = meshing.drape_faces(faces, lambda x, y: zf(x, y) - tk)
         okv = uv[:, 2] >= self.level0_upper(uv[:, 0], uv[:, 1]) + gap       # slab underside only where it clears
         ut = ut[okv[ut].all(axis=1)][:, [0, 2, 1]]
         # walls only on free edges: an edge within 20 mm of another deck's footprint is a junction with that deck
@@ -755,21 +1045,58 @@ class NorwaySceneBuilder(SceneBuilder):
         wv, wt = meshing.walls(None, zf, lambda x, y: np.maximum(zf(x, y) - tk, self.level0_upper(x, y) + gap),
                                max_seg=self.field.cell, rings=meshing.lines_of(ring))
         v, t = meshing.merge((tv, tt), (uv, ut), (wv, wt))
-        attrs = {"level": 1, "material": "concrete", "z_rule": "nvdb_centreline_z_flat_crossfall",
+        # property-level provenance (M2-a, extended M2-b): height OBSERVED only if no vertex of the top was moved by
+        # the landing correction or the clamp (meet over vertices); otherwise INFERRED with the edit sizes
+        z_obs = d["zf_obs"](tv[:, 0], tv[:, 1]) if len(tv) else np.zeros(0)
+        edit = np.abs(tv[:, 2] - z_obs) if len(tv) else np.zeros(0)
+        corr = np.abs(d["zpre"](tv[:, 0], tv[:, 1]) - z_obs) if len(tv) else np.zeros(0)
+        hkind = Kind.OBSERVED if (not len(edit) or edit.max() < 5e-4) else Kind.INFERRED
+        attrs = {"level": 1, "material": "concrete",
+                 "z_rule": "nvdb_centreline_z_flat_crossfall" + ("" if hkind == Kind.OBSERVED else "+landing_blend_clamp"),
                  "width_rule": d["width_rule"], "width_mm": int(round(d["w"] * 1000)),
-                 "deck_thickness_mm": self.P["deck_thickness_mm"], "elevated_area_mm2": int(round(g.area * 1e6)),
-                 "underside_triangles": int(len(ut)),
-                 "trimmed_mm2": int(round(d["trimmed_m2"] * 1e6))}
+                 "deck_thickness_mm": self.P["deck_thickness_mm"], "elevated_area_mm2": int(round(d["geom"].area * 1e6)),
+                 "underside_triangles": int(len(ut)), "trimmed_mm2": int(round(d["trimmed_m2"] * 1e6)),
+                 "deck_at_grade_cells": len(d["acells"]),
+                 "deck_landing_corr_max_mm": int(round(float(corr.max()) * 1000)) if len(corr) else 0,
+                 "deck_z_edit_max_mm": int(round(float(edit.max()) * 1000)) if len(edit) else 0,
+                 "deck_z_observed_permille": int(round(1000.0 * float((edit < 5e-4).mean()))) if len(edit) else 0}
         attrs.update({f"nvdb_{k}": val for k, val in sorted(b.props.items()) if val not in ("", 0)})
-        # M2-a property-level provenance: horizontal = buffer of the NVDB centreline (constructed: INFERRED), width =
-        # NVDB Bredde (OBSERVED) or default (INFERRED), height = NVDB centreline Z (OBSERVED; DOM-corroborated, PC-1),
-        # surface = slab with ESTIMATE thickness and flat crossfall (INFERRED). Feature kind = meet (INFERRED).
+        # horizontal = buffer of the NVDB centreline (constructed: INFERRED), width = NVDB Bredde (OBSERVED) or default
+        # (INFERRED), height = NVDB centreline Z (OBSERVED unless edited, see above), surface = slab (INFERRED)
         asr = (("footprint", Kind.INFERRED),
                ("width", Kind.OBSERVED if d["width_rule"] == "nvdb_bredde" else Kind.INFERRED),
-               ("height", Kind.OBSERVED), ("surface", Kind.INFERRED))
+               ("height", hkind), ("surface", Kind.INFERRED))
+        steps = ("deck-nvdb-z@1", "deck-underside@1") + (() if hkind == Kind.OBSERVED else ("deck-z-rule@1",))
         self._add(None, b.key, "bridge_structure", Kind.INFERRED, v, t, attrs,
-                  combine_prov(self.prov("nvdb_bru", b), [self.dtm_prov], ("deck-nvdb-z@1", "deck-underside@1")), fp=g,
+                  combine_prov(self.prov("nvdb_bru", b), [self.dtm_prov], steps), fp=g,
                   assertions=asr)
+        if d.get("abut") is not None:
+            # abutment (M2-b, as scene.py, its own feature): where the at-grade zone meets kept ground under the deck,
+            # a vertical wall from the emitted level-0 height up to the deck closes the space under the deck end
+            av, at = meshing.walls(None, zf, self.ground_z, max_seg=self.field.cell, rings=meshing.lines_of(d["abut"]))
+            if len(at):
+                self._add(None, b.key + "#abutment", "bridge_abutment", Kind.INFERRED, av, at,
+                          {"material": "concrete", "z_rule": "at_grade_zone_edge_ground_to_deck", "level": 1,
+                           "nvdb_name": b.props.get("name", "")},
+                          combine_prov(self.prov("nvdb_bru", b), [self.dtm_prov], ("abutment-wall@1",)))
+
+    def _deck_faces(self, d):
+        """Grid pieces of the drawn deck, whose outline carries a vertex at the projection of every landing station
+        (M2-b): the deck edge then has a mesh node at each station, so the deck is exact there (the overlay in
+        grid_pieces keeps collinear input vertices; scene.py uses level-L ticks for the same purpose)."""
+        f = self.field
+        g = d["draw"]
+        lp = d.get("landing_pts")
+        if lp is not None and len(lp):
+            g = _insert_vertices(g, lp, 0.01)
+        full, cut = meshing.grid_pieces(g, f.x0, f.y0, f.cell)
+        pieces = np.concatenate([full, cut]) if len(cut) else full
+        # snap-round every piece to the 1 mm weld lattice BEFORE triangulating: the CDT then never sees sub-mm slivers
+        # that the weld would fold into duplicate triangles (VAL-1 orientation_consistency)
+        pieces = shapely.set_precision(pieces, meshing.WELD_MM / 1000.0)
+        pieces = np.array([q for q in shapely.get_parts(pieces) if q.geom_type == "Polygon" and q.area > 0],
+                          dtype=object)
+        return pieces
 
     def _bore(self, e):
         r = e["r"]
@@ -838,6 +1165,7 @@ class NorwaySceneBuilder(SceneBuilder):
         self.build_decks()
         self.build_tunnels()
         self.build_roads()
+        self.build_piers()
         self.compose()
         counts, kinds = {}, {}
         for f in self.features:
@@ -888,3 +1216,28 @@ def _grid_pts(geom, step):
     X, Y = X.ravel(), Y.ravel()
     m = shapely.intersects_xy(geom, X, Y)
     return np.column_stack([X[m], Y[m]]).reshape(-1, 2)
+
+
+def _insert_vertices(geom, pts, tol):
+    """Polygon(s) with extra (collinear) vertices at the nearest ring point of every point within tol of a ring.
+    The shape is unchanged; only ring vertex lists grow (M2-b: mesh nodes at landing stations)."""
+    P = shapely.points(np.asarray(pts, np.float64))
+    out = []
+    for poly in shapely.get_parts(geom):
+        if poly.geom_type != "Polygon":
+            continue
+        rings = []
+        for ring in [poly.exterior, *poly.interiors]:
+            line = shapely.LineString(ring.coords)
+            Lr = line.length
+            cv = np.asarray(line.coords)[:, :2]
+            sv = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(cv, axis=0).T))])
+            near = shapely.distance(line, P) < tol
+            sn = shapely.line_locate_point(line, P[near]) if near.any() else np.zeros(0)
+            s = np.unique(np.concatenate([sv[:-1], sn[(sn > 1e-4) & (sn < Lr - 1e-4)]]))
+            q = shapely.get_coordinates(shapely.line_interpolate_point(line, s))
+            q[np.searchsorted(s, sv[:-1])] = cv[:-1]          # original vertices exactly
+            rings.append(np.vstack([q, q[:1]]))
+        out.append(shapely.Polygon(rings[0], rings[1:]))
+    return shapely.union_all(out) if len(out) > 1 else out[0]
+

@@ -96,3 +96,40 @@ Watertight solids (none claimed); non-2.5D solid self-intersection; road coverag
 independent source reader); border coverage (domain estimated); portal-cut and elevated-edge steps (need a
 wall-closure test); navigational clearance; Bergen centreline profile and NVDB link topology (not shipped);
 lane-level drivability.
+
+## After M2-b (2026-12-03, appended by TASK M2-b; VAL-1 code unchanged)
+Fresh compiles with the same validator: "M2-a" = snapshot of the HEAD "M2-a" tree (out/m2b/before_*), "M2-b" = working
+tree after M2-b (out/m2b/after_*). Reports: out/m2b/reports/{before,after}_{rotterdam,bergen}.json (+ .summary.txt).
+All LOCAL-MEASURED. Design: compiler/real/DESIGN_M2b.md; detail: handoffs/M2-b-4.md.
+| check (subcheck) | Rotterdam M2-a | Rotterdam after M2-b | Bergen M2-a | Bergen after M2-b |
+|---|---|---|---|---|
+| geometry: manifold / orientation | 1 / 1 edge | 1 / 1 (unchanged) | 0 / 4 edges | 0 / 0 |
+| geometry: 2.5D self-overlap | FAIL 1 building | FAIL 1 (unchanged) | PASS | PASS |
+| coverage: ground holes | 476, 8707 m2 (largest 8195) | 477, 8235 m2 (largest 8194) | 1084, 5.5 m2 | 1128, 315 m2 (largest 74 m2, 44 under elevated) * |
+| coverage: road-surface holes | 72, 0.30 m2 | 72, 0.30 m2 | PASS | FAIL 1 hole 0.59 m2 (level-1 deck, Nygardstangen I hoyre) |
+| continuity: bridge_end_steps (joints over 50 mm / joints) | 30 / 63, max 4.78 m | 17 / 90, max 4.78 m | 1 / 1, 0.53 m | 10 / 15, max 6.34 m (elevated ends by rule) |
+| continuity: bridge_ends (floating / elevated clusters) | 8 / 11 | 2 / 6 | 8 / 8 | 2 / 9 |
+| continuity: elevated internal steps | 0 over step | 0 over step | 3, max 0.41 m | 4, max 0.95 m (deck-deck junctions next to a landing blend) |
+| continuity: tunnel ends | n/a | n/a | PASS | PASS |
+| clearance: declared crossings | PASS min 0.56 m | PASS min 0.51 m | PASS min 0.37 m | PASS 179, min 0.28 m |
+| clearance: bridge support | FAIL 5/6 (the 5 were level-1 BGT pier plates) | PASS 1/1 | FAIL 11/11, no piers | FAIL 8/11; 33 inferred piers; max unsupported 81 m (viaducts: 2+2 supports blocked by roads) |
+| clearance: carried road | FAIL 1/6 | PASS | FAIL 11/11 | FAIL 11/11 (no road surface on NVDB slabs: unchanged scope) |
+| ground contact: piers | FAIL 4/5 bases 2.6 m above water | PASS (base at the water level) | n/a | PASS 33 |
+| ground contact: pier tops (<= 0.10 m) | FAIL 5/5 | FAIL 5/9 (0.26-0.42 m: pier_top_gap 200 mm + 2T lattice) | n/a | FAIL 33/33 (same rule) |
+| connectivity: drivable graph | 34 comps, 6 isolated elevated | 29 comps, 1 isolated elevated | 28 comps, 8 isolated elevated | 20 comps, 2 isolated elevated |
+| connectivity: elevated dead ends | 7/10 | 2/5 | 8/8 | 4/9 |
+
+\* Bergen ground holes: the under-elevated holes (largest 74 m2) lie under at-grade deck zones, where by
+design (DESIGN_M2a rule 3) the deck IS the surface and no level-0 face exists. The validator counts only level-0
+surfaces as ground. Recorded as a validator-semantics question in handoffs/M2-b-4.md (not changed: VAL-1 code is
+read-only for M2-b). Rotterdam's 8194 m2 hole is the pre-existing one under the north approach deck.
+
+Landing steps (scene measure, compiler/real/continuity.py, emitted meshes):
+- Rotterdam: 20 landing ends, every one <= 37 mm at landing stations (M2-a: 5 ends 129 / 159 / 336 / 345 / 2744 mm).
+  Three run-end samples (sample on an elevated-end station 0.5 m past the last landing station) are reported
+  separately: 187 / 68 / 232 mm.
+- Bergen (centreline ends with a road): median |step| 1471 -> 44 mm, max gap 1200 -> 1000 mm; every end classified
+  as a landing and crossed by the centreline is <= 5 mm (II Venstre -1, Nonnekloppen 5); partial landings -40..49 mm;
+  the 1.1-6.2 m ends are elevated ends by the PC-1 1 m rule (NVDB Z vs DTM) or deck-deck junctions. Nygardstangen VI
+  (NVDB Brukategori Stottekonstruksjon, a retaining wall) is no longer a deck (explicit rule; M2-a dropped it only by
+  its mask).

@@ -33,7 +33,14 @@
   "min_roof_above_ground_mm": 2500,
   "min_area_mm2": 500000,
   "terrain_tile_mm": 100000,
-  "deck_joint_mm": 5
+  "deck_joint_mm": 5,
+  "deck_station_mm": 500,
+  "deck_blend_min_mm": 10000,
+  "ramp_slope_permille": 50,
+  "deck_max_landing_step_mm": 1000,
+  "pier_top_gap_mm": 200,
+  "pier_len_mm": 1000,
+  "pier_width_permille": 500
  },
  "param_notes": {
   "sea_level_mm": "ESTIMATE: NN2000 0.0 m; tidal range in Bergen about 1-2 m (not modelled, no gauge data ingested)",
@@ -48,7 +55,14 @@
   "storey_height_mm": "ESTIMATE: storey height for OSM building:levels",
   "default_heights_mm": "PROCEDURAL defaults by OSM building type where no height/levels tag exists (kind INFERRED)",
   "min_roof_above_ground_mm": "ESTIMATE: on steep slopes the roof is kept at least this far above the highest ground on the footprint ring",
-  "deck_joint_mm": "construction clearance (M2-a): a road linked to a deck is cut back by this joint (was 1 m), so the approach road reaches the deck end"
+  "deck_joint_mm": "construction clearance (M2-a): a road linked to a deck is cut back by this joint (was 1 m), so the approach road reaches the deck end",
+  "deck_station_mm": "construction (M2-b): outline station spacing for landing heights; stations also include every ring vertex, grid crossing and level-0 node on the outline",
+  "deck_blend_min_mm": "ESTIMATE (as Rotterdam): minimum length of the INFERRED landing blend from the NVDB deck Z to the approach road",
+  "ramp_slope_permille": "ESTIMATE (as Rotterdam): blend length = max(deck_blend_min, |dz| / ramp slope)",
+  "pier_top_gap_mm": "construction (as Rotterdam): pier top below the deck underside",
+  "pier_len_mm": "ESTIMATE (M2-b): along-centreline length of an inferred support column (NVDB has no pier geometry)",
+  "pier_width_permille": "ESTIMATE (M2-b): across-width of an inferred support column as a share of the deck width",
+  "deck_max_landing_step_mm": "PC-1 rule (as Rotterdam): an end whose observed NVDB Z differs from the road by more than this is an elevated end (no blend), reported in report.deck_ends"
  },
  "viewer": {
   "views": {
