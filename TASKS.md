@@ -50,10 +50,10 @@ Do not finalize any major architecture decision during wave 1.
 - T-001 and T-003 findings split into (a) factual/attribution errors (T003-01..05) and (b) draft acceptance criteria not yet measurable (T003-06..08, repeated V91/V92). (b) recurs because drafts are being reviewed as if final; matrix states criteria are drafts to be made measurable in Phase 2.
 - Decision (reversible, coordinator): fix (a) in T-004; defer (b) to T-005 (Phase 2 acceptance-criteria task, with architecture); finish with narrow verification T-006 of T-004 fixes only, not a third full review. User may overrule.
 
-### T-004 Fix factual/attribution findings T003-01..05  [Documentation] status: assigned (Sonnet)
+### T-004 Fix factual/attribution findings T003-01..05  [Documentation] status: hand-back (55 prior findings recounted: accept 42, partial 13, dispute 0)
 - Output: revised requirements/traceability.md, reviews/T-004-responses.md (one entry per T003 finding, per-finding tally of the 55 T-001 findings recounted individually).
 ### T-005 Make acceptance criteria measurable (T003-06..08, V91, V92)  [Architecture/Validation] status: backlog (Phase 2)
-### T-006 Narrow verification of T-004 fixes (Codex, read-only)  [Review] status: blocked on T-004
+### T-006 Narrow verification of T-004 fixes (Codex, read-only)  [Review] status: assigned
 
 ### R-016b Opus review of R-016 determinism questions  [Research] status: assigned (Opus)
 - Questions: fixed-point range, 'within tolerance' for discontinuous decisions, snap-boundary flips (R-016 sec 9.1, 10). Output research/reports/R-016b-determinism-review.md.
