@@ -154,3 +154,8 @@ Do not finalize any major architecture decision during wave 1.
 
 ### R-028 Navigation, dynamic infrastructure, streaming (Sonnet) status: hand-back (awaiting review)
 - Report: research/reports/R-028-navigation-dynamic-streaming.md. INSUFFICIENT EVIDENCE to pick routing structure, streaming family or update granularity. No new sources fetched; PUBLISHED labels inherited. Candidate invariants NV1-3, SV1-4 proposed (not adopted). Workload classes W1-W8 all PROJECTED; BNE numbers only as scenario parameters. Illustrative: 223.5 m/s with 2 km corridor => 5-27 Mbit/s (from R-017 1.5-7.6 MB/km2 ESTIMATE). Failure table F-1..F-14; experiments X1-X8 not run (need methodology review). Open ownership: WS03 vs WS13 vs WS10/C4 for sign/signal semantics. No source for signal timing/closures/snow. Routing literature unread (HYPOTHESIS).
+
+### R-001e review result: CHANGES-REQUIRED (Opus). reviews/R-001e-review.md
+- H1 circular framing (hybrid ownership contract imposed on all candidates makes HF+exceptions and volume+overrides "hybrid" by definition, a de facto elimination against the user directive); H2 gates test hybrid mechanisms, not representation-independent physical outcomes; H3 polyhedral/swept-only truth biases F9 cost comparison toward boundary/hybrid. Medium: best-of-N sub-variants, unowned band between heightfield samples and seam (A2), asymmetric DEDUCED/hypothesis labelling (propagates into R-026), unreconciled with R-001c/T-010/R-023.
+- Usable now as input: sec 1-3, 6-7 and the sec 4 ownership/conflict design. Sec 8 plan MUST NOT be used.
+- Disposition (R-001c precedent, no patch round): R-001e frozen as comparison input; findings H1-H3/M1-M4 routed to the T-010 freeze. R-026 line ~82 inherits H1 framing: treat as affected.
