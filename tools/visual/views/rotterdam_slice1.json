@@ -1,0 +1,351 @@
+{
+ "_note": "ENU metres relative to the frame origin (x=east, y=north, z=up). eye/look {en,h}: z = highest collision walkable surface under en + h (optional max_z selects a lower layer). *_abs = explicit ENU. Hand-picked from top views + height queries (scratch pickers), reproducible, not automatic.",
+ "views": [
+  {
+   "name": "01_top",
+   "mode": "shaded",
+   "eye_abs": [
+    0,
+    -1,
+    1250
+   ],
+   "look_abs": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "02_oblique_SW",
+   "mode": "shaded",
+   "eye_abs": [
+    -650,
+    -780,
+    520
+   ],
+   "look_abs": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "03_oblique_E",
+   "mode": "shaded",
+   "eye_abs": [
+    700,
+    -150,
+    380
+   ],
+   "look_abs": [
+    100,
+    100,
+    0
+   ]
+  },
+  {
+   "name": "04_street_A",
+   "mode": "shaded",
+   "eye": {
+    "en": [
+     -151,
+     66
+    ],
+    "h": 1.7
+   },
+   "look": {
+    "en": [
+     -198.4,
+     103.2
+    ],
+    "h": 1.7
+   },
+   "fov": 70
+  },
+  {
+   "name": "05_street_B",
+   "mode": "shaded",
+   "eye": {
+    "en": [
+     -418,
+     246
+    ],
+    "h": 1.7
+   },
+   "look": {
+    "en": [
+     -381,
+     199
+    ],
+    "h": 1.7
+   },
+   "fov": 70
+  },
+  {
+   "name": "06_street_C_quay",
+   "mode": "shaded",
+   "eye": {
+    "en": [
+     436,
+     -125
+    ],
+    "h": 1.7
+   },
+   "look": {
+    "en": [
+     387,
+     -160
+    ],
+    "h": 1.7
+   },
+   "fov": 70
+  },
+  {
+   "name": "07_bridge_deck_walk",
+   "mode": "shaded",
+   "eye": {
+    "en": [
+     30,
+     222
+    ],
+    "h": 1.7
+   },
+   "look": {
+    "en": [
+     300,
+     40
+    ],
+    "h": 1.7
+   },
+   "fov": 70
+  },
+  {
+   "name": "08_bridge_approach_NW",
+   "mode": "shaded",
+   "eye": {
+    "en": [
+     -86,
+     495
+    ],
+    "h": 1.7
+   },
+   "look": {
+    "en": [
+     -60,
+     330
+    ],
+    "h": 1.7
+   },
+   "fov": 70
+  },
+  {
+   "name": "09_bridge_closeup_NW_end",
+   "mode": "shaded",
+   "eye_abs": [
+    -150,
+    480,
+    18
+   ],
+   "look_abs": [
+    -85,
+    425,
+    8
+   ],
+   "fov": 50
+  },
+  {
+   "name": "10_bridge_closeup_SE_end",
+   "mode": "shaded",
+   "eye_abs": [
+    430,
+    -130,
+    26
+   ],
+   "look_abs": [
+    495,
+    -45,
+    10
+   ],
+   "fov": 50
+  },
+  {
+   "name": "11_bridge_piers_low",
+   "mode": "shaded",
+   "eye_abs": [
+    250,
+    0,
+    7
+   ],
+   "look_abs": [
+    340,
+    35,
+    8
+   ],
+   "fov": 60
+  },
+  {
+   "name": "12_bridge_xray",
+   "mode": "xray",
+   "eye_abs": [
+    200,
+    -60,
+    60
+   ],
+   "look_abs": [
+    320,
+    40,
+    6
+   ],
+   "fov": 50
+  },
+  {
+   "name": "13_wire_block_oblique",
+   "mode": "wire",
+   "eye_abs": [
+    -200,
+    300,
+    110
+   ],
+   "look_abs": [
+    -100,
+    380,
+    5
+   ],
+   "fov": 50
+  },
+  {
+   "name": "14_wire_top_zoom",
+   "mode": "wire",
+   "eye_abs": [
+    -100,
+    330,
+    330
+   ],
+   "look_abs": [
+    -100,
+    331,
+    0
+   ]
+  },
+  {
+   "name": "15_wire_bridge_end",
+   "mode": "wire",
+   "eye_abs": [
+    -150,
+    480,
+    18
+   ],
+   "look_abs": [
+    -85,
+    425,
+    8
+   ],
+   "fov": 50
+  },
+  {
+   "name": "16_collision_top",
+   "mode": "collision",
+   "eye_abs": [
+    0,
+    -1,
+    1250
+   ],
+   "look_abs": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "17_collision_oblique",
+   "mode": "collision",
+   "eye_abs": [
+    -650,
+    -780,
+    520
+   ],
+   "look_abs": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "18_collision_bridge_end",
+   "mode": "collision",
+   "eye_abs": [
+    -150,
+    480,
+    18
+   ],
+   "look_abs": [
+    -85,
+    425,
+    8
+   ],
+   "fov": 50
+  },
+  {
+   "name": "19_collision_street_A",
+   "mode": "collision",
+   "eye": {
+    "en": [
+     -151,
+     66
+    ],
+    "h": 1.7
+   },
+   "look": {
+    "en": [
+     -198.4,
+     103.2
+    ],
+    "h": 1.7
+   },
+   "fov": 70
+  },
+  {
+   "name": "20_kind_top",
+   "mode": "kind",
+   "eye_abs": [
+    0,
+    -1,
+    1250
+   ],
+   "look_abs": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "21_kind_oblique",
+   "mode": "kind",
+   "eye_abs": [
+    -650,
+    -780,
+    520
+   ],
+   "look_abs": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "22_kind_bridge_end",
+   "mode": "kind",
+   "eye_abs": [
+    -150,
+    480,
+    18
+   ],
+   "look_abs": [
+    -85,
+    425,
+    8
+   ],
+   "fov": 50
+  }
+ ]
+}

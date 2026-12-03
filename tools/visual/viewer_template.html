@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>o3e baseline capture</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#bcd2e8}</style></head><body>
+<!-- Capture page for tools/visual/render_baseline.py. Query: mode=shaded|wire|kind|collision|xray, cam=x,y,z target=x,y,z
+     (glTF axes: x=east, y=up, z=-north, metres), fov=deg, bg=hex. Data: scene_glb.js (always) / scene_col.js (collision). -->
+<script src="__THREE__/build/three.min.js"></script>
+<script src="__THREE__/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+(function(){
+const q=new URLSearchParams(location.search), mode=q.get('mode')||'shaded';
+const num=function(k,d){ const s=q.get(k); return s?s.split(',').map(Number):d; };
+function load(src){ return new Promise(function(res,rej){ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=rej; document.head.appendChild(s); }); }
+const W=+(q.get('w')||1600),H=+(q.get('h')||1000);
+const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(1); renderer.setSize(W,H); renderer.outputEncoding=THREE.LinearEncoding; document.body.appendChild(renderer.domElement); renderer.domElement.style.cssText='position:absolute;left:0;top:0;width:'+W+'px;height:'+H+'px';
+const bg=q.get('bg')||(mode==='wire'?'f4f4f2':'bcd2e8');
+const scene=new THREE.Scene(); scene.background=new THREE.Color('#'+bg);
+scene.add(new THREE.HemisphereLight(0xffffff,0x6b6355,0.75));
+const sun=new THREE.DirectionalLight(0xffffff,0.55); sun.position.set(-300,700,400); scene.add(sun);
+const cam=num('cam',[0,200,300]), tgt=num('target',[0,0,0]);
+const camera=new THREE.PerspectiveCamera(num('fov',[45])[0],W/H,0.1,12000);
+camera.position.set(cam[0],cam[1],cam[2]); camera.lookAt(tgt[0],tgt[1],tgt[2]);
+const dist=camera.position.distanceTo(new THREE.Vector3(tgt[0],tgt[1],tgt[2]));
+camera.near=Math.max(0.05,dist/3000); if(q.get('near')) camera.near=+q.get('near'); camera.updateProjectionMatrix();
+const XR={terrain:1,road:1,water:1,bank_wall:1,building:1,road_verge:1,ground_unclassified:1};
+const COL={OBSERVED:0x1a9850,INFERRED:0xf46d43};
+function done(){ document.title='READY'; }
+function fail(e){ document.title='ERROR '+e; }
+function b64(s,T){ const b=atob(s), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return new T(u.buffer); }
+async function main(){
+  if(mode==='collision'){
+    await load('scene_col.js'); const C=window.O3E_COL;
+    C.classes.forEach(function(c){
+      const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(b64(c.pos,Float32Array),3));
+      g.setIndex(new THREE.BufferAttribute(b64(c.idx,Uint32Array),1)); g.computeVertexNormals();
+      const m=new THREE.MeshLambertMaterial({color:c.color,side:THREE.DoubleSide});
+      scene.add(new THREE.Mesh(g,m)); });
+    scene.children.forEach(function(){});
+    return;
+  }
+  await load('scene_glb.js');
+  const buf=b64(window.O3E_GLB_B64,Uint8Array).buffer;
+  await new Promise(function(res,rej){ new THREE.GLTFLoader().parse(buf,'',function(g){
+    g.scene.traverse(function(o){
+      if(!o.isMesh&&!o.isLine&&!o.isLineSegments) return;
+      let n=o; while(n&&!(n.userData&&n.userData.feature_id)) n=n.parent; const u=n?n.userData:{};
+      if(mode==='wire'){
+        if(o.isMesh){ const c=o.material.color.clone().multiplyScalar(0.45); o.material=new THREE.MeshBasicMaterial({color:c,wireframe:true}); }
+        else o.visible=false;
+      } else if(mode==='kind'){
+        const c=COL[u.kind]||0xff00ff;
+        if(o.isMesh){ o.material=o.material.clone(); o.material.color.setHex(c); } else o.material=new THREE.LineBasicMaterial({color:c});
+      } else if(mode==='xray'){
+        if(o.isMesh&&XR[u.class]){ o.material=o.material.clone(); o.material.transparent=true; o.material.opacity=0.28; o.material.depthWrite=false; o.renderOrder=2; }
+      }
+    });
+    scene.add(g.scene); res(); },rej); });
+}
+main().then(function(){ renderer.render(scene,camera); renderer.render(scene,camera); done(); }).catch(fail);
+})();
+</script></body></html>
