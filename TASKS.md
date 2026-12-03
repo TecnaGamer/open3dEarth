@@ -1,0 +1,37 @@
+# TASKS (markdown task database; one block per task; states per coordinator prompt §5)
+
+States: backlog, blocked, ready, assigned, in-progress, hand-back, awaiting-review, changes-requested, awaiting-validation,
+technically-accepted, awaiting-user, done, parked, rejected. Only the user sets `done`.
+Limits (user, 2026-12-03): max 4 concurrent research agents, max 2 concurrent reviewers. Research/docs only.
+
+## Phase 0
+### T-000 Initialize project records  [Infrastructure] status: awaiting-user
+- Coordinator (Sonnet 5.5). Evidence: records at repo root, requirements/traceability.md.
+- Correction log: initial report claimed "56 issues"; correct count is 46 (11+8+5+5+7+10). Matrix contains 46 entries. Fixed 2026-12-03.
+- Residual: matrix prevention/acceptance fields are hypotheses; acceptance criteria not yet measurable.
+
+### T-001 Independent review of traceability matrix  [Review] status: assigned (Codex, read-only)
+- Verify: count (46), completeness vs full original report, accidental duplication, fidelity of root causes, no resolved claims, all UNVERIFIED.
+- Output: reviews/T-001-verdict.md (structured verdict).
+
+## Phase 1 research, wave 1 (approved 2026-12-03)
+Reports: research/reports/<task>-*.md; template research/templates/REPORT_TEMPLATE.md; hand-back <=8 lines; checkpoint ~25 tool calls.
+Every architecture-related report must compare multiple fundamentally different alternatives, not justify a preferred one.
+| ID | WS | Title | Model | Needs | Issues | Status |
+|---|---|---|---|---|---|---|
+| R-014 | 14 | Source catalog + per-dimension licensing -> datasets/ (not legal advice) | Sonnet | - | D1-D5 | slot 1 |
+| R-015 | 15 | Geodesy, global index, antimeridian/poles, spatial indexing | Opus | - | B3,B4,E4 | slot 2 |
+| R-001a | 01 | Canonical world representation: multiple fundamentally different families | Opus (Claude) | - | A1,A3,A8,B1 | slot 3 |
+| R-001b | 01 | Same question, independent family; neither sees the other's report until both done | Codex | - | A1,A3,A8,B1 | slot 4 |
+| R-003 | 03 | Transportation: alignment, cross-sections, junctions, plus interactions with terrain, rail, bridges, tunnels, retaining walls, water, structures, navigation | Opus | - | A1,A2,A5-A7,A9,A11 | queued |
+| R-002 | 02 | Conflation, identity, uncertainty, corrections layer | Sonnet | R-014 partial | D1-D3 | queued |
+| R-016 | 16 | Offline compilation, determinism, content-addressed incremental builds, heterogeneous CPU/GPU (AMD ROCm/Vulkan + CUDA) workers | Sonnet (escalate determinism to Opus) | - | E1-E4 | queued |
+| R-017 | 17 | Storage, compression, dedup, hosting economics (separate from R-016) | Sonnet | - | E1,E6 | queued |
+| R-019 | 19 | Interop standards: Haiku discovery/catalog; architectural conclusions reviewed by stronger model | Haiku then review (Opus) | - | F-series | queued |
+| R-021 | 21 | Existing systems survey: academia, OSS reconstruction, national 3D mapping, digital twins, civil engineering software, AV simulation, photogrammetry/semantic recon, planetary renderers, standards, reusable algorithms/libraries; output = reuse vs build | Sonnet (+Opus synthesis) | - | all | queued |
+| R-022 | - | Data-sharing with BeamNG.Earth: shared cache feasibility (licence + reproducibility) | Sonnet; reads only authorized BNE inputs, none yet | R-014 | E1,D4 | backlog |
+Not started: WS04-13, 18, 20.
+Do not finalize any major architecture decision during wave 1.
+
+## Phase 0 deliverables added 2026-12-03
+- DATA_POLICY.md, RESOURCES.md (compute inventory incl. unverified remote machines).

@@ -1,0 +1,17 @@
+# large/generated data stays outside Git (see DATA_POLICY.md)
+data/
+cache/
+*.tmp
+*.parquet
+*.tif
+*.tiff
+*.laz
+*.las
+*.pbf
+*.pmtiles
+*.safetensors
+*.gguf
+*.onnx
+.env*
+*.pem
+*.key
