@@ -61,3 +61,6 @@ Do not finalize any major architecture decision during wave 1.
 ### T-007 Apply T-006 fixes  [Documentation] status: hand-back; coordinator spot-checked
 ### T-008 Codex review of R-001c comparison for same-family bias  [Review] status: assigned (Codex)
 ### R-021b Existing-systems follow-up  [Research] status: hand-back (abstract-level evidence; no OSM-Overture conflation paper found; several fetches failed)
+
+### T-008 result: CHANGES-REQUIRED (3 High, 3 Medium, 1 Low) on R-001c. Confirms citation tally should be 20/2/4 (not 19/2/5).
+### R-001d Revise R-001c per T-008  [Research] status: assigned (Opus). Output: revised R-001c-comparison.md + reviews/R-001d-responses.md; then narrow Codex verification T-009 (only if findings were accepted).
