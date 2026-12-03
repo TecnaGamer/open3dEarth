@@ -25,7 +25,12 @@ from ..observations import Provenance
 ADAPTER_VERSIONS = {"raster": "ahn-dtm@1", "bgt": "bgt-ogc@1", "nwb": "nwb-ogc@1", "3dbag": "3dbag-cityjson@1",
                     # M1-b (Norway profile, sources_no.py)
                     "hoydedata": "hoydedata-wcs@1", "nvdb_obj": "nvdb-vegobjekt@1", "nvdb_seg": "nvdb-vegnett@1",
-                    "osm": "osm-overpass@1"}
+                    "osm": "osm-overpass@1",
+                    # M2-a: derived observation sidecar (PC-1 deck fits), consumed as data; never recomputed here
+                    "deck_obs": "deck-fit-sidecar@1"}
+# Kinds whose payload digest MUST also be pinned in the region JSON (derived sidecars: the region declares exactly which
+# derived document it was validated against; a regenerated sidecar is a new input, never silently picked up).
+PINNED_KINDS = {"deck_obs"}
 BGT_CURRENT_STATUS = {"bestaand"}
 BAG3D_CURRENT_STATUS = {"Pand in gebruik", "Pand in gebruik (niet ingemeten)", "Verbouwing pand",
                         "Bouw gestart", "Sloopvergunning verleend"}
@@ -102,6 +107,11 @@ def open_input(name: str, spec: dict, data_root: Path) -> InputFile:
     d = sha256_file(p)
     if d != "sha256:" + sc["sha256"]:
         raise AdapterError(f"input {name}: sha256 {d} does not match acquisition sidecar {sc['sha256']}")
+    pin = spec.get("sha256")
+    if spec["kind"] in PINNED_KINDS and not pin:
+        raise AdapterError(f"input {name}: kind {spec['kind']} requires a sha256 pinned in the region JSON")
+    if pin and d != (pin if pin.startswith("sha256:") else "sha256:" + pin):
+        raise AdapterError(f"input {name}: sha256 {d} does not match the region pin {pin}")
     check_sidecar_licence(name, spec["source_id"], sc["licence_id"])
     return InputFile(name, p, spec["source_id"], spec["kind"], d, p.stat().st_size, sc,
                      "sha256:" + hashlib.sha256(side_bytes).hexdigest())

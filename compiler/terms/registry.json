@@ -50,6 +50,14 @@
    "decision_status": "OPEN: the project ODbL decision (R-014b / U-01) is not taken. OSM-derived features are a separable fallback layer in a LOCAL, UNPUBLISHED compile; publishing a release containing them requires that decision (share-alike obligations for a derived database).",
    "sources": [], "source_prefixes": ["org.osm."],
    "evidence": [{"ref": "research/external/notes/DATA-1.md table row 6c (OSM buildings fallback, ODbL 1.0; UNVERIFIED, not fetched)", "label": "DEDUCED"},
-                {"ref": "acquisition sidecar raw/osm/bergen_slice1/overpass.json.provenance.json (DATA-3; Overpass response states ODbL)", "label": "LOCAL-MEASURED"}]}
+                {"ref": "acquisition sidecar raw/osm/bergen_slice1/overpass.json.provenance.json (DATA-3; Overpass response states ODbL)", "label": "LOCAL-MEASURED"}]},
+  {"terms_id": "nl.ahn4.deckfit", "version": 1, "licence_id": "CC0-1.0 AND CC-BY-4.0", "synthetic": false,
+   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/ | https://creativecommons.org/licenses/by/4.0/",
+   "attribution_required": true,
+   "note": "Derived observation sidecar (adapter-as-data, M2-a): AHN4 class-26 robust deck profile fits by pointcloud@1 (PC-1). SPDX AND of AHN4 points (CC0), GeoTiles sub-tiling (CC BY 4.0), BGT/NWB (CC0). The compiler reads it as data (sha256 pinned in the region JSON) and never runs PDAL.",
+   "sources": ["nl.ahn4.deckfit"], "source_prefixes": [],
+   "evidence": [{"ref": "research/external/notes/DATA-1.md table row 1a (AHN4, CC-0 1.0, VERIFIED)", "label": "PUBLISHED"},
+                {"ref": "GeoTiles.nl AHN4 sub-tiles CC BY 4.0 (handoffs/PC-1-4.md integration spec item 1; download provenance cache/pc1/dl-ahn4t-*/)", "label": "PUBLISHED"},
+                {"ref": "derived/pointcloud/rotterdam_slice1/deck_fits.json.provenance.json (PC-1; licence_id CC0-1.0 AND CC-BY-4.0)", "label": "LOCAL-MEASURED"}]}
  ]
 }

@@ -171,8 +171,16 @@ class NorwaySceneBuilder(SceneBuilder):
             cx = np.stack([bx[:, 0], bx[:, 2], bx[:, 2], bx[:, 0], (bx[:, 0] + bx[:, 2]) / 2], axis=1)
             cy = np.stack([bx[:, 1], bx[:, 1], bx[:, 3], bx[:, 3], (bx[:, 1] + bx[:, 3]) / 2], axis=1)
             ztop = zf(cx.ravel(), cy.ravel()).reshape(cx.shape).min(axis=1)
-            up = self.level0_upper(cx[:, 4], cy[:, 4])
-            ok = ztop - t - gap - 0.05 >= up
+            # cell-local bound (deck grid pieces and every level-0 surface lie inside one field cell); M1 used the 3x3
+            # neighbourhood max, which on Bergen slopes ended decks metres above the local road
+            ci = np.floor((bx[:, 0] + 1e-9 - f.x0) / f.cell).astype(np.int64)
+            cj = np.floor((bx[:, 1] + 1e-9 - f.y0) / f.cell).astype(np.int64)
+            up = self.level0_cell_max(ci, cj)
+            # M2-a (deck mask fixed at the source): the deck TOP extends to every cell where the top clears the emitted
+            # ground by min_gap; the slab underside (thickness) is drawn only where top - thickness clears it too
+            # (_deck). M1 required top - thickness - gap here, so the walkable deck ended ~thickness + gap (1.5 m)
+            # above the approach road.
+            ok = ztop - gap - 0.05 >= up
             if not ok.any():
                 skipped.append([b.key, name, "never_clears_ground (%s)" % b.props.get("bru_kategori", "")])
                 continue
@@ -184,7 +192,7 @@ class NorwaySceneBuilder(SceneBuilder):
             parts = [p for p in shapely.get_parts(shapely.make_valid(e)) if p.geom_type == "Polygon"
                      and p.area >= self.P["min_deck_area_mm2"] / 1e6]
             if not parts:
-                skipped.append([b.key, name, "elevated_part_too_small"])
+                skipped.append([b.key, name, "elevated_part_too_small (%s)" % b.props.get("bru_kategori", "")])
                 continue
             decks.append({"rec": b, "zfn": zf, "geom": shapely.union_all(parts), "w": w, "width_rule": width_rule,
                           "level": 1, "trimmed_m2": 0.0})
@@ -320,6 +328,10 @@ class NorwaySceneBuilder(SceneBuilder):
                      for e in self.tun}
         deck_geoms = {d["rec"].key: shapely.buffer(d["geom"], 1.0) for d in self.comps}
         deck_union = shapely.union_all(list(deck_geoms.values())) if deck_geoms else shapely.Polygon()
+        # M2-a: a road linked to a deck is cut back only by the deck joint (5 mm), not 1 m, so the approach road
+        # reaches the deck end (no gap); the Z safety net keeps the 1 m buffered union
+        jw = self.P.get("deck_joint_mm", 5) / 1000.0
+        link_geoms = {d["rec"].key: shapely.buffer(d["geom"], jw, join_style="mitre") for d in self.comps}
         shapely.prepare(deck_union)
         out = []
         for sg in self.segments:
@@ -348,7 +360,7 @@ class NorwaySceneBuilder(SceneBuilder):
                     removed.append("tunnel:" + t["r"]["rec"].key)
             for d in self.comps:
                 if refs_overlap(sg.refs, d["rec"].refs):
-                    line = shapely.difference(line, deck_geoms[d["rec"].key])
+                    line = shapely.difference(line, link_geoms[d["rec"].key])
                     removed.append("deck:" + d["rec"].key)
             # Z safety net (NVDB segment Z vs DTM field): underground portions and unlinked portions on a deck go
             if not sg.props["z_sentinel"] and not line.is_empty:
@@ -729,18 +741,35 @@ class NorwaySceneBuilder(SceneBuilder):
         b, zf = d["rec"], d["zfn"]
         tk = self.P["deck_thickness_mm"] / 1000.0
         g = d["geom"]
+        gap = self.P["min_gap_mm"] / 1000.0
         tv, tt = meshing.drape(g, self.field, zf)
         uv, ut = meshing.drape(g, self.field, lambda x, y: zf(x, y) - tk)
-        ut = ut[:, [0, 2, 1]]
-        wv, wt = meshing.walls(g, zf, lambda x, y: zf(x, y) - tk, max_seg=self.field.cell)
+        okv = uv[:, 2] >= self.level0_upper(uv[:, 0], uv[:, 1]) + gap       # slab underside only where it clears
+        ut = ut[okv[ut].all(axis=1)][:, [0, 2, 1]]
+        # walls only on free edges: an edge within 20 mm of another deck's footprint is a junction with that deck
+        # (overlapping decks at similar Z are trimmed against each other), not a slab edge
+        others = [o["geom"] for o in self.comps if o is not d]
+        ring = shapely.boundary(shapely.orient_polygons(g))
+        if others:
+            ring = shapely.difference(ring, shapely.buffer(shapely.union_all(others), 0.02))
+        wv, wt = meshing.walls(None, zf, lambda x, y: np.maximum(zf(x, y) - tk, self.level0_upper(x, y) + gap),
+                               max_seg=self.field.cell, rings=meshing.lines_of(ring))
         v, t = meshing.merge((tv, tt), (uv, ut), (wv, wt))
         attrs = {"level": 1, "material": "concrete", "z_rule": "nvdb_centreline_z_flat_crossfall",
                  "width_rule": d["width_rule"], "width_mm": int(round(d["w"] * 1000)),
                  "deck_thickness_mm": self.P["deck_thickness_mm"], "elevated_area_mm2": int(round(g.area * 1e6)),
+                 "underside_triangles": int(len(ut)),
                  "trimmed_mm2": int(round(d["trimmed_m2"] * 1e6))}
         attrs.update({f"nvdb_{k}": val for k, val in sorted(b.props.items()) if val not in ("", 0)})
+        # M2-a property-level provenance: horizontal = buffer of the NVDB centreline (constructed: INFERRED), width =
+        # NVDB Bredde (OBSERVED) or default (INFERRED), height = NVDB centreline Z (OBSERVED; DOM-corroborated, PC-1),
+        # surface = slab with ESTIMATE thickness and flat crossfall (INFERRED). Feature kind = meet (INFERRED).
+        asr = (("footprint", Kind.INFERRED),
+               ("width", Kind.OBSERVED if d["width_rule"] == "nvdb_bredde" else Kind.INFERRED),
+               ("height", Kind.OBSERVED), ("surface", Kind.INFERRED))
         self._add(None, b.key, "bridge_structure", Kind.INFERRED, v, t, attrs,
-                  combine_prov(self.prov("nvdb_bru", b), [self.dtm_prov], ("deck-nvdb-z@1", "deck-underside@1")), fp=g)
+                  combine_prov(self.prov("nvdb_bru", b), [self.dtm_prov], ("deck-nvdb-z@1", "deck-underside@1")), fp=g,
+                  assertions=asr)
 
     def _bore(self, e):
         r = e["r"]

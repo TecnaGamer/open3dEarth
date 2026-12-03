@@ -102,10 +102,12 @@ def grid_lines(bbox, cell: float):
     return np.concatenate([v, h])
 
 
-def conform_partition(geoms, bbox, cell: float = 0.0, layers=()):
+def conform_partition(geoms, bbox, cell: float = 0.0, layers=(), extra_lines=()):
     """geoms: candidate polygons in precedence order (index = rank, lower wins). Returns (owner per face (-1 =
     unowned), faces) of ONE snap-rounded (1 mm) arrangement of all boundaries + grid lines (cell > 0) + the region
-    ring, restricted to the region box. Every face lies inside one grid cell when cell > 0."""
+    ring, restricted to the region box. Every face lies inside one grid cell when cell > 0.
+    extra_lines: further linework noded into the arrangement without owning anything (M2-a: elevated deck outlines in
+    the level-0 arrangement, so no level-0 face straddles a deck outline)."""
     box = shapely.box(*bbox)
     geoms = np.asarray(geoms, dtype=object)
     lines = [shapely.boundary(box)]
@@ -114,6 +116,10 @@ def conform_partition(geoms, bbox, cell: float = 0.0, layers=()):
     for lay in layers:                    # further polygon layers (e.g. tunnel floors) share the SAME arrangement
         if len(lay):
             lines.extend(shapely.get_parts(shapely.boundary(shapely.intersection(np.asarray(lay, dtype=object), box))))
+    for g in extra_lines:
+        if g is not None and not g.is_empty:
+            lines.extend(q for q in shapely.get_parts(shapely.intersection(g, box))
+                         if q.geom_type in ("LineString", "LinearRing", "MultiLineString"))
     if cell > 0:
         lines.extend(grid_lines(bbox, cell))
     lines = np.array([g for g in lines if g is not None and not g.is_empty], dtype=object)

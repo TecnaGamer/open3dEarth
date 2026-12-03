@@ -32,7 +32,8 @@
                          "garage": 3000, "garages": 3000, "carport": 3000, "shed": 3000, "cabin": 4000, "apartments": 15000},
   "min_roof_above_ground_mm": 2500,
   "min_area_mm2": 500000,
-  "terrain_tile_mm": 100000
+  "terrain_tile_mm": 100000,
+  "deck_joint_mm": 5
  },
  "param_notes": {
   "sea_level_mm": "ESTIMATE: NN2000 0.0 m; tidal range in Bergen about 1-2 m (not modelled, no gauge data ingested)",
@@ -46,7 +47,8 @@
   "road_on_structure_mm": "Z safety net: segment portions this far above the DTM inside a deck footprint are on the deck",
   "storey_height_mm": "ESTIMATE: storey height for OSM building:levels",
   "default_heights_mm": "PROCEDURAL defaults by OSM building type where no height/levels tag exists (kind INFERRED)",
-  "min_roof_above_ground_mm": "ESTIMATE: on steep slopes the roof is kept at least this far above the highest ground on the footprint ring"
+  "min_roof_above_ground_mm": "ESTIMATE: on steep slopes the roof is kept at least this far above the highest ground on the footprint ring",
+  "deck_joint_mm": "construction clearance (M2-a): a road linked to a deck is cut back by this joint (was 1 m), so the approach road reaches the deck end"
  },
  "viewer": {
   "views": {

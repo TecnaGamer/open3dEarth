@@ -221,8 +221,13 @@ class TestRotterdamRegion(unittest.TestCase):
             a = self._attrs(f)
             asr = dict(f["assertions"])
             self.assertEqual(f["kind"], meet(Kind(k) for k in asr.values()).value, f["feature_id"])
-            if f["class"] in ("water", "bank_wall", "bridge_structure", "bridge_pier", "deck_surface", "building"):
+            if f["class"] in ("water", "bank_wall", "bridge_structure", "bridge_pier", "building"):
                 self.assertEqual(f["kind"], "INFERRED", f["class"])
+            if f["class"] == "deck_surface" and f["kind"] != "INFERRED":
+                # M2-a: a deck surface is OBSERVED only if EVERY vertex is an unedited PC-1 AHN4 fit value and its BGT
+                # footprint is untrimmed (meet over vertices and assertions); everything else stays INFERRED
+                self.assertEqual((a.get("deck_z_observed_permille"), asr["footprint"], asr["height"]),
+                                 (1000, "OBSERVED", "OBSERVED"), f["feature_id"])
             if a.get("z_inferred_permille", 0) > 0:
                 self.assertEqual(asr["height"], "INFERRED")
             if f["kind"] == "OBSERVED":

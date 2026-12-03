@@ -18,6 +18,7 @@ relation is INFERRED. Water surfaces (configured level), decks (rule), piers and
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -26,7 +27,7 @@ import shapely
 from ..observations import Kind, Provenance, Relation, meet
 from . import meshing
 from ..ownership_exact import DEFAULT_POLICY
-from .sources import load_3dbag, load_bgt, load_dtm, load_nwb, open_input
+from .sources import VectorRecord, load_3dbag, load_bgt, load_dtm, load_nwb, open_input
 from .terrain import TERRAIN_VERSION, build_field
 
 SCENE_VERSION = "scene@1"
@@ -42,6 +43,8 @@ STEP_EVIDENCE = {
     "clearance-policy": "INFERS",          # the crossing clearance value is the compiler's guarantee, not measured
     "water-flat": "INFERS", "bank-wall": "INFERS", "pier-prism": "INFERS", "deck-z-rule": "INFERS",
     "deck-underside": "INFERS", "bbox-minus-bgt-level0": "INFERS",
+    "deck-z-observed": "PRESERVES",        # M2-a: deck vertex z = PC-1 AHN4 fit (seg_code 1/4), unedited
+    "deck-fit-sidecar": "PRESERVES", "abutment-wall": "INFERS",
     "step-lattice": "INFERS", "shore-rule": "PRESERVES",   # shore raise downgrades the height assertion per vertex              # flat tops on the 2T lattice, > T above their ring ground (exact gate rule)
 }
 DERIVED_SOURCE = "o3e.derived"
@@ -136,6 +139,26 @@ def _rep_points(geoms):
     return shapely.point_on_surface(np.asarray(geoms, dtype=object))
 
 
+def load_deck_fits(inp, inputs: dict) -> list:
+    """PC-1 deck fit sidecar (kind deck_obs) -> [DeckFit]. Data only: the compiler never runs PDAL. A fit computed from
+    BGT/NWB inputs other than the region's (digest differs or input absent) is STALE and fails loudly (never a silent
+    fallback to the rule). Datum: NAP, the native vertical of the NL working space (geodesy nl-rdnap2018 converts it with
+    every other scene height; no offset)."""
+    from ..adapters import AdapterError
+    from .pointcloud import load_observations
+    doc = json.loads(inp.path.read_bytes())
+    if doc.get("schema") != "o3e.deck_height_observations" or doc.get("schema_version") != 1:
+        raise AdapterError(f"{inp.name}: not a deck height observation document v1")
+    if not str(doc.get("vertical_datum", "")).startswith("NAP"):
+        raise AdapterError(f"{inp.name}: vertical datum {doc.get('vertical_datum')!r} is not NAP")
+    for name, rec in sorted(doc.get("inputs", {}).get("bgt_nwb", {}).items()):
+        cur = inputs.get(name)
+        if cur is None or cur.digest != rec["sha256"]:
+            raise AdapterError(f"{inp.name}: STALE deck fit: input {name} digest {rec['sha256']} != region "
+                               f"{cur.digest if cur is not None else 'absent'}")
+    return load_observations(inp.path)
+
+
 class SceneBuilder:
     def __init__(self, region: dict, data_root):
         self.region = region
@@ -162,6 +185,11 @@ class SceneBuilder:
                 self.dtm = load_dtm(inp, self.bbox)
                 self.report["inputs"][n] = {"nodata_share_permille": self.dtm.nodata_share_permille}
                 continue
+            elif inp.kind == "deck_obs":
+                self.deck_fits = load_deck_fits(inp, self.inputs)
+                self.report["inputs"][n] = {"decks": len(self.deck_fits),
+                                            "fitted": sum(f.status == "fitted" for f in self.deck_fits)}
+                continue
             else:
                 raise ValueError(inp.kind)
             self.vec[n] = recs
@@ -172,7 +200,7 @@ class SceneBuilder:
                                             steps=steps)
 
     # ---- partition -------------------------------------------------------------------------------------------------
-    def _partition(self, cands, layers=()):
+    def _partition(self, cands, layers=(), extra_lines=()):
         """cands: [(precedence, inp, rec, geom)] -> [Piece] (one planar partition of conforming faces).
 
         ONE mechanism: meshing.conform_partition nodes all candidate boundaries + the field grid on the 1 mm lattice;
@@ -181,7 +209,8 @@ class SceneBuilder:
         min_area_mm2 (construction policy) release their faces to the level's unowned remainder."""
         cands = sorted(cands, key=lambda c: (c[0], c[1], c[2].key))
         geoms = np.array([shapely.make_valid(c[3]) for c in cands], dtype=object)
-        res = meshing.conform_partition(geoms, self.bbox, self.P["drape_cell_mm"] / 1000.0, layers=layers)
+        res = meshing.conform_partition(geoms, self.bbox, self.P["drape_cell_mm"] / 1000.0, layers=layers,
+                                        extra_lines=extra_lines)
         owner, faces = res[0], res[1]
         self._layer_faces = [[faces[lo == i] for i in range(len(lay))] for lay, lo in zip(layers, res[2])] \
             if layers else []
@@ -224,9 +253,16 @@ class SceneBuilder:
                 by_level.setdefault(r.level, []).append((PRECEDENCE[key], n, r, r.geom))
         self.report["dropped"]["underground_or_unsupported_level"] = dict(sorted(skipped.items()))
         self.levels, self.unowned = {}, {}
-        for L, c in sorted(by_level.items()):
-            self.levels[L] = self._partition(c)
-            self.unowned[L] = self._unowned
+        # M2-a: level 0 is partitioned here, with every elevated level's outline noded into it (no level-0 face
+        # straddles a deck outline, so at-grade deck zones drop whole faces). Elevated levels are partitioned in
+        # build_decks, after their at-grade zones and deck joints are known.
+        self.elev_cands = {L: c for L, c in sorted(by_level.items()) if L >= 1}
+        outlines = []
+        for L, c in self.elev_cands.items():
+            u = shapely.union_all(np.array([shapely.make_valid(x[3]) for x in c], dtype=object))
+            outlines.append(shapely.boundary(u))
+        self.levels[0] = self._partition(by_level.get(0, []), extra_lines=outlines)
+        self.unowned[0] = self._unowned
 
     # ---- ground ------------------------------------------------------------------------------------------------------
     def build_ground(self):
@@ -253,6 +289,22 @@ class SceneBuilder:
         including ground raised by the shore rule (M1-R03)."""
         return np.maximum(np.maximum(self.field.upper(x, y), self.wl), self.shore_upper(x, y))
 
+    def level0_cell_max(self, ii, jj):
+        """Upper bound of every emitted level-0 surface inside field cell (ii, jj) ITSELF (M2-a): draped triangles never
+        leave their cell and their vertices are bilinear samples of the cell's nodes, so the bound is the node max,
+        raised to the water level where the cell meets water and to the shore height on shore cells."""
+        f = self.field
+        ii, jj = np.asarray(ii, np.int64), np.asarray(jj, np.int64)
+        zc = f.z
+        cmax = np.maximum(np.maximum(zc[jj, ii], zc[jj + 1, ii]), np.maximum(zc[jj, ii + 1], zc[jj + 1, ii + 1]))
+        if not self.water_union.is_empty:
+            boxes = shapely.box(f.x0 + ii * f.cell, f.y0 + jj * f.cell, f.x0 + (ii + 1) * f.cell, f.y0 + (jj + 1) * f.cell)
+            cmax = np.where(shapely.intersects(self.water_union, boxes), np.maximum(cmax, self.wl), cmax)
+        shc = getattr(self, "_shore_cells", None)
+        if shc is not None and len(shc):
+            cmax = np.where(np.isin(ii * (1 << 32) + jj, shc), np.maximum(cmax, self._shore_z), cmax)
+        return cmax
+
     def level0_z(self, x, y):
         z = self.field.sample(x, y)
         inw = shapely.contains_xy(self.water_union, x, y)
@@ -260,6 +312,10 @@ class SceneBuilder:
 
     # ---- elevated decks -------------------------------------------------------------------------------------------------
     def build_decks(self):
+        """Per elevated level L (ascending): components = connected parts of the union of level-L candidates; each gets a
+        height function (_make_comp). Then the level's at-grade zones and deck joints are known, the level is
+        partitioned (joint strips are top-precedence candidates whose faces are released), and pieces are assigned to
+        components. Finally level-0 faces under at-grade zones are removed (the deck is the surface there)."""
         gap = self.P["min_gap_mm"] / 1000.0
         rise = self.P["level_rise_mm"] / 1000.0
         slope = self.P["ramp_slope_permille"] / 1000.0
@@ -267,24 +323,76 @@ class SceneBuilder:
         land = [p for p in L0 if p.inp in TRANSPORT]
         land_geoms = np.array([p.geom for p in land], dtype=object)
         land_tree = shapely.STRtree(land_geoms) if len(land) else None
-        self.comps = []               # dicts: level, geom, zfn
-        for L in sorted(k for k in self.levels if k >= 1):
-            pieces = self.levels[L]
-            u = shapely.union_all(np.array([p.geom for p in pieces], dtype=object))
-            parts = sorted(shapely.get_parts(u), key=lambda g: (round(g.bounds[0], 3), round(g.bounds[1], 3)))
+        self.comps = []               # dicts: level, geom, zfn, ...
+        self.report["deck_fits"] = {"available": int(len(getattr(self, "deck_fits", ()))), "matched": [],
+                                    "component_mismatch": 0, "not_fitted": {}}
+        self.report["at_grade"] = []
+        jw = self.P.get("deck_joint_mm", 0) / 1000.0
+        for L in sorted(self.elev_cands):
+            cands = self.elev_cands[L]
+            cpieces = [Piece(c[1], c[2], L, shapely.make_valid(c[3])) for c in cands]
+            u = shapely.union_all(np.array([q.geom for q in cpieces], dtype=object))
+            u = shapely.intersection(u, shapely.box(*self.bbox))
+            parts = [g for g in shapely.get_parts(u) if g.geom_type == "Polygon" and g.area > 0]
+            parts = sorted(parts, key=lambda g: (round(g.bounds[0], 3), round(g.bounds[1], 3)))
             base_idx = len(self.comps)
             for g in parts:
-                self.comps.append(self._make_comp(L, g, land, land_geoms, land_tree, gap, rise, slope))
-            reps = _rep_points([p.geom for p in pieces])
-            for p, rp in zip(pieces, reps):
+                self.comps.append(self._make_comp(L, g, cpieces, land, land_geoms, land_tree, gap, rise, slope))
+            joints = []
+            for ci in range(base_idx, len(self.comps)):
+                c = self.comps[ci]
+                if c["joint"] is not None and jw > 0:
+                    joints.append((-1, "deck_joint", VectorRecord(f"joint:{L}:{ci}", c["joint"], L, {}, ""), c["joint"]))
+            pieces = self._partition(list(cands) + joints)
+            self.unowned[L] = self._unowned
+            jp = [q for q in pieces if q.inp == "deck_joint"]
+            pieces = [q for q in pieces if q.inp != "deck_joint"]
+            for q in jp:
+                ci = int(q.rec.key.rsplit(":", 1)[1])
+                self.comps[ci]["joint_mm2"] = int(round(q.geom.area * 1e6))
+            reps = _rep_points([q.geom for q in pieces])
+            for q, rp in zip(pieces, reps):
                 for ci in range(base_idx, len(self.comps)):
                     if self.comps[ci]["geom"].buffer(1e-6).contains(rp):
-                        p.comp = ci
+                        q.comp = ci
                         break
-                if p.comp < 0:
+                if q.comp < 0:
                     raise RuntimeError("piece without component")
+            self.levels[L] = pieces
+        self._drop_level0_under_at_grade()
 
-    def _make_comp(self, L, g, land, land_geoms, land_tree, gap, rise, slope):
+    def _match_fit(self, L, g, cpieces):
+        """The PC-1 DeckFit whose level equals L and whose member set equals this component's eligible pieces (PC-1
+        group rule: deck inputs, no piers, area >= 1 m^2), or None (rule kept, counted)."""
+        fits = getattr(self, "deck_fits", None)
+        if not fits:
+            return None
+        from .pointcloud import ROTTERDAM_DECK_INPUTS
+        shapely.prepare(g)
+        mem = set()
+        for q in cpieces:
+            if q.inp not in ROTTERDAM_DECK_INPUTS or q.geom.area < 1.0:
+                continue
+            if q.inp == "bgt_overbruggingsdeel" and q.rec.props.get("type_overbruggingsdeel") == "pijler":
+                continue
+            if g.contains(shapely.point_on_surface(q.geom)):
+                mem.add((self.inputs[q.inp].source_id, q.rec.key))
+        if not mem:
+            return None
+        for f in fits:
+            if f.level == L and {(m["source_id"], m["key"]) for m in f.members} == mem:
+                st = self.report["deck_fits"]
+                if f.status != "fitted":
+                    st["not_fitted"][f.status] = st["not_fitted"].get(f.status, 0) + 1
+                    return None
+                st["matched"].append(f.group_id)
+                return f
+            if f.level == L and {(m["source_id"], m["key"]) for m in f.members} & mem:
+                self.report["deck_fits"]["component_mismatch"] += 1
+                return None
+        return None
+
+    def _make_comp(self, L, g, cpieces, land, land_geoms, land_tree, gap, rise, slope):
         ring = shapely.segmentize(shapely.boundary(g), 2.0)
         pts = shapely.get_coordinates(ring)
         nb = np.roll(pts, -1, axis=0) - np.roll(pts, 1, axis=0)
@@ -296,11 +404,11 @@ class SceneBuilder:
         a_out = ~shapely.contains_xy(g, p_a[:, 0], p_a[:, 1])
         p_out = np.where(a_out[:, None], p_a, p_b)
         p_in = np.where(a_out[:, None], p_b, p_a)
-        lz, lxy = [], []
+        lz, lxy, gland = [], [], []
         # A landing is a boundary point where a ROAD piece of this deck continues, with the same BGT functie, into a
         # lower-level road piece that ends at the deck edge (does not continue underneath). Lateral edges over quays
         # (different functie, or the lower piece continues under the deck) are not landings.
-        own = self.levels[L]
+        own = cpieces
         own_geoms = np.array([q.geom for q in own], dtype=object)
         own_tree = shapely.STRtree(own_geoms)
         oi_pt, oi_piece = own_tree.query(shapely.points(p_in), predicate="intersects")
@@ -330,6 +438,7 @@ class SceneBuilder:
         for pi, q in lower_hits(land, land_geoms, land_tree):
             lxy.append(pts[pi])
             lz.append(float(self.field.sample(p_out[pi, 0:1], p_out[pi, 1:2])[0]))
+            gland.append(pi)
         for LL in sorted(k for k in self.levels if 1 <= k < L):
             lp = self.levels[LL]
             lg = np.array([q.geom for q in lp], dtype=object)
@@ -347,10 +456,10 @@ class SceneBuilder:
             arr = arr[np.sort(ui)]
         else:
             arr = np.zeros((0, 3))
-        level0_z = self.level0_upper
         water, wl, water_clear = self.water_union, self.wl, rise * L     # clearance cone over water (ESTIMATE rule)
 
-        def zfn(x, y, arr=arr, plateau=plateau, lower=lower):
+        def zrule(x, y, arr=arr, plateau=plateau):
+            """M1 deck rule without any clamp: plateau, ramps from landings, clearance cone over water."""
             x = np.asarray(x, np.float64)
             y = np.asarray(y, np.float64)
             z = np.full(x.shape, plateau)
@@ -361,13 +470,275 @@ class SceneBuilder:
             if water_clear > 0 and not water.is_empty:
                 dw = shapely.distance(shapely.points(x, y), water)
                 z = np.maximum(z, np.minimum(plateau, wl + water_clear - slope * dw))
-            z = np.maximum(z, level0_z(x, y) + gap)
+            return z
+
+        fit = self._match_fit(L, g, cpieces)
+        blend_min = self.P.get("deck_blend_min_mm", 10000) / 1000.0
+
+        def zfree(x, y):
+            """(z, code, rule_weight): observed fit where seg_code is 1/2/4, else the rule blended to the nearest
+            observed knot intervals over max(blend_min, |dz| / ramp slope) (INFERRED)."""
+            x = np.asarray(x, np.float64)
+            y = np.asarray(y, np.float64)
+            zr = zrule(x, y)
+            if fit is None:
+                return zr, np.zeros(x.shape, np.int64), np.ones(x.shape)
+            from .pointcloud import _eval, station_offset
+            zo, code = fit.z_at(x, y, apply_ramps=False)
+            miss = code == 0
+            z = np.where(miss, zr, zo)
+            w_rule = miss.astype(np.float64)
+            if miss.any():
+                sc = np.asarray(fit.seg_code, np.int64)
+                good = np.flatnonzero(sc != 0)
+                s0, h = fit.s0_mm / 1000.0, fit.h_mm / 1000.0
+                A = np.asarray(fit.a_mm) / 1000.0
+                B = np.asarray(fit.b_um_per_m) / 1e6
+                C = np.asarray(fit.c_per_m_e6) / 1e6
+                xm, ym = x[miss], y[miss]
+                s, tt = station_offset(fit.axis(), xm, ym)
+                lo_edges, hi_edges = s0 + good * h, s0 + (good + 1) * h
+                num, den = np.zeros(len(xm)), np.zeros(len(xm))
+                for side in (0, 1):
+                    if side == 0:      # nearest observed interval below s: its upper edge
+                        j = np.searchsorted(hi_edges, s, side="right") - 1
+                        valid = j >= 0
+                        se = np.where(valid, hi_edges[np.clip(j, 0, None)], s)
+                    else:
+                        j = np.searchsorted(lo_edges, s, side="left")
+                        valid = j < len(lo_edges)
+                        se = np.where(valid, lo_edges[np.clip(j, None, len(lo_edges) - 1)], s)
+                    ze = _eval(A, B, C, np.clip(se, s0, s0 + len(sc) * h - 1e-9), tt, s0, h)
+                    dz = ze - zr[miss]
+                    Lb = np.maximum(blend_min, np.abs(dz) / slope)
+                    w = np.where(valid, np.clip(1.0 - np.abs(s - se) / Lb, 0.0, 1.0), 0.0)
+                    num += w * dz
+                    den += w
+                corr = num / np.maximum(den, 1.0)
+                z[miss] = zr[miss] + corr
+                w_rule[miss] = 1.0 - np.minimum(den, 1.0)
+            return z, code, w_rule
+
+        # ground landings: deck edge height must meet the road surface (ground_z at the outline point)
+        max_step = self.P.get("deck_max_landing_step_mm", 1000) / 1000.0
+        if gland:
+            gp = pts[np.asarray(sorted(set(gland)))]
+            zf_l, code_l, _ = zfree(gp[:, 0], gp[:, 1])
+            dz_l = self.ground_z(gp[:, 0], gp[:, 1]) - zf_l
+            # PC-1 rule: an OBSERVED deck edge (fit code 1/2/4) more than max_step from the road is an elevated end
+            # (abutment / lateral edge), not a landing. An unobserved edge height (rule) never overrides the road.
+            okl = (np.abs(dz_l) <= max_step) | (code_l == 0)
+            elevated_ends = int((~okl).sum())
+            gp, dz_l = gp[okl], dz_l[okl]
+        else:
+            gp, dz_l, elevated_ends = np.zeros((0, 2)), np.zeros(0), 0
+        L_corr = max(blend_min, float(np.abs(dz_l).max()) / slope) if len(dz_l) else blend_min
+
+        def corr_fn(x, y):
+            x = np.asarray(x, np.float64)
+            y = np.asarray(y, np.float64)
+            if not len(gp):
+                return np.zeros(x.shape)
+            num, den = np.zeros(x.shape), np.zeros(x.shape)
+            dmin = np.full(x.shape, np.inf)
+            for k0 in range(0, len(gp), 256):
+                a, dzk = gp[k0:k0 + 256], dz_l[k0:k0 + 256]
+                d2 = (x[:, None] - a[None, :, 0]) ** 2 + (y[:, None] - a[None, :, 1]) ** 2
+                w = 1.0 / (d2 + 0.01)          # ~exact at a landing point (neighbours 2 m away weigh 0.25 %)
+                num += (w * dzk[None, :]).sum(axis=1)
+                den += w.sum(axis=1)
+                dmin = np.minimum(dmin, np.sqrt(d2.min(axis=1)))
+            return num / den * np.clip(1.0 - dmin / L_corr, 0.0, 1.0)
+
+        def zpre(x, y):
+            z, code, wr = zfree(x, y)
+            return z + corr_fn(x, y)
+
+        # at-grade cells: footprint cells connected to a ground landing whose sampled deck height is within min_gap of
+        # the emitted level-0 surface (level0_upper). Ground there is removed; the deck is not clamped there.
+        f = self.field
+        cs = f.cell
+        x0b, y0b, x1b, y1b = g.bounds
+        i0, i1 = int(np.floor((x0b - f.x0) / cs)), int(np.ceil((x1b - f.x0) / cs))
+        j0, j1 = int(np.floor((y0b - f.y0) / cs)), int(np.ceil((y1b - f.y0) / cs))
+        ii, jj = np.meshgrid(np.arange(i0, i1), np.arange(j0, j1))
+        ii, jj = ii.ravel(), jj.ravel()
+        boxes = shapely.box(f.x0 + ii * cs, f.y0 + jj * cs, f.x0 + (ii + 1) * cs, f.y0 + (jj + 1) * cs)
+        shapely.prepare(g)
+        inter = shapely.intersects(g, boxes) & ~shapely.touches(g, boxes)
+        ii, jj, boxes = ii[inter], jj[inter], boxes[inter]
+        foot = set((ii * (1 << 32) + jj).tolist())
+        acells = set()
+        if len(gp) and len(ii):
+            # samples: 3x3 per cell (clipped to the footprint) + outline points every 0.5 m
+            fr = np.array([0.0, 0.5, 1.0])
+            sx = (f.x0 + (ii[:, None, None] + fr[None, :, None]) * cs + 0 * fr[None, None, :]).reshape(-1)
+            sy = (f.y0 + (jj[:, None, None] + fr[None, None, :]) * cs + 0 * fr[None, :, None]).reshape(-1)
+            sc_ = np.repeat(np.arange(len(ii)), 9)
+            inside = shapely.intersects_xy(g, sx, sy)
+            op = shapely.get_coordinates(shapely.segmentize(shapely.boundary(g), 0.5))
+            oc_i = np.floor((op[:, 0] - f.x0) / cs).astype(np.int64)
+            oc_j = np.floor((op[:, 1] - f.y0) / cs).astype(np.int64)
+            key_of = {k: n for n, k in enumerate((ii * (1 << 32) + jj).tolist())}
+            oc = np.array([key_of.get(int(k), -1) for k in (oc_i * (1 << 32) + oc_j)], np.int64)
+            X = np.concatenate([sx[inside], op[oc >= 0, 0]])
+            Y = np.concatenate([sy[inside], op[oc >= 0, 1]])
+            Ci = np.concatenate([sc_[inside], oc[oc >= 0]])
+            margin = zpre(X, Y) - self.level0_cell_max(ii, jj)[Ci]
+            cmin = np.full(len(ii), np.inf)
+            np.minimum.at(cmin, Ci, margin)
+            fail = cmin < gap
+            lci = np.floor((gp[:, 0] - f.x0) / cs).astype(np.int64)
+            lcj = np.floor((gp[:, 1] - f.y0) / cs).astype(np.int64)
+            seeds = []
+            for a, b in zip(lci.tolist(), lcj.tolist()):
+                for da in (-1, 0, 1):             # a landing point on a cell edge seeds both cells
+                    for db in (-1, 0, 1):
+                        k = (a + da) * (1 << 32) + (b + db)
+                        if k in key_of and fail[key_of[k]]:
+                            seeds.append(k)
+            near = set()
+            for (x_, y_) in gp:                   # only cells that actually contain/touch a landing point
+                for dx in (-1e-6, 1e-6):
+                    for dy in (-1e-6, 1e-6):
+                        near.add(int(np.floor((x_ + dx - f.x0) / cs)) * (1 << 32) + int(np.floor((y_ + dy - f.y0) / cs)))
+            stack = sorted(k for k in set(seeds) if k in near)
+            failset = {k for k, n in key_of.items() if fail[n]}
+            while stack:
+                k = stack.pop()
+                if k in acells:
+                    continue
+                acells.add(k)
+                a, b = k >> 32, k & 0xFFFFFFFF
+                for nk in ((a + 1) * (1 << 32) + b, (a - 1) * (1 << 32) + b, a * (1 << 32) + b + 1, a * (1 << 32) + b - 1):
+                    if nk in failset and nk not in acells:
+                        stack.append(nk)
+        foot_arr = np.array(sorted(foot), np.int64)
+        a_arr = np.array(sorted(acells), np.int64)
+
+        nx_c, ny_c = f.z.shape[1] - 1, f.z.shape[0] - 1
+
+        def clamp_ref(x, y):
+            """Clearance reference of a deck vertex: max over the footprint cells it touches that are NOT at-grade of the
+            cell-local level-0 bound (level0_cell_max). Rigorous: every deck triangle lies inside one field cell (grid
+            lines are in the arrangement) and every level-0 triangle too, so a triangle needs clearance only over its
+            own cell, which all its vertices touch. -inf where every touched footprint cell is at-grade (no ground)."""
+            ref = np.full(np.shape(x), -np.inf)
+            for dx in (-1e-6, 1e-6):
+                for dy in (-1e-6, 1e-6):
+                    ci = np.floor((x + dx - f.x0) / cs).astype(np.int64)
+                    cj = np.floor((y + dy - f.y0) / cs).astype(np.int64)
+                    k = ci * (1 << 32) + cj
+                    use = np.isin(k, foot_arr) & ~np.isin(k, a_arr)
+                    if use.any():
+                        cm = self.level0_cell_max(np.clip(ci[use], 0, nx_c - 1), np.clip(cj[use], 0, ny_c - 1))
+                        ref[use] = np.maximum(ref[use], cm)
+            return ref
+
+        def zfn(x, y, lower=lower):
+            x = np.asarray(x, np.float64)
+            y = np.asarray(y, np.float64)
+            z = zpre(x, y)
+            ref = clamp_ref(x, y)
+            z = np.where(np.isfinite(ref), np.maximum(z, ref + gap), z)
             for c in lower:
                 inside = shapely.intersects_xy(c["geom"], x, y)
                 if inside.any():
                     z = np.where(inside, np.maximum(z, c["zfn"](x, y) + gap), z)
             return z
-        return {"level": L, "geom": g, "zfn": zfn, "landings": int(len(arr)), "plateau_mm": int(round(plateau * 1000))}
+
+        def zinfo(x, y):
+            """Per-point height provenance: fit z/code, rule weight, landing correction, final z."""
+            x = np.asarray(x, np.float64)
+            y = np.asarray(y, np.float64)
+            zf, code, wr = zfree(x, y)
+            cr = corr_fn(x, y)
+            zo = fit.z_at(x, y, apply_ramps=False)[0] if fit is not None else np.full(x.shape, np.nan)
+            return {"z_obs": zo, "code": code, "w_rule": wr, "corr": cr, "z_pre": zf + cr, "z": zfn(x, y)}
+
+        joint, abut = None, None
+        if acells:
+            abox = shapely.union_all(boxes[np.isin(ii * (1 << 32) + jj, a_arr)])
+            seg = shapely.intersection(shapely.boundary(g), abox)
+            jw = self.P.get("deck_joint_mm", 0) / 1000.0
+            if jw > 0 and not seg.is_empty:
+                joint = shapely.intersection(shapely.buffer(seg, jw), g)
+                joint = joint if not joint.is_empty and joint.area > 0 else None
+            inner = shapely.intersection(shapely.boundary(abox), g)
+            inner = shapely.difference(inner, shapely.buffer(shapely.boundary(g), 1e-4))
+            abut = inner if not inner.is_empty else None
+        clipped = bool(shapely.intersects(shapely.boundary(g), shapely.boundary(shapely.box(*self.bbox)).buffer(1e-3)))
+        self.report.setdefault("landing_points_mm", []).extend([[int(round(x_ * 1000)), int(round(y_ * 1000)), L]
+                                                                for x_, y_ in gp])
+        rec = {"level": L, "geom": g, "zfn": zfn, "zinfo": zinfo, "landings": int(len(arr)),
+               "plateau_mm": int(round(plateau * 1000)), "fit": fit, "acells": acells, "joint": joint, "abut": abut,
+               "ground_landings": int(len(gp)), "elevated_ends": elevated_ends, "clipped_by_region": int(clipped),
+               "landing_dz_max_mm": int(round(float(np.abs(dz_l).max()) * 1000)) if len(dz_l) else 0}
+        self.report["at_grade"].append({"level": L, "x_mm": int(round(g.centroid.x * 1000)),
+                                        "y_mm": int(round(g.centroid.y * 1000)),
+                                        "fit": fit.group_id if fit is not None else None, "cells": len(acells),
+                                        "ground_landing_points": int(len(gp)), "elevated_end_points": elevated_ends,
+                                        "landing_dz_max_mm": rec["landing_dz_max_mm"],
+                                        "clipped_by_region": int(clipped),
+                                        "joint_mm2": int(round(joint.area * 1e6)) if joint is not None else 0,
+                                        "abutment_mm": int(round(abut.length * 1000)) if abut is not None else 0})
+        return rec
+
+    def _drop_level0_under_at_grade(self):
+        """Level-0 faces inside a deck footprint at an at-grade cell are not emitted (area majority inside the deck;
+        faces never straddle deck outlines because the outlines are noded into the level-0 arrangement)."""
+        zones = []
+        f = self.field
+        for c in self.comps:
+            if not c["acells"]:
+                continue
+            ks = np.array(sorted(c["acells"]), np.int64)
+            ci, cj = ks >> 32, ks & 0xFFFFFFFF
+            boxes = shapely.box(f.x0 + ci * f.cell, f.y0 + cj * f.cell, f.x0 + (ci + 1) * f.cell, f.y0 + (cj + 1) * f.cell)
+            zones.append(shapely.intersection(c["geom"], shapely.union_all(boxes)))
+        self.report["at_grade_level0"] = {"zones": len(zones), "faces_dropped": 0, "pieces_emptied": 0,
+                                          "by_input": {}}
+        if not zones:
+            return
+        zone = shapely.union_all(np.array(zones, dtype=object))
+        shapely.prepare(zone)
+
+        def keep_mask(faces):
+            if not len(faces):
+                return np.ones(0, bool)
+            hit = shapely.intersects(zone, faces)
+            m = np.ones(len(faces), bool)
+            if hit.any():
+                fa = shapely.area(faces[hit])
+                ia = shapely.area(shapely.intersection(faces[hit], zone))
+                m[np.flatnonzero(hit)[ia > 0.5 * fa]] = False
+            return m
+        st = self.report["at_grade_level0"]
+        keep = []
+        for p in self.levels.get(0, []):
+            if p.faces is None or not len(p.faces):
+                keep.append(p)
+                continue
+            m = keep_mask(p.faces)
+            if m.all():
+                keep.append(p)
+                continue
+            n = int((~m).sum())
+            st["faces_dropped"] += n
+            st["by_input"][p.inp] = st["by_input"].get(p.inp, 0) + n
+            if not m.any():
+                st["pieces_emptied"] += 1
+                continue
+            p.faces = p.faces[m]
+            p.geom = shapely.coverage_union_all(p.faces)
+            keep.append(p)
+        self.levels[0] = keep
+        rest = self.unowned.get(0, np.zeros(0, dtype=object))
+        if len(rest):
+            m = keep_mask(rest)
+            st["faces_dropped"] += int((~m).sum())
+            st["by_input"]["unclassified"] = int((~m).sum())
+            self.unowned[0] = rest[m]
 
     def deck_ceiling(self, geom):
         """Lowest admissible top for a level-0 structure under elevated decks (None if no deck overlaps).
@@ -733,18 +1104,72 @@ class SceneBuilder:
         self._add(self.inputs[p.inp].source_id, r.key, "bridge_pier", Kind.INFERRED, v, t, attrs,
                   combine_prov(self.prov(p.inp, r), [dtm_prov], ("pier-prism@1", "step-lattice@1")))
 
+    def _deck_height(self, c, v):
+        """Height assertion + attributes of deck vertices v (n,3) of component c (M2-a property-level provenance).
+        OBSERVED only if EVERY vertex is a PC-1 observed fit value (seg_code 1/4) with no rule blend, no landing
+        correction and no clamp (meet over vertices, no share threshold)."""
+        zi = c["zinfo"](v[:, 0], v[:, 1])
+        obs_code = np.isin(zi["code"], (1, 4))
+        clamp = v[:, 2] - zi["z_pre"]
+        unedited = obs_code & (zi["w_rule"] == 0) & (np.abs(zi["corr"]) < 5e-4) & (np.abs(clamp) < 5e-4)
+        n = len(v)
+        a = {"deck_z_observed_permille": int(round(1000.0 * unedited.sum() / n)) if n else 0,
+             "deck_z_fit_code_permille": int(round(1000.0 * obs_code.sum() / n)) if n else 0,
+             "deck_landing_corr_max_mm": int(round(float(np.abs(zi["corr"]).max()) * 1000)) if n else 0,
+             "deck_clamp_max_mm": int(round(float(np.maximum(clamp, 0).max()) * 1000)) if n else 0}
+        fit = c["fit"]
+        if fit is not None:
+            dev = np.abs(v[:, 2] - zi["z_obs"])[unedited]
+            a.update(deck_fit_group=fit.group_id, deck_fit_status=fit.status,
+                     deck_fit_n_points=int(fit.stats.get("n_points_deck") or 0),
+                     deck_fit_n_inlier=int(fit.stats.get("n_points_inlier") or 0),
+                     deck_fit_rmse_inlier_mm=int(fit.stats.get("rmse_inlier_mm") or 0),
+                     deck_fit_mad_mm=int(fit.stats.get("mad_mm") or 0),
+                     deck_fit_robust_sd_mm=int(fit.stats.get("robust_sd_mm") or 0),
+                     deck_obs_max_dev_mm=int(np.ceil(float(dev.max()) * 1000)) if len(dev) else 0)
+            obs_clamp = np.maximum(clamp, 0)[obs_code]
+            big = obs_clamp > self.P.get("deck_obs_clamp_report_mm", 300) / 1000.0
+            if big.any():
+                self.report.setdefault("deck_obs_clamps_over_report", []).append(
+                    {"group": fit.group_id, "vertices": int(big.sum()), "max_mm": int(round(float(obs_clamp.max()) * 1000))})
+        if n and unedited.all():
+            src, kind = "ahn4_class26_fit", Kind.OBSERVED
+        elif fit is not None and obs_code.any():
+            src, kind = "ahn4_fit+rule_blend_landing_clamp", Kind.INFERRED
+        else:
+            src, kind = "rule_plateau_ramp_clamp", Kind.INFERRED
+        a["deck_z_source"] = src
+        if n:
+            ed = self.report.setdefault("displacement", {})
+            for rule, d in (("deck_clamp_ground", np.maximum(clamp, 0)), ("deck_landing_blend", np.abs(zi["corr"]))):
+                m = d > 5e-4
+                if m.any():
+                    s = ed.setdefault(rule, {"count": 0, "max_abs_mm": 0})
+                    s["count"] += int(m.sum())
+                    s["max_abs_mm"] = max(s["max_abs_mm"], int(round(float(d.max()) * 1000)))
+        return kind, a, bool(obs_code.any()), bool(not unedited.all())
+
     def _elevated(self, p, dtm_prov):
         r = p.rec
         c = self.comps[p.comp]
         zfn = c["zfn"]
         attrs = {"bgt_level": p.level, "trimmed_mm2": int(round(p.trimmed_m2 * 1e6)), "deck_plateau_mm": c["plateau_mm"],
-                 "deck_landings": c["landings"], "z_rule": "deck_plateau_ramp_clamp"}
+                 "deck_landings": c["landings"], "deck_ground_landings": c["ground_landings"],
+                 "deck_at_grade_cells": len(c["acells"]), "clipped_by_region": c["clipped_by_region"]}
         attrs.update({f"src_{k}": v for k, v in r.props.items() if v})
-        steps = ("deck-z-rule@1",)
+        if p.inp == "bgt_pand":
+            return
+        tv, tt = meshing.drape_faces(p.faces, zfn)               # walkable top (joint strips excluded)
+        hkind, hattrs, any_obs, any_rule = self._deck_height(c, tv) if len(tv) else (Kind.INFERRED, {}, False, True)
+        attrs.update(hattrs)
+        attrs["z_rule"] = {"ahn4_class26_fit": "deck_fit_observed"}.get(hattrs.get("deck_z_source"),
+                                                                          "deck_fit_blend_rule_clamp" if any_obs
+                                                                          else "deck_plateau_ramp_clamp")
+        steps = (("deck-z-observed@1",) if any_obs else ()) + (("deck-z-rule@1",) if any_rule else ())
+        extra = [dtm_prov] + ([self.inputs["deck_fits"].provenance(steps=("deck-z-observed@1",))] if any_obs else [])
+        fpk = self.footprint_kind(p)
         if p.inp == "bgt_overbruggingsdeel":
-            parts = []
-            tv, tt = meshing.drape_faces(p.faces, zfn)               # top remainder not covered by deck surfaces
-            parts.append((tv, tt))
+            parts = [(tv, tt)]
             full = r.geom
             uv, ut = meshing.drape(full, self.field, zfn)
             zb, ok = self.deck_under_ok(uv[:, 0], uv[:, 1], uv[:, 2])
@@ -762,16 +1187,44 @@ class SceneBuilder:
                 return
             attrs.update(material="concrete", underside_triangles=int(len(ut)),
                          src_type=r.props.get("type_overbruggingsdeel", ""))
-            self._add(self.inputs[p.inp].source_id, r.key, "bridge_structure", Kind.INFERRED, v, t, attrs,
-                      combine_prov(self.prov(p.inp, r), [dtm_prov], steps + ("deck-underside@1",)))
-            return
-        if p.inp == "bgt_pand":
+            # top height may be observed; underside / walls / thickness are constructed (ESTIMATE): surface INFERRED
+            asr = (("footprint", fpk), ("width", fpk), ("height", hkind), ("surface", Kind.INFERRED))
+            self._add(self.inputs[p.inp].source_id, r.key, "bridge_structure", meet(k for _, k in asr), v, t, attrs,
+                      combine_prov(self.prov(p.inp, r), extra, steps + ("deck-underside@1",)), assertions=asr)
+            self._abutment(p, c, dtm_prov)
             return
         cls, mat = material_of(p.inp, r.props)
-        v, t = meshing.drape_faces(p.faces, zfn)
         attrs["material"] = mat
-        self._add(self.inputs[p.inp].source_id, r.key, cls if cls != "terrain" else "deck_surface", Kind.INFERRED, v, t,
-                  attrs, combine_prov(self.prov(p.inp, r), [dtm_prov], steps))
+        # draped on the fit model where observed (like the DTM drape): surface follows the height assertion
+        asr = (("footprint", fpk), ("width", fpk), ("height", hkind), ("surface", hkind))
+        self._add(self.inputs[p.inp].source_id, r.key, cls if cls != "terrain" else "deck_surface",
+                  meet(k for _, k in asr), tv, tt, attrs, combine_prov(self.prov(p.inp, r), extra, steps),
+                  assertions=asr)
+        self._abutment(p, c, dtm_prov)
+
+    def _abutment(self, p, c, dtm_prov):
+        """Abutment wall where an at-grade zone meets kept ground under the deck (inside the footprint): vertical, from
+        the emitted level-0 height up to the deck height. Emitted once per component, by the piece that covers the
+        largest part of the line (deterministic)."""
+        line = c.get("abut")
+        if line is None or c.get("abut_done"):
+            return
+        pieces = [q for q in self.levels[c["level"]] if q.comp == p.comp]
+        best = max(pieces, key=lambda q: (round(shapely.intersection(line, q.geom.buffer(1e-3)).length, 3), q.rec.key))
+        if best is not p:
+            return
+        c["abut_done"] = True
+
+        def bottom(x, y):
+            z = self.ground_z(x, y)
+            return np.where(shapely.contains_xy(self.water_union, x, y), np.maximum(z, self.wl), z)
+        wv, wt = meshing.walls(None, c["zfn"], bottom, max_seg=self.field.cell, rings=meshing.lines_of(line))
+        if not len(wt):
+            return
+        self._add(self.inputs[p.inp].source_id, p.rec.key + "#abutment", "bridge_abutment", Kind.INFERRED, wv, wt,
+                  {"material": "concrete", "z_rule": "at_grade_zone_edge_ground_to_deck", "bgt_level": p.level,
+                   "length_mm": int(round(line.length * 1000))},
+                  combine_prov(self.prov(p.inp, p.rec), [dtm_prov], ("abutment-wall@1",)))
 
     def _nwb(self, dtm_prov):
         if "nwb_wegvakken" not in self.vec:

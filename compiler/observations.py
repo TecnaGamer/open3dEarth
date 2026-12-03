@@ -27,19 +27,22 @@ def meet(kinds) -> Kind:
     return min(ks, key=lambda k: _STRENGTH[k]) if ks else Kind.UNKNOWN
 
 
-def _assertions(a, kind: Kind, default_names: tuple, what: str) -> tuple:
+def _assertions(a, kind: Kind, default_names: tuple, what: str, extended: tuple = ()) -> tuple:
     """Normalize an assertion vector ((name, Kind), ...) -> sorted tuple of (name, Kind). Empty -> explicit legacy
-    normalization: every default name carries `kind`. A non-empty vector must name EXACTLY the default names (M1-R06:
-    a partial vector such as only height=OBSERVED must not stand for the whole record). The record's kind must equal
-    the meet of its assertions."""
+    normalization: every default name carries `kind`. A non-empty vector must name EXACTLY the default names, or exactly
+    the default names plus every name of `extended` (M2-a: property-level evidence such as a deck's width separate from
+    its horizontal footprint and height). A partial vector (M1-R06: only height=OBSERVED, or default names plus a
+    subset of the extension) must not stand for the whole record. The record's kind must equal the meet of ALL its
+    assertions (the extension can only lower the kind, never raise it)."""
     if not a:
         a = tuple((n, kind) for n in default_names)
     out = tuple(sorted((str(n), Kind(k)) for n, k in (a.items() if isinstance(a, dict) else a)))
     if len({n for n, _ in out}) != len(out) or not all(n for n, _ in out):
         raise ValueError(f"{what}: assertion names must be distinct and non-empty")
-    if {n for n, _ in out} != set(default_names):
+    names = {n for n, _ in out}
+    if names != set(default_names) and not (extended and names == set(default_names) | set(extended)):
         raise ProvenanceError(f"INCOMPLETE_ASSERTIONS: {what} names {sorted(n for n, _ in out)} != "
-                              f"{sorted(default_names)}")
+                              f"{sorted(default_names)}" + (f" (or + {sorted(extended)})" if extended else ""))
     if meet(k for _, k in out) != kind:
         raise ProvenanceError(f"MISLABELED_EVIDENCE: {what} kind {kind.value} != meet of assertions "
                               f"{[(n, k.value) for n, k in out]}")
@@ -47,6 +50,7 @@ def _assertions(a, kind: Kind, default_names: tuple, what: str) -> tuple:
 
 
 FEATURE_ASSERTIONS = ("footprint", "height", "surface")
+FEATURE_ASSERTIONS_EXT = ("width",)        # optional, all-or-nothing extension (M2-a property-level provenance)
 RELATION_ASSERTIONS = ("clearance", "order")
 
 
@@ -169,7 +173,8 @@ class Observation:
         self.__dict__["_triangles"] = _Payload(t)
         object.__setattr__(self, "attributes", attrs)
         object.__setattr__(self, "assertions", _assertions(self.assertions, self.kind, FEATURE_ASSERTIONS,
-                                                           f"observation {self.external_key}"))
+                                                           f"observation {self.external_key}",
+                                                           FEATURE_ASSERTIONS_EXT))
         object.__setattr__(self, "observation_id", self.recompute_id())
 
     def recompute_id(self) -> str:
