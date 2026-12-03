@@ -110,3 +110,8 @@ Do not finalize any major architecture decision during wave 1.
 - Report: research/reports/R-003b-joint-reconstruction.md (586 lines). Checkpoints handoffs/R-003b-1.md, -2.md.
 - Agent-reported (not yet independently verified): no published joint reconstruction for existing roads found (insufficient evidence); identifiability is the main limit (bridge vs embankment needs a required-opening constraint INV-J2; prior-determined outputs must be flagged); BCD/ADMM/graph-cut/MILP lose guarantees with discrete labels; section 8 proposes degraded-observation generator, fixtures F1-F10, baselines B1-B5, PROPOSED criteria A-1..A-10 (need E1 methodology review by another model family before anything runs); lane criteria LC1-LC5 replace R-003 X3/X7.
 - Caveats: rail grade/clearance not verified; USGS lidar spec wording unconfirmed; Boyd ADMM, QPBO, alpha-expansion cited from memory (unverified); several sources abstract-level only.
+
+### T-010 Experiment methodology (Opus) status: awaiting-review (Codex methodology review, E1)
+- Document: architecture/experiment-methodology.md (419 lines); checkpoints handoffs/T-010-1.md, -2.md. Nothing run/installed/downloaded; no architecture chosen.
+- Agent-reported: 3 tracks separated (Track 3 deferred); all 7 T-009 findings mapped to fixes (sec 0); EX-0..EX-6 minimal first set (CPU-only, own code, <=2 GB, ~1-4 CPU-h ESTIMATE). All thresholds PROPOSED; several new with no source support. Own-code prototypes => prototype-level evidence only.
+- GATE: no comparative experiment runs until Codex methodology review passes AND user approves thresholds.
