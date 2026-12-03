@@ -1,0 +1,1869 @@
+{
+ "_doc": "R-024 prices+assumptions (revised R-024r). Each figure: v,unit,url,date,verified. verified: primary-raw = re-fetched raw from vendor/AWS file in R-024r; primary-earlier = vendor page fetched in R-024 (not re-fetched; R2/Scaleway/Storj/AWS-GIR-requests reconfirmed by reviewer where noted); unverified; estimate. Entries with native_v/native_unit are audited by cost_model.py (v must equal native converted to USD per DECIMAL TB). Read by cost_model.py. Projections only.",
+ "providers": {
+  "r2_standard": {
+   "label": "Cloudflare R2 Standard",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 15,
+      "unit": "USD/TB-mo",
+      "url": "https://developers.cloudflare.com/r2/pricing/",
+      "date": "2026-12-03",
+      "verified": "primary-earlier",
+      "note": "$0.015/GB-mo x1000"
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "free",
+    "note": "free egress via S3 API/Workers/custom domain; r2.dev not for production"
+   },
+   "class_a_per_m": {
+    "v": 4.5,
+    "unit": "USD/M",
+    "url": "https://developers.cloudflare.com/r2/pricing/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   },
+   "class_b_per_m": {
+    "v": 0.36,
+    "unit": "USD/M",
+    "url": "https://developers.cloudflare.com/r2/pricing/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   },
+   "min_object_kb": 0,
+   "cache_ops_free_via_cdn": true,
+   "limits": "object 5 TiB; unlimited objects/bucket; 100 Gbps default account bandwidth (throttled not rejected); 1 concurrent write/sec per key (limits page, 2026-12-03)",
+   "reviewer_confirmed": "reviews/R-024-challenge.md F3 (2026-12-03 primary page)",
+   "cap": {
+    "gbps_account": 100,
+    "gbps_account_kind": "default; saturation can yield 429 for new requests (reviewer cites limits page)"
+   }
+  },
+  "r2_ia": {
+   "label": "Cloudflare R2 Infrequent Access",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 10,
+      "unit": "USD/TB-mo",
+      "url": "https://developers.cloudflare.com/r2/pricing/",
+      "date": "2026-12-03",
+      "verified": "primary-earlier",
+      "note": ""
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "free"
+   },
+   "retrieval_per_tb": {
+    "v": 10,
+    "unit": "USD/TB",
+    "url": "https://developers.cloudflare.com/r2/pricing/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   },
+   "class_a_per_m": {
+    "v": 9,
+    "unit": "USD/M",
+    "url": "https://developers.cloudflare.com/r2/pricing/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   },
+   "class_b_per_m": {
+    "v": 0.9,
+    "unit": "USD/M",
+    "url": "https://developers.cloudflare.com/r2/pricing/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   },
+   "min_days": 30,
+   "cache_ops_free_via_cdn": true,
+   "reviewer_confirmed": "reviews/R-024-challenge.md F3 (2026-12-03 primary page)"
+  },
+  "b2": {
+   "label": "Backblaze B2 pay-as-you-go",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 6.95,
+      "unit": "USD/TB-30days",
+      "url": "https://www.backblaze.com/cloud-storage/pricing",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "'Starts at'; billed per byte-hour at $6.95/TB/30 days (decimal TB); FAQ text"
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "ratio",
+    "free_ratio": {
+     "v": 3,
+     "unit": "x avg monthly stored",
+     "url": "https://www.backblaze.com/cloud-storage/pricing",
+     "date": "2026-12-03",
+     "verified": "primary-raw",
+     "note": "free egress up to 3x storage"
+    },
+    "usd_per_tb": {
+     "v": 10,
+     "unit": "USD/TB",
+     "url": "https://www.backblaze.com/cloud-storage/pricing",
+     "date": "2026-12-03",
+     "verified": "primary-raw",
+     "note": "$0.01/GB above 3x, unless via CDN/compute partners"
+    },
+    "partner_free": [
+     "bunny.net",
+     "Cloudflare",
+     "Fastly",
+     "CacheFly",
+     "CoreWeave",
+     "Equinix Metal",
+     "Vultr",
+     "phoenixNAP"
+    ],
+    "partner_note": "Raw pricing page (R-024r): 'Egress above 3x monthly average storage is also free through partner CDNs and compute services, including Fastly, Cloudflare, bunny.net, CacheFly, CoreWeave, Equinix Metal, Vultr, and phoenixNAP'; otherwise $0.01/GB. Partner CDN fees and terms (e.g. Cloudflare large-file clause) apply separately. Transaction page still carries a legacy-looking $0.005/GB note; main page used.",
+    "partner_list_verified": "primary-raw"
+   },
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://www.backblaze.com/cloud-storage/pricing",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "Class A, B, C free for pay-as-you-go; Class D $0.004/10k after 2,500/day (not used for tile GET/PUT)"
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://www.backblaze.com/cloud-storage/pricing",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "Class A, B, C free for pay-as-you-go; Class D $0.004/10k after 2,500/day (not used for tile GET/PUT)"
+   },
+   "min_object_kb": 0,
+   "min_days": 0
+  },
+  "ovh_mz": {
+   "label": "OVHcloud Object Storage Standard Multi-Zone (3-AZ)",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     54.9755813888,
+     {
+      "v": 14.6307,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://www.ovhcloud.com/en/public-cloud/prices/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "$0.0157096/GiB-mo first 50 TiB; OVH bills per GiB, 1 TiB=1024 GiB",
+      "native_v": 0.0157096,
+      "native_unit": "GiB"
+     }
+    ],
+    [
+     549.755813888,
+     {
+      "v": 13.0602,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://www.ovhcloud.com/en/public-cloud/prices/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "next 450 TiB (cumulative 500 TiB)",
+      "native_v": 0.0140233,
+      "native_unit": "GiB"
+     }
+    ],
+    [
+     null,
+     {
+      "v": 11.4897,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://www.ovhcloud.com/en/public-cloud/prices/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "over 500 TiB",
+      "native_v": 0.012337,
+      "native_unit": "GiB"
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "free",
+    "note": "price list: external traffic and API requests free; capacity/AUP: see cap/limits (UNVERIFIED sustained public-delivery acceptance)"
+   },
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://www.ovhcloud.com/en/public-cloud/prices/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "API requests free (price list)"
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://www.ovhcloud.com/en/public-cloud/prices/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "API requests free (price list)"
+   },
+   "min_days": 0,
+   "limits": "1 Gbps max per connection (shared, not guaranteed); default soft 900 GET/s and 300 PUT/s per bucket (docs.ovhcloud.com s3-limitations, FAQ)",
+   "cap": {
+    "get_per_s_bucket": 900,
+    "get_per_s_bucket_kind": "soft default, raisable by key distribution",
+    "gbps_per_connection": 1
+   }
+  },
+  "ovh_oz": {
+   "label": "OVHcloud Object Storage Standard One Zone (1-AZ)",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 7.5533,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://www.ovhcloud.com/en/public-cloud/prices/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "One Zone Standard",
+      "native_v": 0.0081103,
+      "native_unit": "GiB"
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "free",
+    "note": "price list: external traffic and API requests free; capacity/AUP: see cap/limits (UNVERIFIED sustained public-delivery acceptance)"
+   },
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://www.ovhcloud.com/en/public-cloud/prices/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "API requests free (price list)"
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://www.ovhcloud.com/en/public-cloud/prices/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "API requests free (price list)"
+   },
+   "sla": "99.9% (1-AZ)",
+   "cap": {
+    "get_per_s_bucket": 900,
+    "get_per_s_bucket_kind": "soft default, raisable by key distribution",
+    "gbps_per_connection": 1
+   }
+  },
+  "ovh_oz_ia": {
+   "label": "OVHcloud One Zone Infrequent Access",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 4.0588,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://www.ovhcloud.com/en/public-cloud/prices/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "",
+      "native_v": 0.0043581,
+      "native_unit": "GiB"
+     }
+    ]
+   ],
+   "retrieval_per_tb": {
+    "v": 4.0606,
+    "unit": "USD/decimal-TB-mo",
+    "url": "https://www.ovhcloud.com/en/public-cloud/prices/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "retrieval per GiB",
+    "native_v": 0.00436,
+    "native_unit": "GiB"
+   },
+   "egress": {
+    "mode": "free",
+    "note": "price list: external traffic and API requests free; capacity/AUP: see cap/limits (UNVERIFIED sustained public-delivery acceptance)"
+   },
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://www.ovhcloud.com/en/public-cloud/prices/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "API requests free (price list)"
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://www.ovhcloud.com/en/public-cloud/prices/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "API requests free (price list)"
+   },
+   "min_days": 30
+  },
+  "scw_mz": {
+   "label": "Scaleway Object Storage Standard Multi-AZ (Paris)",
+   "currency": "EUR",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 16.06,
+      "unit": "EUR/TB-mo",
+      "url": "https://www.scaleway.com/en/pricing/storage/",
+      "date": "2026-12-03",
+      "verified": "primary-earlier",
+      "note": "EUR 0.01606/GB-mo"
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "included",
+    "included_tb": {
+     "v": 0.075,
+     "unit": "TB/mo",
+     "url": "https://www.scaleway.com/en/pricing/storage/",
+     "date": "2026-12-03",
+     "verified": "primary-earlier",
+     "note": ""
+    },
+    "usd_per_tb": {
+     "v": 10,
+     "unit": "EUR/TB",
+     "url": "https://www.scaleway.com/en/pricing/storage/",
+     "date": "2026-12-03",
+     "verified": "primary-earlier",
+     "note": "EUR 0.01/GB; 'Egress * 75GB free every month then EUR 0.01/GB'; footnote on inter-region traffic"
+    }
+   },
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "",
+    "url": "https://www.scaleway.com/en/pricing/storage/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": "'Request: Included'"
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "",
+    "url": "https://www.scaleway.com/en/pricing/storage/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   }
+  },
+  "scw_oz": {
+   "label": "Scaleway Object Storage Standard One Zone",
+   "currency": "EUR",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 8.03,
+      "unit": "EUR/TB-mo",
+      "url": "https://www.scaleway.com/en/pricing/storage/",
+      "date": "2026-12-03",
+      "verified": "primary-earlier",
+      "note": ""
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "included",
+    "included_tb": {
+     "v": 0.075,
+     "unit": "TB/mo",
+     "url": "https://www.scaleway.com/en/pricing/storage/",
+     "date": "2026-12-03",
+     "verified": "primary-earlier",
+     "note": ""
+    },
+    "usd_per_tb": {
+     "v": 10,
+     "unit": "EUR/TB",
+     "url": "https://www.scaleway.com/en/pricing/storage/",
+     "date": "2026-12-03",
+     "verified": "primary-earlier",
+     "note": ""
+    }
+   },
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "",
+    "url": "https://www.scaleway.com/en/pricing/storage/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "",
+    "url": "https://www.scaleway.com/en/pricing/storage/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   }
+  },
+  "hetzner_os": {
+   "label": "Hetzner Object Storage",
+   "currency": "EUR",
+   "base_monthly": {
+    "v": 6.49,
+    "unit": "EUR/mo",
+    "url": "https://www.hetzner.com/storage/object-storage/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "base price incl. 1 TB storage (744 TB-h) + 1 TB egress; billed EUR 0.0104/h capped at 6.49/mo"
+   },
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 6.47,
+      "unit": "EUR/TB-mo",
+      "url": "https://www.hetzner.com/storage/object-storage/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "EUR 0.0087 per TB-hour x 744 h (31-day month; 720 h month = 6.26). Whether overage storage has its own monthly cap: page/docs do not say -> UNVERIFIED",
+      "hourly": 0.0087
+     }
+    ]
+   ],
+   "included_storage_tb": 1,
+   "egress": {
+    "mode": "included",
+    "included_tb": {
+     "v": 1,
+     "unit": "TB/mo",
+     "url": "https://www.hetzner.com/storage/object-storage/",
+     "date": "2026-12-03",
+     "verified": "primary-raw",
+     "note": "docs: quota accumulates hourly: 1.08 TB in a 30-day month, 1.116 TB in 31-day month, product page says 1 TB"
+    },
+    "usd_per_tb": {
+     "v": 1.0,
+     "unit": "EUR/TB",
+     "url": "https://www.hetzner.com/storage/object-storage/",
+     "date": "2026-12-03",
+     "verified": "primary-raw",
+     "note": "page text 'EUR 1.0000 per hour per TB' (wording odd; read as EUR/TB); overage cap UNVERIFIED"
+    }
+   },
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://www.hetzner.com/storage/object-storage/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "no request charges listed"
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://www.hetzner.com/storage/object-storage/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "no request charges listed"
+   },
+   "min_object_kb": 64,
+   "limits": "750 req/s per bucket and per source IP; 10 Gbit/s per bucket; 256 parallel TCP per source IP; 100 TB/bucket; 50 M objects/bucket (docs.hetzner.com overview). Monthly cap on overage storage/egress: UNVERIFIED",
+   "cap": {
+    "get_per_s_bucket": 750,
+    "get_per_s_bucket_kind": "documented limit (also 750 rps per source IP)",
+    "gbps_bucket": 10
+   },
+   "max_buckets": 100
+  },
+  "wasabi": {
+   "label": "Wasabi Pay-as-you-go",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 7.99,
+      "unit": "USD/TB-mo (Wasabi TB = 1024 GB)",
+      "url": "https://wasabi.com/pricing/faq",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "FAQ derives $.0078/GB-mo as 7.99/1024; if GB there is decimal the effective decimal-TB price is ~$7.27-7.80: unit basis UNVERIFIED, headline kept"
+     }
+    ]
+   ],
+   "min_billable_tb": 1,
+   "min_days": 90,
+   "egress": {
+    "mode": "policy_ratio",
+    "free_ratio": {
+     "v": 1,
+     "unit": "x active storage",
+     "url": "https://wasabi.com/pricing/faq",
+     "date": "2026-12-03",
+     "verified": "primary-raw",
+     "note": "egress/API guideline; 'regular' excess or inefficient request load -> may limit or suspend; no overage price"
+    },
+    "note": "not addressed: public distribution/CDN"
+   },
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://wasabi.com/pricing/faq",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "API requests free within guideline; inefficient request-heavy apps may be limited"
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://wasabi.com/pricing/faq",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "API requests free within guideline; inefficient request-heavy apps may be limited"
+   }
+  },
+  "storj": {
+   "label": "Storj Standard",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 7,
+      "unit": "USD/TB-mo",
+      "url": "https://www.storj.io/pricing",
+      "date": "2026-12-03",
+      "verified": "primary-earlier",
+      "note": ""
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "metered",
+    "usd_per_tb": {
+     "v": 7,
+     "unit": "USD/TB",
+     "url": "https://www.storj.io/pricing",
+     "date": "2026-12-03",
+     "verified": "primary-earlier",
+     "note": ""
+    }
+   },
+   "min_object_kb": 50,
+   "min_days": 30,
+   "min_monthly": 5,
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "",
+    "url": "https://www.storj.io/pricing",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": "no segment fees on new tiers"
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "",
+    "url": "https://www.storj.io/pricing",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   }
+  },
+  "idrive_e2": {
+   "label": "IDrive e2",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 6,
+      "unit": "USD/TB-mo",
+      "url": "https://www.idrive.com/s3-storage-e2/pricing",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "pay-as-you-go $0.006/GB; 1 TB minimum billed (Veeam/MSP tier $5 not used)"
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "ratio",
+    "free_ratio": {
+     "v": 3,
+     "unit": "x active storage",
+     "url": "https://www.idrive.com/s3-storage-e2/pricing",
+     "date": "2026-12-03",
+     "verified": "primary-raw",
+     "note": "free up to 3x total storage volume"
+    },
+    "usd_per_tb": {
+     "v": 10,
+     "unit": "USD/TB",
+     "url": "https://www.idrive.com/s3-storage-e2/pricing",
+     "date": "2026-12-03",
+     "verified": "primary-raw",
+     "note": "$0.01/GB over policy limit"
+    }
+   },
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://www.idrive.com/s3-storage-e2/pricing",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "no API call charges"
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://www.idrive.com/s3-storage-e2/pricing",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "no API call charges"
+   },
+   "min_billable_tb": 1
+  },
+  "tigris": {
+   "label": "Tigris Standard (global)",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 20,
+      "unit": "USD/TB-mo",
+      "url": "https://www.tigrisdata.com/pricing/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "$0.02/GB-mo Standard global"
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "free",
+    "note": "pricing page: 'Zero egress fees'; 'Extraordinary bandwidth: help@tigrisdata.com' (no numeric threshold). Linked service terms not retrievable in readable form -> sustained-load terms UNVERIFIED"
+   },
+   "class_a_per_m": {
+    "v": 5,
+    "unit": "USD/M",
+    "url": "https://www.tigrisdata.com/pricing/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "$0.005/1000"
+   },
+   "class_b_per_m": {
+    "v": 0.5,
+    "unit": "USD/M",
+    "url": "https://www.tigrisdata.com/pricing/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "$0.0005/1000"
+   }
+  },
+  "strg": {
+   "label": "STRG (third-party figure only)",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 6.8,
+      "unit": "USD/TB-mo",
+      "url": "https://geekflare.com/guides/best-object-storage/ (search-result summary; vendor page not found)",
+      "date": "2026-12-03",
+      "verified": "unverified",
+      "note": ""
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "free",
+    "note": "'egress included' per secondary listings; fair-use unknown"
+   },
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "",
+    "url": "n/a",
+    "date": "2026-12-03",
+    "verified": "unverified",
+    "note": ""
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "",
+    "url": "n/a",
+    "date": "2026-12-03",
+    "verified": "unverified",
+    "note": ""
+   }
+  },
+  "s3_standard": {
+   "label": "Amazon S3 Standard (us-east-1)",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     54.9755813888,
+     {
+      "v": 21.4204,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/us-east-1/index.json (AWS Price List bulk, version 20261129213300, sha256 prefix 4bd6b382, re-read in R-024r)",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "bulk file unit GB-Mo with range 0-51200 = 50 TiB in GiB; AWS bills binary",
+      "native_v": 0.023,
+      "native_unit": "GiB"
+     }
+    ],
+    [
+     549.755813888,
+     {
+      "v": 20.4891,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/us-east-1/index.json (AWS Price List bulk, version 20261129213300, sha256 prefix 4bd6b382, re-read in R-024r)",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "",
+      "native_v": 0.022,
+      "native_unit": "GiB"
+     }
+    ],
+    [
+     null,
+     {
+      "v": 19.5578,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/us-east-1/index.json (AWS Price List bulk, version 20261129213300, sha256 prefix 4bd6b382, re-read in R-024r)",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "",
+      "native_v": 0.021,
+      "native_unit": "GiB"
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "metered_tiers",
+    "free_tb": {
+     "v": 0.1074,
+     "unit": "decimal TB (100 GiB)",
+     "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+     "date": "2026-12-03",
+     "verified": "primary-raw",
+     "note": "first 100 GB/mo free"
+    },
+    "tiers": [
+     [
+      10.99511627776,
+      {
+       "v": 83.819,
+       "unit": "USD/decimal-TB-mo",
+       "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+       "date": "2026-12-03",
+       "verified": "primary-raw",
+       "note": "bulk ranges 0-10240 GB",
+       "native_v": 0.09,
+       "native_unit": "GiB"
+      }
+     ],
+     [
+      54.9755813888,
+      {
+       "v": 79.1624,
+       "unit": "USD/decimal-TB-mo",
+       "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+       "date": "2026-12-03",
+       "verified": "primary-raw",
+       "note": "10240-51200",
+       "native_v": 0.085,
+       "native_unit": "GiB"
+      }
+     ],
+     [
+      164.9267441664,
+      {
+       "v": 65.1926,
+       "unit": "USD/decimal-TB-mo",
+       "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+       "date": "2026-12-03",
+       "verified": "primary-raw",
+       "note": "51200-153600",
+       "native_v": 0.07,
+       "native_unit": "GiB"
+      }
+     ],
+     [
+      null,
+      {
+       "v": 46.5661,
+       "unit": "USD/decimal-TB-mo",
+       "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+       "date": "2026-12-03",
+       "verified": "primary-raw",
+       "note": ">153600",
+       "native_v": 0.05,
+       "native_unit": "GiB"
+      }
+     ]
+    ],
+    "note": "internet egress list prices; origin fetches into CloudFront are free (AWS CloudFront pricing page)"
+   },
+   "class_a_per_m": {
+    "v": 5,
+    "unit": "USD/M",
+    "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/us-east-1/index.json (AWS Price List bulk, version 20261129213300, sha256 prefix 4bd6b382, re-read in R-024r)",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": ""
+   },
+   "class_b_per_m": {
+    "v": 0.4,
+    "unit": "USD/M",
+    "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/us-east-1/index.json (AWS Price List bulk, version 20261129213300, sha256 prefix 4bd6b382, re-read in R-024r)",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": ""
+   }
+  },
+  "s3_gir": {
+   "label": "Amazon S3 Glacier Instant Retrieval",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 3.7253,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/us-east-1/index.json (AWS Price List bulk, version 20261129213300, sha256 prefix 4bd6b382, re-read in R-024r)",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "TimedStorage-GIR-ByteHrs",
+      "native_v": 0.004,
+      "native_unit": "GiB"
+     }
+    ]
+   ],
+   "retrieval_per_tb": {
+    "v": 27.9397,
+    "unit": "USD/decimal-TB-mo",
+    "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/us-east-1/index.json (AWS Price List bulk, version 20261129213300, sha256 prefix 4bd6b382, re-read in R-024r)",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "Retrieval-GIR $0.03/GB (bulk file); earlier model had 0 placeholder: wrong",
+    "native_v": 0.03,
+    "native_unit": "GiB"
+   },
+   "egress": {
+    "mode": "metered_tiers",
+    "free_tb": {
+     "v": 0.1074,
+     "unit": "decimal TB (100 GiB)",
+     "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+     "date": "2026-12-03",
+     "verified": "primary-raw",
+     "note": "first 100 GB/mo free"
+    },
+    "tiers": [
+     [
+      10.99511627776,
+      {
+       "v": 83.819,
+       "unit": "USD/decimal-TB-mo",
+       "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+       "date": "2026-12-03",
+       "verified": "primary-raw",
+       "note": "bulk ranges 0-10240 GB",
+       "native_v": 0.09,
+       "native_unit": "GiB"
+      }
+     ],
+     [
+      54.9755813888,
+      {
+       "v": 79.1624,
+       "unit": "USD/decimal-TB-mo",
+       "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+       "date": "2026-12-03",
+       "verified": "primary-raw",
+       "note": "10240-51200",
+       "native_v": 0.085,
+       "native_unit": "GiB"
+      }
+     ],
+     [
+      164.9267441664,
+      {
+       "v": 65.1926,
+       "unit": "USD/decimal-TB-mo",
+       "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+       "date": "2026-12-03",
+       "verified": "primary-raw",
+       "note": "51200-153600",
+       "native_v": 0.07,
+       "native_unit": "GiB"
+      }
+     ],
+     [
+      null,
+      {
+       "v": 46.5661,
+       "unit": "USD/decimal-TB-mo",
+       "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+       "date": "2026-12-03",
+       "verified": "primary-raw",
+       "note": ">153600",
+       "native_v": 0.05,
+       "native_unit": "GiB"
+      }
+     ]
+    ],
+    "note": "internet egress list prices; origin fetches into CloudFront are free (AWS CloudFront pricing page)"
+   },
+   "class_a_per_m": {
+    "v": 20,
+    "unit": "USD/M",
+    "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/us-east-1/index.json (AWS Price List bulk, version 20261129213300, sha256 prefix 4bd6b382, re-read in R-024r)",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": "not re-read this round"
+   },
+   "class_b_per_m": {
+    "v": 0.4,
+    "unit": "USD/M",
+    "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/us-east-1/index.json (AWS Price List bulk, version 20261129213300, sha256 prefix 4bd6b382, re-read in R-024r)",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": "not re-read this round"
+   },
+   "min_days": 90,
+   "min_object_kb": 128,
+   "min_note": "128 KB minimum billable object (AWS S3 pricing page, raw)"
+  },
+  "s3_gdeep": {
+   "label": "Amazon S3 Glacier Deep Archive (archive only)",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 0.922,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://aws.amazon.com/s3/storage-classes/glacier/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "marketing page: '$0.00099 per GB-month' (unit GB; AWS elsewhere bills binary; treated as GiB); bulk price file has no Deep Archive storage line",
+      "native_v": 0.00099,
+      "native_unit": "GiB"
+     }
+    ]
+   ],
+   "retrieval_per_tb": {
+    "v": null,
+    "unit": "USD/TB",
+    "url": "n/a",
+    "date": "2026-12-03",
+    "verified": "unverified",
+    "note": "Deep Archive retrieval rates NOT confirmed: bulk-file rows (Standard 0.02/0.01, Bulk 0.0025) are not attributable to a class in the parsed data -> UNVERIFIED; do not budget a restore from them"
+   },
+   "min_days": 180,
+   "egress": {
+    "mode": "metered_tiers",
+    "free_tb": {
+     "v": 0.1074,
+     "unit": "decimal TB (100 GiB)",
+     "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+     "date": "2026-12-03",
+     "verified": "primary-raw",
+     "note": "first 100 GB/mo free"
+    },
+    "tiers": [
+     [
+      10.99511627776,
+      {
+       "v": 83.819,
+       "unit": "USD/decimal-TB-mo",
+       "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+       "date": "2026-12-03",
+       "verified": "primary-raw",
+       "note": "bulk ranges 0-10240 GB",
+       "native_v": 0.09,
+       "native_unit": "GiB"
+      }
+     ],
+     [
+      54.9755813888,
+      {
+       "v": 79.1624,
+       "unit": "USD/decimal-TB-mo",
+       "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+       "date": "2026-12-03",
+       "verified": "primary-raw",
+       "note": "10240-51200",
+       "native_v": 0.085,
+       "native_unit": "GiB"
+      }
+     ],
+     [
+      164.9267441664,
+      {
+       "v": 65.1926,
+       "unit": "USD/decimal-TB-mo",
+       "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+       "date": "2026-12-03",
+       "verified": "primary-raw",
+       "note": "51200-153600",
+       "native_v": 0.07,
+       "native_unit": "GiB"
+      }
+     ],
+     [
+      null,
+      {
+       "v": 46.5661,
+       "unit": "USD/decimal-TB-mo",
+       "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json (re-read in R-024r)",
+       "date": "2026-12-03",
+       "verified": "primary-raw",
+       "note": ">153600",
+       "native_v": 0.05,
+       "native_unit": "GiB"
+      }
+     ]
+    ],
+    "note": "internet egress list prices; origin fetches into CloudFront are free (AWS CloudFront pricing page)"
+   },
+   "class_a_per_m": {
+    "v": null,
+    "unit": "USD/M",
+    "url": "n/a",
+    "date": "2026-12-03",
+    "verified": "unverified",
+    "note": "restore request counts not captured"
+   },
+   "class_b_per_m": {
+    "v": null,
+    "unit": "USD/M",
+    "url": "n/a",
+    "date": "2026-12-03",
+    "verified": "unverified",
+    "note": "restore request counts not captured"
+   },
+   "min_object_kb": 0,
+   "metadata_kb_per_object": 40,
+   "metadata_note": "40 KB per archived object (8 KB at S3 Standard rate, 32 KB at class rate), AWS S3 pricing page"
+  },
+  "bunny_storage_1r": {
+   "label": "Bunny Edge Storage HDD, 1 region",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 10,
+      "unit": "USD/TB-mo",
+      "url": "https://bunny.net/pricing/storage/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "Standard HDD $0.01/GB, single region; >50 TB storage: contact sales"
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "free_to_own_cdn",
+    "note": "traffic to Bunny CDN free; API egress free"
+   },
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "",
+    "url": "https://bunny.net/pricing/storage/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "",
+    "url": "https://bunny.net/pricing/storage/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   },
+   "min_monthly": 1,
+   "limits": ">50 TB per month: contact sales (page). Page: 'Free API egress: FREE egress for managing your data and only pay for public distribution'; 'Free traffic to Bunny CDN'"
+  },
+  "bunny_storage_3r": {
+   "label": "Bunny Edge Storage HDD, 3 regions",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 25,
+      "unit": "USD/TB-mo",
+      "url": "https://bunny.net/pricing/storage/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "3 regions $0.025/GB; >50 TB contact sales"
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "free_to_own_cdn"
+   },
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "",
+    "url": "https://bunny.net/pricing/storage/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "",
+    "url": "https://bunny.net/pricing/storage/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   }
+  },
+  "hetzner_box": {
+   "label": "Hetzner Storage Box BX41 (20 TB, backup only)",
+   "currency": "EUR",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 2.03,
+      "unit": "EUR/TB-mo",
+      "url": "https://www.hetzner.com/storage/storage-box/",
+      "date": "2026-12-03",
+      "verified": "primary-earlier",
+      "note": "EUR 40.60 / 20 TB; unit price derived (DEDUCED)"
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "free",
+    "note": "page says traffic unlimited; protocols SFTP/SMB/WebDAV etc, not S3; 10 concurrent connections"
+   },
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "",
+    "url": "https://www.hetzner.com/storage/storage-box/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "",
+    "url": "https://www.hetzner.com/storage/storage-box/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": ""
+   },
+   "limits": "max 20 TB per box; 10 concurrent connections; backup role only"
+  },
+  "hz_sx135": {
+   "label": "Hetzner dedicated SX135 (8x22 TB HDD), self-managed",
+   "kind": "server",
+   "currency": "EUR",
+   "server_monthly": {
+    "v": 449,
+    "unit": "EUR/mo",
+    "url": "https://www.hetzner.com/dedicated-rootserver/matrix-sx/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "starting-from price; monthly EUR 449 re-read 2026-12-03"
+   },
+   "raw_tb": 176,
+   "usable_tb": {
+    "v": 132,
+    "unit": "TB",
+    "url": "DEDUCED from 8x22 TB with RAID6 (ESTIMATE)",
+    "date": "2026-12-03",
+    "verified": "estimate",
+    "note": ""
+   },
+   "uplink_gbps": 1,
+   "egress": {
+    "mode": "server_unmetered",
+    "note": "Hetzner page: traffic unlimited and free (1 Gbit uplink; unlimited policy excludes 10G uplink addon)"
+   },
+   "setup_once": {
+    "v": 224,
+    "unit": "EUR one-time",
+    "url": "https://www.hetzner.com/dedicated-rootserver/matrix-sx/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "setup fee re-read 2026-12-03"
+   }
+  },
+  "hz_sx295": {
+   "label": "Hetzner dedicated SX295 (14x22 TB HDD), self-managed",
+   "kind": "server",
+   "currency": "EUR",
+   "server_monthly": {
+    "v": 879,
+    "unit": "EUR/mo",
+    "url": "https://www.hetzner.com/dedicated-rootserver/matrix-sx/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "setup EUR 439"
+   },
+   "raw_tb": 308,
+   "usable_tb": {
+    "v": 264,
+    "unit": "TB",
+    "url": "DEDUCED 14x22 TB RAID6 (ESTIMATE)",
+    "date": "2026-12-03",
+    "verified": "estimate",
+    "note": ""
+   },
+   "uplink_gbps": 1,
+   "egress": {
+    "mode": "server_unmetered"
+   },
+   "setup_once": {
+    "v": 439,
+    "unit": "EUR one-time",
+    "url": "https://www.hetzner.com/dedicated-rootserver/matrix-sx/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "setup fee re-read 2026-12-03"
+   }
+  },
+  "akamai_os": {
+   "label": "Akamai Object Storage (UNVERIFIED rates, reviewer-reported)",
+   "currency": "USD",
+   "storage_tiers": [
+    [
+     null,
+     {
+      "v": 20,
+      "unit": "USD/TB-mo",
+      "url": "https://techdocs.akamai.com/cloud-computing/docs/object-storage-pricing",
+      "date": "2026-12-03",
+      "verified": "unverified",
+      "note": "$0.02/GB per reviewer; price figures absent from the raw page text I could read (JS-rendered) -> not independently verified"
+     }
+    ]
+   ],
+   "egress": {
+    "mode": "included",
+    "included_tb": {
+     "v": 1,
+     "unit": "TB pooled",
+     "url": "https://techdocs.akamai.com/cloud-computing/docs/object-storage-pricing",
+     "date": "2026-12-03",
+     "verified": "unverified",
+     "note": "reviewer-reported"
+    },
+    "usd_per_tb": {
+     "v": 5,
+     "unit": "USD/TB",
+     "url": "https://techdocs.akamai.com/cloud-computing/docs/object-storage-pricing",
+     "date": "2026-12-03",
+     "verified": "unverified",
+     "note": "$0.005/GB reviewer-reported"
+    }
+   },
+   "class_a_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://techdocs.akamai.com/cloud-computing/docs/object-storage-pricing",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "page: no charges for API requests today; per-request charges for E3 endpoints may start no earlier than 2027-10-01 (page text says Oct 1, 2027)"
+   },
+   "class_b_per_m": {
+    "v": 0,
+    "unit": "USD/M",
+    "url": "https://techdocs.akamai.com/cloud-computing/docs/object-storage-pricing",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "same"
+   }
+  }
+ },
+ "cdns": {
+  "bunny_std": {
+   "label": "Bunny CDN Standard network (EU/NA)",
+   "tiers": [
+    [
+     null,
+     {
+      "v": 10,
+      "unit": "USD/TB",
+      "url": "https://bunny.net/pricing/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "EU/NA $0.01/GB; South America $0.045, Asia&Oceania $0.03, MEA $0.06; $1 monthly min; no request fees"
+     }
+    ]
+   ],
+   "min_monthly": 1
+  },
+  "bunny_volume": {
+   "label": "Bunny CDN Volume network",
+   "tiers": [
+    [
+     500,
+     {
+      "v": 5,
+      "unit": "USD/TB",
+      "url": "https://bunny.net/pricing/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "Volume network (10 PoPs) first 500 TB $0.005/GB"
+     }
+    ],
+    [
+     1000,
+     {
+      "v": 4,
+      "unit": "USD/TB",
+      "url": "https://bunny.net/pricing/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "500 TB-1 PB $0.004/GB"
+     }
+    ],
+    [
+     2000,
+     {
+      "v": 2,
+      "unit": "USD/TB",
+      "url": "https://bunny.net/pricing/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "1-2 PB $0.002/GB"
+     }
+    ],
+    [
+     null,
+     {
+      "v": null,
+      "unit": "USD/TB",
+      "url": "https://bunny.net/pricing/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "2 PB+ contact sales: not priced"
+     }
+    ]
+   ],
+   "min_monthly": 1
+  },
+  "cf_with_r2": {
+   "label": "Cloudflare cache in front of R2 (custom domain)",
+   "tiers": [
+    [
+     null,
+     {
+      "v": 0,
+      "unit": "",
+      "url": "https://developers.cloudflare.com/r2/pricing/",
+      "date": "2026-12-03",
+      "verified": "primary-earlier",
+      "note": "R2 egress free; cache-hit bytes assumed free; Cloudflare CDN terms on large files apply: Developer Platform products (R2) are listed as the allowed route for large files"
+     }
+    ]
+   ],
+   "cache_free": true,
+   "max_cacheable_mb": {
+    "v": 512,
+    "unit": "MB",
+    "url": "https://developers.cloudflare.com/cache/concepts/default-cache-behavior/",
+    "date": "2026-12-03",
+    "verified": "primary-earlier",
+    "note": "Free/Pro/Business; Enterprise default 5 GB"
+   },
+   "note_extra": "Cloudflare terms: large-file CDN clause; R2 custom domain is the documented production route; sustained-workload eligibility conditional (UNVERIFIED in writing)"
+  },
+  "cf_free_in_front_of_other": {
+   "label": "Cloudflare Free/Pro/Business CDN in front of a non-R2 origin serving large binaries",
+   "tiers": [
+    [
+     null,
+     {
+      "v": null,
+      "unit": "",
+      "url": "https://www.cloudflare.com/service-specific-terms-application-services/",
+      "date": "2026-12-03",
+      "verified": "primary-earlier",
+      "note": "NOT PRICED: terms say serving video/'disproportionate percentage of pictures, audio files, or other large files' via CDN requires Paid Services (Developer Platform, Images, Stream) unless Enterprise; do not rely"
+     }
+    ]
+   ]
+  },
+  "cloudfront_payg": {
+   "label": "CloudFront pay-as-you-go (US/Mexico/Canada rates; EU viewer requests $1.20/M)",
+   "binary_units": true,
+   "tiers": [
+    [
+     1.099511627776,
+     {
+      "v": 0,
+      "unit": "USD/GiB",
+      "url": "https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "first 1 TB free"
+     }
+    ],
+    [
+     10.99511627776,
+     {
+      "v": 79.1624,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "next 9 TB",
+      "native_v": 0.085,
+      "native_unit": "GiB"
+     }
+    ],
+    [
+     54.9755813888,
+     {
+      "v": 74.5058,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "next 40 TB",
+      "native_v": 0.08,
+      "native_unit": "GiB"
+     }
+    ],
+    [
+     164.9267441664,
+     {
+      "v": 55.8794,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "next 100 TB",
+      "native_v": 0.06,
+      "native_unit": "GiB"
+     }
+    ],
+    [
+     549.755813888,
+     {
+      "v": 37.2529,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "next 350 TB",
+      "native_v": 0.04,
+      "native_unit": "GiB"
+     }
+    ],
+    [
+     1125.899906842624,
+     {
+      "v": 27.9397,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "next 524 TB",
+      "native_v": 0.03,
+      "native_unit": "GiB"
+     }
+    ],
+    [
+     5629.49953421312,
+     {
+      "v": 23.2831,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "next 4 PB",
+      "native_v": 0.025,
+      "native_unit": "GiB"
+     }
+    ],
+    [
+     null,
+     {
+      "v": 18.6265,
+      "unit": "USD/decimal-TB-mo",
+      "url": "https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/",
+      "date": "2026-12-03",
+      "verified": "primary-raw",
+      "note": "over 5 PB",
+      "native_v": 0.02,
+      "native_unit": "GiB"
+     }
+    ]
+   ],
+   "per_m_requests": {
+    "v": 1.0,
+    "unit": "USD/M HTTPS requests",
+    "url": "https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "$0.0100/10k HTTPS US; first 10M requests free; HTTP $0.0075/10k"
+   },
+   "free_requests_m": 10,
+   "origin_fetch_free_from_aws": true,
+   "origin_free_for": [
+    "s3_standard",
+    "s3_gir",
+    "s3_gdeep"
+   ]
+  },
+  "cloudfront_flat": {
+   "label": "CloudFront flat-rate plan (cheapest plan whose published allowances cover viewer bytes AND viewer requests)",
+   "plans": [
+    {
+     "name": "Free",
+     "usd": 0,
+     "tb": 0.1,
+     "req_m": 1
+    },
+    {
+     "name": "Pro",
+     "usd": 15,
+     "tb": 50,
+     "req_m": 10
+    },
+    {
+     "name": "Business",
+     "usd": 200,
+     "tb": 50,
+     "req_m": 125
+    },
+    {
+     "name": "Premium 50TB/500M",
+     "usd": 1000,
+     "tb": 50,
+     "req_m": 500
+    },
+    {
+     "name": "Premium 75TB/750M",
+     "usd": 1450,
+     "tb": 75,
+     "req_m": 750
+    },
+    {
+     "name": "Premium 125TB/1.25B",
+     "usd": 2250,
+     "tb": 125,
+     "req_m": 1250
+    },
+    {
+     "name": "Premium 200TB/2B",
+     "usd": 3500,
+     "tb": 200,
+     "req_m": 2000
+    },
+    {
+     "name": "Premium 350TB/3.5B",
+     "usd": 6000,
+     "tb": 350,
+     "req_m": 3500
+    },
+    {
+     "name": "Premium 600TB/6B",
+     "usd": 10000,
+     "tb": 600,
+     "req_m": 6000
+    }
+   ],
+   "url": "https://aws.amazon.com/cloudfront/pricing/ ; https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html",
+   "date": "2026-12-03",
+   "verified": "primary-raw",
+   "note": "No overage charges, but sustained usage above the allowance over 2-3+ months may get delivery adjusted (fewer/farther edges); first spike up to 3x tolerated once. Allowance 'TB' unit basis not stated (treated as decimal TB; UNVERIFIED). Beyond 600 TB or 6B requests: custom pricing (not priced). Included S3 storage credit (Business 1 TB, Premium 5 TB) is NOT applied (conservative; semantics of 'credit' unverified). Origin fetches from AWS origins are waived. Free plan excluded in practice (100 GB).",
+   "plans_enforced_conditionally": true,
+   "origin_free_for": [
+    "s3_standard",
+    "s3_gir",
+    "s3_gdeep"
+   ]
+  },
+  "cf_r2_worker": {
+   "label": "Cloudflare cache + R2 behind a Worker gateway on every viewer request",
+   "tiers": [
+    [
+     null,
+     {
+      "v": 0,
+      "unit": "USD/TB",
+      "url": "https://developers.cloudflare.com/r2/pricing/",
+      "date": "2026-12-03",
+      "verified": "primary-earlier",
+      "note": "no bandwidth charge"
+     }
+    ]
+   ],
+   "cache_free": true,
+   "per_m_requests": {
+    "v": 0.3,
+    "unit": "USD/M Worker requests",
+    "url": "https://developers.cloudflare.com/workers/platform/pricing/",
+    "date": "2026-12-03",
+    "verified": "primary-raw",
+    "note": "Workers Standard: 10M included, +$0.30/M; $5/mo subscription; CPU $0.02/M ms over 30M ms (CPU not modelled: UNDERSTATED)"
+   },
+   "free_requests_m": 10,
+   "base_monthly": 5,
+   "note": "Only needed if a gateway is required; the straight R2 custom-domain route (cf_with_r2) has no Worker charge"
+  }
+ },
+ "assumptions": {
+  "eur_usd": {
+   "v": 1.1,
+   "unit": "",
+   "url": "none",
+   "date": "2026-12-03",
+   "verified": "estimate",
+   "note": "exchange rate assumption, not fetched"
+  },
+  "range_amplification": 1.0,
+  "monthly_churn": 0.03,
+  "storage_tb": [
+   1,
+   10,
+   25,
+   50,
+   100,
+   250,
+   500,
+   1000,
+   5000
+  ],
+  "download_multiples": [
+   0.1,
+   1,
+   3,
+   10,
+   30,
+   100
+  ],
+  "cache_hits": [
+   0,
+   0.5,
+   0.9,
+   0.99
+  ],
+  "peak_to_mean": 3.0,
+  "bw_util_cap": 0.5,
+  "labor_usd_month": {
+   "managed": 0,
+   "self_server": {
+    "v": 1500,
+    "unit": "",
+    "url": "none",
+    "date": "2026-12-03",
+    "verified": "estimate",
+    "note": "ESTIMATE ~10h/month at $150/h loaded; no data"
+   }
+  },
+  "obj_kb": {
+   "v": 4096,
+   "unit": "KB average stored object (pack) size",
+   "note": "default = previous avg_put_mb 4 MB; drives minimum-billable-object inflation and PUT counts",
+   "verified": "estimate"
+  },
+  "get_kb": {
+   "v": 1024,
+   "unit": "KB average client request size",
+   "note": "default 1 MB (previous avg_get_mb); 20 KB tile scenario via --get-kb 20",
+   "verified": "estimate"
+  },
+  "byte_hit_default": null,
+  "server_degraded_extra": 1,
+  "server_setup_amort_months": {
+   "v": 36,
+   "unit": "months",
+   "verified": "estimate",
+   "note": "ESTIMATE amortisation of one-time setup fee"
+  },
+  "range_fanout": 1.0
+ },
+ "stacks": [
+  {
+   "name": "R2 + CF cache",
+   "store": "r2_standard",
+   "cdn": "cf_with_r2"
+  },
+  {
+   "name": "R2 no cache",
+   "store": "r2_standard",
+   "cdn": null
+  },
+  {
+   "name": "B2 direct",
+   "store": "b2",
+   "cdn": null
+  },
+  {
+   "name": "B2 + Bunny std",
+   "store": "b2",
+   "cdn": "bunny_std",
+   "partner": "bunny.net"
+  },
+  {
+   "name": "B2 + Bunny volume",
+   "store": "b2",
+   "cdn": "bunny_volume",
+   "partner": "bunny.net"
+  },
+  {
+   "name": "OVH MZ no cache",
+   "store": "ovh_mz",
+   "cdn": null
+  },
+  {
+   "name": "OVH OneZone no cache",
+   "store": "ovh_oz",
+   "cdn": null
+  },
+  {
+   "name": "OVH OneZone + backup box",
+   "store": "ovh_oz",
+   "cdn": null,
+   "backup": "hetzner_box"
+  },
+  {
+   "name": "Scaleway MZ",
+   "store": "scw_mz",
+   "cdn": null
+  },
+  {
+   "name": "Hetzner OS",
+   "store": "hetzner_os",
+   "cdn": null
+  },
+  {
+   "name": "Wasabi",
+   "store": "wasabi",
+   "cdn": null
+  },
+  {
+   "name": "Storj",
+   "store": "storj",
+   "cdn": null
+  },
+  {
+   "name": "IDrive e2",
+   "store": "idrive_e2",
+   "cdn": null
+  },
+  {
+   "name": "Tigris",
+   "store": "tigris",
+   "cdn": null
+  },
+  {
+   "name": "S3 direct",
+   "store": "s3_standard",
+   "cdn": null
+  },
+  {
+   "name": "S3 + Bunny std",
+   "store": "s3_standard",
+   "cdn": "bunny_std"
+  },
+  {
+   "name": "Bunny storage(1r)+Bunny std",
+   "store": "bunny_storage_1r",
+   "cdn": "bunny_std"
+  },
+  {
+   "name": "Bunny storage(3r)+Bunny volume",
+   "store": "bunny_storage_3r",
+   "cdn": "bunny_volume"
+  },
+  {
+   "name": "Hetzner SX135 x2 self",
+   "store": "hz_sx135",
+   "cdn": null,
+   "copies": 2
+  },
+  {
+   "name": "Hetzner SX295 x2 self",
+   "store": "hz_sx295",
+   "cdn": null,
+   "copies": 2
+  },
+  {
+   "name": "Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup",
+   "hybrid": true,
+   "canonical": "ovh_oz",
+   "public": "r2_standard",
+   "public_fraction": 0.3,
+   "cdn": "cf_with_r2",
+   "backup": "hetzner_box"
+  },
+  {
+   "name": "S3 + CloudFront flat plan",
+   "store": "s3_standard",
+   "cdn": "cloudfront_flat"
+  },
+  {
+   "name": "S3 + CloudFront pay-as-you-go",
+   "store": "s3_standard",
+   "cdn": "cloudfront_payg"
+  },
+  {
+   "name": "R2 + CF + Worker gateway",
+   "store": "r2_standard",
+   "cdn": "cf_r2_worker"
+  },
+  {
+   "name": "Akamai OS direct (rates UNVERIFIED)",
+   "store": "akamai_os",
+   "cdn": null
+  },
+  {
+   "name": "Hetzner SX135 x2 + Bunny volume",
+   "store": "hz_sx135",
+   "cdn": "bunny_volume",
+   "copies": 2
+  },
+  {
+   "name": "Hetzner SX135 x2 + Bunny std",
+   "store": "hz_sx135",
+   "cdn": "bunny_std",
+   "copies": 2
+  },
+  {
+   "name": "Hetzner SX295 x2 + Bunny volume",
+   "store": "hz_sx295",
+   "cdn": "bunny_volume",
+   "copies": 2
+  }
+ ]
+}

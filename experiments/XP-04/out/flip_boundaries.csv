@@ -1,0 +1,110 @@
+scenario,input_swept,between_value_lo,and_value_hi,cheapest_before[ALL],cheapest_after[ALL],cheapest_before[CAPCLEAN],cheapest_after[CAPCLEAN]
+S1_small_dev_packed,tb,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S1_small_dev_packed,mult,2.818,3.162,IDrive e2,OVH OneZone no cache,IDrive e2,OVH OneZone no cache
+S1_small_dev_packed,get_kb,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S1_small_dev_packed,obj_kb,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S1_small_dev_packed,req_hit,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S1_small_dev_packed,byte_hit,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S1_small_dev_packed,fanout,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S1_small_dev_packed,churn,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S1_small_dev_packed,peak,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S1_small_dev_packed,labor,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S1_small_dev_packed,fx,0.9067,0.9133,Hetzner OS,IDrive e2,Hetzner OS,IDrive e2
+S1_small_dev_packed,p_request,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S1_small_dev_packed,p_egress,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S1_small_dev_packed,p_egr_allow,0.03333,0.06667,Hetzner OS,IDrive e2,Hetzner OS,IDrive e2
+S1_small_dev_packed,p_cdn,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S1_small_dev_packed,p_storage,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S1_small_dev_packed,p_minobj,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,tb,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,mult,2.818,3.162,IDrive e2,OVH OneZone no cache,IDrive e2,OVH OneZone no cache
+S2_beta_packed,mult,15.85,17.78,OVH OneZone no cache,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S2_beta_packed,get_kb,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,obj_kb,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,req_hit,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,byte_hit,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,fanout,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,churn,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,peak,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,labor,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,fx,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,p_request,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,p_egress,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,p_egr_allow,0.9333,0.9667,OVH OneZone no cache,IDrive e2,OVH OneZone no cache,IDrive e2
+S2_beta_packed,p_cdn,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,p_storage,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_packed,p_minobj,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,tb,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,mult,2.818,3.162,IDrive e2,OVH OneZone no cache,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,mult,3.981,4.467,OVH OneZone no cache,OVH OneZone no cache,IDrive e2,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S2_beta_tiles83_unpacked,get_kb,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,obj_kb,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,req_hit,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,byte_hit,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,fanout,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,churn,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,peak,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,labor,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,fx,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,p_request,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,p_egress,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,p_egr_allow,0.6,0.6333,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,IDrive e2
+S2_beta_tiles83_unpacked,p_egr_allow,0.9333,0.9667,OVH OneZone no cache,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,p_cdn,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,p_storage,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_unpacked,p_minobj,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,tb,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,mult,2.818,3.162,IDrive e2,OVH OneZone no cache,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,mult,3.981,4.467,OVH OneZone no cache,OVH OneZone no cache,IDrive e2,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S2_beta_tiles83_packed4M,get_kb,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,obj_kb,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,req_hit,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,byte_hit,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,fanout,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,churn,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,peak,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,labor,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,fx,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,p_request,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,p_egress,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,p_egr_allow,0.6333,0.6667,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,IDrive e2
+S2_beta_tiles83_packed4M,p_egr_allow,0.9333,0.9667,OVH OneZone no cache,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,p_cdn,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,p_storage,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S2_beta_tiles83_packed4M,p_minobj,none,none,IDrive e2,IDrive e2,IDrive e2,IDrive e2
+S3_growth_packed,tb,79.43,89.13,OVH OneZone no cache,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,mult,2.818,3.162,IDrive e2,OVH OneZone no cache,IDrive e2,IDrive e2
+S3_growth_packed,mult,3.548,3.981,OVH OneZone no cache,OVH OneZone no cache,IDrive e2,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,get_kb,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,obj_kb,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,req_hit,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,byte_hit,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,fanout,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,churn,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,peak,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,labor,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,fx,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,p_request,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,p_egress,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,p_egr_allow,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,p_cdn,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,p_storage,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_packed,p_minobj,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,tb,4.467,5.012,OVH OneZone no cache,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,mult,2.818,3.162,IDrive e2,OVH OneZone no cache,IDrive e2,IDrive e2
+S3_growth_tiles60_unpacked,mult,3.981,4.467,OVH OneZone no cache,OVH OneZone no cache,IDrive e2,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,get_kb,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,obj_kb,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,req_hit,0.0825,0.099,OVH OneZone no cache,OVH OneZone no cache,Akamai OS direct (rates UNVERIFIED),Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,byte_hit,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,fanout,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,churn,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,peak,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,labor,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,fx,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,p_request,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,p_egress,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,p_egr_allow,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,p_cdn,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,p_storage,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+S3_growth_tiles60_unpacked,p_minobj,none,none,OVH OneZone no cache,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup

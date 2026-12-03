@@ -1,0 +1,1161 @@
+{
+ "label": "EXPLORATORY: PROJECTIONS under assumed workloads; not comparative evidence; no provider choice",
+ "provenance": {
+  "model_sha256": "02d140fd17ee615b7fb18eddb4125e580c30c2b4f4499b05d0c9fa24c8685995",
+  "prices_sha256": "c8168487a82d86ec149bfec86502a85c99076117c3ed4ef7e402d463cdf6bf4f",
+  "python": "3.14.10",
+  "seed": 20261203
+ },
+ "fail_first": {
+  "audit_trips_on_corrupted_prices": true,
+  "audit_clean_on_real_prices": true,
+  "swapped_req_byte_hit_changes_output": true,
+  "price_hook_changes_output": true,
+  "nominal_restored_exactly": true,
+  "reproduces_R024_R2CF_100TB_10x_1538": true,
+  "reproduces_R024_B2BunnyVol_5195": true
+ },
+ "args": {
+  "seed": 20261203,
+  "n_joint": 12000,
+  "n_base": 300,
+  "levels": 9,
+  "out": "/home/tecnagamer/Documents/open3dearth/experiments/XP-04/out",
+  "model": "/home/tecnagamer/Documents/open3dearth/research/reports/R-024/cost_model.py",
+  "prices": "/home/tecnagamer/Documents/open3dearth/research/reports/R-024/prices.json"
+ },
+ "price_leaf_counts_by_status": {
+  "primary-raw": 80,
+  "primary-earlier": 33,
+  "unverified": 6
+ },
+ "unverified_leaves": [
+  "providers/strg/storage_tiers[0][1]",
+  "providers/strg/class_a_per_m",
+  "providers/strg/class_b_per_m",
+  "providers/akamai_os/storage_tiers[0][1]",
+  "providers/akamai_os/egress/included_tb",
+  "providers/akamai_os/egress/usd_per_tb"
+ ],
+ "ranges": {
+  "tb": {
+   "lo": 1,
+   "hi": 1000,
+   "scale": "log",
+   "group": "W",
+   "label": "stored TB (public subset P5)"
+  },
+  "mult": {
+   "lo": 0.1,
+   "hi": 100,
+   "scale": "log",
+   "group": "W",
+   "label": "delivery multiple (delivered/stored per month)"
+  },
+  "get_kb": {
+   "lo": 9,
+   "hi": 4096,
+   "scale": "log",
+   "group": "W",
+   "label": "client GET size KB (BNE means 9..1040 KB; 4 MB upper)"
+  },
+  "obj_kb": {
+   "lo": 64,
+   "hi": 16384,
+   "scale": "log",
+   "group": "W",
+   "label": "stored object/pack size KB (obj>=get enforced)"
+  },
+  "req_hit": {
+   "lo": 0.0,
+   "hi": 0.99,
+   "scale": "lin",
+   "group": "W",
+   "label": "CDN request hit ratio"
+  },
+  "byte_hit": {
+   "lo": 0.0,
+   "hi": 0.99,
+   "scale": "lin",
+   "group": "W",
+   "label": "CDN byte hit ratio"
+  },
+  "fanout": {
+   "lo": 1.0,
+   "hi": 3.0,
+   "scale": "lin",
+   "group": "W",
+   "label": "origin requests per missed client request (range_fanout)"
+  },
+  "churn": {
+   "lo": 0.01,
+   "hi": 0.1,
+   "scale": "log",
+   "group": "W",
+   "label": "monthly rewrite fraction"
+  },
+  "peak": {
+   "lo": 2.0,
+   "hi": 6.0,
+   "scale": "lin",
+   "group": "W",
+   "label": "peak_to_mean (drives [Nb] capacity flags and server count)"
+  },
+  "labor": {
+   "lo": 500,
+   "hi": 6000,
+   "scale": "log",
+   "group": "A",
+   "label": "self-host labor USD/month"
+  },
+  "fx": {
+   "lo": 0.9,
+   "hi": 1.3,
+   "scale": "lin",
+   "group": "A",
+   "label": "EUR/USD"
+  },
+  "p_request": {
+   "lo": 0.5,
+   "hi": 1.5,
+   "scale": "lin",
+   "group": "P",
+   "label": "factor on all request prices (class A/B, Worker req)"
+  },
+  "p_egress": {
+   "lo": 0.5,
+   "hi": 1.5,
+   "scale": "lin",
+   "group": "P",
+   "label": "factor on origin egress/retrieval USD/TB prices"
+  },
+  "p_egr_allow": {
+   "lo": 0.0,
+   "hi": 2.0,
+   "scale": "lin",
+   "group": "P",
+   "label": "factor on free egress allowances (ratio/included/free TB)"
+  },
+  "p_cdn": {
+   "lo": 0.5,
+   "hi": 1.5,
+   "scale": "lin",
+   "group": "P",
+   "label": "factor on CDN delivery prices and flat plans"
+  },
+  "p_storage": {
+   "lo": 0.5,
+   "hi": 1.5,
+   "scale": "lin",
+   "group": "P",
+   "label": "factor on storage and server prices"
+  },
+  "p_minobj": {
+   "lo": 0.0,
+   "hi": 2.0,
+   "scale": "lin",
+   "group": "P",
+   "label": "factor on minimum billable object size / metadata per object"
+  }
+ },
+ "stacks": [
+  "R2 + CF cache",
+  "R2 no cache",
+  "B2 direct",
+  "B2 + Bunny std",
+  "B2 + Bunny volume",
+  "OVH MZ no cache",
+  "OVH OneZone no cache",
+  "OVH OneZone + backup box",
+  "Scaleway MZ",
+  "Hetzner OS",
+  "Wasabi",
+  "Storj",
+  "IDrive e2",
+  "Tigris",
+  "S3 direct",
+  "S3 + Bunny std",
+  "Bunny storage(1r)+Bunny std",
+  "Bunny storage(3r)+Bunny volume",
+  "Hetzner SX135 x2 self",
+  "Hetzner SX295 x2 self",
+  "Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup",
+  "S3 + CloudFront flat plan",
+  "S3 + CloudFront pay-as-you-go",
+  "R2 + CF + Worker gateway",
+  "Akamai OS direct (rates UNVERIFIED)",
+  "Hetzner SX135 x2 + Bunny volume",
+  "Hetzner SX135 x2 + Bunny std",
+  "Hetzner SX295 x2 + Bunny volume"
+ ],
+ "oat": {
+  "tb": {
+   "flip_rate_ALL": 0.023333333333333334,
+   "flip_rate_CAPCLEAN": 0.51,
+   "top3set_change_rate_ALL": 0.18666666666666668,
+   "mean_distinct_winners_ALL": 1.0233333333333334,
+   "group": "W",
+   "label": "stored TB (public subset P5)",
+   "lo": 1,
+   "hi": 1000
+  },
+  "mult": {
+   "flip_rate_ALL": 1.0,
+   "flip_rate_CAPCLEAN": 1.0,
+   "top3set_change_rate_ALL": 1.0,
+   "mean_distinct_winners_ALL": 2.046666666666667,
+   "group": "W",
+   "label": "delivery multiple (delivered/stored per month)",
+   "lo": 0.1,
+   "hi": 100
+  },
+  "get_kb": {
+   "flip_rate_ALL": 0.0,
+   "flip_rate_CAPCLEAN": 0.49,
+   "top3set_change_rate_ALL": 0.023333333333333334,
+   "mean_distinct_winners_ALL": 1.0,
+   "group": "W",
+   "label": "client GET size KB (BNE means 9..1040 KB; 4 MB upper)",
+   "lo": 9,
+   "hi": 4096
+  },
+  "obj_kb": {
+   "flip_rate_ALL": 0.0,
+   "flip_rate_CAPCLEAN": 0.0,
+   "top3set_change_rate_ALL": 0.0,
+   "mean_distinct_winners_ALL": 1.0,
+   "group": "W",
+   "label": "stored object/pack size KB (obj>=get enforced)",
+   "lo": 64,
+   "hi": 16384
+  },
+  "req_hit": {
+   "flip_rate_ALL": 0.0,
+   "flip_rate_CAPCLEAN": 0.19333333333333333,
+   "top3set_change_rate_ALL": 0.06666666666666667,
+   "mean_distinct_winners_ALL": 1.0,
+   "group": "W",
+   "label": "CDN request hit ratio",
+   "lo": 0.0,
+   "hi": 0.99
+  },
+  "byte_hit": {
+   "flip_rate_ALL": 0.0,
+   "flip_rate_CAPCLEAN": 0.043333333333333335,
+   "top3set_change_rate_ALL": 0.0,
+   "mean_distinct_winners_ALL": 1.0,
+   "group": "W",
+   "label": "CDN byte hit ratio",
+   "lo": 0.0,
+   "hi": 0.99
+  },
+  "fanout": {
+   "flip_rate_ALL": 0.0,
+   "flip_rate_CAPCLEAN": 0.14,
+   "top3set_change_rate_ALL": 0.0033333333333333335,
+   "mean_distinct_winners_ALL": 1.0,
+   "group": "W",
+   "label": "origin requests per missed client request (range_fanout)",
+   "lo": 1.0,
+   "hi": 3.0
+  },
+  "churn": {
+   "flip_rate_ALL": 0.0,
+   "flip_rate_CAPCLEAN": 0.0,
+   "top3set_change_rate_ALL": 0.0,
+   "mean_distinct_winners_ALL": 1.0,
+   "group": "W",
+   "label": "monthly rewrite fraction",
+   "lo": 0.01,
+   "hi": 0.1
+  },
+  "peak": {
+   "flip_rate_ALL": 0.0,
+   "flip_rate_CAPCLEAN": 0.11333333333333333,
+   "top3set_change_rate_ALL": 0.0,
+   "mean_distinct_winners_ALL": 1.0,
+   "group": "W",
+   "label": "peak_to_mean (drives [Nb] capacity flags and server count)",
+   "lo": 2.0,
+   "hi": 6.0
+  },
+  "labor": {
+   "flip_rate_ALL": 0.0,
+   "flip_rate_CAPCLEAN": 0.0,
+   "top3set_change_rate_ALL": 0.0,
+   "mean_distinct_winners_ALL": 1.0,
+   "group": "A",
+   "label": "self-host labor USD/month",
+   "lo": 500,
+   "hi": 6000
+  },
+  "fx": {
+   "flip_rate_ALL": 0.15666666666666668,
+   "flip_rate_CAPCLEAN": 0.13666666666666666,
+   "top3set_change_rate_ALL": 0.56,
+   "mean_distinct_winners_ALL": 1.1566666666666667,
+   "group": "A",
+   "label": "EUR/USD",
+   "lo": 0.9,
+   "hi": 1.3
+  },
+  "p_request": {
+   "flip_rate_ALL": 0.0,
+   "flip_rate_CAPCLEAN": 0.07666666666666666,
+   "top3set_change_rate_ALL": 0.0033333333333333335,
+   "mean_distinct_winners_ALL": 1.0,
+   "group": "P",
+   "label": "factor on all request prices (class A/B, Worker req)",
+   "lo": 0.5,
+   "hi": 1.5
+  },
+  "p_egress": {
+   "flip_rate_ALL": 0.016666666666666666,
+   "flip_rate_CAPCLEAN": 0.16,
+   "top3set_change_rate_ALL": 0.24333333333333335,
+   "mean_distinct_winners_ALL": 1.0166666666666666,
+   "group": "P",
+   "label": "factor on origin egress/retrieval USD/TB prices",
+   "lo": 0.5,
+   "hi": 1.5
+  },
+  "p_egr_allow": {
+   "flip_rate_ALL": 0.5666666666666667,
+   "flip_rate_CAPCLEAN": 0.58,
+   "top3set_change_rate_ALL": 0.6133333333333333,
+   "mean_distinct_winners_ALL": 1.5666666666666667,
+   "group": "P",
+   "label": "factor on free egress allowances (ratio/included/free TB)",
+   "lo": 0.0,
+   "hi": 2.0
+  },
+  "p_cdn": {
+   "flip_rate_ALL": 0.0,
+   "flip_rate_CAPCLEAN": 0.17,
+   "top3set_change_rate_ALL": 0.04,
+   "mean_distinct_winners_ALL": 1.0,
+   "group": "P",
+   "label": "factor on CDN delivery prices and flat plans",
+   "lo": 0.5,
+   "hi": 1.5
+  },
+  "p_storage": {
+   "flip_rate_ALL": 0.016666666666666666,
+   "flip_rate_CAPCLEAN": 0.07333333333333333,
+   "top3set_change_rate_ALL": 0.23666666666666666,
+   "mean_distinct_winners_ALL": 1.0166666666666666,
+   "group": "P",
+   "label": "factor on storage and server prices",
+   "lo": 0.5,
+   "hi": 1.5
+  },
+  "p_minobj": {
+   "flip_rate_ALL": 0.0033333333333333335,
+   "flip_rate_CAPCLEAN": 0.0033333333333333335,
+   "top3set_change_rate_ALL": 0.02,
+   "mean_distinct_winners_ALL": 1.0033333333333334,
+   "group": "P",
+   "label": "factor on minimum billable object size / metadata per object",
+   "lo": 0.0,
+   "hi": 2.0
+  }
+ },
+ "scenarios_nominal": {
+  "S1_small_dev_packed": {
+   "inputs": {
+    "tb": 5,
+    "mult": 0.3,
+    "get_kb": 1024,
+    "obj_kb": 4096,
+    "req_hit": 0.25,
+    "byte_hit": 0.25,
+    "fanout": 1.0,
+    "churn": 0.03,
+    "peak": 3.0,
+    "labor": 1500,
+    "fx": 1.1
+   },
+   "cheapest_ALL": "IDrive e2",
+   "cost_ALL": 30.0,
+   "cheapest_CAPCLEAN": "IDrive e2",
+   "cost_CAPCLEAN": 30.0,
+   "top3_ALL": [
+    "IDrive e2",
+    "B2 direct",
+    "Hetzner OS"
+   ]
+  },
+  "S2_beta_packed": {
+   "inputs": {
+    "tb": 50,
+    "mult": 3,
+    "get_kb": 1024,
+    "obj_kb": 4096,
+    "req_hit": 0.8,
+    "byte_hit": 0.8,
+    "fanout": 1.0,
+    "churn": 0.03,
+    "peak": 3.0,
+    "labor": 1500,
+    "fx": 1.1
+   },
+   "cheapest_ALL": "IDrive e2",
+   "cost_ALL": 300.0,
+   "cheapest_CAPCLEAN": "IDrive e2",
+   "cost_CAPCLEAN": 300.0,
+   "top3_ALL": [
+    "IDrive e2",
+    "B2 direct",
+    "OVH OneZone no cache"
+   ]
+  },
+  "S2_beta_tiles83_unpacked": {
+   "inputs": {
+    "tb": 50,
+    "mult": 3,
+    "get_kb": 83,
+    "obj_kb": 83,
+    "req_hit": 0.8,
+    "byte_hit": 0.8,
+    "fanout": 1.0,
+    "churn": 0.03,
+    "peak": 3.0,
+    "labor": 1500,
+    "fx": 1.1
+   },
+   "cheapest_ALL": "IDrive e2",
+   "cost_ALL": 300.0,
+   "cheapest_CAPCLEAN": "IDrive e2",
+   "cost_CAPCLEAN": 300.0,
+   "top3_ALL": [
+    "IDrive e2",
+    "B2 direct",
+    "OVH OneZone no cache"
+   ]
+  },
+  "S2_beta_tiles83_packed4M": {
+   "inputs": {
+    "tb": 50,
+    "mult": 3,
+    "get_kb": 83,
+    "obj_kb": 4096,
+    "req_hit": 0.8,
+    "byte_hit": 0.8,
+    "fanout": 1.0,
+    "churn": 0.03,
+    "peak": 3.0,
+    "labor": 1500,
+    "fx": 1.1
+   },
+   "cheapest_ALL": "IDrive e2",
+   "cost_ALL": 300.0,
+   "cheapest_CAPCLEAN": "IDrive e2",
+   "cost_CAPCLEAN": 300.0,
+   "top3_ALL": [
+    "IDrive e2",
+    "B2 direct",
+    "OVH OneZone no cache"
+   ]
+  },
+  "S3_growth_packed": {
+   "inputs": {
+    "tb": 500,
+    "mult": 10,
+    "get_kb": 1024,
+    "obj_kb": 4096,
+    "req_hit": 0.95,
+    "byte_hit": 0.95,
+    "fanout": 1.0,
+    "churn": 0.03,
+    "peak": 3.0,
+    "labor": 1500,
+    "fx": 1.1
+   },
+   "cheapest_ALL": "OVH OneZone no cache",
+   "cost_ALL": 3776.7,
+   "cheapest_CAPCLEAN": "Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup",
+   "cost_CAPCLEAN": 7236.0,
+   "top3_ALL": [
+    "OVH OneZone no cache",
+    "OVH OneZone + backup box",
+    "OVH MZ no cache"
+   ]
+  },
+  "S3_growth_tiles60_unpacked": {
+   "inputs": {
+    "tb": 500,
+    "mult": 10,
+    "get_kb": 60,
+    "obj_kb": 60,
+    "req_hit": 0.95,
+    "byte_hit": 0.95,
+    "fanout": 1.0,
+    "churn": 0.03,
+    "peak": 3.0,
+    "labor": 1500,
+    "fx": 1.1
+   },
+   "cheapest_ALL": "OVH OneZone no cache",
+   "cost_ALL": 3776.7,
+   "cheapest_CAPCLEAN": "Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup",
+   "cost_CAPCLEAN": 8980.7,
+   "top3_ALL": [
+    "OVH OneZone no cache",
+    "OVH OneZone + backup box",
+    "OVH MZ no cache"
+   ]
+  }
+ },
+ "wins": {
+  "N|ALL": {
+   "OVH OneZone no cache": 6004,
+   "Hetzner OS": 72,
+   "IDrive e2": 5924
+  },
+  "N|CAPCLEAN": {
+   "B2 + Bunny volume": 960,
+   "OVH OneZone no cache": 1398,
+   "Hetzner OS": 63,
+   "IDrive e2": 6488,
+   "Tigris": 191,
+   "Hetzner SX135 x2 self": 5,
+   "Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup": 2345,
+   "Akamai OS direct (rates UNVERIFIED)": 550
+  },
+  "B|ALL": {
+   "B2 + Bunny volume": 1,
+   "OVH OneZone no cache": 6278,
+   "Hetzner OS": 199,
+   "IDrive e2": 5519,
+   "Hetzner SX135 x2 self": 3
+  },
+  "B|CAPCLEAN": {
+   "B2 + Bunny std": 47,
+   "B2 + Bunny volume": 852,
+   "OVH OneZone no cache": 1598,
+   "Hetzner OS": 129,
+   "Storj": 51,
+   "IDrive e2": 6051,
+   "Tigris": 195,
+   "Hetzner SX135 x2 self": 59,
+   "Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup": 2286,
+   "Akamai OS direct (rates UNVERIFIED)": 731,
+   "Hetzner SX135 x2 + Bunny volume": 1
+  },
+  "U|ALL": {
+   "B2 + Bunny volume": 1,
+   "OVH OneZone no cache": 6278,
+   "Hetzner OS": 199,
+   "IDrive e2": 5519,
+   "Hetzner SX135 x2 self": 3
+  },
+  "U|CAPCLEAN": {
+   "B2 + Bunny std": 42,
+   "B2 + Bunny volume": 808,
+   "OVH OneZone no cache": 1598,
+   "Hetzner OS": 129,
+   "Storj": 126,
+   "IDrive e2": 6039,
+   "Tigris": 188,
+   "Hetzner SX135 x2 self": 61,
+   "Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup": 2257,
+   "Akamai OS direct (rates UNVERIFIED)": 751,
+   "Hetzner SX135 x2 + Bunny volume": 1
+  },
+  "X|ALL": {
+   "B2 + Bunny volume": 1,
+   "OVH OneZone no cache": 6272,
+   "Hetzner OS": 176,
+   "Storj": 397,
+   "IDrive e2": 5152,
+   "Hetzner SX135 x2 self": 2
+  },
+  "X|CAPCLEAN": {
+   "R2 + CF cache": 967,
+   "B2 + Bunny std": 32,
+   "B2 + Bunny volume": 711,
+   "OVH OneZone no cache": 1594,
+   "Scaleway MZ": 14,
+   "Hetzner OS": 117,
+   "Storj": 752,
+   "IDrive e2": 5619,
+   "Tigris": 184,
+   "Hetzner SX135 x2 self": 51,
+   "Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup": 1313,
+   "Akamai OS direct (rates UNVERIFIED)": 645,
+   "Hetzner SX135 x2 + Bunny volume": 1
+  }
+ },
+ "runner_up_within_10pct_share": {
+  "N|ALL": 0.07408333333333333,
+  "N|CAPCLEAN": 0.33275,
+  "B|ALL": 0.09266666666666666,
+  "B|CAPCLEAN": 0.33808333333333335,
+  "U|ALL": 0.09266666666666666,
+  "U|CAPCLEAN": 0.33908333333333335,
+  "X|ALL": 0.113,
+  "X|CAPCLEAN": 0.28875
+ },
+ "no_winner_samples": {
+  "N|ALL": 0,
+  "N|CAPCLEAN": 0,
+  "B|ALL": 0,
+  "B|CAPCLEAN": 0,
+  "U|ALL": 0,
+  "U|CAPCLEAN": 0,
+  "X|ALL": 0,
+  "X|CAPCLEAN": 0
+ },
+ "never_cheapest": {
+  "N|ALL": [
+   "R2 + CF cache",
+   "R2 no cache",
+   "B2 direct",
+   "B2 + Bunny std",
+   "B2 + Bunny volume",
+   "OVH MZ no cache",
+   "OVH OneZone + backup box",
+   "Scaleway MZ",
+   "Wasabi",
+   "Storj",
+   "Tigris",
+   "S3 direct",
+   "S3 + Bunny std",
+   "Bunny storage(1r)+Bunny std",
+   "Bunny storage(3r)+Bunny volume",
+   "Hetzner SX135 x2 self",
+   "Hetzner SX295 x2 self",
+   "Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup",
+   "S3 + CloudFront flat plan",
+   "S3 + CloudFront pay-as-you-go",
+   "R2 + CF + Worker gateway",
+   "Akamai OS direct (rates UNVERIFIED)",
+   "Hetzner SX135 x2 + Bunny volume",
+   "Hetzner SX135 x2 + Bunny std",
+   "Hetzner SX295 x2 + Bunny volume"
+  ],
+  "N|CAPCLEAN": [
+   "R2 + CF cache",
+   "R2 no cache",
+   "B2 direct",
+   "B2 + Bunny std",
+   "OVH MZ no cache",
+   "OVH OneZone + backup box",
+   "Scaleway MZ",
+   "Wasabi",
+   "Storj",
+   "S3 direct",
+   "S3 + Bunny std",
+   "Bunny storage(1r)+Bunny std",
+   "Bunny storage(3r)+Bunny volume",
+   "Hetzner SX295 x2 self",
+   "S3 + CloudFront flat plan",
+   "S3 + CloudFront pay-as-you-go",
+   "R2 + CF + Worker gateway",
+   "Hetzner SX135 x2 + Bunny volume",
+   "Hetzner SX135 x2 + Bunny std",
+   "Hetzner SX295 x2 + Bunny volume"
+  ],
+  "B|ALL": [
+   "R2 + CF cache",
+   "R2 no cache",
+   "B2 direct",
+   "B2 + Bunny std",
+   "OVH MZ no cache",
+   "OVH OneZone + backup box",
+   "Scaleway MZ",
+   "Wasabi",
+   "Storj",
+   "Tigris",
+   "S3 direct",
+   "S3 + Bunny std",
+   "Bunny storage(1r)+Bunny std",
+   "Bunny storage(3r)+Bunny volume",
+   "Hetzner SX295 x2 self",
+   "Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup",
+   "S3 + CloudFront flat plan",
+   "S3 + CloudFront pay-as-you-go",
+   "R2 + CF + Worker gateway",
+   "Akamai OS direct (rates UNVERIFIED)",
+   "Hetzner SX135 x2 + Bunny volume",
+   "Hetzner SX135 x2 + Bunny std",
+   "Hetzner SX295 x2 + Bunny volume"
+  ],
+  "B|CAPCLEAN": [
+   "R2 + CF cache",
+   "R2 no cache",
+   "B2 direct",
+   "OVH MZ no cache",
+   "OVH OneZone + backup box",
+   "Scaleway MZ",
+   "Wasabi",
+   "S3 direct",
+   "S3 + Bunny std",
+   "Bunny storage(1r)+Bunny std",
+   "Bunny storage(3r)+Bunny volume",
+   "Hetzner SX295 x2 self",
+   "S3 + CloudFront flat plan",
+   "S3 + CloudFront pay-as-you-go",
+   "R2 + CF + Worker gateway",
+   "Hetzner SX135 x2 + Bunny std",
+   "Hetzner SX295 x2 + Bunny volume"
+  ],
+  "U|ALL": [
+   "R2 + CF cache",
+   "R2 no cache",
+   "B2 direct",
+   "B2 + Bunny std",
+   "OVH MZ no cache",
+   "OVH OneZone + backup box",
+   "Scaleway MZ",
+   "Wasabi",
+   "Storj",
+   "Tigris",
+   "S3 direct",
+   "S3 + Bunny std",
+   "Bunny storage(1r)+Bunny std",
+   "Bunny storage(3r)+Bunny volume",
+   "Hetzner SX295 x2 self",
+   "Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup",
+   "S3 + CloudFront flat plan",
+   "S3 + CloudFront pay-as-you-go",
+   "R2 + CF + Worker gateway",
+   "Akamai OS direct (rates UNVERIFIED)",
+   "Hetzner SX135 x2 + Bunny volume",
+   "Hetzner SX135 x2 + Bunny std",
+   "Hetzner SX295 x2 + Bunny volume"
+  ],
+  "U|CAPCLEAN": [
+   "R2 + CF cache",
+   "R2 no cache",
+   "B2 direct",
+   "OVH MZ no cache",
+   "OVH OneZone + backup box",
+   "Scaleway MZ",
+   "Wasabi",
+   "S3 direct",
+   "S3 + Bunny std",
+   "Bunny storage(1r)+Bunny std",
+   "Bunny storage(3r)+Bunny volume",
+   "Hetzner SX295 x2 self",
+   "S3 + CloudFront flat plan",
+   "S3 + CloudFront pay-as-you-go",
+   "R2 + CF + Worker gateway",
+   "Hetzner SX135 x2 + Bunny std",
+   "Hetzner SX295 x2 + Bunny volume"
+  ],
+  "X|ALL": [
+   "R2 + CF cache",
+   "R2 no cache",
+   "B2 direct",
+   "B2 + Bunny std",
+   "OVH MZ no cache",
+   "OVH OneZone + backup box",
+   "Scaleway MZ",
+   "Wasabi",
+   "Tigris",
+   "S3 direct",
+   "S3 + Bunny std",
+   "Bunny storage(1r)+Bunny std",
+   "Bunny storage(3r)+Bunny volume",
+   "Hetzner SX295 x2 self",
+   "Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup",
+   "S3 + CloudFront flat plan",
+   "S3 + CloudFront pay-as-you-go",
+   "R2 + CF + Worker gateway",
+   "Akamai OS direct (rates UNVERIFIED)",
+   "Hetzner SX135 x2 + Bunny volume",
+   "Hetzner SX135 x2 + Bunny std",
+   "Hetzner SX295 x2 + Bunny volume"
+  ],
+  "X|CAPCLEAN": [
+   "R2 no cache",
+   "B2 direct",
+   "OVH MZ no cache",
+   "OVH OneZone + backup box",
+   "Wasabi",
+   "S3 direct",
+   "S3 + Bunny std",
+   "Bunny storage(1r)+Bunny std",
+   "Bunny storage(3r)+Bunny volume",
+   "Hetzner SX295 x2 self",
+   "S3 + CloudFront flat plan",
+   "S3 + CloudFront pay-as-you-go",
+   "R2 + CF + Worker gateway",
+   "Hetzner SX135 x2 + Bunny std",
+   "Hetzner SX295 x2 + Bunny volume"
+  ]
+ },
+ "never_cheapest_in_all_runs": [
+  "R2 no cache",
+  "B2 direct",
+  "OVH MZ no cache",
+  "OVH OneZone + backup box",
+  "Wasabi",
+  "S3 direct",
+  "S3 + Bunny std",
+  "Bunny storage(1r)+Bunny std",
+  "Bunny storage(3r)+Bunny volume",
+  "Hetzner SX295 x2 self",
+  "S3 + CloudFront flat plan",
+  "S3 + CloudFront pay-as-you-go",
+  "R2 + CF + Worker gateway",
+  "Hetzner SX135 x2 + Bunny std",
+  "Hetzner SX295 x2 + Bunny volume"
+ ],
+ "never_top3_B_ALL": [
+  "R2 + CF cache",
+  "R2 no cache",
+  "Scaleway MZ",
+  "Wasabi",
+  "Tigris",
+  "S3 direct",
+  "S3 + Bunny std",
+  "Bunny storage(1r)+Bunny std",
+  "Bunny storage(3r)+Bunny volume",
+  "S3 + CloudFront flat plan",
+  "S3 + CloudFront pay-as-you-go",
+  "R2 + CF + Worker gateway",
+  "Akamai OS direct (rates UNVERIFIED)",
+  "Hetzner SX135 x2 + Bunny std",
+  "Hetzner SX295 x2 + Bunny volume"
+ ],
+ "voi": {
+  "tb": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.2397872086945718,
+    "voi": 0.06576548324475628,
+    "voi_4bins": 0.0636244705571587
+   }
+  },
+  "mult": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.03938628685587385,
+    "voi": 0.0806758788545533,
+    "voi_4bins": 0.06199450913504114
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 0.7633512358572653,
+    "voi": 0.5422014560820628,
+    "voi_4bins": 0.46237084134909945
+   }
+  },
+  "get_kb": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 0.9866182313638825,
+    "voi": 0.3189344605754456,
+    "voi_4bins": 0.3189344605754456
+   }
+  },
+  "obj_kb": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.305552691939328,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   }
+  },
+  "req_hit": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.2242703891027342,
+    "voi": 0.08128230283659388,
+    "voi_4bins": 0.08128230283659366
+   }
+  },
+  "byte_hit": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.305552691939328,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   }
+  },
+  "fanout": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.305552691939328,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   }
+  },
+  "churn": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.305552691939328,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   }
+  },
+  "peak": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.305552691939328,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   }
+  },
+  "labor": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.305552691939328,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   }
+  },
+  "fx": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.305552691939328,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   }
+  },
+  "p_request": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.2979131056786737,
+    "voi": 0.0076395862606544185,
+    "voi_4bins": 0.0
+   }
+  },
+  "p_egress": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.305552691939328,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   }
+  },
+  "p_egr_allow": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.2798141144944664,
+    "voi": 0.025738577444861743,
+    "voi_4bins": 0.020967656676418978
+   }
+  },
+  "p_cdn": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.305552691939328,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   }
+  },
+  "p_storage": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.305552691939328,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   }
+  },
+  "p_minobj": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.305552691939328,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   }
+  },
+  "DUMMY_control": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.305552691939328,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   }
+  },
+  "DUMMY2_control": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.305552691939328,
+    "voi": 0.0,
+    "voi_4bins": 0.0
+   }
+  },
+  "req_hit+byte_hit": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": NaN
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.2242703891027342,
+    "voi": 0.08128230283659388,
+    "voi_4bins": NaN
+   }
+  },
+  "get_kb+obj_kb": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": NaN
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 0.9866182313638825,
+    "voi": 0.3189344605754456,
+    "voi_4bins": NaN
+   }
+  },
+  "tb+mult": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.058067656575386005,
+    "voi": 0.06199450913504114,
+    "voi_4bins": NaN
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 0.7543745841786796,
+    "voi": 0.5511781077606485,
+    "voi_4bins": NaN
+   }
+  },
+  "DUMMY_control+DUMMY2_control": {
+   "ALL": {
+    "base_regret": 0.12006216571042715,
+    "regret_given_input": 0.12006216571042715,
+    "voi": 0.0,
+    "voi_4bins": NaN
+   },
+   "CAPCLEAN": {
+    "base_regret": 1.305552691939328,
+    "regret_given_input": 1.305552691939328,
+    "voi": 0.0,
+    "voi_4bins": NaN
+   }
+  },
+  "_best_fixed_stack": {
+   "ALL": {
+    "stack": "OVH OneZone no cache",
+    "mean_capped_rel_regret": 0.12006216571042715
+   },
+   "CAPCLEAN": {
+    "stack": "IDrive e2",
+    "mean_capped_rel_regret": 1.305552691939328
+   }
+  }
+ },
+ "voi_noise_floor_ALL": 0.0,
+ "cpu_seconds": 21.9,
+ "wall_seconds": 22.0,
+ "peak_rss_mb": 258
+}

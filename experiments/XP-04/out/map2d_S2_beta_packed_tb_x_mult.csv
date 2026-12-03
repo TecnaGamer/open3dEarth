@@ -1,0 +1,170 @@
+tb,mult,cheapest_ALL,cheapest_CAPCLEAN
+1,0.1,IDrive e2,IDrive e2
+1,0.1778,IDrive e2,IDrive e2
+1,0.3162,IDrive e2,IDrive e2
+1,0.5623,IDrive e2,IDrive e2
+1,1,IDrive e2,IDrive e2
+1,1.778,IDrive e2,IDrive e2
+1,3.162,OVH OneZone no cache,OVH OneZone no cache
+1,5.623,OVH OneZone no cache,OVH OneZone no cache
+1,10,OVH OneZone no cache,OVH OneZone no cache
+1,17.78,OVH OneZone no cache,OVH OneZone no cache
+1,31.62,OVH OneZone no cache,OVH OneZone no cache
+1,56.23,OVH OneZone no cache,OVH OneZone no cache
+1,100,OVH OneZone no cache,OVH OneZone no cache
+1.778,0.1,IDrive e2,IDrive e2
+1.778,0.1778,IDrive e2,IDrive e2
+1.778,0.3162,IDrive e2,IDrive e2
+1.778,0.5623,IDrive e2,IDrive e2
+1.778,1,IDrive e2,IDrive e2
+1.778,1.778,IDrive e2,IDrive e2
+1.778,3.162,OVH OneZone no cache,OVH OneZone no cache
+1.778,5.623,OVH OneZone no cache,OVH OneZone no cache
+1.778,10,OVH OneZone no cache,OVH OneZone no cache
+1.778,17.78,OVH OneZone no cache,OVH OneZone no cache
+1.778,31.62,OVH OneZone no cache,OVH OneZone no cache
+1.778,56.23,OVH OneZone no cache,OVH OneZone no cache
+1.778,100,OVH OneZone no cache,OVH OneZone no cache
+3.162,0.1,IDrive e2,IDrive e2
+3.162,0.1778,IDrive e2,IDrive e2
+3.162,0.3162,IDrive e2,IDrive e2
+3.162,0.5623,IDrive e2,IDrive e2
+3.162,1,IDrive e2,IDrive e2
+3.162,1.778,IDrive e2,IDrive e2
+3.162,3.162,OVH OneZone no cache,OVH OneZone no cache
+3.162,5.623,OVH OneZone no cache,OVH OneZone no cache
+3.162,10,OVH OneZone no cache,OVH OneZone no cache
+3.162,17.78,OVH OneZone no cache,OVH OneZone no cache
+3.162,31.62,OVH OneZone no cache,OVH OneZone no cache
+3.162,56.23,OVH OneZone no cache,OVH OneZone no cache
+3.162,100,OVH OneZone no cache,OVH OneZone no cache
+5.623,0.1,IDrive e2,IDrive e2
+5.623,0.1778,IDrive e2,IDrive e2
+5.623,0.3162,IDrive e2,IDrive e2
+5.623,0.5623,IDrive e2,IDrive e2
+5.623,1,IDrive e2,IDrive e2
+5.623,1.778,IDrive e2,IDrive e2
+5.623,3.162,OVH OneZone no cache,OVH OneZone no cache
+5.623,5.623,OVH OneZone no cache,OVH OneZone no cache
+5.623,10,OVH OneZone no cache,OVH OneZone no cache
+5.623,17.78,OVH OneZone no cache,OVH OneZone no cache
+5.623,31.62,OVH OneZone no cache,OVH OneZone no cache
+5.623,56.23,OVH OneZone no cache,OVH OneZone no cache
+5.623,100,OVH OneZone no cache,OVH OneZone no cache
+10,0.1,IDrive e2,IDrive e2
+10,0.1778,IDrive e2,IDrive e2
+10,0.3162,IDrive e2,IDrive e2
+10,0.5623,IDrive e2,IDrive e2
+10,1,IDrive e2,IDrive e2
+10,1.778,IDrive e2,IDrive e2
+10,3.162,OVH OneZone no cache,OVH OneZone no cache
+10,5.623,OVH OneZone no cache,OVH OneZone no cache
+10,10,OVH OneZone no cache,OVH OneZone no cache
+10,17.78,OVH OneZone no cache,OVH OneZone no cache
+10,31.62,OVH OneZone no cache,OVH OneZone no cache
+10,56.23,OVH OneZone no cache,OVH OneZone no cache
+10,100,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+17.78,0.1,IDrive e2,IDrive e2
+17.78,0.1778,IDrive e2,IDrive e2
+17.78,0.3162,IDrive e2,IDrive e2
+17.78,0.5623,IDrive e2,IDrive e2
+17.78,1,IDrive e2,IDrive e2
+17.78,1.778,IDrive e2,IDrive e2
+17.78,3.162,OVH OneZone no cache,OVH OneZone no cache
+17.78,5.623,OVH OneZone no cache,OVH OneZone no cache
+17.78,10,OVH OneZone no cache,OVH OneZone no cache
+17.78,17.78,OVH OneZone no cache,OVH OneZone no cache
+17.78,31.62,OVH OneZone no cache,OVH OneZone no cache
+17.78,56.23,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+17.78,100,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+31.62,0.1,IDrive e2,IDrive e2
+31.62,0.1778,IDrive e2,IDrive e2
+31.62,0.3162,IDrive e2,IDrive e2
+31.62,0.5623,IDrive e2,IDrive e2
+31.62,1,IDrive e2,IDrive e2
+31.62,1.778,IDrive e2,IDrive e2
+31.62,3.162,OVH OneZone no cache,OVH OneZone no cache
+31.62,5.623,OVH OneZone no cache,OVH OneZone no cache
+31.62,10,OVH OneZone no cache,OVH OneZone no cache
+31.62,17.78,OVH OneZone no cache,OVH OneZone no cache
+31.62,31.62,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+31.62,56.23,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+31.62,100,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+56.23,0.1,IDrive e2,IDrive e2
+56.23,0.1778,IDrive e2,IDrive e2
+56.23,0.3162,IDrive e2,IDrive e2
+56.23,0.5623,IDrive e2,IDrive e2
+56.23,1,IDrive e2,IDrive e2
+56.23,1.778,IDrive e2,IDrive e2
+56.23,3.162,OVH OneZone no cache,OVH OneZone no cache
+56.23,5.623,OVH OneZone no cache,OVH OneZone no cache
+56.23,10,OVH OneZone no cache,OVH OneZone no cache
+56.23,17.78,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+56.23,31.62,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+56.23,56.23,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+56.23,100,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+100,0.1,IDrive e2,IDrive e2
+100,0.1778,IDrive e2,IDrive e2
+100,0.3162,IDrive e2,IDrive e2
+100,0.5623,IDrive e2,IDrive e2
+100,1,IDrive e2,IDrive e2
+100,1.778,IDrive e2,IDrive e2
+100,3.162,OVH OneZone no cache,OVH OneZone no cache
+100,5.623,OVH OneZone no cache,OVH OneZone no cache
+100,10,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+100,17.78,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+100,31.62,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+100,56.23,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+100,100,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+177.8,0.1,IDrive e2,IDrive e2
+177.8,0.1778,IDrive e2,IDrive e2
+177.8,0.3162,IDrive e2,IDrive e2
+177.8,0.5623,IDrive e2,IDrive e2
+177.8,1,IDrive e2,IDrive e2
+177.8,1.778,IDrive e2,IDrive e2
+177.8,3.162,OVH OneZone no cache,OVH OneZone no cache
+177.8,5.623,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+177.8,10,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+177.8,17.78,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+177.8,31.62,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+177.8,56.23,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+177.8,100,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+316.2,0.1,IDrive e2,IDrive e2
+316.2,0.1778,IDrive e2,IDrive e2
+316.2,0.3162,IDrive e2,IDrive e2
+316.2,0.5623,IDrive e2,IDrive e2
+316.2,1,IDrive e2,IDrive e2
+316.2,1.778,IDrive e2,IDrive e2
+316.2,3.162,OVH OneZone no cache,IDrive e2
+316.2,5.623,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+316.2,10,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+316.2,17.78,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+316.2,31.62,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+316.2,56.23,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+316.2,100,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+562.3,0.1,IDrive e2,IDrive e2
+562.3,0.1778,IDrive e2,IDrive e2
+562.3,0.3162,IDrive e2,IDrive e2
+562.3,0.5623,IDrive e2,IDrive e2
+562.3,1,IDrive e2,IDrive e2
+562.3,1.778,IDrive e2,IDrive e2
+562.3,3.162,OVH OneZone no cache,IDrive e2
+562.3,5.623,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+562.3,10,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+562.3,17.78,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+562.3,31.62,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+562.3,56.23,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+562.3,100,OVH OneZone no cache,Tigris
+1000,0.1,IDrive e2,IDrive e2
+1000,0.1778,IDrive e2,IDrive e2
+1000,0.3162,IDrive e2,IDrive e2
+1000,0.5623,IDrive e2,IDrive e2
+1000,1,IDrive e2,IDrive e2
+1000,1.778,IDrive e2,IDrive e2
+1000,3.162,OVH OneZone no cache,IDrive e2
+1000,5.623,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+1000,10,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+1000,17.78,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+1000,31.62,OVH OneZone no cache,Hybrid: OVH OneZone canonical + R2 public + Hetzner box backup
+1000,56.23,OVH OneZone no cache,Tigris
+1000,100,OVH OneZone no cache,Tigris
