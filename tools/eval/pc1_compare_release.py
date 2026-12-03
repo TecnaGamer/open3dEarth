@@ -21,7 +21,8 @@ def main(rel, fits_path, out):
     from pyproj import Transformer
     t1 = Transformer.from_crs("EPSG:4978", "EPSG:4937", always_xy=True)
     t2 = Transformer.from_crs("EPSG:4258", "EPSG:28992", always_xy=True)
-    feats = json.loads((Path(rel) / "features.json").read_bytes())["features"]
+    from compiler import product_formats                 # features.arrow (v2) or legacy features.json
+    feats = product_formats.read_feature_records(rel)
     fits = pc.load_observations(fits_path)
     owner = {}
     for f in fits:

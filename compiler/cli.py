@@ -63,7 +63,21 @@ def main(argv=None) -> int:
     va.add_argument("--summary", default="", help="optional human summary path (also printed)")
     va.add_argument("--cache-dir", default="", help="verdict cache (default: <out dir>/validate-cache)")
     va.add_argument("--no-cache", action="store_true")
+    pk = sub.add_parser("package", help="BIN-1 delivery: zstd-compress a release's manifest-bound files (verified "
+                                        "against the manifest digests); --unpack reverses and re-verifies")
+    pk.add_argument("--release", required=True, help="release dir (or a delivery package dir with --unpack)")
+    pk.add_argument("--out", required=True)
+    pk.add_argument("--level", type=int, default=19)
+    pk.add_argument("--unpack", action="store_true")
     args = ap.parse_args(argv)
+    if args.cmd == "package":
+        from . import delivery
+        if args.unpack:
+            delivery.unpack(args.release, args.out)
+            print(json.dumps({"status": "OK", "unpacked": args.out}))
+        else:
+            print(json.dumps({"status": "OK", "delivery": delivery.package(args.release, args.out, args.level)}))
+        return 0
     if args.cmd == "validate":
         from .validate.run import main_cli
         return main_cli(args)

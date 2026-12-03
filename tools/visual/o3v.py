@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 MAGIC = b"O3ECOL\x00\x01"
+MAGIC_V2 = b"O3ECOL\x00\x02"
 WALKABLE = ("road", "deck_surface", "terrain", "road_verge", "tunnel_road", "ground_unclassified", "bridge_structure")
 
 
@@ -27,18 +28,37 @@ def find_release(build: Path) -> tuple[Path, str]:
 
 
 def read_collision(path: Path):
+    """o3col v1 (f64 ENU) or v2 (int32 ECEF-quanta offsets, welded; BIN-1) -> (header, ENU f64 v, t, s per tri).
+    v2 decode mirrors compiler.coordinates.LocalFrame.ecef_q_to_local (same operation order -> same doubles)."""
     data = Path(path).read_bytes()
-    if data[:8] != MAGIC:
-        raise ValueError("not an o3col file")
+    if data[:8] not in (MAGIC, MAGIC_V2):
+        raise ValueError("not an o3col v1/v2 file")
     (hl,) = struct.unpack_from("<I", data, 8)
     header = json.loads(data[12:12 + hl])
     off = 12 + hl
     n, m = header["n_vertices"], header["n_triangles"]
-    v = np.frombuffer(data, "<f8", n * 3, off).reshape(n, 3)
-    off += n * 24
+    if data[:8] == MAGIC:
+        v = np.frombuffer(data, "<f8", n * 3, off).reshape(n, 3)
+        off += n * 24
+        t = np.frombuffer(data, "<u4", m * 3, off).reshape(m, 3)
+        off += m * 12
+        s = np.frombuffer(data, "<u4", m, off)
+        return header, v, t, s
+    if header.get("schema") != "o3e.collision" or header.get("schema_version") != 2:
+        raise ValueError("unsupported o3col v2 header")
+    ns = header["n_surfaces"]
+    if off + n * 12 + m * 12 + (ns + 1) * 4 != len(data):
+        raise ValueError("o3col v2: truncated or trailing bytes")
+    d = np.frombuffer(data, "<i4", n * 3, off).reshape(n, 3).astype(np.float64) * 2.0 ** header["frame_record"]["crs"]["quantum_exp"]
+    off += n * 12
     t = np.frombuffer(data, "<u4", m * 3, off).reshape(m, 3)
     off += m * 12
-    s = np.frombuffer(data, "<u4", m, off)
+    st = np.frombuffer(data, "<u4", ns + 1, off).astype(np.int64)
+    s = np.repeat(np.arange(ns), np.diff(st)).astype(np.uint32)
+    b = np.array([float.fromhex(x) for x in header["frame_record"]["basis_hex"]]).reshape(3, 3)
+    v = np.empty_like(d)
+    for r in range(3):
+        v[:, r] = (d[:, 0] * b[r, 0] + d[:, 1] * b[r, 1]) + d[:, 2] * b[r, 2]
     return header, v, t, s
 
 

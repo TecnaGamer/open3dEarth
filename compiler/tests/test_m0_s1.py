@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from compiler import canon, fixtures
+from compiler import canon, fixtures, product_formats
 from compiler import coordinates as C
 
 from .helpers import PY, REPO, TmpCase, load_spec, run_cli, write_spec
@@ -33,7 +33,7 @@ def spec_with(extra):
 
 
 def ids_by_key(release_dir):
-    feats = json.loads((Path(release_dir) / "features.json").read_bytes())["features"]
+    feats = product_formats.read_feature_records(release_dir)
     return {tuple(f["external_keys"][0]): f["feature_id"] for f in feats}
 
 

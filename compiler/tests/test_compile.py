@@ -6,7 +6,7 @@ from unittest import mock
 
 import numpy as np
 
-from compiler import canon, fixtures, pipeline, products
+from compiler import canon, fixtures, pipeline, products, product_formats
 from compiler.coordinates import LocalFrame
 from compiler import workspace
 
@@ -56,7 +56,7 @@ class Determinism(TmpCase):
         f1, f2, f3 = (release_files(r["release_dir"]) for r in (r1, r2, r3))
         self.assertEqual(f1, f2)
         self.assertEqual(f1, f3)
-        self.assertEqual(sorted(f1), ["collision.o3col", "features.json", "ledger.json", "manifest.json",   # M0-fix:
+        self.assertEqual(sorted(f1), ["collision.o3col", "features.arrow", "ledger.json", "manifest.json",   # M0-fix:
                                       "ownership.json", "provenance.json", "visual.glb"])              # +ledger
 
     def test_pipeline_order_independent_in_memory(self):
@@ -118,7 +118,7 @@ class Incremental(TmpCase):
         # M0-S2 adaptation (invariant unchanged): corrupt the blob of a product ACTION output. The former victim
         # ("first blob in digest order") became a commit/ledger blob after content changes, which no action reads.
         man = json.loads((out / "releases" / r0["release"] / "manifest.json").read_bytes())
-        algo, h = man["products"]["features.json"]["digest"].split(":", 1)
+        algo, h = man["products"]["features.arrow"]["digest"].split(":", 1)
         victim = out / "cas" / algo / h[:2] / h
         victim.write_bytes(b"corrupted")
         r = pipeline.compile_fixture(p, out)
@@ -174,8 +174,8 @@ class Products(TmpCase):
         self.r = pipeline.compile_fixture(fixtures.path("stacked_crossing"), self.tmp / "out")
         self.files = release_files(self.r["release_dir"])
         self.frame = LocalFrame.from_record(fixtures.FRAME)
-        self.feats = [products.parse_feature(canon.canonical_bytes(f))
-                      for f in json.loads(self.files["features.json"])["features"]]
+        self.feats = [products.parse_feature(product_formats.feature_record_bytes(f))
+                      for f in product_formats.read_features_arrow(self.files["features.arrow"])["features"]]
 
     def test_glb_structure_and_float32_error_bound(self):
         js, binary = parse_glb(self.files["visual.glb"])
@@ -198,8 +198,10 @@ class Products(TmpCase):
 
     def test_collision_precise_and_independently_derivable(self):
         header, v, t, s = products.read_o3col(self.files["collision.o3col"])
-        enu = np.concatenate([self.frame.ecef_q_to_local(f["positions_q"]) for f in self.feats])
-        self.assertLessEqual(float(np.max(np.abs(v - enu))), products.COLLISION_MAX_ERROR_M)
+        # BIN-1 (o3col v2): vertices are welded across features, so compare per triangle corner; exact (same decode)
+        corners = np.concatenate([self.frame.ecef_q_to_local(f["positions_q"])[f["triangles"]] for f in self.feats])
+        self.assertTrue(np.array_equal(v[t], corners))
+        self.assertLessEqual(len(v), sum(len(f["positions_q"]) for f in self.feats))
         self.assertEqual(len(t), sum(len(f["triangles"]) for f in self.feats))
         self.assertEqual({x["physics_material"] for x in header["surfaces"]}, {"soil", "asphalt", "concrete"})
         # each product is a pure function of the authoritative snapshot; neither needs the other
@@ -211,7 +213,7 @@ class Products(TmpCase):
     def test_manifest_and_provenance_traceable(self):
         m = json.loads(self.files["manifest.json"])
         prov = json.loads(self.files["provenance.json"])
-        feats = json.loads(self.files["features.json"])["features"]
+        feats = product_formats.read_features_arrow(self.files["features.arrow"])["features"]
         self.assertEqual(sorted(m["observations"]), sorted(o for f in feats for o in f["observations"]))
         pf = {f["feature_id"]: f for f in prov["features"]}
         self.assertEqual(set(pf), {f["feature_id"] for f in feats})

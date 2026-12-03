@@ -7,12 +7,12 @@ import struct
 
 import numpy as np
 
-from .. import canon
+from .. import product_formats
 from ..coordinates import LocalFrame, PrecisionError
-from ..products import COLLISION_MAGIC, VISUAL_MAX_ERROR_M, _pad
+from ..products import VISUAL_MAX_ERROR_M, _pad
 
 VISUAL_BUILDER_VERSION = "visual-glb-real@1"
-COLLISION_BUILDER_VERSION = "collision-o3col-real@1"
+COLLISION_BUILDER_VERSION = "collision-o3col-real@2"   # BIN-1: o3col v2 (compiler/product_formats.py)
 LINE_VISUAL_OFFSET_M = 0.15      # exporter-only lift of centerlines to avoid z-fighting (not authoritative)
 
 # Reusable flat materials (sRGB 0..255). Colour by class/material; no per-feature textures.
@@ -98,26 +98,9 @@ def visual_glb(features: list, frame: LocalFrame) -> bytes:
 
 
 def collision_o3col(features: list, frame: LocalFrame) -> bytes:
-    """Same documented layout as compiler.products.collision_o3col (f64 local ENU vertices, u32 triangles, u32 surface
-    index per triangle) with a physics material per surface. Line features carry no collision geometry."""
-    features = sorted((f for f in features if len(f["triangles"])), key=lambda f: f["feature_id"])
-    verts, tris, surf, table = [], [], [], []
-    base = 0
-    for i, f in enumerate(features):
-        enu = frame.ecef_q_to_local(f["positions_q"])
-        verts.append(enu)
-        tris.append(f["triangles"] + base)
-        surf.append(np.full(len(f["triangles"]), i, dtype=np.int64))
+    """o3col v2 (compiler/product_formats.py): exact int32 ECEF-quanta offsets, welded vertices, per-surface triangle
+    ranges, a physics material per surface. Line features carry no collision geometry."""
+    def fields(f):
         mat = _attr(f, "material", f["class"])
-        table.append({"index": i, "feature_id": f["feature_id"], "class": f["class"],
-                      "physics_material": PHYSICS.get(mat, "unknown"), "kind": f["kind"]})
-        base += len(enu)
-    v = np.concatenate(verts).astype("<f8") if verts else np.zeros((0, 3), "<f8")
-    t = np.concatenate(tris).astype("<u4") if tris else np.zeros((0, 3), "<u4")
-    s = np.concatenate(surf).astype("<u4") if surf else np.zeros((0,), "<u4")
-    header = canon.canonical_bytes({"format": COLLISION_BUILDER_VERSION, "frame": frame.digest, "units": "m",
-                                    "axes": "ENU, Z up, relative to frame origin", "vertex_dtype": "<f8",
-                                    "index_dtype": "<u4", "n_vertices": int(len(v)), "n_triangles": int(len(t)),
-                                    "notes": "water_surface: fluid boundary, not a solid floor", "surfaces": table})
-    header += b" " * ((8 - (len(header) + 12) % 8) % 8)
-    return COLLISION_MAGIC + struct.pack("<I", len(header)) + header + v.tobytes() + t.tobytes() + s.tobytes()
+        return {"class": f["class"], "physics_material": PHYSICS.get(mat, "unknown"), "kind": f["kind"]}
+    return product_formats.collision_o3col_v2(features, frame.to_record(), fields)

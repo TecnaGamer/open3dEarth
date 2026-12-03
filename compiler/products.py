@@ -7,13 +7,14 @@ import struct
 
 import numpy as np
 
-from . import canon
+from . import canon, product_formats
 from .coordinates import LocalFrame, PrecisionError
 
 FEATURE_BUILDER_VERSION = "feature@2"
-FEATURES_BUILDER_VERSION = "features@1"
+FEATURES_BUILDER_VERSION = "features-arrow@2"       # BIN-1: o3e.features v2 (Arrow IPC); v1 was canonical JSON
 VISUAL_BUILDER_VERSION = "visual-glb@1"
-COLLISION_BUILDER_VERSION = "collision-o3col@1"
+COLLISION_BUILDER_VERSION = "collision-o3col@2"     # BIN-1: o3col v2 (int32 quanta offsets, welded, ranges)
+FEATURES_FILE = product_formats.FEATURES_FILE
 PROVENANCE_BUILDER_VERSION = "provenance@3"
 
 VISUAL_MAX_ERROR_M = 1e-3
@@ -49,8 +50,15 @@ def parse_feature(data: bytes) -> dict:
     return r
 
 
+def features_product(feature_blobs: list, frame: LocalFrame) -> bytes:
+    """Authoritative snapshot (release product features.arrow, o3e.features v2): every feature record, sorted by
+    feature ID, as one Arrow IPC table of exact integers (compiler/product_formats.py)."""
+    return product_formats.features_arrow(feature_blobs, frame.to_record())
+
+
 def features_doc(feature_blobs: list) -> bytes:
-    """Authoritative snapshot: all feature records, sorted by feature ID."""
+    """LEGACY o3e.feature collection v1 (features.json). No longer a release product (BIN-1); kept for tests and
+    for measuring against the old representation."""
     recs = sorted((json.loads(b) for b in feature_blobs), key=lambda r: r["feature_id"])
     return canon.canonical_bytes({"schema": "o3e.feature", "schema_version": 1, "collection": True,
                                   "features": recs})
@@ -109,48 +117,28 @@ def visual_glb(features: list, frame: LocalFrame) -> bytes:
             + struct.pack("<I4s", len(binary), b"BIN\x00") + binary)
 
 
-# ---- collision: simple documented binary ---------------------------------------------------------------------------
-COLLISION_MAGIC = b"O3ECOL\x00\x01"
+# ---- collision: o3col (compiler/product_formats.py owns the byte layout) -------------------------------------------
+COLLISION_MAGIC = product_formats.COLLISION_MAGIC_V2
 
 
 def collision_o3col(features: list, frame: LocalFrame) -> bytes:
-    """Layout: magic(8) | u32 header_len | header JSON (canonical, padded to 8) | f64 vertices (n,3) local ENU Z-up |
-    u32 triangles (m,3) | u32 surface index per triangle. All little-endian."""
-    features = sorted(features, key=lambda f: f["feature_id"])
-    verts, tris, surf, table = [], [], [], []
-    base = 0
-    for i, f in enumerate(features):
-        enu = frame.ecef_q_to_local(f["positions_q"])
-        verts.append(enu)
-        tris.append(f["triangles"] + base)
-        surf.append(np.full(len(f["triangles"]), i, dtype=np.int64))
-        table.append({"index": i, "feature_id": f["feature_id"], "class": f["class"],
-                      "physics_material": PHYSICS.get(f["class"], "unknown")})
-        base += len(enu)
-    v = np.concatenate(verts).astype("<f8") if verts else np.zeros((0, 3), "<f8")
-    t = np.concatenate(tris).astype("<u4") if tris else np.zeros((0, 3), "<u4")
-    s = np.concatenate(surf).astype("<u4") if surf else np.zeros((0,), "<u4")
-    header = canon.canonical_bytes({"format": COLLISION_BUILDER_VERSION, "frame": frame.digest, "units": "m",
-                                    "axes": "ENU, Z up, relative to frame origin", "vertex_dtype": "<f8",
-                                    "index_dtype": "<u4", "n_vertices": int(len(v)), "n_triangles": int(len(t)),
-                                    "surfaces": table})
-    header += b" " * ((8 - (len(header) + 12) % 8) % 8)
-    return COLLISION_MAGIC + struct.pack("<I", len(header)) + header + v.tobytes() + t.tobytes() + s.tobytes()
+    """o3col v2: int32 ECEF-quanta offsets from the frame origin (exact authority integers, welded across
+    features), u32 triangles, per-surface triangle ranges; header carries the frame record for the ENU decode."""
+    return product_formats.collision_o3col_v2(
+        features, frame.to_record(),
+        lambda f: {"class": f["class"], "physics_material": PHYSICS.get(f["class"], "unknown")})
 
 
 def read_o3col(data: bytes):
-    if data[:8] != COLLISION_MAGIC:
-        raise ValueError("not an o3col file")
-    (hl,) = struct.unpack_from("<I", data, 8)
-    header = json.loads(data[12:12 + hl])
-    off = 12 + hl
-    n, m = header["n_vertices"], header["n_triangles"]
-    v = np.frombuffer(data, "<f8", n * 3, off).reshape(n, 3)
-    off += n * 24
-    t = np.frombuffer(data, "<u4", m * 3, off).reshape(m, 3)
-    off += m * 12
-    s = np.frombuffer(data, "<u4", m, off)
-    return header, v, t, s
+    """-> (header, local ENU float64 vertices, triangles, surface index per triangle) for o3col v1 or v2. v2 is
+    decoded with the frame record it carries (the same LocalFrame decode as the authority)."""
+    col = product_formats.read_o3col(data)
+    if col["version"] == 1:
+        V = col["V_enu"]
+    else:
+        V = LocalFrame.from_record(col["header"]["frame_record"]).ecef_q_to_local(col["q"]) if len(col["q"]) \
+            else np.zeros((0, 3))
+    return col["header"], V, col["T"], col["S"]
 
 
 # ---- provenance sidecar ---------------------------------------------------------------------------------------------

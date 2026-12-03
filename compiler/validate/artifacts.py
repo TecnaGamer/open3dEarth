@@ -1,5 +1,6 @@
 """Delivered-artifact loading (VAL-1). Reads a release directory only: manifest.json, collision.o3col, visual.glb,
-features.json, provenance.json. Every product file is hashed and compared with manifest.products before anything is
+features.arrow (or legacy features.json), provenance.json. Product bytes are decoded only through
+compiler/product_formats.py (BIN-1: o3e.features v2 / o3col v2, plus the v1 formats of existing baselines). Every product file is hashed and compared with manifest.products before anything is
 judged (IntegrityError otherwise). Nothing here imports compiler construction code (scene*, meshing, pipeline_real)."""
 from __future__ import annotations
 
@@ -12,12 +13,12 @@ from pathlib import Path
 import numpy as np
 import shapely
 
+from .. import product_formats as pf
 from ..coordinates import Q, FrameError, LocalFrame
 from .policy import DEFAULT_POLICY, ELEVATED_CLASSES
 
-COLLISION_MAGIC = b"O3ECOL\x00\x01"
 FALLBACK_ERR_M = 1e-9
-PRODUCT_FILES = ("collision.o3col", "features.json", "provenance.json", "visual.glb")
+PRODUCT_FILES = ("collision.o3col", "features.arrow", "features.json", "provenance.json", "visual.glb")
 
 
 class IntegrityError(ValueError):
@@ -71,21 +72,24 @@ def artifact_digests(rel: Path) -> dict:
     return out
 
 
-def parse_o3col(b: bytes):
-    if b[:8] != COLLISION_MAGIC:
-        raise IntegrityError("collision.o3col: bad magic")
-    (hl,) = struct.unpack("<I", b[8:12])
-    header = json.loads(b[12:12 + hl])
-    nv, nt = header["n_vertices"], header["n_triangles"]
-    o = 12 + hl
-    v = np.frombuffer(b, "<f8", nv * 3, o).reshape(nv, 3)
-    o += nv * 24
-    t = np.frombuffer(b, "<u4", nt * 3, o).reshape(nt, 3).astype(np.int64)
-    o += nt * 12
-    s = np.frombuffer(b, "<u4", nt, o).astype(np.int64)
-    if o + nt * 4 != len(b):
-        raise IntegrityError("collision.o3col: trailing or missing bytes")
-    return header, v, t, s
+def parse_o3col(b: bytes, frame=None):
+    """-> (header, local ENU float64 vertices, triangles, surface index per triangle); o3col v1 or v2. v2 vertices are
+    the shipped int32 quanta offsets decoded with the release frame (the authority's own decode, so collision ==
+    features exactly); without a frame the header's frame record is used. Malformed bytes -> IntegrityError."""
+    try:
+        col = pf.read_o3col(b)
+        if col["version"] == 1:
+            V = col["V_enu"]
+        else:
+            fr = frame if isinstance(frame, LocalFrame) else None
+            if fr is None:
+                fr, _ = _frame(col["header"]["frame_record"])
+            elif fr.digest != col["header"]["frame"]:
+                raise IntegrityError("collision.o3col: frame differs from the release frame")
+            V = fr.ecef_q_to_local(col["q"]) if len(col["q"]) else np.zeros((0, 3))
+    except pf.ProductFormatError as e:
+        raise IntegrityError(str(e)) from None
+    return col["header"], V, col["T"], col["S"]
 
 
 def parse_glb(b: bytes) -> dict:
@@ -284,8 +288,14 @@ def load_scene(rel: Path, digests: dict, check_products: bool = True):
     rel = Path(rel)
     man = json.loads((rel / "manifest.json").read_bytes())
     frame, frame_decoder = _frame(man["frame"]["record"])
-    feats = json.loads((rel / "features.json").read_bytes())["features"]
-    header, V, T, S_surf = parse_o3col((rel / "collision.o3col").read_bytes())
+    try:
+        feat_file, fdec = pf.find_features(rel)
+    except pf.ProductFormatError as e:
+        raise IntegrityError(str(e)) from None
+    feats = fdec["features"]
+    if fdec["frame_record"] is not None and fdec["frame_record"] != man["frame"]["record"]:
+        raise IntegrityError(f"{feat_file}: frame record differs from manifest.frame")
+    header, V, T, S_surf = parse_o3col((rel / "collision.o3col").read_bytes(), frame)
     fids = [f["feature_id"] for f in feats]
     fidx = {f: i for i, f in enumerate(fids)}
     table = header["surfaces"]
@@ -302,9 +312,10 @@ def load_scene(rel: Path, digests: dict, check_products: bool = True):
     for f in feats:
         q = np.asarray(f["positions_q"], dtype=np.int64).reshape(-1, 3)
         enu = frame.ecef_q_to_local(q) if len(q) else np.zeros((0, 3))
-        if not f["triangles"]:
+        tri = np.asarray(f["triangles"], dtype=np.int64).reshape(-1, 3)
+        if not len(tri):
             lines[f["feature_id"]] = enu
-        enu_feat[f["feature_id"]] = (enu, np.asarray(f["triangles"], dtype=np.int64).reshape(-1, 3))
+        enu_feat[f["feature_id"]] = (enu, tri)
     # product consistency: collision vs features.json (exact), glb vs features.json (<= declared error)
     col_err, col_tri_mismatch = 0.0, 0
     order = np.argsort(S, kind="stable") if len(S) else S
@@ -351,7 +362,8 @@ def load_scene(rel: Path, digests: dict, check_products: bool = True):
     if pv.is_file():
         for r in json.loads(pv.read_bytes()).get("relations", []):
             rels.append({k: r.get(k) for k in ("relation_id", "kind", "over", "under", "min_clearance_mm")})
-    meta = {"release_dir": str(rel), "region": man.get("region"), "frame_digest": man["frame"].get("digest"),
+    meta = {"release_dir": str(rel), "region": man.get("region"), "feature_product": feat_file,
+            "collision_format": header.get("format", "o3col@1"), "frame_digest": man["frame"].get("digest"),
             "consistency": consistency, "digests": digests, "frame_decoder": frame_decoder,
             "frame_record": man["frame"]["record"], "scene_report": (man.get("scene") or {}).get("report", {}),
             "config": man.get("config", {}), "inputs": man.get("inputs", [])}

@@ -19,8 +19,9 @@ from .store import CAS, StoreError, atomic_write_bytes, mkdirs, publish_dir
 
 
 def tool_versions() -> dict:
+    import pyarrow       # BIN-1: features.arrow bytes are produced by the Arrow IPC writer
     return {"python": platform.python_implementation() + "-" + platform.python_version(),
-            "numpy": np.__version__, "byteorder": sys.byteorder}
+            "numpy": np.__version__, "pyarrow": pyarrow.__version__, "byteorder": sys.byteorder}
 
 
 class Builder:
@@ -59,7 +60,7 @@ class Builder:
         return digest, key
 
 
-RELEASE_FILES = ("features.json", "ownership.json", "provenance.json", "visual.glb", "collision.o3col")
+RELEASE_FILES = ("features.arrow", "ownership.json", "provenance.json", "visual.glb", "collision.o3col")
 GENERATION_FILES = RELEASE_FILES + ("manifest.json", "ledger.json")
 
 # Test-only crash injection (in-process model test): called with "staged", "published", "committed", "switched".

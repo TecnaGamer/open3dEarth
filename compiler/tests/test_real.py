@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from compiler import product_formats
 from compiler.adapters import AdapterError
 from compiler.observations import Kind
 
@@ -109,7 +110,7 @@ class TestRotterdamRegion(unittest.TestCase):
         cls.tmp = Path(cls._td.name)
         cls.r1 = pipeline_real.compile_region(REGION, cls.tmp / "a", DATA_ROOT)
         cls.rel = Path(cls.r1["release_dir"])
-        cls.features = json.loads((cls.rel / "features.json").read_bytes())["features"]
+        cls.features = product_formats.read_feature_records(cls.rel)
         cls.prov = json.loads((cls.rel / "provenance.json").read_bytes())
         cls.own = json.loads((cls.rel / "ownership.json").read_bytes())
 

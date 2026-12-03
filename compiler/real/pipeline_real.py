@@ -297,9 +297,10 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
             raise OwnershipError(own)
 
         prod = {"ownership.json": (own_d, own_k)}
-        prod["features.json"] = b.run("features", products.FEATURES_BUILDER_VERSION,
-                                      {"features": [[f, feat_d[f]] for f in sorted(feat_d)]},
-                                      lambda: products.features_doc([b.cas.get(feat_d[f]) for f in sorted(feat_d)]))
+        prod["features.arrow"] = b.run("features", products.FEATURES_BUILDER_VERSION,
+                                       {"features": [[f, feat_d[f]] for f in sorted(feat_d)], "frame": frame.digest},
+                                       lambda: products.features_product([b.cas.get(feat_d[f]) for f in sorted(feat_d)],
+                                                                         frame))
         vis_in = [[f, geo[f]["g"], geo[f]["c"], geo[f]["k"], geo[f]["m"], geo[f]["z"], geo[f]["s"]] for f in sorted(geo)]
         prod["visual.glb"] = b.run("visual", products_real.VISUAL_BUILDER_VERSION,
                                    {"features": vis_in, "frame": frame.digest, "palette": products_real.PALETTE},

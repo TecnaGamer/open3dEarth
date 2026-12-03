@@ -117,8 +117,10 @@ def compile_fixture(spec_path: Path, out: Path, namespace: str = "o3e-default", 
             raise OwnershipError(report)
 
         prod = {}
-        prod["features.json"] = b.run("features", products.FEATURES_BUILDER_VERSION, {"features": feat_inputs},
-                                      lambda: products.features_doc([b.cas.get(feat_digests[f]) for f in sorted(feat_digests)]))
+        prod["features.arrow"] = b.run("features", products.FEATURES_BUILDER_VERSION,
+                                       {"features": feat_inputs, "frame": frame.digest},
+                                       lambda: products.features_product([b.cas.get(feat_digests[f])
+                                                                          for f in sorted(feat_digests)], frame))
         prod["ownership.json"] = (own_d, own_k)
         vis_in = [[f, geo[f]["geometry"], geo[f]["class"], geo[f]["kind"]] for f in sorted(geo)]
         prod["visual.glb"] = b.run("visual", products.VISUAL_BUILDER_VERSION,

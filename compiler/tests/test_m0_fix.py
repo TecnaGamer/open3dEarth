@@ -15,7 +15,7 @@ from unittest import mock
 
 import numpy as np
 
-from compiler import canon, fixtures
+from compiler import canon, fixtures, product_formats
 from compiler import coordinates as C
 from compiler.observations import Kind, Observation, Provenance
 
@@ -32,7 +32,7 @@ def obs(key, z=0, src="src-a", cls="road", version="1"):
 
 
 def ids_by_key(release_dir):
-    feats = json.loads((Path(release_dir) / "features.json").read_bytes())["features"]
+    feats = product_formats.read_feature_records(release_dir)
     return {tuple(f["external_keys"][0]): f["feature_id"] for f in feats}
 
 
@@ -497,7 +497,7 @@ class R07Provenance(TmpCase):
         r = compile_ok(fixtures.path("stacked_crossing"), self.tmp / "o")
         rel = Path(r["release_dir"])
         prov = json.loads((rel / "provenance.json").read_bytes())
-        feats = {f["feature_id"]: f for f in json.loads((rel / "features.json").read_bytes())["features"]}
+        feats = {f["feature_id"]: f for f in product_formats.read_feature_records(rel)}
         for pf in prov["features"]:
             for o in pf["observations"]:
                 self.assertEqual("obs-" + canon.hex_of(canon.digest_obj(o["body"])), o["observation_id"])

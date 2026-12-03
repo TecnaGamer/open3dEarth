@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from compiler import canon, coordinates as C, fixtures, pipeline, workspace
+from compiler import canon, coordinates as C, fixtures, pipeline, workspace, product_formats
 from compiler.identity import IdentityLedger
 from compiler.observations import Kind, Observation, Provenance
 
@@ -296,7 +296,7 @@ class ManifestPlanetaryFields(unittest.TestCase):
         pipeline.compile_fixture(fixtures.path("flat_terrain"), out)
         cur = workspace.read_current(out)
         cls.manifest = json.loads((workspace.release_dir(out, cur) / "manifest.json").read_bytes())
-        cls.features = json.loads((workspace.release_dir(out, cur) / "features.json").read_bytes())
+        cls.features = {"features": product_formats.read_feature_records(workspace.release_dir(out, cur))}
 
     @classmethod
     def tearDownClass(cls):

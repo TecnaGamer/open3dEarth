@@ -274,6 +274,47 @@ class GroundContact(unittest.TestCase):
         self.assertEqual(subs(ground.run(s, POL))["buildings_ground"]["status"], "PASS")
 
 
+def _legacy_o3col_v1(feats, frame):
+    """The pre-BIN-1 collision layout (o3col v1: f64 ENU unshared, per-triangle surface index), for reader tests."""
+    import struct
+    from compiler import canon
+    feats = sorted((f for f in feats if len(f["triangles"])), key=lambda f: f["feature_id"])
+    V = np.concatenate([frame.ecef_q_to_local(f["positions_q"]) for f in feats]).astype("<f8")
+    off = np.cumsum([0] + [len(f["positions_q"]) for f in feats])
+    T = np.concatenate([np.asarray(f["triangles"]) + off[i] for i, f in enumerate(feats)]).astype("<u4")
+    S = np.concatenate([np.full(len(f["triangles"]), i) for i, f in enumerate(feats)]).astype("<u4")
+    header = canon.canonical_bytes({"format": "collision-o3col-real@1", "frame": frame.digest, "n_vertices": len(V),
+                                    "n_triangles": len(T), "surfaces": [{"index": i, "feature_id": f["feature_id"],
+                                                                         "class": f["class"]}
+                                                                        for i, f in enumerate(feats)]})
+    header += b" " * ((8 - (len(header) + 12) % 8) % 8)
+    return b"O3ECOL\x00\x01" + struct.pack("<I", len(header)) + header + V.tobytes() + T.tobytes() + S.tobytes()
+
+
+def _synthetic_release(rel, feats, frame, legacy):
+    from compiler import canon, product_formats
+    from compiler.real import products_real
+    rel.mkdir()
+    recs = [{"schema": "o3e.feature", "schema_version": 1, "frame": frame.digest, "observations": [],
+             "assertions": [], **dict(f, positions_q=f["positions_q"].ravel().tolist(),
+                                      triangles=f["triangles"].ravel().tolist())} for f in feats]
+    files = {"visual.glb": products_real.visual_glb(feats, frame), "provenance.json": json.dumps({"relations": []}).encode()}
+    if legacy:
+        files["collision.o3col"] = _legacy_o3col_v1(feats, frame)
+        files["features.json"] = canon.canonical_bytes({"schema": "o3e.feature", "schema_version": 1,
+                                                        "collection": True, "features": recs})
+    else:
+        files["collision.o3col"] = products_real.collision_o3col(feats, frame)
+        files["features.arrow"] = product_formats.features_arrow([canon.canonical_bytes(r) for r in recs],
+                                                                 frame.to_record())
+    for n, b in files.items():
+        (rel / n).write_bytes(b)
+    man = {"region": "synthetic", "frame": {"digest": frame.digest, "record": frame.to_record()},
+           "products": {n: {"digest": "sha256:" + hashlib.sha256(b).hexdigest()} for n, b in files.items()}}
+    (rel / "manifest.json").write_text(json.dumps(man))
+    return rel
+
+
 # ---------------------------------------------------------------- end-to-end release (real writers)
 class EndToEnd(unittest.TestCase):
     @classmethod
@@ -290,20 +331,8 @@ class EndToEnd(unittest.TestCase):
                 ("f-3", "terrain", grid(0, 20, 4, 10), [["bgt_level", 0], ["material", "grass"]])):
             feats.append({"feature_id": fid, "class": cls_, "kind": "INFERRED", "attributes": attrs,
                           "external_keys": [["test", fid]], "positions_q": frame.local_to_ecef_q(V), "triangles": T})
-        rel = cls.root / "rel"
-        rel.mkdir()
-        files = {"visual.glb": products_real.visual_glb(feats, frame),
-                 "collision.o3col": products_real.collision_o3col(feats, frame),
-                 "features.json": json.dumps({"collection": True, "features": [
-                     dict(f, positions_q=f["positions_q"].ravel().tolist(), triangles=f["triangles"].ravel().tolist())
-                     for f in feats]}).encode(),
-                 "provenance.json": json.dumps({"relations": []}).encode()}
-        for n, b in files.items():
-            (rel / n).write_bytes(b)
-        man = {"region": "synthetic", "frame": {"digest": frame.digest, "record": frame.to_record()},
-               "products": {n: {"digest": "sha256:" + hashlib.sha256(b).hexdigest()} for n, b in files.items()}}
-        (rel / "manifest.json").write_text(json.dumps(man))
-        cls.rel = rel
+        cls.rel = _synthetic_release(cls.root / "rel", feats, frame, legacy=False)
+        cls.rel_legacy = _synthetic_release(cls.root / "rel_v1", feats, frame, legacy=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -341,6 +370,36 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(r5["status"], "FAIL")
         self.assertEqual(r5["integrity"]["status"], "FAIL")
         self.assertEqual(r5["checks"], [])
+
+    def test_legacy_v1_release_reads_to_the_same_scene_and_verdicts(self):
+        """BIN-1: old baselines (features.json v1 + o3col v1) stay readable; the judged geometry and verdicts are
+        identical to the v2 products of the same features (format change only)."""
+        from compiler.validate.artifacts import artifact_digests, load_scene
+        a = load_scene(self.rel, artifact_digests(self.rel))
+        b = load_scene(self.rel_legacy, artifact_digests(self.rel_legacy))
+        self.assertEqual((a.meta["feature_product"], b.meta["feature_product"]), ("features.arrow", "features.json"))
+        self.assertEqual(a.fids, b.fids)
+        self.assertTrue(np.array_equal(a.V[a.T], b.V[b.T]))            # same triangles, same doubles, exactly
+        self.assertTrue(np.array_equal(a.S, b.S))
+        self.assertLess(len(a.V), len(b.V))                             # v2 welds shared quanta
+        ra = validate_release(self.rel, ["geometry", "continuity"], cache_dir=self.root / "c2")
+        rb = validate_release(self.rel_legacy, ["geometry", "continuity"], cache_dir=self.root / "c1")
+        for ca, cb in zip(ra["checks"], rb["checks"]):
+            self.assertEqual([(x["id"], x["status"]) for x in ca["subchecks"]],
+                             [(x["id"], x["status"]) for x in cb["subchecks"]])
+
+    def test_corrupt_or_unknown_version_products_fail_integrity(self):
+        from compiler.validate.artifacts import IntegrityError, load_scene
+        for fname, mutate in (("features.arrow", lambda b: b[: len(b) // 2]),                 # truncated
+                              ("collision.o3col", lambda b: b[:-4]),                          # truncated
+                              ("collision.o3col", lambda b: b[:7] + b"\x09" + b[8:])):       # unknown version
+            bad = self.root / f"bad-{fname}-{len(list(self.root.iterdir()))}"
+            bad.mkdir()
+            for p in self.rel.iterdir():
+                (bad / p.name).write_bytes(p.read_bytes())
+            (bad / fname).write_bytes(mutate((bad / fname).read_bytes()))
+            with self.assertRaises(IntegrityError):
+                load_scene(bad, {})
 
 
 if __name__ == "__main__":

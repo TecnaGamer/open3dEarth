@@ -79,7 +79,9 @@ CURRENT_SCHEMAS = {
     "o3e.workspace": 1,
     "o3e.terms_registry": 1,
     "o3e.manifest": 1,
-    "o3e.feature": 1,
+    "o3e.feature": 1,              # per-feature record; also the legacy features.json collection (read-only)
+    "o3e.features": 2,             # features.arrow product (compiler/product_formats.py); v1 = features.json
+    "o3e.collision": 2,            # collision.o3col header (product_formats); v1 = magic O3ECOL\0\1, legacy
     "o3e.ownership_report": 2,     # v2: exact gate (ownership-exact@1); v1 reports are not read by any path
     "o3e.fixture": 1,
     "o3e.action": 1,
