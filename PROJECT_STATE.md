@@ -2,7 +2,7 @@
 
 - Phase: 1 (independent research). Wave 1 ACCEPTED as completed exploratory research (not an architecture). Wave 2 APPROVED 2026-12-03. Production implementation NOT authorized. Local git only (no remote/push/publish). Name provisional.
 - Accepted decisions: none (foundational choices deliberately open; see DECISIONS.md "Undecided").
-- Agents running: none. Research slots 0/4, reviewers 0/2. R-022 idle (no authorized BNE inputs).
+- Agents running: see TASKS.md (updated each hand-back).
 - User limits: no purchases, large/model downloads, installs, SSH/remote, GPU experiments or storage-heavy work without approval; data policy in DATA_POLICY.md; compute inventory in RESOURCES.md.
 - Hardware: Ryzen 7 5800XT, 64 GB, RX 7900 XTX (AMD); /home 99% full (~68 GB free, user cleaning). NVIDIA host + other LAN machines unspecified/not connected.
 
@@ -23,3 +23,10 @@ T-000 awaiting-user. T-005 (measurable acceptance criteria, Phase 2) backlog. T-
 - Not authorized: spending, large data acquisition, system modification, remote connections, provider contact/accounts/uploads, production implementation.
 - Reports/decisions: report decisions that experiments actually support; avoid report volume. Use Codex for independent research as well as review.
 - Licensing: unresolved questions block public redistribution, not permitted research. Process/layer separation is NOT assumed to resolve legal obligations.
+
+## User decisions 2026-12-03 (later message)
+- M-001 sources APPROVED (intended): Cloudflare Analytics & Logs (CDN bandwidth/requests/cache), R2 dashboards (storage, ops), Cloudflare billing (costs), existing sanitized BNE telemetry. User will PROVIDE aggregate exports/screenshots separately. I must NOT access authenticated dashboards, credentials, private telemetry or raw player records without further explicit authorization. Geographic popularity analysis DEFERRED unless existing data supports it. Do not modify BNE telemetry. Do NOT block R-024 or other research on these figures: use public measurements and labelled PROJECTED scenarios.
+- T-010 SCOPE CUT APPROVED: freeze EX-0 independently (oracle validated on invalid fixtures; hidden-truth isolation; explicit candidate input/output boundaries; overlapping-ownership detection; representation vs reconstruction distinction). Independent review of EX-0 BEFORE execution. Formal expressiveness/storage/architecture comparisons wait for accepted prerequisites and methodology.
+- EXPLORATORY PROTOTYPES (new tier, E0): distinct from formal comparative benchmarks. Small disposable CPU-only experiments within the approved 2 GB budget may be proposed and individually authorized with: specific research question; bounded implementation; reproducible commands; stated limitations; no architecture-selection conclusions. Results labelled EXPLORATORY; not formal comparative evidence without further validation. A methodology issue blocks only the affected experiment. Do not require the full comparative framework for exploratory prototypes. Objective: reduce architectural uncertainty efficiently; prioritize empirical evidence over refining theory documents.
+- R-024 provider inquiries: NOT authorized (no emails, contact forms, accounts, sales). Keep reviewing public docs; record unresolved contractual questions; reconsider after measured storage density, object sizes, expected streaming workloads and realistic infra requirements.
+- Continue all authorized, unblocked Wave 2 work within resource/concurrency/privacy/spending limits. Bring only decisions materially affecting architecture, scope, cost, security, licensing or external actions.
