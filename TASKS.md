@@ -105,3 +105,8 @@ Do not finalize any major architecture decision during wave 1.
 ### R-001e Hybrid authority investigation (Codex) status: hand-back (awaiting independent review)
 - Report: research/reports/R-001e-hybrid-authority.md. DEDUCED: unified ownership is compatible with heterogeneous geometry; physical consistency depends on shared interfaces, conflict validation and revision-consistent publication. HYPOTHESIS: synthetic trials compare hybrid vs ground-led, volume-led, conforming-boundary candidates. No experiments run; evidence insufficient to rank; no decision made.
 - Same-family caveat: not yet reviewed by a different model family (Claude review planned).
+
+### R-003b Joint transport/terrain/structure reconstruction (Opus) status: hand-back (awaiting independent review)
+- Report: research/reports/R-003b-joint-reconstruction.md (586 lines). Checkpoints handoffs/R-003b-1.md, -2.md.
+- Agent-reported (not yet independently verified): no published joint reconstruction for existing roads found (insufficient evidence); identifiability is the main limit (bridge vs embankment needs a required-opening constraint INV-J2; prior-determined outputs must be flagged); BCD/ADMM/graph-cut/MILP lose guarantees with discrete labels; section 8 proposes degraded-observation generator, fixtures F1-F10, baselines B1-B5, PROPOSED criteria A-1..A-10 (need E1 methodology review by another model family before anything runs); lane criteria LC1-LC5 replace R-003 X3/X7.
+- Caveats: rail grade/clearance not verified; USGS lidar spec wording unconfirmed; Boyd ADMM, QPBO, alpha-expansion cited from memory (unverified); several sources abstract-level only.
