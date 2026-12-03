@@ -70,3 +70,7 @@ Do not finalize any major architecture decision during wave 1.
 ### R-001d result: hand-back (T-008-01..07: 7 accept, 0 partial, 0 dispute; citation tally 20/2/4; M13 A5 grading added). New parts need non-Claude review -> T-009.
 ### T-009 Narrow Codex verification of revised R-001c  [Review] status: assigned
 ### R-023 Cross-report conflict and dependency synthesis (wave 1)  [Research/coordination] status: assigned (Opus)
+
+### T-009 result: CHANGES-REQUIRED (2 High, 4 Medium, 1 Low). Closes T-008-01..07 but finds protocol defects in the NEW merged experiment plan: roughness gate contradicts D1 hash (T-009-01), equal-fidelity frontier omits tunnel gates (T-009-03), D1/D2 scope, seam schedules, citation rule defects.
+### Root-cause reassessment (coordinator): 2nd round on R-001c; defects are in draft experiment protocols for experiments that need user threshold approval and are Phase 3. Decision (reversible): R-001c FROZEN as comparison report, status technically-accepted-with-residuals AS A COMPARISON INPUT ONLY; its merged experiment plan M1-M13 is NOT accepted; T-009 findings carried as open defects into T-010 (experiment protocol design, after wave-1 decisions). No further patching of R-001c.
+### T-010 Experiment protocol design and hardening (all candidate experiments across reports)  [Architecture/Validation] status: backlog (after user decisions from R-023)
