@@ -46,3 +46,10 @@ drainage class) not just colour; (b) vegetation = instances with species-class, 
 region metadata; (d) lights/signals as positioned, typed, connected features; (e) water features carry classification and reference level vs tide/level state held outside the
 world product. Research per system when relevant (LIV-1 seasons/vegetation, LIV-2 surface wetness/friction/snow, LIV-3 lighting/emissive, LIV-4 water level/tide,
 LIV-5 traffic/signals, LIV-6 audio, LIV-7 optional reference env-sim library). Not before M2 geometry/continuity unless a data-contract decision forces it.
+
+## Foundational: planetary continuity (user 2026-12-03; see directive addendum)
+PLN-1 (small, next free slot): regression fixtures for planetary-compat behaviour in existing contracts: antimeridian-crossing feature and bounds, polar-region frame (local ENU
+undefined at poles: explicit policy), quantisation range/precision at ECEF radius (2^-17 m quantum, int64 range margin), local-frame round-trip error bound vs distance from
+frame origin, bounds that wrap or enclose a pole, feature identity unchanged when delivery bounds/LOD change, manifests carry bounds+geometric-error fields (null allowed) and
+an LOD/hierarchy slot without semantics yet. PLN-2 (deferred): global low-res layer, hierarchical LOD generation, horizon/visibility culling reference, predictive streaming
+reference library. Rule: LOD/tile choices never change feature IDs or collision-required geometry.

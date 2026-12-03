@@ -118,3 +118,16 @@ physical properties; building usage, floors, windows, emissive regions; streetli
 classification; stable feature IDs and procedural variation seeds. Observed vs inferred vs procedural distinguished per property. Dynamic state lives apart from permanent
 data; lightweight runtime updates without rebuilding the world; possibly an optional engine-independent environmental simulation reference library later. No engine-specific
 weather/shader/lighting in the authoritative representation. Do NOT design an exhaustive environmental ontology or build a full runtime simulation now; research each system when it becomes relevant.
+
+## Addendum 2026-12-03 (user): continuous planetary-scale world (foundational scalability requirement)
+One continuous geographically referenced world from centimetre ground detail to the whole planet from space (BNE already has unlimited draw distance, true curvature,
+horizon visibility, travel to space). Do not design around isolated flat maps with arbitrary draw distances. Account for: Earth curvature; continuous positioning; accurate
+geometric horizon and terrain occlusion; hierarchical planetary LOD; high-precision local frames; polar regions and antimeridian continuity; seamless transitions between
+resolutions; cross-tile and cross-LOD consistency; horizon/visibility culling; predictive streaming for driving/flight/orbit; independent visual/collision/navigation detail;
+sparse high-resolution regions inside lower-resolution global coverage. Progressive coverage: (1) low-res global, (2) intermediate regional, (3) high-res local terrain/features,
+(4) fully reconstructed simulation-grade showcase regions; detail expandable without recompiling the global layer; missing detail falls back to lower resolution with defined
+limits. Compiler provides geometry, spatial bounds, geometric-error metadata, hierarchy info, compiled LODs where required. Consumers own rendering, visibility selection, atmosphere,
+engine resource management. Optional engine-independent streaming library later. No engine limits in the authoritative representation. Visual LOD must not redefine physical
+feature identity or compromise required collision accuracy. Vehicle speed influences streaming priority/prefetch, not sole determinant of visual detail. NOT now: full global
+compile, advanced planetary LOD, large-scale streaming. Now: keep coordinates, identity, spatial boundaries, manifests and output contracts planetary-compatible; add small
+regression fixtures for geographic boundary and precision behaviour. No new broad research/architecture cycle.
