@@ -1,10 +1,10 @@
 # PROJECT_STATE (updated 2026-12-03)
 
-- Phase: 1 (independent research). Wave 1 ACCEPTED as completed exploratory research (not an architecture). Wave 2 APPROVED 2026-12-03. Production implementation NOT authorized. Local git only (no remote/push/publish). Name provisional.
+- Phase: 2 (from 2026-12-03): active development of the local offline compiler (M0..M5); research supports development. [Phase 1 text follows, historical:] 1 (independent research). Wave 1 ACCEPTED as completed exploratory research (not an architecture). Wave 2 APPROVED 2026-12-03. Implementation of the local compiler foundation IS authorized (user 2026-12-03); publication/downloads/installs/spending/remote still gated. Local git only (no remote/push/publish). Name provisional.
 - Accepted decisions: none (foundational choices deliberately open; see DECISIONS.md "Undecided").
 - Agents running: see TASKS.md (updated each hand-back).
 - User limits: no purchases, large/model downloads, installs, SSH/remote, GPU experiments or storage-heavy work without approval; data policy in DATA_POLICY.md; compute inventory in RESOURCES.md.
-- Hardware: Ryzen 7 5800XT, 64 GB, RX 7900 XTX (AMD); /home 99% full (~68 GB free, user cleaning). NVIDIA host + other LAN machines unspecified/not connected.
+- Hardware: Ryzen 7 5800XT, 64 GB, RX 7900 XTX (AMD); /home 83% used (653 GB free on 2026-12-03). NVIDIA host + other LAN machines unspecified/not connected.
 
 ## Wave 1 results (reports in research/reports/; synthesis = R-023-wave1-synthesis.md)
 Matrix: 46 issues (A1-F10), all UNVERIFIED. T-001 technically-accepted with residuals (3 review rounds; criteria measurability deferred to T-005).
@@ -42,3 +42,9 @@ T-000 awaiting-user. T-005 (measurable acceptance criteria, Phase 2) backlog. T-
 - Track research effectiveness per agent/tool (new findings, existing implementations found, citation accuracy, depth, usefulness, challenge, experiment quality, cost per useful finding, duplicate work). No word-count metrics.
 - Priorities: 1 exploratory prototypes, 2 external prompts, 3 finish Wave 2, 4 incorporate external findings, 5 which candidates remain plausible, 6 which experiments discriminate them, 7 formal methodology only when necessary. No production implementation; no architecture finalization.
 - Next consolidated report: measurements, discoveries, reusable technologies, rejected hypotheses, unresolved uncertainties, better-informed decisions, coverage gaps, next experiments, external assignments ready. Concise summary; evidence in files.
+
+## Phase 2 transition (user, 2026-12-03)
+- Seven external Deep Research reports stored in research/external/ (EXT-01..07); synthesis in research/external/SYNTHESIS.md (in progress).
+- Directive: requirements/USER_DIRECTIVE_2026-12-03_implementation.md (invariants ACCEPTED; M0..M5; autonomy; escalation list; defer list).
+- Code lives in compiler/. M0 dispatched. Backlog: BACKLOG.md. Resource request pending user: RESOURCE_REQUEST.md.
+- EX-0 stays parked. Research is supporting; bounded experiments replace broad research.

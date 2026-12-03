@@ -8,3 +8,5 @@
 
 Rules: do not require all compiler components to share one GPU backend. Treat AMD-compatible and CUDA-dependent jobs as separate worker classes (research task R-016).
 Do not change drivers or system settings. Do not probe GPU hardware beyond read-only listing until asked.
+
+Disk 2026-12-03: /home 3.8 TB, 653 GB free (83% used). Installed: Python 3.14.10 + numpy 2.5.4, g++, cmake, rustc/cargo. NOT installed: GDAL, PROJ(pyproj), PDAL, shapely, rasterio, pytest. Consolidated request: RESOURCE_REQUEST.md.

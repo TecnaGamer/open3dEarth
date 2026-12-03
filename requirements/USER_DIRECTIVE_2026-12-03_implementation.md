@@ -1,0 +1,99 @@
+# User directive 2026-12-03: transition from research to active development
+
+Source: user message "Final research handoff and transition to active development" (condensed faithfully by the
+coordinator; the user's wording governs where this file is unclear). Authoritative for all agents.
+
+## Strategy
+- Long term: open-source, engine-independent, geographically accurate, simulation-ready Earth.
+- Immediate: a functioning OFFLINE WORLD COMPILER, demonstrated on several geographically diverse showcase regions.
+  Public demonstration (later, needs separate approval) may be used to seek donations/sponsorship. Make no promises
+  about donation revenue or planetary coverage. NOT compiling or hosting the planet initially.
+- Research is now a supporting activity for development. The next deliverable is working code and an actual compiled scene.
+
+## Foundational invariants (ACCEPTED; architectural invariants, not a mandate for a universal ontology)
+Identity: persistent feature identity independent of mutable position, source IDs, classification and delivery tiles;
+external IDs are mappings, not the sole authority; updates, splits, merges keep explicit lineage; identity
+generation/reconciliation supports reproducible compilation.
+Coordinates: explicit CRS, horizontal and vertical datums, units, epochs where relevant; globally referenced authoritative
+positions; bounded local frames for detailed geometry; NO absolute planetary float32; explicit precision/tolerance contracts.
+Physical ownership: each authoritative physical surface/structure has a defined owner; overlapping observations do not
+imply overlapping physical surfaces; terrain, transportation, structures, water and underground spaces share physical
+constraints; reconstruction domains and delivery tiles are distinct; delivery boundaries never determine identity.
+Provenance: every derived authoritative feature traceable to source observations, versions, legal terms and processing
+decisions; observed / inferred / procedural / unknown distinguishable; never silently turn guesses into facts; lineage
+sufficient for attribution and licence audits.
+Engine independence: authoritative geometry/semantics independent of any renderer/simulator; visual, collision and
+navigation products derivable independently; visual LOD never compromises authoritative physical surfaces;
+engine-specific restrictions live in exporters and clients.
+
+## Implementation direction (provisional candidates, not mandatory dependencies)
+Modular offline compiler; modular monolith, not microservices; small versioned internal contracts; replaceable components.
+Candidates: Python orchestration; Rust/C++ native components where justified; GDAL, PDAL, PROJ, GEOS/Shapely,
+Manifold/CGAL/libigl; GeoParquet; 3dfier, City4CFD, Roofer; OpenDRIVE, Lanelet2; CityGML/CityJSON/IFC/CDB as semantic
+references; glTF first visual output; 3D Tiles future streaming; meshoptimizer/Basis later.
+Do not choose a technology just because several reports mention it. Do not reimplement mature low-level technology; do not
+write expensive geometry in slow Python loops; do not rewrite working modules without practical reason. Prefer legally
+uncomplicated dependencies. GPL/AGPL/LGPL, share-alike and commercial-use restrictions need review; a process boundary does
+not automatically resolve licensing.
+Design for replacement of: terrain, road, bridge/tunnel, building, vegetation, material inference, geometry kernels,
+source datasets, compression, output formats, storage providers, scheduling. Small clear interfaces; NO plugin framework yet;
+versioned data contracts and migration paths; track inputs/outputs for incremental rebuild (simple manifests first).
+
+## Showcase regions
+Provisional pair: Rotterdam (NL) and Bergen (NO). Verify coverage, legal terms, vintages before downloading. Small slices:
+0.25-1 km2 first full run; 1-4 km2 infrastructure tests; 5-15 km2 showcase; larger only after measuring cost and quality.
+Coordinator may adjust boundaries and pick better nearby sites without approval. Do not hand-author showcase regions in ways that
+hide weaknesses of automatic generation. Later: dense Japan, arid, poor-coverage regions.
+
+## Milestones
+M0 compiler skeleton: build/test setup; source adapter interfaces; normalized observations; persistent feature identity
+foundations; coordinate policy; provenance records; compile manifests; basic dependency tracking; one simple output path;
+small synthetic fixtures. Exit: reproducible local compile command; actual compiled output; traceable input/config refs;
+tests for foundational contracts. Do NOT make it a lengthy documentation phase.
+M1 first geographic scene: real data ingestion; bare-earth terrain; basic roads; simple buildings; basic water; basic reusable
+materials; visual and collision products; simple viewer or existing visualization tool. Exit: automatically compiled real region,
+interactively inspectable; record compile time, peak memory, output size; viewer needs no source downloads. Approximate where
+necessary, clearly marked.
+M2 physically coherent transportation: continuous roads, junctions, explicit bridge/tunnel relationships, terrain grading,
+abutments, retaining walls, portals, vertical clearance, lane/network connectivity. Evaluate existing algorithms first. Do NOT repeat
+the BeamNG.Earth pattern of independently generated conflicting geometry repaired by accumulating patches; reconcile through
+shared physical constraints. Permanent regression fixtures.
+M3 showcase appearance: buildings/roofs, ground materials, markings, curbs, sidewalks, vegetation, street furniture, signs,
+signals, variation. Reusable legally usable assets; no unique high-res texture per feature.
+M4 second region and delivery: contrasting region on the same core; measure bytes/km2, CPU and wall time, peak memory, input
+acquisition cost, runtime loading, geometry/physical correctness, accuracy vs reference. Only the delivery/simulator integration
+needed for the first demonstration.
+M5 public technical preview: reproducible demo, documented sources and attribution, known limitations, visuals, physical
+correctness evidence, metrics. PUBLICATION REQUIRES SEPARATE APPROVAL.
+
+## Testing
+Proportionate engineering validation: synthetic fixtures, real regression locations, geometry validity, physical continuity,
+clearance, lane connectivity, cross-domain seams, reproducibility, visual regression where useful. Test observable behaviour and
+physical invariants, not output formatting. Determinism defined at subsystem boundaries; preserve exact identity/topology where
+required with explicit numerical error bounds elsewhere; bit-identical output where required for content addressing, cache
+correctness or a declared artifact contract. Do not silently weaken determinism requirements. EX-0 stays parked; formal
+comparative claims dependent on it stay blocked; ordinary engineering and exploratory tests do not depend on it. No
+publication-quality methodology for routine implementation.
+
+## Coordinator autonomy
+Authorized without further asking: create/modify project files, implement, test, fixtures, local builds/tests/benchmarks,
+reversible prototypes, branches/worktrees, local commits, assign agents, reprioritize, ordinary implementation choices,
+refactors, defect fixes, reasonable defaults, proceed to the next task. Do not stop after each task or milestone to ask. Keep
+persistent project state; keep coordinator context bounded. Use Codex and Claude by demonstrated effectiveness. Review depth
+proportionate to consequence.
+
+## Permissions (unchanged until broadened)
+Restrictions on downloads, dependency installation, remote access, private data, spending and external actions REMAIN. No
+system-wide installs, no elevated privileges, no credentials, no provider contact, no publishing, no purchases, no remote
+machines. Prepare ONE consolidated resource request (see RESOURCE_REQUEST.md). Continue unblocked local work meanwhile.
+
+## Escalate only for
+Significant change of objectives; hard-to-reverse foundational architecture change; material legal uncertainty; security or
+privacy risk; spending; external publication/communication; destructive operations; exceeding resource limits. Otherwise pick a
+reversible default and document it. Uncertainty becomes a bounded experiment or task. Consolidate escalations. A blocker in one
+subsystem must not stop unrelated work.
+
+## Explicitly defer
+Planet-wide compile/hosting; distributed compilation; custom DB engines; custom geometry kernels without demonstrated need;
+custom codecs; plugin frameworks; universal ontologies; every simulator exporter; comprehensive neural reconstruction; full formal
+comparative benchmarking; advanced production infrastructure; paid hosting.
