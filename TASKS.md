@@ -178,3 +178,8 @@ Do not finalize any major architecture decision during wave 1.
 ### Decisions recorded 2026-12-03: M-001 sources approved (user provides exports; no authenticated access); T-010 scope cut approved => new task EX-0 freeze; exploratory prototype tier (E0) defined; provider inquiries NOT authorized. See PROJECT_STATE.md.
 ### EX-0 Independent freeze (Opus design -> Codex review before execution) status: assigned
 ### XP-1 Exploratory prototype proposals (Opus): rank small disposable CPU-only experiments by uncertainty reduction; each individually authorizable. status: assigned
+
+### R-003b review result: CHANGES-REQUIRED (Codex, GPT family). reviews/R-003b-review.md
+- Critical: Track 2 observation bundle can carry oracle answers (baked masks, structure tags, class-dependent lidar missingness, F6 ramp edges, IDs/order/seeds); G0/A-10 deletion/shuffle only catch direct reads. High: INV-J2 conditional on established passage and separation (culvert, tunnel, at-grade, missing topology cases); cannot yet rank candidates reproducibly (units undefined); LC5 can reject lawful turbo lanes, LC1/LC2 can admit illegal paths; solver guarantees exceed hypotheses.
+- Citations: 3 memory references (Kohli-Torr, Chen, Kenesei, Kim, Hare) verified real and correctly scoped; no fabrication in load-bearing works; literature gap = insufficient evidence of absence. Schpok ACM DOI not independently accessible.
+- Disposition (no patch round; same boundary-defect family as T-010-01): R-003b sections 1-7 usable as input; sec 8 plan NOT usable. Findings routed to the EX-0 freeze (information boundary) and later reconstruction-track methodology. LC5/LC1/LC2 findings go to the lane-connectivity criteria when a navigation experiment is proposed.
