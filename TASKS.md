@@ -125,3 +125,14 @@ Do not finalize any major architecture decision during wave 1.
 ### T-010 review result (2026-12-03): CHANGES-REQUIRED (Codex). Verdict: reviews/T-010-methodology-review.md (T-010-01..05+; 01 Critical, 02-05 High)
 - Blockers: Track 2 information boundary (readable files, seeds, record order, joint/conditional encodings, B-CEIL boundary); validation contract and G3/G4 identifiability; QI adapter can hide overlaps/free-space certification; storage comparison at equal ACHIEVED fidelity undefined; EX-1 mislabelled (runs K2b not sparse volumetric); T-009 findings 01-05 partially open.
 - ROOT-CAUSE REASSESSMENT TRIGGERED (second substantive round on related methodology findings: T-009 -> T-010). NO patch round dispatched. Hypothesis: one prose document is trying to fix the whole program (info boundary, gates, fidelity, storage) at once; defects recur at specification boundaries. Proposed scope cut for user: freeze only EX-0 (oracle self-validation + enforced observation/holdout boundary) as the executable first step; defer expressiveness/storage comparisons until EX-0 passes independent review. Run NO experiments.
+
+### R-014b Licensing reinvestigation (Codex) status: hand-back (awaiting independent/counsel-question review)
+- Report: research/reports/R-014b-licensing-reinvestigation.md. Covers Mapillary, ODbL, CC BY-SA, GPL/AGPL, NC, CV-derived; counsel-question table; comparison with R-014. Not legal advice.
+- Agent-reported: Mapillary links CC BY-SA 4.0 for imagery and describes an ODbL publication route for qualifying derived metadata (PUBLISHED); Mapillary current Terms of Use required login and could NOT be verified. Unresolved rights questions gate public redistribution only.
+
+### R-025 T2.5 tier (Sonnet) status: hand-back (awaiting review)
+- Report: research/reports/R-025-t25-tier.md. Result on tier choice: INSUFFICIENT EVIDENCE.
+- ESTIMATE only: T2.5 ~3-425 TB corners (central ~30-40 TB) + fixed library 0.6-450 GB vs R-017 T2 5-37 TB, T3 218-1132 TB. DEDUCED: T2.5 gain over T3 comes from dropping area-proportional texture; unbounded detail budgets can make dense-urban T2.5 exceed T3. R-017 recheck: area shares sum to 100.2%; urban scaling, tri densities, AVIF/KTX2 ratios unsupported. Seven CPU-only experiments proposed (need methodology review). Materials/trim-sheet/BC7/ASTC practice uncited (UNVERIFIED).
+
+### M-001 update: user-named public sources
+- /players/ and /players/advanced: JS shells, no values. /stats/ : 404. /stats/advanced : raw JSON (586 KB; only first ~40 KB read verbatim, rest model-summarised): countries counts, dem24h source/zoom/category counters, errors7d, hourly records (online, playing, per-host req counts, 3600 s apart). No units/definitions. Individual-level data not seen in the verbatim part. NOT yet processed locally; no bandwidth/cache/storage/cost data in it.
