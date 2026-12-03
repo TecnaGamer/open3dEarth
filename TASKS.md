@@ -242,3 +242,8 @@ Do not finalize any major architecture decision during wave 1.
 - Convergence on netconvert is NOT independent evidence (shared public sources; same family).
 - Spot-check (PUBLISHED, primary pages): ASAM OpenDRIVE 1.9.0, released 19 May 2026: CONFIRMED. SUMO licence EPL-2.0 (GPL v2+ secondary): CONFIRMED. SUMO "1.28.0, Oct 2026" claim NOT confirmed: DLR download page shows latest 1.29.0 dated 03.12.2026; EXT-002 pin/version statement is stale or unsupported (minor).
 - Unchecked: all other citations, 3DEP public-domain status, qc-opendrive MPL-2.0, Roofer/3DBAG figures.
+
+## 2026-12-03 Phase 2 transition (user directive)
+- User supplied 7 external Deep Research reports (stored research/external/EXT-01..07.md), accepted invariants, authorised local compiler implementation (M0..M5), autonomy and escalation policy.
+- Dispatched: M0 implementer (opus), EXTSYN-A (EXT-01..04), EXTSYN-B (EXT-05..07, Rotterdam/Bergen data check). Merge into research/external/SYNTHESIS.md afterwards.
+- Pending user: RESOURCE_REQUEST.md.
