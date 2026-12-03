@@ -97,3 +97,11 @@ subsystem must not stop unrelated work.
 Planet-wide compile/hosting; distributed compilation; custom DB engines; custom geometry kernels without demonstrated need;
 custom codecs; plugin frameworks; universal ontologies; every simulator exporter; comprehensive neural reconstruction; full formal
 comparative benchmarking; advanced production infrastructure; paid hosting.
+
+## Addendum 2026-12-03 (user): the compiler is not a rendering engine
+The viewer stays an inspection/debugging tool. Do NOT spend effort on viewer shadows, lighting, reflections, atmosphere, post-processing or anything a consuming
+game engine already does. Prioritise quality, accuracy, completeness and detail of the GENERATED WORLD: terrain with preserved breaklines; physically accurate roads;
+bridges/tunnels and associated structures; detailed buildings and architectural features; vegetation and roadside infrastructure; curbs, sidewalks, markings,
+surface boundaries; reusable PBR materials/assets; correct normals, UVs, material assignments; accurate collision; semantic information for consumers.
+Distinguish PHYSICAL geometry, VISUAL-ONLY geometry and MATERIAL-LEVEL detail. No high-res collision for purely decorative features. Preserve observed detail where data
+exists; use clearly identified procedural detail elsewhere. A capable engine should need no geographic reconstruction. Reconstruction quality over viewer aesthetics.

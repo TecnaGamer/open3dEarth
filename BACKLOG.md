@@ -32,3 +32,9 @@ optimising; (3) bridge-end steps -> continuous transport surfaces; PC-1 AHN poin
 sizes measured separately (geometry/collision/metadata/visual); authority independent of delivery compression; no custom planetary format; (7) VIS-1 visual baseline
 (aerial, ground, bridge approach, portal, wireframe, collision, observed-vs-inferred); (8) M2 then M3. M1-fix (review findings) runs in parallel. No publication.
 Baseline (LOCAL-MEASURED, exact-gate code): Rotterdam 104.7 s / 1.94 GB / 136.4 MB; Bergen 33.3 s / 1.22 GB / 79.8 MB.
+
+## Addendum: content classes (user 2026-12-03)
+Every authored element declares a content class: PHYSICAL (authoritative surface/structure, collision-relevant), VISUAL-ONLY (geometry that does not affect physics or
+collision), MATERIAL-LEVEL (detail carried by material/texture/normal maps, no geometry). Collision is derived from PHYSICAL only. Viewer work limited to
+inspection/debug (wireframe, collision, evidence colouring, x-ray); no lighting/shadow/post-processing features. M3 scope = terrain breaklines, curbs/sidewalks/markings,
+building roofs/facade detail, vegetation/street furniture as instanced reusable assets, PBR material library (CC0), UV/normal conventions, semantic attributes.
