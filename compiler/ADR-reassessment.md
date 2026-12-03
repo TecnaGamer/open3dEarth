@@ -1,6 +1,19 @@
 # ADR-reassessment: root-cause reassessment after two repair rounds (TASK M0-RCA, 2026-12-03)
 
-Status: PROPOSED design note (no code changed). Inputs: reviews/M0-review.md, reviews/M0-review-2.md, DESIGN_M0.md,
+Status: PROPOSED design note. **Steps (1) and (2) IMPLEMENTED by TASK M0-S1 (2026-12-03, not committed; see
+handoffs/M0-S1-2.md).** Implementation deviations from the text of sections 2 and 3, all DEDUCED and recorded here:
+(i) generation = max generation claimed by any commit object + 1 (not parent + 1), so an explicit recovery never
+reuses an abandoned generation number; FORK_DETECTED = two verified commits with one generation. (ii) The ledger and
+manifest CAS copies are written after the release directory is published, so a crash before publication leaves no
+evidence and the restart equals a clean run. (iii) Default `recover` is a ref write to the newest verifiable commit;
+the next compile's RESERVE raises allocation to the HWM. Explicit `--release`/`--commit` appends RECOVER and
+publishes a new generation (same products, new ledger). (iv) A warm compile that would commit exactly the current
+release + ledger writes nothing. (v) HWM claims are counted even when unverified (a claim can only burn serials).
+(vi) ENU contract: tolerance 1e-9 per basis component, supported origins |h| <= 15 km and >= 100 km from the polar
+axis (polar frames fail closed). (vii) NOT done in step 2: the adapter decoder precision contract for float32
+relative raster heights (lives in compiler/real/, owned by M1-b at the time); verify checks the commit + manifest
+binding but does not replay the ledger (the ledger bytes are bound through the manifest digest). Steps (3)-(7) open.
+Original status: no code changed. Inputs: reviews/M0-review.md, reviews/M0-review-2.md, DESIGN_M0.md,
 ADR-identity.md, real/DESIGN_M1.md, handoffs/M0-fix-3.md, ownership.py, real/ownership_scaled.py, real/pipeline_real.py,
 real/scene.py, workspace.py, build.py, identity.py, coordinates.py. Labels: DEDUCED unless marked ESTIMATE or PUBLISHED.
 Decisions marked OPEN need the coordinator or the user.

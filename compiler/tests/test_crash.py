@@ -33,9 +33,21 @@ def write_tmp(tmp, data):
 def publish(staging, final):
     if point == "release":
         die()                               # staging complete, rename never happens
-    return orig_publish(staging, final)
+    r = orig_publish(staging, final)
+    if point == "published":
+        die()                               # release directory durable, no commit object yet
+    return r
+orig_replace = os.replace
+def replace(src, dst, *a, **k):
+    r = orig_replace(src, dst, *a, **k)
+    d = str(dst)
+    if (point == "commit" and os.path.basename(os.path.dirname(d)) == "commits") or \
+            (point == "after_current" and os.path.basename(d) == "CURRENT"):
+        die()                               # commit object durable / ref switched, nothing after it ran
+    return r
 st._write_tmp = write_tmp
 bd.publish_dir = publish
+os.replace = replace
 from compiler.cli import main
 sys.exit(main(["compile", "--fixture-file", spec, "--out", out]))
 """
@@ -74,6 +86,14 @@ class Crash(TmpCase):
             assert_no_corruption(self, out)
             if True:
                 self.assertFalse((out / "CURRENT").exists(), point)
+            if point == "current":
+                # M0-S1 (ADR-reassessment section 2): the commit object is durable but the reference is not. That
+                # state is indistinguishable from a lost reference (review-2 F), so compile must refuse and an
+                # explicit roll-forward recovery completes the interrupted commit. Invariant kept: nothing corrupt
+                # survives, and the restarted state equals a clean run.
+                code, r = run_cli("compile", "--fixture-file", spec, "--out", out)
+                self.assertEqual(code, 2, r)
+                run_cli("recover", "--out", out, check=0)
             _, r = run_cli("compile", "--fixture-file", spec, "--out", out, check=0)
             self.assertEqual(r["release"], clean["release"], point)
             self.assertEqual(run_cli("verify", "--fixture-file", spec, "--out", out)[0], 0, point)

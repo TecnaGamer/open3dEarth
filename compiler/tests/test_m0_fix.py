@@ -300,11 +300,15 @@ class R04Numeric(unittest.TestCase):
                 FRAME.ecef_q_to_local(bad)
 
     def test_single_tie_policy_for_both_routes(self):
-        basis = tuple(float(v).hex() for v in (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0))
-        for origin in ((2 ** 30 + 1, 3, -7), (2 ** 30, 4, 8)):
+        # M0-S1 adaptation (invariant unchanged: one half-even tie policy on the ABSOLUTE grid, independent of origin
+        # parity). Frames must now be the true ENU of their origin (review-2 H), so the identity basis at an origin
+        # 8 km from the geocentre is replaced by the exact 0/1 ENU basis at lat=0, lon=0 (E=+Y, N=+Z, U=+X).
+        basis = tuple(float(v).hex() for v in (0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0))
+        a_q = int(C.WGS84_A) * 2 ** 17
+        for origin in ((a_q + 1, 3, -7), (a_q, 4, 8)):
             fr = C.LocalFrame(origin, basis)
             loc = np.array([[0.5 * C.Q, 1.5 * C.Q, -2.5 * C.Q], [-0.5 * C.Q, 2.5 * C.Q, 0.5 * C.Q]])
-            absolute = C.dequantize_ecef(np.array([origin], np.int64)) + loc
+            absolute = C.dequantize_ecef(np.array([origin], np.int64)) + loc[:, [2, 0, 1]]
             self.assertTrue(np.array_equal(fr.local_to_ecef_q(loc), C.quantize_ecef(absolute)), origin)
 
     def test_frame_and_crs_records_validated(self):
@@ -360,7 +364,10 @@ class R05Transaction(TmpCase):
     def test_no_window_where_current_and_identity_state_disagree(self):
         spec = write_spec(load_spec("stacked_crossing"), self.tmp / "spec.json")
         out = self.tmp / "out"
-        self._driver(out, spec, "registry")          # old design: killed after CURRENT, before the registry write
+        # M0-S1: the former "registry" kill point never fired any more (review-2 I). Kill right after the reference
+        # switch instead (the old CURRENT/marker window); the committed state must verify with nothing else run.
+        p = self._driver(out, spec, "after_current")
+        self.assertEqual(p.returncode, -signal.SIGKILL, p.stderr)
         self.assertEqual(run_cli("verify", "--fixture-file", spec, "--out", out)[0], 0)
 
     def test_update_crash_keeps_old_generation_then_different_input_restart(self):

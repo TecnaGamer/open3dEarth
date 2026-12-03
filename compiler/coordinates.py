@@ -43,27 +43,28 @@ class FrameError(ValueError):
     pass
 
 
-def _scan_low_precision(obj, what):
-    """Reject float16/float32 scalars hidden in Python sequences BEFORE np.asarray could promote them."""
-    if isinstance(obj, np.ndarray):
-        return
-    if isinstance(obj, np.generic):
-        if obj.dtype.kind == "f" and obj.dtype.itemsize < 8:
-            raise PrecisionError(f"{what}: {obj.dtype} scalar is forbidden on the authoritative path")
-        return
-    if isinstance(obj, (list, tuple)):
-        for v in obj:
-            _scan_low_precision(v, what)
+def _ingress(obj, what: str, kinds: str, allow_scalar: bool = False) -> np.ndarray:
+    """THE single ingress rule (M0-S1, review-2 H): an exact numpy.ndarray (no subclass, no masked array) whose dtype
+    is a plain 64-bit float ('f') or 64-bit signed integer ('i'), as allowed by `kinds`. Python sequences are rejected
+    BEFORE np.asarray could promote hidden float32 rows; object, structured, subarray, extended-precision and narrow
+    dtypes are rejected. allow_scalar (frame tooling only): a Python float/int or a numpy float64/int64 scalar."""
+    if allow_scalar and type(obj) in (float, int):
+        return np.asarray(obj, dtype=np.float64 if type(obj) is float else np.int64)
+    if allow_scalar and isinstance(obj, np.generic) and not isinstance(obj, np.bool_):
+        obj = np.asarray(obj)
+    if type(obj) is not np.ndarray:
+        raise PrecisionError(f"{what}: expected a numpy.ndarray of float64/int64, got {type(obj).__name__} "
+                             "(sequences and array subclasses are not an authoritative-path ingress)")
+    dt = obj.dtype
+    if dt.fields is not None or dt.subdtype is not None or dt.kind not in kinds or dt.itemsize != 8:
+        raise PrecisionError(f"{what}: dtype {dt} is forbidden on the authoritative path "
+                             f"(allowed: {', '.join({'f': 'float64', 'i': 'int64'}[k] for k in kinds)})")
+    return obj
 
 
 def reject_low_precision(arr, what: str) -> np.ndarray:
-    _scan_low_precision(arr, what)
-    a = np.asarray(arr)
-    if a.dtype.kind == "f" and a.dtype.itemsize < 8:
-        raise PrecisionError(f"{what}: {a.dtype} is forbidden on the authoritative path (absolute float32 ban)")
-    if a.dtype.kind not in "fiu":
-        raise PrecisionError(f"{what}: unsupported dtype {a.dtype}")
-    return a
+    """Frame tooling ingress: float64/int64 ndarray or a float64/int64 scalar."""
+    return _ingress(arr, what, "fi", allow_scalar=True)
 
 
 def _in_domain(a: np.ndarray) -> bool:
@@ -76,18 +77,18 @@ def _in_domain(a: np.ndarray) -> bool:
 
 
 def validate_quanta(k, what: str) -> np.ndarray:
-    """Integer quanta -> int64, validating dtype and the strict domain BEFORE any narrowing cast."""
-    _scan_low_precision(k, what)
-    a = np.asarray(k)
-    if a.dtype.kind not in "iu":
-        raise PrecisionError(f"{what}: expected integer quanta, got {a.dtype}")
+    """Integer quanta: an int64 ndarray, with the strict domain checked before any arithmetic."""
+    try:
+        a = _ingress(k, what, "i")
+    except PrecisionError as e:
+        raise PrecisionError(f"{e} (expected int64 quanta)") from None
     if not _in_domain(a):
         raise PrecisionError(f"{what}: quantized coordinate outside strict domain -2^40 < k < 2^40")
     return a.astype(np.int64)
 
 
 def _as_xyz_f64(arr, what: str) -> np.ndarray:
-    a = reject_low_precision(arr, what)
+    a = _ingress(arr, what, "fi")
     if a.ndim != 2 or a.shape[1] != 3:
         raise FrameError(f"{what}: expected shape (n,3), got {a.shape}")
     if a.dtype.kind in "iu":
@@ -166,6 +167,39 @@ class CRSRecord:
         return cls(**r)
 
 
+# Frame orientation contract (M0-S1, review-2 H). A pinned basis must be the ENU basis of its own origin, recomputed
+# independently from the integer origin (geodetic latitude/longitude on WGS 84). Tolerance (DEDUCED): origin
+# quantization moves the recomputed axes by <= sqrt(3)*q/2 / 1e5 m ~ 7e-11 rad at the supported minimum distance from
+# the polar axis, Bowring adds < 1e-12 rad, libm differences ~1e-16; 1e-9 per component keeps > 10x margin and still
+# rejects any reflection, axis swap or rotation above ~1e-9 rad. Supported origins: |h| <= 15 km and at least 100 km
+# from the polar axis (|lat| < ~89.1 deg), where longitude (hence E and N) is well conditioned. Polar frames fail closed.
+ENU_TOL = 1e-9
+ENU_MAX_ABS_H_M = 15_000.0
+ENU_MIN_AXIS_DIST_M = 100_000.0
+
+
+def enu_basis_for_origin(origin_q) -> np.ndarray:
+    """Independent ENU reference (rows E, N, U) for an integer ECEF origin. FrameError outside supported origins."""
+    x = np.array([float(v) * Q for v in origin_q], dtype=np.float64)
+    p = math.hypot(float(x[0]), float(x[1]))
+    lat, lon, h = (float(v) for v in ecef_to_geodetic(x))
+    if not (abs(h) <= ENU_MAX_ABS_H_M and p >= ENU_MIN_AXIS_DIST_M):
+        raise FrameError(f"frame origin unsupported for an ENU frame (h={h:.1f} m, distance from polar axis "
+                         f"{p:.0f} m); supported: |h| <= {ENU_MAX_ABS_H_M:.0f} m, >= {ENU_MIN_AXIS_DIST_M:.0f} m")
+    phi, lam = math.radians(lat), math.radians(lon)
+    sp, cp, sl, cl = math.sin(phi), math.cos(phi), math.sin(lam), math.cos(lam)
+    return np.array([(-sl, cl, 0.0), (-sp * cl, -sp * sl, cp), (cp * cl, cp * sl, sp)], dtype=np.float64)
+
+
+def _check_enu_orientation(origin_q, b: np.ndarray):
+    ref = enu_basis_for_origin(origin_q)
+    dev = float(np.max(np.abs(b - ref)))
+    det = float(np.linalg.det(b))
+    if not (dev <= ENU_TOL and det > 0.0):
+        raise FrameError(f"basis is not the ENU basis of its origin (max component deviation {dev:.3e}, det {det:+.3f}); "
+                         "reflected, swapped or rotated frames are rejected")
+
+
 @dataclass(frozen=True)
 class LocalFrame:
     """Bounded local ENU frame. origin_q: int ECEF quanta. basis_hex: rows E, N, U (ECEF unit vectors) as
@@ -194,6 +228,7 @@ class LocalFrame:
                   for i in range(3) for j in range(3))
         if not err <= 1e-15:
             raise FrameError(f"basis not orthonormal (max error {err:.3e})")
+        _check_enu_orientation(self.origin_q, b)
         if not isinstance(self.crs, CRSRecord):
             raise FrameError("crs must be a CRSRecord")
         if type(self.max_extent_mm) is not int or not (0 < self.max_extent_mm <= DEFAULT_MAX_EXTENT_MM):

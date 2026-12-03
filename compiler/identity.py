@@ -30,7 +30,11 @@ SERIAL_WIDTH = 10
 EVENT_FIELDS = {"CREATE": {"fid", "serial", "aliases", "reuse_released"}, "ALIAS": {"fid", "alias", "reuse_released"},
                 "RELEASE_ALIAS": {"alias"}, "MOVE_ALIAS": {"alias", "from", "to"}, "SELECT": {"fid", "alias"},
                 "SPLIT": {"parent", "children", "released"}, "MERGE": {"parents", "child", "aliases", "select"},
-                "RETIRE": {"fid", "released"}, "IMPORT": {"fid", "aliases"}}
+                "RETIRE": {"fid", "released"}, "IMPORT": {"fid", "aliases"},
+                # M0-S1: allocation high-water mark (ADR-reassessment section 2). RESERVE raises next_serial to the
+                # workspace HWM before allocation; RECOVER records an explicit older-generation selection, raises
+                # next_serial to the HWM and tombstones the abandoned branch's IDs (never reissued, never bound).
+                "RESERVE": {"next_serial"}, "RECOVER": {"from_commit", "next_serial", "tombstones"}}
 EVENT_TYPES = tuple(EVENT_FIELDS)
 
 
@@ -49,6 +53,18 @@ def _aliases(xs) -> list:
     if len(set(out)) != len(out):
         raise IdentityError(f"duplicate alias in {out}")
     return sorted(out)
+
+
+def _int(v, what) -> int:
+    if type(v) is not int:                         # bool is an int subclass: True == 1 would alias serial 1
+        raise IdentityError(f"{what} must be an int, got {type(v).__name__}")
+    return v
+
+
+def _bool(v, what) -> bool:
+    if type(v) is not bool:
+        raise IdentityError(f"{what} must be a bool, got {type(v).__name__}")
+    return v
 
 
 def _reason(r):
@@ -90,12 +106,16 @@ class IdentityLedger:
         return self.aliases.get(_alias(alias))
 
     # ---- persistence -----------------------------------------------------------------------------------------
-    def to_record(self) -> dict:
+    def _record(self) -> dict:
         return {"schema": LEDGER_SCHEMA, "schema_version": 1, "authority": self.authority, "events": self.events,
                 "head": self.head, "next_serial": self.next_serial}
 
+    def to_record(self) -> dict:
+        """A deep copy: callers can never alias committed events (review-2 G)."""
+        return copy.deepcopy(self._record())
+
     def canonical_bytes(self) -> bytes:
-        return canon.canonical_bytes(self.to_record())
+        return canon.canonical_bytes(self._record())       # serialization never mutates
 
     @classmethod
     def from_record(cls, rec) -> "IdentityLedger":
@@ -142,11 +162,13 @@ class IdentityLedger:
     # ---- the single transition function ----------------------------------------------------------------------
     def _commit(self, body: dict, seq=None, prev=None, expect=None):
         """Validate `body` against the current state, then apply it. Raises IdentityError without mutating."""
-        ev = dict(body, seq=len(self.events) if seq is None else seq, prev=self.head if prev is None else prev)
-        if expect is not None and ev != expect:
-            raise IdentityError(f"malformed ledger event at seq {ev['seq']}")
+        # deep copy: committed events never alias the caller's record (review-2 G)
+        ev = copy.deepcopy(dict(body, seq=len(self.events) if seq is None else seq,
+                                prev=self.head if prev is None else prev))
         try:
-            canon.canonical_bytes(ev)
+            evb = canon.canonical_bytes(ev)
+            if expect is not None and evb != canon.canonical_bytes(expect):   # byte equality: True != 1
+                raise IdentityError(f"malformed ledger event at seq {ev['seq']}")
         except canon.CanonicalError as e:
             raise IdentityError(f"non-canonical ledger event: {e}") from None
         try:
@@ -162,10 +184,11 @@ class IdentityLedger:
         if e is None:
             raise IdentityError(f"unknown feature {fid}")
         if e["status"] != "active":
-            raise IdentityError(f"feature {fid} is retired")
+            raise IdentityError(f"feature {fid} is {e['status']}")
         return e
 
     def _fresh(self, fid, serial, offset):
+        _int(serial, "serial")
         if serial != self.next_serial + offset:
             raise IdentityError(f"serial {serial} is not the next serial {self.next_serial + offset}")
         if fid != self.format_fid(serial) or fid in self.entries:
@@ -193,12 +216,14 @@ class IdentityLedger:
             if al != [tuple(a) for a in ev["aliases"]]:
                 raise IdentityError("CREATE aliases must be sorted")
             self._fresh(ev["fid"], ev["serial"], 0)
+            if not isinstance(ev["reuse_released"], list):
+                raise IdentityError("CREATE reuse_released must be a list of aliases")
             self._bindable(al, [_alias(a) for a in ev["reuse_released"]])
             return {"serials": 1}
         if t == "ALIAS":
             self._active(ev["fid"])
             a = _alias(ev["alias"])
-            self._bindable([a], [a] if ev["reuse_released"] else [])
+            self._bindable([a], [a] if _bool(ev["reuse_released"], "ALIAS reuse_released") else [])
             return {}
         if t == "RELEASE_ALIAS":
             a = _alias(ev["alias"])
@@ -207,7 +232,7 @@ class IdentityLedger:
             return {}
         if t == "MOVE_ALIAS":
             a = _alias(ev["alias"])
-            if self.aliases.get(a) != ev["from"]:
+            if a not in self.aliases or self.aliases[a] != ev["from"]:
                 raise IdentityError(f"alias {a} is not bound to {ev['from']}")
             self._active(ev["to"])
             if ev["to"] == ev["from"]:
@@ -262,6 +287,33 @@ class IdentityLedger:
                 raise IdentityError("imported (legacy) IDs may not use this authority's serial namespace")
             self._bindable(_aliases(ev["aliases"]), [])
             return {}
+        if t == "RESERVE":
+            if _int(ev["next_serial"], "RESERVE next_serial") <= self.next_serial:
+                raise IdentityError(f"RESERVE must raise next_serial above {self.next_serial}")
+            return {"set_serial": ev["next_serial"]}
+        if t == "RECOVER":
+            if not isinstance(ev["from_commit"], str) or not ev["from_commit"]:
+                raise IdentityError("RECOVER needs the selected commit (or release) reference")
+            ns = _int(ev["next_serial"], "RECOVER next_serial")
+            if ns < self.next_serial:
+                raise IdentityError("RECOVER can never lower next_serial")
+            tombs = ev["tombstones"]
+            if not isinstance(tombs, list):
+                raise IdentityError("RECOVER tombstones must be a list")
+            seen = []
+            for tb in tombs:
+                if not isinstance(tb, list) or len(tb) != 3:
+                    raise IdentityError("tombstone must be [fid, serial, aliases]")
+                fid, s, al = tb
+                _int(s, "tombstone serial")
+                if not (self.next_serial <= s < ns) or fid != self.format_fid(s) or fid in self.entries:
+                    raise IdentityError(f"tombstone {fid} not in the burnt serial range [{self.next_serial}, {ns})")
+                if _aliases(al) != [tuple(a) for a in al]:
+                    raise IdentityError("tombstone aliases must be sorted")
+                seen.append(s)
+            if seen != sorted(set(seen)):
+                raise IdentityError("tombstones must be sorted by serial and unique")
+            return {"set_serial": ns}
         raise AssertionError(t)
 
     def _new_entry(self, fid, serial, aliases, preds=()):
@@ -331,7 +383,14 @@ class IdentityLedger:
                                        "select_seq": None, "predecessors": [], "successors": []}
             for a in ev["aliases"]:
                 self._bind(tuple(a), ev["fid"])
+        elif t == "RECOVER":
+            for fid, s, al in ev["tombstones"]:     # issued on an abandoned branch: known, never bound, never reused
+                self.entries[fid] = {"status": "abandoned", "serial": s, "aliases": set(), "selected": None,
+                                     "select_seq": None, "predecessors": [], "successors": [],
+                                     "abandoned_aliases": [list(a) for a in al]}
         self.next_serial += plan.get("serials", 0)
+        if "set_serial" in plan:
+            self.next_serial = plan["set_serial"]
 
     # ---- decisions (public API; each is one atomic, validated event) -----------------------------------------
     def create(self, aliases, reason: str, reuse_released: bool = False) -> str:
@@ -382,6 +441,16 @@ class IdentityLedger:
         e = self.entries.get(fid)
         al = sorted(e["aliases"]) if e else []
         self._commit({"type": "RETIRE", "fid": fid, "released": [list(a) for a in al], "reason": _reason(reason)})
+
+    def reserve(self, next_serial: int, reason: str):
+        """Raise the allocation start to the workspace high-water mark (explicit, logged)."""
+        self._commit({"type": "RESERVE", "next_serial": next_serial, "reason": _reason(reason)})
+
+    def recover_from(self, from_commit: str, next_serial: int, tombstones, reason: str):
+        """Record an explicit older-generation selection: next_serial := HWM, abandoned IDs tombstoned."""
+        tb = sorted([[f, s, [list(a) for a in _aliases(al)]] for f, s, al in tombstones], key=lambda x: x[1])
+        self._commit({"type": "RECOVER", "from_commit": from_commit, "next_serial": next_serial,
+                      "tombstones": tb, "reason": _reason(reason)})
 
     def import_legacy(self, fid: str, aliases, reason: str = "legacy registry migration"):
         self._commit({"type": "IMPORT", "fid": fid, "aliases": [list(a) for a in _aliases(aliases)],

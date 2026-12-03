@@ -62,18 +62,32 @@ class Builder:
 RELEASE_FILES = ("features.json", "ownership.json", "provenance.json", "visual.glb", "collision.o3col")
 GENERATION_FILES = RELEASE_FILES + ("manifest.json", "ledger.json")
 
+# Test-only crash injection (in-process model test): called with "staged", "published", "committed", "switched".
+_CRASH_HOOK = None
 
-def commit_generation(builder: Builder, manifest: dict, ledger) -> str:
-    """Stage products + manifest + ledger snapshot as one release directory and commit it with ONE atomic CURRENT
-    write (release, manifest digest, ledger digest). Returns the manifest hex. Caller holds the output lock."""
-    from .workspace import RELEASE_NAME_RE, CurrentRecord, write_current, write_marker
+
+def _crash_point(name: str):
+    if _CRASH_HOOK is not None:
+        _CRASH_HOOK(name)
+
+
+def commit_generation(builder: Builder, manifest: dict, ledger, parent=...) -> str:
+    """Publish products + manifest + ledger snapshot as one release directory, then store an immutable commit object
+    and switch CURRENT to it (THE commit point; compiler/ADR-reassessment.md section 2). Returns the manifest hex.
+    parent: the commit the ledger descends from (default: the one CURRENT names). Caller holds the output lock.
+    Write order: release dir -> CAS copies of ledger + manifest -> commit object (CAS, commits/ index) -> CURRENT.
+    Nothing outside tmp/ is written before the release directory is published (no evidence on early crash)."""
+    from .workspace import RELEASE_NAME_RE, load_commit, new_commit_record, read_ref, store_commit, write_ref
+    root = builder.root
+    if parent is ...:
+        parent = read_ref(root)
     lbytes = ledger.canonical_bytes()
-    ldig = builder.cas.put(lbytes)
+    ldig = canon.digest_bytes(lbytes)
     manifest["identity"]["ledger"] = {"digest": ldig, "size": len(lbytes), "head": ledger.head,
                                       "next_serial": ledger.next_serial}
     mbytes = canon.canonical_bytes(manifest)
     mhex = canon.hex_of(canon.digest_bytes(mbytes))
-    rels = builder.root / "releases"
+    rels = root / "releases"
     corrupt = []
     target = None
     for n in range(0, 1000):                        # first existing valid copy, else first free name
@@ -90,18 +104,30 @@ def commit_generation(builder: Builder, manifest: dict, ledger) -> str:
     if target is None:
         raise StoreError("too many corrupt copies of one release")
     assert RELEASE_NAME_RE.match(target.name)
+    rec = new_commit_record(root, ledger, target.name, "sha256:" + mhex, parent)    # validated before any write
+    if parent is not None and target.exists():
+        pc = load_commit(root, parent)
+        keys = ("release", "manifest", "ledger", "ledger_head", "next_serial")
+        if all(getattr(pc, k) == rec[k] for k in keys):
+            return mhex                              # warm no-op: CURRENT already commits exactly this generation
     if not target.exists():
-        staging = builder.root / "tmp" / f"release-{uuid.uuid4().hex}"
+        staging = root / "tmp" / f"release-{uuid.uuid4().hex}"
         mkdirs(staging)
         for fname in RELEASE_FILES:
             (staging / fname).write_bytes(builder.cas.get(manifest["products"][fname]["digest"]))
         (staging / "ledger.json").write_bytes(lbytes)
         (staging / "manifest.json").write_bytes(mbytes)
+        _crash_point("staged")
         publish_dir(staging, target)
-    write_current(builder.root, CurrentRecord(target.name, "sha256:" + mhex, ldig))     # THE commit point
-    write_marker(builder.root, "initialized", ledger.authority)
+    _crash_point("published")
+    builder.cas.put(lbytes)                         # copies: startup survives a damaged release directory
+    builder.cas.put(mbytes)
+    cdig = store_commit(root, rec)
+    _crash_point("committed")
+    write_ref(root, cdig)                           # THE commit point
+    _crash_point("switched")
     for d in corrupt:                                # only after CURRENT has moved off them: never a live path
-        q = builder.root / "quarantine" / f"{d.name}-{uuid.uuid4().hex}"
+        q = root / "quarantine" / f"{d.name}-{uuid.uuid4().hex}"
         mkdirs(q.parent)
         d.rename(q)
     return mhex
@@ -163,7 +189,7 @@ def verify_release(rel_dir: Path) -> dict:
 
 
 def current_release(root: Path):
-    """Directory of the committed generation, or None (no CURRENT or malformed CURRENT)."""
+    """Directory of the committed generation, or None (no CURRENT, or a malformed/unverifiable reference)."""
     from .workspace import read_current, release_dir
     try:
         cur = read_current(root)

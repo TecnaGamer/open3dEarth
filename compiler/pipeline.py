@@ -1,6 +1,7 @@
 """Compile orchestration: adapter -> observations -> terms/evidence gate -> identity ledger reconciliation ->
 feature records -> ownership gate -> independent products -> manifest -> ONE atomic commit (release dir with ledger
-snapshot, then CURRENT naming release + manifest + ledger). See compiler/ADR-identity.md."""
+snapshot, then an immutable commit object, then CURRENT naming that commit). See compiler/ADR-identity.md and
+compiler/ADR-reassessment.md section 2 (M0-S1)."""
 from __future__ import annotations
 
 import json
