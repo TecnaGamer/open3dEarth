@@ -1,0 +1,219 @@
+"""M1-a tests: real-data adapters and scene invariants.
+
+Unit tests use small synthetic inputs (always run). Real-region tests compile the Rotterdam slice twice from clean
+(about 1-2 min total) and are skipped if the downloaded data are absent.
+Run: <venv python> -I -B -m unittest discover -s compiler/tests -t .
+"""
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from compiler.adapters import AdapterError
+from compiler.observations import Kind
+
+REPO = Path(__file__).resolve().parents[2]
+DATA_ROOT = Path(os.environ.get("O3E_DATA_ROOT", "/home/tecnagamer/open3dearth-data"))
+REGION = REPO / "compiler" / "real" / "regions" / "rotterdam_slice1.json"
+HAVE_DATA = (DATA_ROOT / "raw" / "bgt" / "rotterdam_slice1" / "wegdeel.geojson").exists()
+
+
+def _bgt_feature(lid, eind=None, status="bestaand", level=0, x0=0.0):
+    return {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[x0, 0], [x0 + 10, 0], [x0 + 10, 10],
+                                                                                [x0, 10], [x0, 0]]]},
+            "properties": {"lokaal_id": lid, "eind_registratie": eind, "termination_date": None, "status": status,
+                           "relatieve_hoogteligging": level, "functie": "rijbaan lokale weg",
+                           "tijdstip_registratie": "2020-01-01T00:00:00Z"}}
+
+
+def _input(tmp, feats, name="bgt_wegdeel"):
+    from compiler.real.sources import InputFile, sha256_file
+    p = Path(tmp) / f"{name}.geojson"
+    p.write_text(json.dumps({"type": "FeatureCollection", "crs_epsg": 28992, "features": feats}))
+    d = sha256_file(p)
+    return InputFile(name, p, "nl.bgt.wegdeel", "bgt", d, p.stat().st_size,
+                     {"licence_id": "CC0-1.0", "attribution": "BGT test", "sha256": d.split(":")[1],
+                      "retrieval_time_utc": "2026-12-03T00:00:00Z"})
+
+
+class TestAdapters(unittest.TestCase):
+    def test_ended_and_non_current_features_filtered(self):
+        from compiler.real.sources import load_bgt
+        with tempfile.TemporaryDirectory() as tmp:
+            feats = [_bgt_feature("A", eind="2019-01-01T00:00:00Z"),          # historic version of A
+                     _bgt_feature("A"),                                       # current version of A
+                     _bgt_feature("B", status="plan", x0=20),                 # planned, not built
+                     _bgt_feature("C", eind="2021-05-05T00:00:00Z", x0=40),   # demolished/ended
+                     _bgt_feature("D", level=1, x0=60)]                       # current, elevated
+            recs, rep = load_bgt(_input(tmp, feats), (0, 0, 100, 100))
+            self.assertEqual([r.key for r in recs], ["A", "D"])
+            self.assertEqual((rep.dropped_ended, rep.dropped_status, rep.kept), (2, 1, 2))
+            self.assertEqual([r.level for r in recs], [0, 1])
+            # two CURRENT versions of one id must not be silently resolved
+            with self.assertRaises(AdapterError):
+                load_bgt(_input(tmp, [_bgt_feature("A"), _bgt_feature("A")]), (0, 0, 100, 100))
+
+    def test_sidecar_digest_mismatch_rejected(self):
+        from compiler.real.sources import open_input
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "x.geojson"
+            p.write_text("{}")
+            Path(str(p) + ".provenance.json").write_text(json.dumps(
+                {"licence_id": "CC0-1.0", "attribution": "t", "sha256": "0" * 64}))
+            with self.assertRaises(AdapterError):
+                open_input("x", {"path": "x.geojson", "source_id": "s", "kind": "bgt"}, Path(tmp))
+
+    def test_dtm_voids_filled_and_flagged_inferred(self):
+        from compiler.real.sources import DTM
+        from compiler.real.terrain import build_field
+        z = np.full((40, 40), 2.0)          # 0.5 m cells over 20 m x 20 m, row 0 = north
+        z[10:30, 10:30] = np.nan            # 10 m x 10 m void (e.g. a building footprint)
+        f = build_field(DTM(z, 0.0, 20.0, 0.5, 250), (0.0, 0.0, 20.0, 20.0), 2.0)
+        self.assertTrue(np.all(np.isfinite(f.z)))
+        # nodes whose 2 m window holds no valid DTM cell are exactly the inferred ones; observed ones keep 2.0
+        self.assertGreater(int(f.inferred.sum()), 0)
+        self.assertTrue(np.allclose(f.z[~f.inferred], 2.0))
+        self.assertTrue(np.allclose(f.z[f.inferred], 2.0))       # filled from a flat surround
+        gx = np.arange(f.z.shape[1]) * 2.0
+        X, Y = np.meshgrid(gx, gx)
+        inside = (X > 6) & (X < 14) & (Y > 6) & (Y < 14)
+        self.assertTrue(np.all(f.inferred[inside]))
+        self.assertFalse(np.any(f.inferred[(X < 4) | (X > 16)]))
+
+    def test_scaled_validator_matches_m0_on_fixtures(self):
+        """Same verdicts (status and error codes) as the M0 reference validator on every ownership fixture."""
+        from compiler import fixtures
+        from compiler.adapters import SyntheticAdapter
+        from compiler.ownership import Claim, Crossing, validate as v0
+        from compiler.real.ownership_scaled import validate as v1
+        for name in ("flat_terrain", "stacked_crossing", "at_grade_crossing", "tunnel_hill",
+                     "invalid_double_ownership", "invalid_collapsed_stack"):
+            ad = SyntheticAdapter(fixtures.path(name))
+            fr = ad.frame()
+            claims = [Claim(o.external_key, o.feature_class, fr.ecef_q_to_local(o.positions_q)[o.triangles])
+                      for o in ad.observations()]
+            xs = [Crossing(r.over[1], r.under[1], r.min_clearance_mm, r.relation_id) for r in ad.relations()]
+            a, b = v0(claims, xs), v1(claims, xs)
+            self.assertEqual(a["status"], b["status"], name)
+            self.assertEqual(sorted({e["code"] for e in a["errors"]}), sorted({e["code"] for e in b["errors"]}), name)
+            self.assertEqual(len(a["stacked"]), len(b["stacked"]), name)
+
+
+@unittest.skipUnless(HAVE_DATA, "Rotterdam slice data not present")
+class TestRotterdamRegion(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from compiler.real import pipeline_real
+        cls.pr = pipeline_real
+        cls._td = tempfile.TemporaryDirectory(prefix="o3e-m1-", dir=os.environ.get("O3E_TEST_TMP"))
+        cls.tmp = Path(cls._td.name)
+        cls.r1 = pipeline_real.compile_region(REGION, cls.tmp / "a", DATA_ROOT)
+        cls.rel = Path(cls.r1["release_dir"])
+        cls.features = json.loads((cls.rel / "features.json").read_bytes())["features"]
+        cls.prov = json.loads((cls.rel / "provenance.json").read_bytes())
+        cls.own = json.loads((cls.rel / "ownership.json").read_bytes())
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._td.cleanup()
+
+    def _attrs(self, f):
+        return dict((k, v) for k, v in f["attributes"])
+
+    def test_deterministic_bytes_and_incremental_rerun(self):
+        r2 = self.pr.compile_region(REGION, self.tmp / "b", DATA_ROOT)
+        self.assertEqual(self.r1["release"], r2["release"])
+        for p in sorted(self.rel.iterdir()):
+            self.assertEqual(p.read_bytes(), (Path(r2["release_dir"]) / p.name).read_bytes(), p.name)
+        r3 = self.pr.compile_region(REGION, self.tmp / "b", DATA_ROOT)      # warm rerun
+        self.assertEqual(r3["executed"], 0)
+        self.assertEqual(r3["release"], self.r1["release"])
+        self.assertEqual(self.pr.verify_region(REGION, self.tmp / "b", DATA_ROOT)["status"], "OK")
+
+    def test_provenance_on_every_feature(self):
+        pf = {p["feature_id"]: p for p in self.prov["features"]}
+        self.assertEqual(set(pf), {f["feature_id"] for f in self.features})
+        self.assertGreater(len(pf), 2000)
+        for fid, p in pf.items():
+            self.assertIn(p["kind"], {k.value for k in Kind})
+            for o in p["observations"]:
+                pr = o["provenance"]
+                for k in ("source_id", "source_version", "vintage", "retrieved", "licence_id", "attribution"):
+                    self.assertTrue(pr[k], (fid, k))
+                self.assertTrue(pr["processing"])
+                self.assertIn("sha256:", pr["source_version"])          # pinned input digest
+        # buildings whose height comes from 3D BAG carry its CC-BY-4.0 terms
+        for f in self.features:
+            a = self._attrs(f)
+            if f["class"] == "building" and a.get("bag3d_h_dak_70p_mm") is not None:
+                lic = pf[f["feature_id"]]["observations"][0]["provenance"]["licence_id"]
+                self.assertIn("CC-BY-4.0", lic)
+        lic_all = {a["licence_id"] for a in self.prov["attribution"]}
+        self.assertTrue(any("CC-BY-4.0" in l for l in lic_all))
+
+    def test_no_ended_bgt_feature_in_scene(self):
+        keys = {f["external_keys"][0][1].split("#")[0] for f in self.features if f["external_keys"][0][0] == "nl.bgt.wegdeel"}
+        raw = json.loads((DATA_ROOT / "raw/bgt/rotterdam_slice1/wegdeel.geojson").read_bytes())["features"]
+        ended_only = {f["properties"]["lokaal_id"] for f in raw if f["properties"]["eind_registratie"]} - \
+            {f["properties"]["lokaal_id"] for f in raw if not f["properties"]["eind_registratie"]}
+        self.assertTrue(ended_only)
+        self.assertFalse(keys & ended_only)
+
+    def test_bridge_deck_not_collapsed(self):
+        self.assertEqual(self.own["status"], "OK")
+        bridges = {f["feature_id"]: f for f in self.features if f["class"] == "bridge_structure"}
+        self.assertTrue(bridges)
+        declared = [s for s in self.own["stacked"] if s["declared_crossing"]]
+        self.assertGreaterEqual(len(declared), 10)
+        for s in declared:
+            self.assertIn(s["upper"], bridges)                     # the bridge is above, never below
+            self.assertGreaterEqual(s["min_separation_mm"], 150)
+        main = [f for f in bridges.values() if self._attrs(f).get("bgt_level") == 3]
+        self.assertEqual(len(main), 1)                            # Erasmusbrug deck (BGT overbruggingsdeel, level 3)
+        under_water = [s for s in declared if s["upper"] == main[0]["feature_id"] and s["classes"][1] == "water"]
+        self.assertTrue(under_water)
+        self.assertGreaterEqual(max(s["min_separation_mm"] for s in under_water), 5000)
+
+    def test_validator_rejects_collapsed_deck(self):
+        """Fail-first evidence on real geometry: flatten the Erasmusbrug onto the river and the gate must fail."""
+        from compiler.ownership import Claim, Crossing
+        from compiler.real.ownership_scaled import validate
+        from compiler.real import rd
+        region = self.pr.load_region(REGION)
+        frame = self.pr.region_frame(region, rd.RDConverter(region["params"]["geoid_offset_mm"]))
+        byid = {f["feature_id"]: f for f in self.features}
+        main = [f for f in self.features if f["class"] == "bridge_structure" and self._attrs(f).get("bgt_level") == 3][0]
+        s = [s for s in self.own["stacked"] if s["upper"] == main["feature_id"] and s["classes"][1] == "water"][0]
+        water = byid[s["lower"]]
+
+        def claim(f, flatten_to=None):
+            pos = np.array(f["positions_q"], dtype=np.int64).reshape(-1, 3)
+            tri = np.array(f["triangles"], dtype=np.int64).reshape(-1, 3)
+            loc = frame.ecef_q_to_local(pos)
+            if flatten_to is not None:
+                loc[:, 2] = flatten_to
+            return Claim(f["feature_id"], f["class"], loc[tri])
+        wz = float(frame.ecef_q_to_local(np.array(water["positions_q"][:3], dtype=np.int64).reshape(1, 3))[0, 2])
+        xs = [Crossing(main["feature_id"], water["feature_id"], 150, "rel-test")]
+        ok = validate([claim(main), claim(water)], xs)
+        self.assertEqual(ok["status"], "OK")
+        bad = validate([claim(main, flatten_to=wz), claim(water)], xs)
+        self.assertEqual(bad["status"], "ERROR")
+        self.assertIn("COLLAPSED_STACKED_CROSSING", {e["code"] for e in bad["errors"]})
+
+    def test_inferred_labelling(self):
+        n_obs = 0
+        for f in self.features:
+            a = self._attrs(f)
+            if f["class"] in ("water", "bank_wall", "bridge_structure", "bridge_pier", "deck_surface"):
+                self.assertEqual(f["kind"], "INFERRED", f["class"])
+            if a.get("z_inferred_permille", 0) > 50:
+                self.assertEqual(f["kind"], "INFERRED")              # mostly void-filled DTM heights
+            if f["class"] == "building" and "default_height" in str(a.get("z_rule")):
+                self.assertEqual(f["kind"], "INFERRED")
+            if f["kind"] == "OBSERVED":
+                n_obs += 1
+        self.assertGreater(n_obs, 1000)

@@ -1,0 +1,44 @@
+{
+ "name": "rotterdam_slice1",
+ "bbox_rd_mm": [92300000, 435400000, 93300000, 436400000],
+ "inputs": {
+  "ahn4_dtm": {"path": "raw/ahn4-dtm/rotterdam_slice1/dtm_05m.tif", "source_id": "nl.ahn4.dtm05", "kind": "raster"},
+  "bgt_wegdeel": {"path": "raw/bgt/rotterdam_slice1/wegdeel.geojson", "source_id": "nl.bgt.wegdeel", "kind": "bgt"},
+  "bgt_ondersteunendwegdeel": {"path": "raw/bgt/rotterdam_slice1/ondersteunendwegdeel.geojson", "source_id": "nl.bgt.ondersteunendwegdeel", "kind": "bgt"},
+  "bgt_begroeidterreindeel": {"path": "raw/bgt/rotterdam_slice1/begroeidterreindeel.geojson", "source_id": "nl.bgt.begroeidterreindeel", "kind": "bgt"},
+  "bgt_onbegroeidterreindeel": {"path": "raw/bgt/rotterdam_slice1/onbegroeidterreindeel.geojson", "source_id": "nl.bgt.onbegroeidterreindeel", "kind": "bgt"},
+  "bgt_waterdeel": {"path": "raw/bgt/rotterdam_slice1/waterdeel.geojson", "source_id": "nl.bgt.waterdeel", "kind": "bgt"},
+  "bgt_pand": {"path": "raw/bgt/rotterdam_slice1/pand.geojson", "source_id": "nl.bgt.pand", "kind": "bgt"},
+  "bgt_overbruggingsdeel": {"path": "raw/bgt/rotterdam_slice1/overbruggingsdeel.geojson", "source_id": "nl.bgt.overbruggingsdeel", "kind": "bgt"},
+  "bgt_kunstwerkdeel_vlak": {"path": "raw/bgt/rotterdam_slice1/kunstwerkdeel_vlak.geojson", "source_id": "nl.bgt.kunstwerkdeel_vlak", "kind": "bgt"},
+  "bgt_scheiding_vlak": {"path": "raw/bgt/rotterdam_slice1/scheiding_vlak.geojson", "source_id": "nl.bgt.scheiding_vlak", "kind": "bgt"},
+  "bgt_overigbouwwerk": {"path": "raw/bgt/rotterdam_slice1/overigbouwwerk.geojson", "source_id": "nl.bgt.overigbouwwerk", "kind": "bgt"},
+  "bgt_tunneldeel": {"path": "raw/bgt/rotterdam_slice1/tunneldeel.geojson", "source_id": "nl.bgt.tunneldeel", "kind": "bgt"},
+  "nwb_wegvakken": {"path": "raw/nwb/rotterdam_slice1/wegvakken.geojson", "source_id": "nl.nwb.wegvakken", "kind": "nwb"},
+  "3dbag_pand": {"path": "raw/3dbag/rotterdam_slice1/pand_pages.jsonl", "source_id": "nl.3dbag.pand", "kind": "3dbag"}
+ },
+ "params": {
+  "drape_cell_mm": 2000,
+  "road_grading_window_cells": 3,
+  "water_level_nap_mm": 0,
+  "geoid_offset_mm": 43000,
+  "level_rise_mm": 4000,
+  "ramp_slope_permille": 50,
+  "deck_thickness_mm": 800,
+  "min_gap_mm": 300,
+  "pier_top_gap_mm": 200,
+  "default_building_height_mm": 9000,
+  "min_building_height_mm": 2500,
+  "min_area_mm2": 500000,
+  "observed_z_max_inferred_permille": 50
+ },
+ "param_notes": {
+  "water_level_nap_mm": "PROCEDURAL/ESTIMATE: Nieuwe Maas is tidal; no gauge data ingested; fixed NAP+0.0 m",
+  "geoid_offset_mm": "ESTIMATE: constant NAP->ETRS89 ellipsoidal offset; NLGEO2018 grid not available offline; absolute h uncertain by metres, relative heights unaffected by the constant",
+  "level_rise_mm": "ESTIMATE: metres of rise per BGT relatieveHoogteligging step (BGT has order only, no metric height)",
+  "ramp_slope_permille": "ESTIMATE: deck ramp gradient from landings",
+  "deck_thickness_mm": "ESTIMATE: bridge slab thickness used for the underside",
+  "min_gap_mm": "compiler-guaranteed vertical gap between stacked surfaces (declared as crossing min clearance)",
+  "default_building_height_mm": "PROCEDURAL default for buildings without a 3D BAG match (kind INFERRED)"
+ }
+}

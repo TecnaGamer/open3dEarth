@@ -36,7 +36,21 @@ def main(argv=None) -> int:
     fr.add_argument("--lat", type=float, required=True)
     fr.add_argument("--lon", type=float, required=True)
     fr.add_argument("--h", type=float, default=0.0)
+    for name, hlp in (("compile-region", "compile a real region (M1) to a content-addressed release"),
+                      ("verify-region", "check a region release's integrity and staleness"),
+                      ("view-region", "build the static HTML viewer for a region release (optionally screenshots)")):
+        rp = sub.add_parser(name, help=hlp)
+        rp.add_argument("--region", required=True, help="region config JSON (e.g. compiler/real/regions/rotterdam_slice1.json)")
+        rp.add_argument("--out", required=True)
+        rp.add_argument("--data-root", default="/home/tecnagamer/open3dearth-data")
+        rp.add_argument("--namespace", default="o3e-default")
+        if name == "view-region":
+            rp.add_argument("--viewer-dir", required=True)
+            rp.add_argument("--three-dir", default="/home/tecnagamer/open3dearth-data/cache/three-0.147.0")
+            rp.add_argument("--screens", default="", help="directory for headless-chromium PNG screenshots")
     args = ap.parse_args(argv)
+    if args.cmd in ("compile-region", "verify-region", "view-region"):
+        return _region_cmd(args)
 
     if args.cmd == "fixtures":
         if args.write:
@@ -79,5 +93,48 @@ def main(argv=None) -> int:
     size = sum(p.stat().st_size for p in Path(r["release_dir"]).iterdir())
     r.update({"status": "OK", "wall_s": round(wall, 4), "peak_rss_kib": rss_kib, "release_bytes": size})
     pipeline.write_run_log(Path(args.out), r)
+    print(json.dumps(r, sort_keys=True))
+    return 0
+
+
+def _region_cmd(args) -> int:
+    from .adapters import AdapterError
+    from .canon import CanonicalError, SchemaError
+    from .coordinates import FrameError, PrecisionError
+    from .identity import IdentityError
+    from .observations import ProvenanceError
+    from .ownership import OwnershipError
+    from .real import pipeline_real
+    from .store import StoreError
+    if args.cmd == "verify-region":
+        r = pipeline_real.verify_region(args.region, Path(args.out), Path(args.data_root), args.namespace)
+        print(json.dumps(r, sort_keys=True))
+        return {"OK": 0, "STALE": 3}.get(r["status"], 4)
+    if args.cmd == "view-region":
+        from .real import viewer
+        r = viewer.build_viewer(Path(args.out), Path(args.viewer_dir), Path(args.three_dir),
+                                Path(args.screens) if args.screens else None)
+        print(json.dumps(r, sort_keys=True))
+        return 0 if r.get("status") == "OK" else 2
+    t0 = time.perf_counter()
+    try:
+        r = pipeline_real.compile_region(args.region, Path(args.out), Path(args.data_root), args.namespace)
+    except OwnershipError as e:
+        errs = e.report["errors"]
+        print(json.dumps({"status": "ERROR", "error": "OwnershipError", "detail": str(e), "n_errors": len(errs),
+                          "errors": errs[:50]}, sort_keys=True))
+        return 2
+    except (PrecisionError, ProvenanceError, IdentityError, FrameError, AdapterError, CanonicalError,
+            SchemaError, StoreError) as e:
+        print(json.dumps({"status": "ERROR", "error": type(e).__name__, "detail": str(e)}, sort_keys=True))
+        return 2
+    wall = time.perf_counter() - t0
+    rel = Path(r["release_dir"])
+    sizes = {p.name: p.stat().st_size for p in sorted(rel.iterdir())}
+    r.update({"status": "OK", "wall_s": round(wall, 3),
+              "peak_rss_kib_self": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+              "peak_rss_kib_children": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
+              "release_bytes": sum(sizes.values()), "file_bytes": sizes})
+    pipeline_real.write_run_log(Path(args.out), r)
     print(json.dumps(r, sort_keys=True))
     return 0
