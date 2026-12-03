@@ -1,0 +1,206 @@
+{
+ "features": [
+  {
+   "class": "terrain",
+   "key": "terrain/1",
+   "kind": "OBSERVED",
+   "shape": {
+    "cell_mm": 5000,
+    "cuts": [
+     [
+      -100000,
+      -5000,
+      100000,
+      5000
+     ],
+     [
+      -5000,
+      35000,
+      5000,
+      100000
+     ],
+     [
+      -5000,
+      -100000,
+      5000,
+      -35000
+     ]
+    ],
+    "height": {
+     "type": "flat",
+     "z_mm": 0
+    },
+    "nx": 40,
+    "ny": 40,
+    "type": "grid",
+    "x0_mm": -100000,
+    "y0_mm": -100000
+   },
+   "source": "syn-dem"
+  },
+  {
+   "attributes": {
+    "width_mm": 10000
+   },
+   "class": "road",
+   "key": "road/lower",
+   "kind": "OBSERVED",
+   "shape": {
+    "axis": "x",
+    "c_mm": 0,
+    "half_width_mm": 5000,
+    "s0_mm": -100000,
+    "s1_mm": 100000,
+    "step_mm": 5000,
+    "type": "strip"
+   },
+   "source": "syn-roads"
+  },
+  {
+   "class": "road",
+   "key": "road/upper-s",
+   "kind": "OBSERVED",
+   "shape": {
+    "axis": "y",
+    "c_mm": 0,
+    "half_width_mm": 5000,
+    "profile": [
+     [
+      -100000,
+      0
+     ],
+     [
+      -40000,
+      0
+     ],
+     [
+      -15000,
+      6500
+     ]
+    ],
+    "s0_mm": -100000,
+    "s1_mm": -15000,
+    "step_mm": 5000,
+    "type": "strip"
+   },
+   "source": "syn-roads"
+  },
+  {
+   "attributes": {
+    "deck_top_mm": 6500
+   },
+   "class": "bridge_deck",
+   "key": "bridge/deck",
+   "kind": "INFERRED",
+   "shape": {
+    "axis": "y",
+    "c_mm": 0,
+    "half_width_mm": 5000,
+    "profile": [
+     [
+      -15000,
+      6500
+     ]
+    ],
+    "s0_mm": -15000,
+    "s1_mm": 15000,
+    "step_mm": 5000,
+    "type": "strip"
+   },
+   "source": "syn-roads"
+  },
+  {
+   "class": "road",
+   "key": "road/upper-n",
+   "kind": "OBSERVED",
+   "shape": {
+    "axis": "y",
+    "c_mm": 0,
+    "half_width_mm": 5000,
+    "profile": [
+     [
+      15000,
+      6500
+     ],
+     [
+      40000,
+      0
+     ],
+     [
+      100000,
+      0
+     ]
+    ],
+    "s0_mm": 15000,
+    "s1_mm": 100000,
+    "step_mm": 5000,
+    "type": "strip"
+   },
+   "source": "syn-roads"
+  }
+ ],
+ "frame": {
+  "basis_hex": [
+   "-0x1.415e532398e49p-4",
+   "0x1.fe6bf2e2660afp-1",
+   "0x0.0p+0",
+   "-0x1.9237bfb00eda9p-1",
+   "-0x1.fa7bcd1d6c7f7p-5",
+   "0x1.3b37fb1bdc939p-1",
+   "0x1.3a3f38dc93428p-1",
+   "0x1.8bb556cb1f241p-5",
+   "0x1.9376253f463d2p-1"
+  ],
+  "crs": {
+   "crs_id": "EPSG:4978",
+   "epoch": "2024.0",
+   "horizontal_datum": "WGS 84",
+   "quantum_exp": -17,
+   "realization": "G2296",
+   "unit": "m",
+   "vertical_reference": "WGS 84 ellipsoid"
+  },
+  "max_extent_mm": 8192000,
+  "origin_q": [
+   514173212660,
+   40466309440,
+   655727440099
+  ],
+  "schema": "o3e.frame",
+  "schema_version": 1
+ },
+ "name": "invalid_missing_provenance",
+ "relations": [
+  {
+   "evidence": "OBSERVED",
+   "kind": "crossing",
+   "min_clearance_mm": 4500,
+   "over": "syn-roads:bridge/deck",
+   "source": "syn-roads",
+   "under": "syn-roads:road/lower"
+  }
+ ],
+ "schema": "o3e.fixture",
+ "schema_version": 1,
+ "sources": {
+  "syn-dem": {
+   "attribution": "Synthetic terrain fixture (open3dearth M0)",
+   "licence_id": "CC0-1.0",
+   "processing": [
+    "synthetic.generate@1"
+   ],
+   "retrieved": "synthetic",
+   "source_version": "1",
+   "vintage": "2026-12-01"
+  },
+  "syn-roads": {
+   "licence_id": "",
+   "processing": [
+    "synthetic.generate@1"
+   ],
+   "retrieved": "synthetic",
+   "source_version": "1",
+   "vintage": "2026-12-01"
+  }
+ }
+}
