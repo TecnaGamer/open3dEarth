@@ -53,3 +53,8 @@ undefined at poles: explicit policy), quantisation range/precision at ECEF radiu
 frame origin, bounds that wrap or enclose a pole, feature identity unchanged when delivery bounds/LOD change, manifests carry bounds+geometric-error fields (null allowed) and
 an LOD/hierarchy slot without semantics yet. PLN-2 (deferred): global low-res layer, hierarchical LOD generation, horizon/visibility culling reference, predictive streaming
 reference library. Rule: LOD/tile choices never change feature IDs or collision-required geometry.
+PLN-1 result (2026-12-03): 27 pass / 5 expected-fail. Gaps: (G1) quantisation domain 2^23 m (~2010 km altitude max): ACCEPTABLE for authored features (surface/near-surface);
+orbital viewpoints are consumer state, not features; revisit only if orbital-altitude features are needed. (G2) no local frame within ~100 km of a pole: need a polar frame policy
+(e.g. alternative frame/grid basis) before any polar showcase. (G3-G5) manifest lacks bounds, geometric_error, LOD/hierarchy slot: add as additive optional fields at the next
+manifest contract change (spherical-cap/bounding-volume type that handles antimeridian wrap and pole enclosure). Separate ledgers give different IDs for one real feature:
+cross-region agreement needs shared ledger or authority registry (OPEN since M0-RCA).
