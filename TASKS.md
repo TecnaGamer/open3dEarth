@@ -66,3 +66,7 @@ Do not finalize any major architecture decision during wave 1.
 ### R-001d Revise R-001c per T-008  [Research] status: assigned (Opus). Output: revised R-001c-comparison.md + reviews/R-001d-responses.md; then narrow Codex verification T-009 (only if findings were accepted).
 
 ### R-016b result: hand-back (12 experiments Y1-Y12; corrects R-016 and R-015 claims; thresholds need user ratification)
+
+### R-001d result: hand-back (T-008-01..07: 7 accept, 0 partial, 0 dispute; citation tally 20/2/4; M13 A5 grading added). New parts need non-Claude review -> T-009.
+### T-009 Narrow Codex verification of revised R-001c  [Review] status: assigned
+### R-023 Cross-report conflict and dependency synthesis (wave 1)  [Research/coordination] status: assigned (Opus)
