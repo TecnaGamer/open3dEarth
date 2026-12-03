@@ -159,3 +159,8 @@ Do not finalize any major architecture decision during wave 1.
 - H1 circular framing (hybrid ownership contract imposed on all candidates makes HF+exceptions and volume+overrides "hybrid" by definition, a de facto elimination against the user directive); H2 gates test hybrid mechanisms, not representation-independent physical outcomes; H3 polyhedral/swept-only truth biases F9 cost comparison toward boundary/hybrid. Medium: best-of-N sub-variants, unowned band between heightfield samples and seam (A2), asymmetric DEDUCED/hypothesis labelling (propagates into R-026), unreconciled with R-001c/T-010/R-023.
 - Usable now as input: sec 1-3, 6-7 and the sec 4 ownership/conflict design. Sec 8 plan MUST NOT be used.
 - Disposition (R-001c precedent, no patch round): R-001e frozen as comparison input; findings H1-H3/M1-M4 routed to the T-010 freeze. R-026 line ~82 inherits H1 framing: treat as affected.
+
+### M-001 partial result: PUBLIC collector stats pulled (user supplied endpoints; no token; no private source accessed)
+- Report: datasets/bne_workload/REPORT_public_v0.md (OBSERVED-BNE, aggregates only). Covers concurrency/player-hours (7d + 22.3 d available), unique installs, country shares, client-side bytes/requests per host (24 h, 7 d). Raw JSON outside repo.
+- STILL UNOBTAINED: CDN/origin bandwidth, cache-hit, storage ops, object sizes, costs, geographic cells. Need an authenticated/private source (awaiting user). 30d/90d unavailable (collector data starts 2026-11-11).
+- May be given to R-017/R-024/R-025/R-028 as scenario parameters only (not as the new platform's workload).
