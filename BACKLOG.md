@@ -58,3 +58,9 @@ orbital viewpoints are consumer state, not features; revisit only if orbital-alt
 (e.g. alternative frame/grid basis) before any polar showcase. (G3-G5) manifest lacks bounds, geometric_error, LOD/hierarchy slot: add as additive optional fields at the next
 manifest contract change (spherical-cap/bounding-volume type that handles antimeridian wrap and pole enclosure). Separate ledgers give different IDs for one real feature:
 cross-region agreement needs shared ledger or authority registry (OPEN since M0-RCA).
+
+## BNE reference policy (user 2026-12-03; see directive addendum)
+BNE-REF: when a major subsystem starts, add a row to research/BNE_REUSE.md (subsystem | BNE implementation | classification from the 9-way list | evidence | licence/notice note).
+REG-1: regression corpus from BNE issue history/hard-list (needs the user-supplied BNE report / hard-list; internal docs may already list cases) -> locations + expected properties,
+added incrementally next to Rotterdam/Bergen. FOCUS-assess before: bridge reconstruction (PC-1 running), terrain breaklines/retaining walls, building reconstruction, vegetation.
+Deep-Research prompts to the user only for consequential gaps (none pending). Baselines per subsystem: BNE vs previous compiler vs third-party vs reference data.

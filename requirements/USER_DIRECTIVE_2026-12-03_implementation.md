@@ -131,3 +131,23 @@ engine resource management. Optional engine-independent streaming library later.
 feature identity or compromise required collision accuracy. Vehicle speed influences streaming priority/prefetch, not sole determinant of visual detail. NOT now: full global
 compile, advanced planetary LOD, large-scale streaming. Now: keep coordinates, identity, spatial boundaries, manifests and output contracts planetary-compatible; add small
 regression fixtures for geographic boundary and precision behaviour. No new broad research/architecture cycle.
+
+## Addendum 2026-12-03 (user): BeamNG.Earth as reference implementation; continuous technology improvement
+BNE is a reference implementation, baseline and regression source, NOT the quality ceiling or a template. Preserve CAPABILITIES (continuous planetary geography, curvature/horizon,
+ground-to-space, global+regional coverage, transport, buildings, vegetation, ground materials, water, navigation/traffic, weather, seasons, dynamic surface conditions, night
+illumination, predictive streaming, cached/offline operation), not implementations. Before each major subsystem do a focused, proportionate assessment of: BNE implementation,
+open-source/mature libraries, published research, national reconstruction programmes, better source datasets, new methods only if existing are inadequate. No automatic porting
+of BNE code, no automatic rejection for newer/complex methods; published research is not assumed production-ready. Evaluate on: physical correctness, geographic accuracy, detail,
+ground-level realism, environmental realism, robustness to incomplete/contradictory observations, global applicability, determinism, runtime performance, storage density,
+streaming efficiency, offline cost, maintainability, extensibility, licensing. Simplest approach that meets quality/reliability/scalability. Exploit offline compute where it buys
+quality (joint road/terrain/structure reconstruction, bridge geometry from point clouds, underground volumes, breakline-preserving terrain, building/facade reconstruction,
+tree detection, ground semantics, material inference, hydrologically consistent water, climate-dependent vegetation, snow/surface conditions, traffic/building semantics,
+precompiled planetary LOD) as directions, not simultaneous requirements; costs must stay reasonable at planetary scale. BNE reuse classification per subsystem: reuse directly |
+reuse with refinement | extract and adapt | algorithmic reference | performance/quality baseline | regression reference | replace with better established method | new method | leave
+behind (engine-specific). Preserve copyright notices; verify third-party code/data/asset licences separately. Do NOT reproduce: independently generated conflicting surfaces,
+terrain-first assumptions, patch-on-patch grading, tile-dependent reconstruction, engine restrictions in authoritative data, anchor-dependent identity, runtime reconciliation of
+infrastructure, validators of stand-ins. Keep baselines (BNE, previous compiler, third-party, independent reference data, regression locations) with metrics (geometric error,
+continuity, clearance, completeness, detail, time, memory, size); no superiority claims without evidence; no tuning only for showcase regions. Research-on-demand: no new broad
+research phase; focused assessment before each major subsystem; if a consequential gap remains, write a focused standalone Deep Research prompt for the user and continue unrelated
+work. Retain source observations/intermediate evidence for reconstruction improvement; versioned artifacts and incremental builds; remove superseded implementations when appropriate;
+no speculative abstraction layers. Regression corpus from BNE issue history and hard-list, incrementally, alongside Rotterdam/Bergen. Do not modify BNE. Do not pause M1/M2.
