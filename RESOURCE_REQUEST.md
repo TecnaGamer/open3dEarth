@@ -1,6 +1,20 @@
 # Consolidated resource request (coordinator to user, 2026-12-03)
 
-Status: PENDING USER APPROVAL. Nothing below is in effect until the user approves. Work continues locally meanwhile.
+Status: APPROVED 2026-12-03 by the user, with modifications below (standing permission, not one-time). Original proposal follows.
+Approved terms (override the proposal where different):
+- Data root /home/tecnagamer/open3dearth-data/ (configurable); 150 GB aggregate limit incl. raw, temp, caches, extracted archives, generated
+  products and project-local environments; 150 GB min free reserve; check space before large downloads/extraction/compilation; never commit datasets or
+  world products to Git; reuse valid caches; may delete explicitly disposable temp files and reproducible caches only (never source data/results/unrelated files).
+- Network: 100 GB per rolling 30 days (data, dependencies, tools, appropriate model weights); respect rate limits; prefer bounded extracts and range
+  requests; record URL, version, licence, checksum; no accounts, private services, provider contact or costs.
+- Dependencies: routine installs in isolated project-local envs (venv, cargo, CMake local builds, conda/pixi, official standalone executables), pinned and
+  licence-recorded; GPL/AGPL may be installed and evaluated locally but kept separate from the core compiler; process separation does NOT resolve
+  copyleft; escalate consequential licensing before production integration or redistribution. No sudo/system-wide/system config/untrusted install scripts.
+- Compute: 12 CPU threads + 48 GB RAM TOTAL across all concurrent jobs (not per job); coordinator allocates dynamically; monitor aggregate memory incl.
+  subprocesses; avoid nested thread-pool oversubscription; local GPU use authorised within limits; no GPU driver or system GPU config changes; no remote
+  machines; reasonable process priority (nice).
+- Standing autonomy through M0, M1 and later approved milestones; escalate only consequential decisions or limit exceptions.
+Original status line was: PENDING USER APPROVAL.
 Goal: one standing envelope so agents stop asking per file or per dependency.
 
 ## 1. Data storage location

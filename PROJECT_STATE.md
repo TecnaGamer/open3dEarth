@@ -48,3 +48,10 @@ T-000 awaiting-user. T-005 (measurable acceptance criteria, Phase 2) backlog. T-
 - Directive: requirements/USER_DIRECTIVE_2026-12-03_implementation.md (invariants ACCEPTED; M0..M5; autonomy; escalation list; defer list).
 - Code lives in compiler/. M0 dispatched. Backlog: BACKLOG.md. Resource request pending user: RESOURCE_REQUEST.md.
 - EX-0 stays parked. Research is supporting; bounded experiments replace broad research.
+
+## Resource envelope APPROVED (user, 2026-12-03)
+RESOURCE_REQUEST.md approved with modifications (see its header). Env: /home/tecnagamer/open3dearth-data/envs/py (Python 3.14 venv; numpy, pytest, pyproj,
+shapely, rasterio, laspy, pyarrow, duckdb, trimesh, pygltflib, manifold3d, pillow; lock: compiler/requirements.lock). Not yet installed: PDAL (no conda/pixi
+present; evaluate pixi/micromamba standalone), GDAL CLI, 3dfier/Roofer/val3dity/City4CFD (GPL/AGPL, local evaluation only, separate from core).
+Priority: finish M0, then real-data ingestion (Rotterdam, Bergen); obtain a real inspectable scene; next report must include commands, artifact paths, tests,
+time, peak memory, size, screenshots, limitations, next tasks.

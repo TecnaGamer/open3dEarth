@@ -7,13 +7,13 @@ Refine after research/external/SYNTHESIS.md lands.
 |---|---|---|---|
 | M0 | Compiler skeleton: contracts (identity, coords, observations, provenance, ownership), manifest + incremental rebuild, one glTF + collision output, synthetic fixtures, tests | RUNNING (opus implementer) | stdlib+numpy only; compiler/ |
 | M0-R | Independent review of M0 contracts (Codex), proportionate E1 | TODO | after M0 hand-back |
-| RES | Resource envelope approval | BLOCKED (user) | RESOURCE_REQUEST.md; local work continues |
+| RES | Resource envelope | DONE (approved 2026-12-03) | RESOURCE_REQUEST.md; venv installed |
 | SYN | One actionable synthesis of EXT-01..07 + Codex EXT-001/002/006 | RUNNING (2 readers, then merge) | research/external/SYNTHESIS.md |
 | DATA-1 | Verify Rotterdam + Bergen source coverage, licences, vintages, sizes for 0.25-1 km2 slice (no download) | TODO | feeds M1; read-only web fetch |
-| M1-a | Ingestion adapters: DEM/LiDAR raster, vector roads/buildings/water | BLOCKED (installs: GDAL/PROJ/PDAL) | stdlib stopgaps possible for GeoTIFF/ASC only |
+| M1-a | Ingestion adapters: DEM/LiDAR raster, vector roads/buildings/water | TODO (unblocked) | rasterio/pyproj/shapely/laspy/pyarrow installed; PDAL pending |
 | M1-b | Bare-earth terrain, roads, buildings, water, materials, visual+collision products, viewer | TODO | needs M0 + data |
 | M1-c | Viewer: existing tool (glTF viewer) | TODO | no custom renderer |
-| EXP-1 | Geometry-kernel shootout (GEOS/Manifold/CGAL) on 20-50 pathological road/terrain/portal fixtures | BLOCKED (installs) | EXT-07 top experiment |
+| EXP-1 | Geometry-kernel shootout (GEOS/Manifold/CGAL) on 20-50 pathological road/terrain/portal fixtures | TODO (GEOS+Manifold installed; CGAL later) | EXT-07 top experiment |
 | EXP-2 | Compile-domain seam experiment (structure spanning 4 domains, shuffled job order) | TODO | can run on M0 synthetic fixtures |
 | EXP-3 | Persistent identity experiment (two vintages) | TODO | needs real data |
 | EXP-4 | Storage density: unique vs instanced vs semantic (bytes/km2) | TODO | after M1 |
