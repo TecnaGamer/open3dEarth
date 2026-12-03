@@ -55,7 +55,18 @@ def main(argv=None) -> int:
             rp.add_argument("--viewer-dir", required=True)
             rp.add_argument("--three-dir", default="/home/tecnagamer/open3dearth-data/cache/three-0.147.0")
             rp.add_argument("--screens", default="", help="directory for headless-chromium PNG screenshots")
+    va = sub.add_parser("validate", help="run delivered-artifact validators on a release (VAL-1); exit 0 PASS, "
+                                         "1 FAIL, 2 usage, 4 integrity")
+    va.add_argument("--release", required=True, help="release dir (manifest.json) or build dir (CURRENT)")
+    va.add_argument("--checks", default="", help="comma/space list (default: all)")
+    va.add_argument("--out", required=True, help="report JSON path")
+    va.add_argument("--summary", default="", help="optional human summary path (also printed)")
+    va.add_argument("--cache-dir", default="", help="verdict cache (default: <out dir>/validate-cache)")
+    va.add_argument("--no-cache", action="store_true")
     args = ap.parse_args(argv)
+    if args.cmd == "validate":
+        from .validate.run import main_cli
+        return main_cli(args)
     if args.cmd in ("compile-region", "verify-region", "view-region"):
         return _region_cmd(args)
 
