@@ -38,3 +38,11 @@ Every authored element declares a content class: PHYSICAL (authoritative surface
 collision), MATERIAL-LEVEL (detail carried by material/texture/normal maps, no geometry). Collision is derived from PHYSICAL only. Viewer work limited to
 inspection/debug (wireframe, collision, evidence colouring, x-ray); no lighting/shadow/post-processing features. M3 scope = terrain breaklines, curbs/sidewalks/markings,
 building roofs/facade detail, vegetation/street furniture as instanced reusable assets, PBR material library (CC0), UV/normal conventions, semantic attributes.
+
+## Long-term: living world (user 2026-12-03; see directive addendum)
+Design rule now: property-level provenance + content classes + stable IDs + procedural seeds must allow later dynamic layers (state keyed by stable feature ID, never baked
+into geometry). Contract checks when touching vegetation/materials/buildings/infrastructure: (a) every surface carries material id + physical-property reference (permeability,
+drainage class) not just colour; (b) vegetation = instances with species-class, dimensions, seasonal-trait reference, seed; (c) buildings carry usage, floors, window/emissive
+region metadata; (d) lights/signals as positioned, typed, connected features; (e) water features carry classification and reference level vs tide/level state held outside the
+world product. Research per system when relevant (LIV-1 seasons/vegetation, LIV-2 surface wetness/friction/snow, LIV-3 lighting/emissive, LIV-4 water level/tide,
+LIV-5 traffic/signals, LIV-6 audio, LIV-7 optional reference env-sim library). Not before M2 geometry/continuity unless a data-contract decision forces it.

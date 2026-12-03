@@ -105,3 +105,16 @@ bridges/tunnels and associated structures; detailed buildings and architectural 
 surface boundaries; reusable PBR materials/assets; correct normals, UVs, material assignments; accurate collision; semantic information for consumers.
 Distinguish PHYSICAL geometry, VISUAL-ONLY geometry and MATERIAL-LEVEL detail. No high-res collision for purely decorative features. Preserve observed detail where data
 exists; use clearly identified procedural detail elsewhere. A capable engine should need no geographic reconstruction. Reconstruction quality over viewer aesthetics.
+
+## Addendum 2026-12-03 (user): living and dynamic world (long-term requirement, NOT an M1/M2 interruption)
+The platform must eventually support more than a static snapshot, engine-independently (BNE already does seasonal vegetation, rain/snow accumulation, lit buildings at night).
+Layers kept SEPARATE: (1) permanent geographic geometry+semantics; (2) environmental/physical properties; (3) dynamic environmental state; (4) runtime simulation;
+(5) engine-specific rendering/physics. No per-season/weather/time-of-day full world products. No expensive geographic reconstruction at runtime on condition change.
+Future capabilities to not preclude: seasonal vegetation, species-dependent foliage/growth, hemisphere/climate/elevation seasons; rain/snow/frost/ice accumulation;
+wetness, permeability, drainage; weather-dependent friction; dynamic water levels/tides; window illumination/occupancy; streetlights; traffic signals and dynamic
+transportation; parked vehicles, pedestrians; agricultural/ecological seasonality; environmental audio; long-term geographic change.
+Compiler provides stable semantic properties where appropriate: vegetation species/probable class, dimensions, seasonal traits; surface material, permeability, drainage,
+physical properties; building usage, floors, windows, emissive regions; streetlight positions and fixture types; traffic infrastructure and connectivity; water
+classification; stable feature IDs and procedural variation seeds. Observed vs inferred vs procedural distinguished per property. Dynamic state lives apart from permanent
+data; lightweight runtime updates without rebuilding the world; possibly an optional engine-independent environmental simulation reference library later. No engine-specific
+weather/shader/lighting in the authoritative representation. Do NOT design an exhaustive environmental ontology or build a full runtime simulation now; research each system when it becomes relevant.
