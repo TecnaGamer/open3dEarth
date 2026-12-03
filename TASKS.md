@@ -139,3 +139,7 @@ Do not finalize any major architecture decision during wave 1.
 
 ### R-026 Tunnels, terrain/walls, water (Sonnet) status: hand-back (awaiting review)
 - Report: research/reports/R-026-tunnels-terrain-walls-water.md. Desk synthesis only; every PUBLISHED label inherited, nothing re-opened. No winner among T-a..T-f, W-a..W-e, H-a..H-e. Bathymetry: only GEBCO (~450 m, terms unread) and a NOAA row (UNCLEAR-BLOCKING); no water level/flow/tide/river-bed source in the catalog. 11 synthetic experiments X-W1..X-W11 proposed (need methodology review + user approval). Open user/coordinator decisions: vertical policy and geoid owner, cut/fill overlap rule, floor ownership in tunnels, tide state of canonical coastline.
+
+### R-024 challenge result: CHANGES-REQUIRED (Codex). reviews/R-024-challenge.md
+- R2 request-fee arithmetic confirmed (marginal Class B when each viewer read triggers one billed origin GET); cheaper storage alternatives to R2 exist. OVH published throughput limits qualify direct-delivery rankings and a GiB conversion error reverses the first-tier storage comparison with R2. CloudFront plans undermine the categorical exclusion of S3 from public delivery; model needs separate request vs byte cache-hit rates, min billable object sizes, equivalent CDN assumptions for self-hosted. Unverified: AWS bulk snapshots, Hetzner monthly cap/overage, Tigris sustained-load terms.
+- Repair round 1 on R-024 (revision dispatched as R-024r to the original author; a second round triggers reassessment).
