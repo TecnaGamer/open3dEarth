@@ -60,4 +60,4 @@ Do not finalize any major architecture decision during wave 1.
 
 ### T-007 Apply T-006 fixes  [Documentation] status: hand-back; coordinator spot-checked
 ### T-008 Codex review of R-001c comparison for same-family bias  [Review] status: assigned (Codex)
-### R-021b Existing-systems follow-up: academic coverage and unsurveyed items  [Research] status: assigned (Sonnet)
+### R-021b Existing-systems follow-up  [Research] status: hand-back (abstract-level evidence; no OSM-Overture conflation paper found; several fetches failed)

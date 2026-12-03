@@ -1,0 +1,27 @@
+# R-021b catalog. accessed 2026-12-03. access: OPENED (page read) | SEARCH-ONLY (search summary) | FAILED. assess: Reuse|Adapt|Reference-only|Not-suitable
+items:
+  - {id: 3dbag-method, ref: "arXiv 2201.01191", access: OPENED, licence: "paper CC BY 4.0; code not stated", assess: Reference}
+  - {id: city3d, ref: "arXiv 2201.10276; doi 10.3390/rs14092254", access: "repo OPENED; paper SEARCH-ONLY", licence: "GPL-3.0", flag: GPL, assess: Reference-only}
+  - {id: polyfit, access: SEARCH-ONLY, assess: "Insufficient evidence"}
+  - {id: fabdem, ref: "doi 10.1088/1748-9326/ac4d4f", access: OPENED, licence: "data non-commercial per page; exact text unread", flag: NC, assess: "Reference (method); data Not-suitable if NC confirmed"}
+  - {id: csf-impl, repo: jianboqi/CSF, access: OPENED, licence: Apache-2.0, assess: Reuse}
+  - {id: smrf-pdal, ref: "Pingel 2013 ISPRS J 77:21-30", access: "PDAL docs OPENED", licence: "PDAL (BSD per R-021)", assess: Reuse}
+  - {id: merit-dem, ref: "doi 10.1002/2017GL072874", access: FAILED, assess: "Insufficient evidence"}
+  - {id: mdpi-3d-road-osm-dsm, ref: "Remote Sens 14(22):5746", access: SEARCH-ONLY, assess: Reference}
+  - {id: galin-2011-roads, ref: "CGF 2011", access: SEARCH-ONLY, assess: Reference}
+  - {id: hdmap-review-2206.05400, access: OPENED, licence: "arXiv", assess: Reference}
+  - {id: overture-building-conflation, access: OPENED, licence: "ODbL output; sources must be ODbL-compatible", flag: ODbL-share-alike, assess: "Reference (method); Reuse (data) subject to licence review"}
+  - {id: global-building-accuracy-2607.19766, access: OPENED, assess: Reference}
+  - {id: osm-merge, access: OPENED, licence: AGPL-3.0, flag: AGPL, assess: Reference-only}
+  - {id: parish-mueller-2001, access: SEARCH-ONLY, assess: Reference}
+  - {id: geometry-clipmaps, access: OPENED, licence: "not stated", assess: Reference}
+  - {id: chunked-lod-ulrich, access: SEARCH-ONLY, assess: Reference}
+  - {id: block-nerf, ref: "arXiv 2202.05263", access: OPENED, licence: "code not stated", assess: "Not-suitable (geometry); Reference"}
+  - {id: citygaussian, ref: "arXiv 2404.01133", access: OPENED, licence: "code not stated; 3DGS base non-commercial", flag: NC-chain, assess: "Not-suitable / appearance Reference-only"}
+  - {id: plateau-page, access: OPENED, licence: "not stated on page", assess: Reference}
+  - {id: adv-germany-lod2, access: FAILED, assess: "Insufficient evidence"}
+  - {id: ign-lidar-hd, access: FAILED, assess: "Insufficient evidence"}
+  - {id: msfs-pipeline, access: SEARCH-ONLY, licence: proprietary, assess: Reference-only}
+  - {id: cog, access: OPENED, status: "OGC standard (21-026 per cogeo.org)", assess: Reuse}
+  - {id: zarr-v3, access: OPENED, licence: "spec CC BY 3.0", status: "v3.1; OGC adoption not shown", assess: Reference}
+  - {id: ifc-4.3.2, access: OPENED, licence: "CC BY-ND 4.0 (formal releases)", status: "ISO-approved", assess: Reference}
