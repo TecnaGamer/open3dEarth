@@ -25,7 +25,7 @@ from ..ownership_exact import Claim, Crossing, OwnershipError
 from ..pipeline import identity_section
 from ..store import OutputLock, StoreError, atomic_write_bytes, purge_tmp
 from . import REAL_VERSION, meshing, products_real, rd, scene, sources, terrain
-from . import scene_no, utm
+from . import geodesy, scene_no, utm
 
 SCENE_MAGIC = b"O3ESCN\x00\x01"
 DEFAULT_DATA_ROOT = Path("/home/tecnagamer/open3dearth-data")
@@ -43,8 +43,26 @@ def code_digest() -> str:
     return canon.digest_obj(h)
 
 
+def runtime_libraries() -> dict:
+    """Identity of the native libraries that construct the scene (M1-R07): Shapely/GEOS build the partition and
+    meshes, pyproj/PROJ convert coordinates, rasterio/GDAL decode rasters. A library change rebuilds the scene."""
+    import shapely
+    out = {"numpy": np.__version__, "shapely": shapely.__version__, "geos": shapely.geos_version_string}
+    try:
+        import pyproj
+        out.update(pyproj=pyproj.__version__, proj=pyproj.proj_version_str)
+    except ImportError:
+        out["pyproj"] = "unavailable"
+    try:
+        import rasterio
+        out.update(rasterio=rasterio.__version__, gdal=rasterio.__gdal_version__)
+    except ImportError:
+        out["rasterio"] = "unavailable"
+    return out
+
+
 def _versions():
-    return {"real": REAL_VERSION, "code": code_digest(), "scene": scene.SCENE_VERSION, "terrain": terrain.TERRAIN_VERSION,
+    return {"real": REAL_VERSION, "code": code_digest(), "libraries": runtime_libraries(), "scene": scene.SCENE_VERSION, "terrain": terrain.TERRAIN_VERSION,
             "mesh": meshing.MESH_VERSION, "rd": rd.RD_VERSION, "adapters": dict(sorted(sources.ADAPTER_VERSIONS.items())),
             "builders": _builders(), "scene_no": scene_no.SCENE_VERSION, "utm": utm.UTM_VERSION}
 
@@ -58,9 +76,16 @@ def profile(region: dict) -> str:
 
 
 def make_converter(region: dict):
-    if profile(region) == "no":
-        return utm.ProjConverter(region["crs_epsg"], region["params"]["geoid_offset_mm"], "NN2000")
-    return rd.RDConverter(region["params"]["geoid_offset_mm"])
+    """The ONE coordinate transformation of a region (geodesy.py, GEO-1): pinned EPSG operation + verified grids;
+    hard GeodesyError if a grid is missing (no ballpark fallback)."""
+    profile(region)
+    return geodesy.converter_for_region(region)
+
+
+def step_effects(region: dict) -> dict:
+    """Evidence-effect table of every processing step a region's observations may carry: the scene module's steps plus
+    the geodesy transform step that encode_scene appends to every feature."""
+    return dict(scene_module(region).STEP_EVIDENCE, **geodesy.STEP_EVIDENCE)
 
 
 def region_bbox_mm(region: dict) -> list:
@@ -126,7 +151,7 @@ def encode_scene(feats, rels, report, conv) -> bytes:
     meta, tri_parts, vo, dropped = [], [], 0, 0
     for f in feats:
         tris = np.asarray(f.tris, np.int64).reshape(-1, 3)
-        prov = f.prov
+        prov = f.prov.with_step(conv.step)       # every vertex went through the region transform (record in manifest)
         if len(tris):
             # ONLY triangles that are exactly degenerate in the shipped quanta are removed (they carry no surface, so
             # nothing is lost and the step PRESERVES); validation runs after this, on the shipped geometry
@@ -180,10 +205,9 @@ def decode_scene(data: bytes, frame):
 
 
 def dependency_identity(region, inputs, builder, namespace, frame, conv) -> dict:
-    sm = scene_module(region)
     cfg = {"registry_namespace": namespace, "region": region["name"],
            "terms_registry": sources.terms_registry().digest,
-           "step_effects": canon.digest_obj(sorted(sm.STEP_EVIDENCE.items())),
+           "step_effects": canon.digest_obj(sorted(step_effects(region).items())),
            "params": region["params"], "frame": frame.digest, "coordinate_conversion": conv.record}
     cfg.update(_bbox_config(region))
     return {"compiler": COMPILER_VERSION, "tools": builder.tools,
@@ -194,11 +218,10 @@ def dependency_identity(region, inputs, builder, namespace, frame, conv) -> dict
 def scene_key_inputs(region, inputs, frame, conv) -> dict:
     """Action key of the scene: every byte that determines it (review-2 J): payload digests, acquisition sidecar
     digests, normalized provenance record digests, params, frame, conversion, terms registry, step effects, code."""
-    sm = scene_module(region)
     k = {"inputs": [[i["name"], i["digest"], i["sidecar"], i["provenance"]] for i in inputs],
          "params": region["params"], "bbox": region_bbox_mm(region), "versions": _versions(), "frame": frame.digest,
          "conversion": conv.record, "terms_registry": sources.terms_registry().digest,
-         "step_effects": canon.digest_obj(sorted(sm.STEP_EVIDENCE.items()))}
+         "step_effects": canon.digest_obj(sorted(step_effects(region).items()))}
     if profile(region) != "nl":
         k["profile"] = profile(region)
     return k
@@ -223,7 +246,7 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         scene_d, _ = b.run("scene", sm.SCENE_VERSION, scene_inputs, run_scene)
         obs, rels, report = decode_scene(b.cas.get(scene_d), frame)
 
-        terms_summary = terms_mod.gate(obs, rels, sources.terms_registry(), sm.STEP_EVIDENCE)
+        terms_summary = terms_mod.gate(obs, rels, sources.terms_registry(), step_effects(region))
         ledger, _ = workspace.load_ledger(out, namespace)        # fail closed on a lost ledger
         rec = ledger.reconcile(obs)
         by_fid = rec.geometry
@@ -266,7 +289,9 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         x_in = [[c.relation_id, c.over, c.under, c.min_clearance_mm] for c in crossings]
         own_d, own_k = b.run("ownership", ownership_exact.VALIDATOR_VERSION,
                              {"features": own_in, "crossings": x_in, "frame": frame.digest,
-                              "policy": ownership_exact.DEFAULT_POLICY.to_record()}, run_ownership)
+                              "policy": ownership_exact.DEFAULT_POLICY.to_record(),
+                              "implementation": ownership_exact.implementation_identity(),
+                              "claim_rule": {"excluded_classes": sorted(sm.LINE_CLASSES)}}, run_ownership)
         own = json.loads(b.cas.get(own_d))
         if own["status"] != "OK":
             raise OwnershipError(own)

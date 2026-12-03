@@ -243,15 +243,94 @@ class TestBergenRegion(unittest.TestCase):
         for s in decl:
             self.assertIn(self.byid[s["upper"]]["class"], ("terrain", "road", "water"))
             self.assertGreaterEqual(s["min_separation_mm_approx"], 150)
-        # M0-S2 adaptation: the exact gate also reports the um-wide projection sliver where a bore ceiling ends
-        # above ITS OWN portal floor at the mouth (vertical step H, tilt of V-up); that pair is not "tunnel above
-        # ground". Every other terrain/road/water surface must still never lie below a tunnel surface.
-        def own_portal(s):
-            return self.byid[s["lower"]]["external_keys"][0][1].split("#")[0] == \
-                self.byid[s["upper"]]["external_keys"][0][1].split("#")[0] and "#portal" in \
-                self.byid[s["lower"]]["external_keys"][0][1]
-        self.assertFalse([s for s in self.own["stacked"] if s["upper"] in tun_ids and not own_portal(s) and
-                          self.byid[s["lower"]]["class"] in ("terrain", "road", "water")])
+        # The exact gate also reports a stack where a bore ceiling ends above ITS OWN portal floor at the mouth:
+        # V-up is tilted from the construction vertical, so the ceiling's mouth edge (H above the floor seam)
+        # projects up to H * tilt over the approach. M1-fix (M1-R04): that exemption is now a real assertion, not a
+        # key-prefix match: the pair must be (bore ceiling, floor of a portal of the same tunnel), the portal floor
+        # must share a conforming seam (>= 90 % of the width) with THIS run's floor, and the overlap must lie within
+        # d_max = H * (tilt of V-up + D / R) * 1.25 + 2 mm of the seam. Every other terrain/road/water surface must
+        # never lie below a tunnel surface.
+        exempt = [s for s in self.own["stacked"] if s["upper"] in tun_ids and
+                  self.byid[s["lower"]]["class"] in ("terrain", "road", "water")]
+        for s in exempt:
+            self.assertEqual(self.mouth_problems(self.byid[s["upper"]], self.byid[s["lower"]]), [], s)
+
+    def _key(self, f):
+        return f["external_keys"][0][1]
+
+    def _oblique(self, tris_local):
+        """Project local ENU triangles along V-up (the gate's projection axis) onto the local horizontal plane."""
+        from compiler import ownership_exact as OX
+        m = OX.frame_matrix(self.frame).astype(np.float64)[2]
+        u = self.frame.basis @ (m / np.linalg.norm(m))                 # V-up in local ENU
+        t = tris_local.copy()
+        t[:, :, 0] -= t[:, :, 2] * u[0] / u[2]
+        t[:, :, 1] -= t[:, :, 2] * u[1] / u[2]
+        return t, float(np.hypot(u[0], u[1]) / u[2])
+
+    def _flat_fp(self, tris_local):
+        t, _ = self._oblique(tris_local)
+        n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        t = t[np.abs(n[:, 2]) > 0.05 * np.sqrt((n * n).sum(axis=1))]
+        return shapely.union_all(shapely.polygons(np.concatenate([t[:, :, :2], t[:, :1, :2]], axis=1)))
+
+    def mouth_problems(self, upper, lower, upper_tris=None):
+        """Problems with treating (upper, lower) as the bore-ceiling-over-own-portal mouth stack (see above)."""
+        ku, kl = self._key(upper), self._key(lower)
+        if upper["class"] != "tunnel_bore" or "#bore" not in ku or lower["class"] != "road":
+            return [f"not a bore ceiling over a portal floor: {upper['class']} {ku} / {lower['class']} {kl}"]
+        tkey, suffix = ku.split("#bore")
+        if not (kl.startswith(tkey + "#portal") and kl.endswith("#floor")):
+            return [f"{kl} is not the floor of a portal of {tkey}"]
+        run_floor = [f for f in self.of_class("tunnel_road") if self._key(f) == f"{tkey}#road{suffix}"]
+        if len(run_floor) != 1:
+            return [f"no floor for run {ku}"]
+        a = _attrs(upper)
+        H, w = a["clear_height_mm"] / 1000.0, a["width_mm"] / 1000.0
+        portal_fp = self._flat_fp(self.tris(lower))
+        seam = shapely.intersection(portal_fp.boundary, self._flat_fp(self.tris(run_floor[0])).boundary)
+        if seam.length < 0.9 * w:
+            return [f"portal floor {kl} shares only {seam.length:.3f} m of seam with run {ku} (width {w} m)"]
+        ceil_fp = self._flat_fp(upper_tris if upper_tris is not None else self.tris(upper))
+        overlap = shapely.intersection(ceil_fp, portal_fp)
+        _, k_m = self._oblique(np.zeros((1, 3, 3)))
+        c = shapely.get_coordinates(seam).mean(axis=0)
+        d_max = H * (k_m + float(np.hypot(*c)) / 6.371e6) * 1.25 + 0.002
+        pts = shapely.points(shapely.get_coordinates(overlap))
+        far = shapely.distance(pts, seam) if len(pts) else np.zeros(0)
+        if len(far) and far.max() > d_max:
+            return [f"ceiling {ku} reaches {far.max():.4f} m over portal floor {kl} (bound {d_max:.4f} m)"]
+        return []
+
+    def test_mouth_exemption_rejects_deep_intrusion_and_wrong_pairs(self):
+        """Mutations of the mouth assertion: a bore ceiling extended over the approach (portal-floor triangles
+        within 3 m of the seam, lifted to the ceiling), a tunnel road instead of the ceiling, and another
+        tunnel's portal floor must all be rejected."""
+        bores = self.of_class("tunnel_bore")
+        floors = {self._key(f): f for f in self.of_class("road") if "#portal" in self._key(f)}
+        checked = 0
+        for b in bores:
+            tkey = self._key(b).split("#bore")[0]
+            mine = [f for k, f in floors.items() if k.startswith(tkey + "#portal")]
+            other = [f for k, f in floors.items() if not k.startswith(tkey + "#portal")]
+            for pf in mine:
+                if self.mouth_problems(b, pf):
+                    continue                     # this portal is not at this run's mouth (seam check)
+                checked += 1
+                road = [f for f in self.of_class("tunnel_road") if self._key(f).startswith(tkey + "#road")][0]
+                self.assertTrue(self.mouth_problems(road, pf))
+                if other:
+                    self.assertTrue(self.mouth_problems(b, other[0]))
+                tp = self.tris(pf)
+                seam_pts = shapely.get_coordinates(shapely.intersection(
+                    self._flat_fp(tp).boundary, self._flat_fp(self.tris(road)).boundary))
+                cen = tp.mean(axis=1)[:, :2]
+                near = shapely.distance(shapely.points(cen), shapely.multipoints(seam_pts)) < 3.0
+                ext = tp[near].copy()
+                ext[:, :, 2] += _attrs(b)["clear_height_mm"] / 1000.0
+                self.assertTrue(near.any())
+                self.assertTrue(self.mouth_problems(b, pf, np.concatenate([self.tris(b), ext])))
+        self.assertGreaterEqual(checked, 1)
 
     def test_terrain_above_bore_is_not_cut(self):
         """Terrain/roads/buildings at level 0 cover the whole bore footprint: the surface above the tunnel is
@@ -427,6 +506,12 @@ class TestBergenRegion(unittest.TestCase):
                 self.assertEqual(a["z_rule"], "dtm_field")
                 n_obs += 1
         self.assertGreater(n_obs, 50)
+        # M1-R06: an NVDB record does not observe the vertical order of a particular pair
+        for r in self.prov["relations"]:
+            self.assertEqual(dict(r["assertions"]), {"clearance": "INFERRED", "order": "INFERRED"})
+        # M1-R03: elevation edits recorded per feature and checked against the declared rounding bound
+        from compiler.tests.test_m1_fix import check_displacement_records
+        check_displacement_records(self, self.features)
         # the DOM enters only as a labelled comparison attribute, never as a feature's primary source
         self.assertFalse([f for f in self.features if f["external_keys"][0][0] == "no.hoydedata.dom1"])
         cmp = [f for f in self.of_class("building") if "cmp_dom_minus_dtm_p90_mm" in _attrs(f)]

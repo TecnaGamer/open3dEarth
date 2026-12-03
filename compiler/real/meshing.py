@@ -7,7 +7,8 @@ Vertices are welded on a 1 mm lattice and emitted in sorted order, so output is 
 Conformity (ADR-reassessment 1a.5, construction obligation of the exact ownership gate): a level's surfaces are meshed
 from ONE planar arrangement (conform_partition): every candidate boundary, every field grid line and the region ring
 are noded together by GEOS snap-rounding on the 1 mm lattice and polygonized. Each face gets exactly one owner (lowest
-precedence rank whose polygon contains the face), so ownership is a partition by construction, and two faces that
+precedence rank whose polygon covers most of the face, then checked against the source: check_owner_preservation),
+so ownership is a partition by construction, and two faces that
 share an edge share its exact vertex sequence, so their triangulations conform (no T-junctions, no rounding slivers).
 """
 from __future__ import annotations
@@ -15,8 +16,13 @@ from __future__ import annotations
 import numpy as np
 import shapely
 
-MESH_VERSION = "mesh@2"
+MESH_VERSION = "mesh@3"             # @3 (M1-fix): area-majority membership + fail-closed owner-preservation check
 WELD_MM = 1.0
+OWNER_EPS_MM = 2.0                  # declared owner-displacement bound of the 1 mm snap rounding (>= sqrt(2)/2 mm)
+
+
+class OwnershipTransfer(ValueError):
+    """A conformed face is owned contrary to the precedence-resolved source geometry by more than OWNER_EPS_MM."""
 
 
 def _tri_coords(geoms) -> np.ndarray:
@@ -117,30 +123,88 @@ def conform_partition(geoms, bbox, cell: float = 0.0, layers=()):
     reps = shapely.point_on_surface(faces)
     inside = shapely.contains_xy(box, shapely.get_coordinates(reps)[:, 0], shapely.get_coordinates(reps)[:, 1])
     faces, reps = faces[inside], reps[inside]
-    owner = np.full(len(faces), -1, np.int64)
-    if len(geoms):
-        tree = shapely.STRtree(geoms)
-        fi, gi = tree.query(reps, predicate="intersects")
-        o = np.lexsort((gi, fi))
-        fi, gi = fi[o], gi[o]
-        first = np.ones(len(fi), bool)
-        first[1:] = fi[1:] != fi[:-1]
-        owner[fi[first]] = gi[first]                  # lowest rank containing the face's interior point
+    owner = _membership(geoms, faces)
+    check_owner_preservation(geoms, owner, faces, bbox)
     order = np.lexsort((shapely.get_coordinates(reps)[:, 1], shapely.get_coordinates(reps)[:, 0]))
     if not layers:
         return owner[order], faces[order]
     lay_own = []
     for lay in layers:
-        lo = np.full(len(faces), -1, np.int64)
-        if len(lay):
-            fi, gi = shapely.STRtree(np.asarray(lay, dtype=object)).query(reps, predicate="intersects")
-            o = np.lexsort((gi, fi))
-            fi, gi = fi[o], gi[o]
-            first = np.ones(len(fi), bool)
-            first[1:] = fi[1:] != fi[:-1]
-            lo[fi[first]] = gi[first]
+        lay = np.asarray(lay, dtype=object)
+        lo = _membership(lay, faces)
+        check_owner_preservation(lay, lo, faces, bbox, coverage=False)
         lay_own.append(lo[order])
     return owner[order], faces[order], lay_own
+
+
+def _membership(geoms, faces):
+    """Owner per face = lowest rank whose (raw) source polygon covers MORE THAN HALF of the face's area; -1 if none.
+
+    Why area, not a representative point (M1-R02): every face is bounded by snap-rounded images of source boundaries
+    (each within sqrt(2)/2 mm of its source), and no image crosses a face. So inside a face the precedence-resolved
+    source owner is uniform except within that displacement band and inside collapsed sub-mm rings. A single interior
+    point can land in exactly such a collapsed ring (a 0.2 mm hole stole a 10,000 m^2 face) or in a band where the
+    per-polygon snapping differs from the shared arrangement; the area majority is decided by the uniform interior.
+    Cost: prepared `covers` for every candidate pair, an overlay only for faces cut by a source boundary."""
+    owner = np.full(len(faces), -1, np.int64)
+    if not len(geoms) or not len(faces):
+        return owner
+    geoms = np.asarray(geoms, dtype=object)
+    fi, gi = shapely.STRtree(geoms).query(faces, predicate="intersects")
+    if not len(fi):
+        return owner
+    shapely.prepare(geoms)
+    frac = np.ones(len(fi))
+    cut = ~shapely.covers(geoms[gi], faces[fi])
+    if cut.any():
+        frac[cut] = shapely.area(shapely.intersection(faces[fi[cut]], geoms[gi[cut]])) / shapely.area(faces[fi[cut]])
+    m = frac > 0.5
+    fi, gi = fi[m], gi[m]
+    o = np.lexsort((gi, fi))
+    fi, gi = fi[o], gi[o]
+    first = np.ones(len(fi), bool)
+    first[1:] = fi[1:] != fi[:-1]
+    owner[fi[first]] = gi[first]
+    return owner
+
+
+def check_owner_preservation(geoms, owner, faces, bbox, eps_mm: float = OWNER_EPS_MM, coverage: bool = True):
+    """Fail-closed source-fidelity check of a conformed partition against the precedence-resolved source geometry
+    (raw, unsnapped). With eps = eps_mm:
+      (coverage) the faces tile the (snapped) region box (area sum; faces are disjoint by polygonization);
+      (gain)     a face owned by i lies inside buffer(geom_i, eps);
+      (rank)     no face owned by i (or unowned, i = -1) meets erode(geom_j, eps) for any j < i (or any j).
+    Together: every point of the region is owned by an owner whose precedence-resolved source lies within ~eps, so
+    rounding can move ownership only within an eps band of a source boundary, never transfer a face. Raises
+    OwnershipTransfer listing the first offending faces."""
+    geoms = np.asarray(geoms, dtype=object)
+    owner = np.asarray(owner, np.int64)
+    eps = eps_mm / 1000.0
+    problems = []
+    if coverage:
+        box = shapely.set_precision(shapely.box(*bbox), WELD_MM / 1000.0)     # the region ring is snapped too
+        tot = float(shapely.area(faces).sum()) if len(faces) else 0.0
+        if abs(tot - box.area) > 1e-9 * box.area + 1e-12 * len(faces):
+            problems.append(f"faces cover {tot!r} m^2 of the {box.area!r} m^2 region")
+    if len(geoms) and len(faces):
+        m = np.flatnonzero(owner >= 0)
+        if len(m):
+            grow = shapely.buffer(geoms, eps)
+            shapely.prepare(grow)
+            bad = m[~shapely.covers(grow[owner[m]], faces[m])]
+            problems += [f"face {int(f)} owned by {int(owner[f])} extends > {eps_mm} mm outside its source"
+                         for f in bad[:5]]
+        shrink = shapely.buffer(geoms, -eps)
+        live = np.flatnonzero(~shapely.is_empty(shrink))
+        if len(live):
+            fi, gj = shapely.STRtree(shrink[live]).query(faces, predicate="intersects")
+            gj = live[gj]
+            o = owner[fi]
+            bad = (o < 0) | (gj < o)
+            problems += [f"face {int(f)} owned by {int(owner[f])} lies inside higher-precedence source {int(j)}"
+                         for f, j in list(zip(fi[bad], gj[bad]))[:5]]
+    if problems:
+        raise OwnershipTransfer("owner preservation failed: " + "; ".join(problems))
 
 
 def drape_faces(faces, z_fn):

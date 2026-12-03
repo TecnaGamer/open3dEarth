@@ -34,6 +34,26 @@ by up to ~2e-4 rad (M rounding + Earth curvature), so any shared edge whose step
 Defaults chosen here (REVERSIBLE, recorded in ownership_exact.Policy and every report): T = 50 mm; theta_F = 60 deg
 (cos^2 = 1/4); alpha = asin(1/32) ~ 1.79 deg (sin^2 = 1/1024); back-to-back opposite-facing contact ALLOWED (counted;
 Policy(back_to_back="ERROR") available). Coverage obligations deferred: every report has `coverage: NOT_CHECKED`.
+**M1-fix (2026-12-03, reviews/M1-review.md; not committed; see handoffs/M1-fix-2.md).** Root-cause check (DEDUCED):
+the reviewer confirmed the exact predicates judge the shipped integers; the findings are one non-conservative
+broad-phase filter (R01), report-only extrema (R08), domain checks (R09), and missing source-fidelity / derivation
+checks outside the gate (R02-R07). Repairs, each with ONE mechanism: (xiv) mixed-phase exclusion is an exact integer
+predicate (cos^2 tilt > cos^2(theta_F - alpha), angle between normal lines is a metric) instead of a float tilt;
+brute mode includes every triangle (all-pairs reference). (xv) Report extrema are FE quotients with a bound, recomputed
+from exact rationals when the bound exceeds ~30 um; never decide. (xvi) Domain: |p|, |o| < 2^62 before int64
+subtraction; T and clearances in [0, 1e6] mm (INVALID_CROSSING); ratio denominators <= 2^24. (xvii) Partition
+membership = lowest rank covering > 1/2 of a face's area (raw source), not a representative point; then a fail-closed
+owner-preservation check against the precedence-resolved source with a declared bound OWNER_EPS_MM = 2 mm (coverage;
+face within buffer(owner, eps); no face inside erode(higher-precedence, eps)), main level and tunnel layer. A first
+attempt (snapped-polygon point membership) failed this check on Bergen (3 wedge faces up to 2.4 mm outside their
+owner): kept as evidence that the check is live on real data. (xviii) Ownership cache key = implementation identity
+(VALIDATOR_VERSION + module sha256 + numpy/shapely/GEOS) + effective claim rule; scene key += native library identities
+(GEOS, PROJ, GDAL). (xix) Elevation edits recorded per feature (z_source_mm, z_edits, z_displacement_mm,
+z_shore_lift_max_mm, pond_below_*_ring_mm, report.displacement); declared bound: lattice rounding <= T; ground lift,
+caps and clamps are named rules (unbounded, height INFERRED); level0_upper includes emitted shore heights. (xx) Bore
+runs with any uncovered floor vertex are rejected whole and reported (no partial cull). (xxi) Assertion vectors must
+name every assertion (legacy empty vector normalized); footprint OBSERVED only if emitted == source within 2 mm both
+ways; NVDB pair order INFERRED; BGT order against the derived remainder INFERRED.
 Original status: no code changed. Inputs: reviews/M0-review.md, reviews/M0-review-2.md, DESIGN_M0.md,
 ADR-identity.md, real/DESIGN_M1.md, handoffs/M0-fix-3.md, ownership.py, real/ownership_scaled.py, real/pipeline_real.py,
 real/scene.py, workspace.py, build.py, identity.py, coordinates.py. Labels: DEDUCED unless marked ESTIMATE or PUBLISHED.

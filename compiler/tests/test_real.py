@@ -177,9 +177,8 @@ class TestRotterdamRegion(unittest.TestCase):
     def test_validator_rejects_collapsed_deck(self):
         """Fail-first evidence on real geometry: flatten the Erasmusbrug onto the river and the gate must fail."""
         from compiler.ownership_exact import Claim, Crossing, validate as _v
-        from compiler.real import rd
         region = self.pr.load_region(REGION)
-        frame = self.pr.region_frame(region, rd.RDConverter(region["params"]["geoid_offset_mm"]))
+        frame = self.pr.region_frame(region, self.pr.make_converter(region))
         byid = {f["feature_id"]: f for f in self.features}
         main = [f for f in self.features if f["class"] == "bridge_structure" and self._attrs(f).get("bgt_level") == 3][0]
         s = [s for s in self.own["stacked"] if s["upper"] == main["feature_id"] and s["classes"][1] == "water"][0]
@@ -229,6 +228,15 @@ class TestRotterdamRegion(unittest.TestCase):
             if f["kind"] == "OBSERVED":
                 n_obs += 1
         self.assertLess(n_obs, len(self.features) // 10)
+        cls = {f["feature_id"]: f["class"] for f in self.features}
         for r in self.prov["relations"]:
+            # M1-R06: order is OBSERVED (relatieveHoogteligging of both BGT objects) except against the derived
+            # remainder, which has no level statement of its own
+            order = "INFERRED" if cls[r["under"]] == "ground_unclassified" else "OBSERVED"
             self.assertEqual((r["evidence"], dict(r["assertions"])), ("INFERRED", {"clearance": "INFERRED",
-                                                                                  "order": "OBSERVED"}))
+                                                                                  "order": order}))
+
+    def test_displacement_recorded_and_bounded(self):
+        """M1-R03: elevation edits recorded per feature and checked against the declared rounding bound."""
+        from compiler.tests.test_m1_fix import check_displacement_records
+        check_displacement_records(self, self.features)

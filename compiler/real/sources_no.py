@@ -170,18 +170,18 @@ class OsmRecord:
 
 
 class LonLatToRegion:
-    """WGS 84 lon/lat -> region CRS. PROJ treats WGS 84 -> ETRS89 as a null/ballpark transformation (sub-metre
-    offset in 2026, ESTIMATE ~0.9 m); recorded in the report, not hidden."""
+    """WGS 84 lon/lat -> region CRS through geodesy.Wgs84ToRegion (the one transformation module). PROJ treats
+    WGS 84 -> ETRS89 as a null/ballpark transformation (sub-metre offset in 2026, ESTIMATE ~0.9 m); recorded in the
+    report, not hidden."""
     def __init__(self, epsg: int):
-        import pyproj
-        pyproj.network.set_network_enabled(False)
-        self.t = pyproj.Transformer.from_crs("EPSG:4326", f"EPSG:{epsg}", always_xy=True)
+        from .geodesy import Wgs84ToRegion
+        self.t = Wgs84ToRegion(epsg)
         self.description = self.t.description
 
     def __call__(self, pts: list) -> np.ndarray:
         lon = np.array([p["lon"] for p in pts], np.float64)
         lat = np.array([p["lat"] for p in pts], np.float64)
-        x, y = self.t.transform(lon, lat, errcheck=True)
+        x, y = self.t(lon, lat)
         return np.column_stack([x, y])
 
 

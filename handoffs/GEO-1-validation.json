@@ -1,0 +1,84 @@
+{
+ "B_nl_hybrid_vs_variant1": {
+  "forward_grid": {
+   "max_m": 0.00012881579140361363,
+   "n": 3286,
+   "p99_m": 0.00011998438263665493,
+   "slice_cell_max_m": 0.00011320853834782466
+  },
+  "inverse_grid": {
+   "max_m": 0.4532322730638868,
+   "n": 3286,
+   "p99_m": 0.38738008724607587,
+   "slice_cell_max_m": 0.11508146061641916
+  }
+ },
+ "F_rd_origin": {
+  "diff_m": 4.7409120483893645e-09,
+  "expected_deg": [
+   52.15616055555555,
+   5.3876388888888895
+  ],
+  "obtained_deg": [
+   52.156160555555594,
+   5.38763888888889
+  ]
+ },
+ "nl-rdnap2018": {
+  "A_epsg_accuracy_m": 0.001,
+  "A_epsg_operation": "Inverse of RD New + Amersfoort to ETRS89 (9) + Inverse of ETRS89 to NAP height (2) (with axis order normalized for visualization)",
+  "A_matches_profile": true,
+  "A_max_horizontal_diff_m": 0.0,
+  "A_max_vertical_diff_m": 0.0,
+  "C_N_proj_range_m": [
+   43.60291054893583,
+   43.615116467276685
+  ],
+  "C_max_abs_diff_proj_vs_numpy_bilinear_m": 1.4210854715202004e-14,
+  "E_roundtrip_max_horizontal_m": 5.007571779690544e-09,
+  "E_roundtrip_max_vertical_m": 1.4210854715202004e-14,
+  "F_horizontal_shift_new_vs_old_m": [
+   0.036419091893764716,
+   0.04495344982372592,
+   0.04085593219929006
+  ],
+  "F_old_constant_m": 43.0,
+  "F_old_horizontal_operation": "PROJ-based coordinate operation",
+  "F_vertical_shift_new_minus_old_m": [
+   0.6029105489358315,
+   0.6151164672766853
+  ],
+  "N_max_gradient_mm_per_m": 0.010845094781495937,
+  "step": "crs-transform@nl-rdnap2018:0079d255b6e6323e"
+ },
+ "no-utm33-nn2000": {
+  "A_epsg_accuracy_m": 0.02,
+  "A_epsg_operation": "Inverse of UTM zone 33N + Inverse of ETRS89-NOR [EUREF89] to NN2000 height (1) (with axis order normalized for visualization)",
+  "A_matches_profile": true,
+  "A_max_horizontal_diff_m": 0.0,
+  "A_max_vertical_diff_m": 0.0,
+  "C_N_proj_range_m": [
+   45.01095625592921,
+   45.05666326144555
+  ],
+  "C_max_abs_diff_proj_vs_numpy_bilinear_m": 4.263256414560601e-14,
+  "D_max_diff_proj_default_vs_evenden_snyder_m": 0.028077177924162807,
+  "D_max_diff_proj_vs_krueger_n6_m": 7.231856547042973e-09,
+  "E_roundtrip_max_horizontal_m": 3.741625389081472e-09,
+  "E_roundtrip_max_vertical_m": 7.105427357601002e-15,
+  "F_horizontal_shift_new_vs_old_m": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "F_old_constant_m": 47.0,
+  "F_vertical_shift_new_minus_old_m": [
+   -1.9890437440707913,
+   -1.94333673855445
+  ],
+  "N_max_gradient_mm_per_m": 0.03590930816306148,
+  "step": "crs-transform@no-utm33-nn2000:9886d1bf7a903187"
+ },
+ "proj": "9.8.1",
+ "pyproj": "3.8.0"
+}

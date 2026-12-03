@@ -20,11 +20,13 @@ Q = 2.0 ** Q_EXP              # metres per quantum (exact power of two)
 K_LIMIT = 2 ** 40             # strict: abs(k) < K_LIMIT
 DEFAULT_MAX_EXTENT_MM = 8_192_000   # 8.192 km: float32 relative spacing <= 9.8e-4 m (R-015 LOCAL-MEASURED)
 
-# Supported reference-system contracts (fail closed on anything else). The ETRS89 "approx" entry is the M1 Rotterdam
-# frame: RD->ETRS89 by Helmert (~0.25 m) and NAP + constant geoid offset (ESTIMATE); its labels say so explicitly.
+# Supported reference-system contracts (fail closed on anything else). EPSG:4936 (ETRS89 geocentric) is the frame of
+# real regions, reached only through compiler/real/geodesy.py (pinned EPSG operations + verified PROJ grids, GEO-1);
+# the former "EPSG:4936-approx" (Helmert + constant geoid offset ESTIMATE) contract is withdrawn.
 SUPPORTED_CRS = {
     "EPSG:4978": {"horizontal_datum": {"WGS 84"}, "vertical_reference": {"WGS 84 ellipsoid"}, "epoch_required": True},
-    "EPSG:4936-approx": {"horizontal_datum": {"ETRS89"}, "vertical_reference": None, "epoch_required": False},
+    "EPSG:4936": {"horizontal_datum": {"ETRS89"}, "vertical_reference": {"ETRS89 ellipsoid (GRS80)"},
+                  "epoch_required": False},
 }
 
 # WGS 84 ellipsoid (defining parameters)

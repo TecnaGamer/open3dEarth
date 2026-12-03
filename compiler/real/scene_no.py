@@ -135,7 +135,8 @@ class NorwaySceneBuilder(SceneBuilder):
                                  "sea_level_mm": self.P["sea_level_mm"]}
 
     def level0_upper(self, x, y):
-        return np.maximum(self.field.upper(x, y), self.wl)
+        """>= every EMITTED level-0 surface near (x, y), including shore-raised ground (M1-R03)."""
+        return np.maximum(np.maximum(self.field.upper(x, y), self.wl), self.shore_upper(x, y))
 
     def level0_lower(self, x, y):
         lo = self.field.lower(x, y)
@@ -480,7 +481,8 @@ class NorwaySceneBuilder(SceneBuilder):
         kind, pm = self.z_kind(v, shore=True)
         attrs.update({f"src_{k}": val for k, val in sg.props.items() if val not in ("", 0)})
         attrs.update(material=d["mat"], z_rule="dtm_field", width_rule=d["wrule"], width_mm=int(round(d["w"] * 1000)),
-                     z_inferred_permille=pm, removed_on_structures=",".join(d["removed"]))
+                     z_inferred_permille=pm, removed_on_structures=",".join(d["removed"]),
+                     z_shore_lift_max_mm=self.shore_lift_mm(v))
         self._add(None, sg.key, "road", Kind.INFERRED, v, t, attrs,
                   combine_prov(self.prov("nvdb_vegnett", sg), [self.dtm_prov], ("road-buffer-width@1", cell_step)),
                   fp=p.geom, assertions=(("footprint", Kind.INFERRED), ("height", kind), ("surface", Kind.OBSERVED)))
@@ -496,8 +498,12 @@ class NorwaySceneBuilder(SceneBuilder):
             ring = np.concatenate(meshing.rings_of(p.geom))
             # pond level on the 2T lattice and more than T below every ring ground vertex (no fading shore step)
             T = DEFAULT_POLICY.coincide_mm
-            g = int(np.floor(float(self.field.sample(ring[:, 0], ring[:, 1]).min()) * 1000.0)) - T - 1
+            rz = self.field.sample(ring[:, 0], ring[:, 1])
+            g = int(np.floor(float(rz.min()) * 1000.0)) - T - 1
             wl, rule = (g // (2 * T)) * (2 * T) / 1000.0, "pond_below_lowest_ring_ground"
+            # M1-R03: the pond level is a construction choice; record how far it sits below its ring ground
+            attrs.update(pond_below_min_ring_mm=int(round((float(rz.min()) - wl) * 1000)),
+                         pond_below_max_ring_mm=int(round((float(rz.max()) - wl) * 1000)))
             base = self.osm_prov(("pond-level@1",) + steps)
             key = p.rec.key
             attrs["osm_water"] = p.rec.data.tags.get("water", "")
@@ -537,9 +543,10 @@ class NorwaySceneBuilder(SceneBuilder):
                 rule, kind = f"default_height({bt})", Kind.INFERRED
                 steps.append("default-height@1")
         roof = base + h
+        src, ed = roof, {"z": roof, "edits": []}          # M1-R03: every edit of the source height is recorded
         min_above = self.P["min_roof_above_ground_mm"] / 1000.0
         if roof < gmax + min_above:
-            roof = gmax + min_above
+            roof = self.record_edit(ed, "slope_raise", gmax + min_above)
             rule, kind = rule + "+slope_raise", Kind.INFERRED
             steps.append("roof-slope-raise@1")
         lim = self.deck_ceiling(p.geom)
@@ -547,17 +554,18 @@ class NorwaySceneBuilder(SceneBuilder):
             if lim < gmax + 0.5:
                 self._drop("building_under_deck_no_headroom")
                 return None
-            roof = lim
+            roof = self.record_edit(ed, "deck_clamp", lim)
             rule, kind = rule + "+roof_clamped_below_deck", Kind.INFERRED
             steps.append("roof-clamp-below-deck@1")
-        top = self.step_level(roof, gmax, cap=lim)
-        if top is None:
+        res = self.step_level_rule(roof, gmax, cap=lim)
+        if res is None:
             self._drop("building_no_admissible_top")
             return None
+        top = self.record_edit(ed, res[1], res[0])
         if top != roof:
             rule, kind = rule + "+step_lattice", Kind.INFERRED
             steps.append("step-lattice@1")
-        return {"base": base, "roof": top, "rule": rule, "kind": kind, "steps": steps}
+        return {"base": base, "roof": top, "rule": rule, "kind": kind, "steps": steps, "edit": self.edit_attrs(src, ed)}
 
     def _building_no(self, p, attrs, plan):
         b = p.rec.data
@@ -577,8 +585,8 @@ class NorwaySceneBuilder(SceneBuilder):
         attrs.update({f"osm_{k.replace(':', '_')}": val for k, val in sorted(tg.items())
                       if k in ("building", "height", "building:levels", "name", "ref:bygningsnr")})
         attrs.update(material="building", z_rule=rule, base_mm=int(round(base * 1000)), roof_mm=int(round(roof * 1000)),
-                     lod="LoD1-like extrusion of OSM footprint")
-        asr = (("footprint", Kind.OBSERVED), ("height", kind), ("surface", Kind.INFERRED))   # extrude-lod1 INFERS
+                     lod="LoD1-like extrusion of OSM footprint", **plan["edit"])
+        asr = (("footprint", self.footprint_kind(p)), ("height", kind), ("surface", Kind.INFERRED))   # extrude INFERS
         self._add(None, b.key, "building", meet(k for _, k in asr), v, t, attrs,
                   combine_prov(self.osm_prov(), extra, tuple(steps)), assertions=asr)
 
@@ -710,6 +718,7 @@ class NorwaySceneBuilder(SceneBuilder):
                 key = f"terrain-tile:E{int(round(tx))}N{int(round(ty))}"
                 self._add(None, key, "terrain", Kind.INFERRED, v, t,
                           {"material": "ground", "z_rule": "dtm_field", "z_inferred_permille": pm, "level": 0,
+                           "z_shore_lift_max_mm": self.shore_lift_mm(v),
                            "parts": len(polys), "class_note": "DTM ground not owned by another level-0 feature"},
                           combine_prov(self.dtm_prov, contrib, ("tile-minus-level0@1", cell_step)), fp=g,
                           assertions=(("footprint", Kind.INFERRED), ("height", kind), ("surface", Kind.OBSERVED)))
@@ -745,12 +754,15 @@ class NorwaySceneBuilder(SceneBuilder):
             fv, ft = meshing.drape_faces(self._bore_faces[idx], zf)
             ceil = fv[:, 2] + H
             bad = ceil > self.level0_lower(fv[:, 0], fv[:, 1]) - gap
-            if bad.any():                         # verified, not assumed: drop triangles touching an uncovered vertex
-                keep = ~bad[ft].any(axis=1)
-                self._drop("tunnel_triangles_without_cover", int((~keep).sum()))
-                ft = ft[keep]
-            if not len(ft):
+            if bad.any() or not len(ft):
+                # M1-R05: cover is verified, not assumed, and an interrupted run is REJECTED WHOLE. Culling only the
+                # uncovered triangles left side walls and the relation footprint of the uncut run (detached lining,
+                # crossings from pre-cull area). Transitions inside a run are not modelled in M1.
+                self._drop("tunnel_runs_without_cover")
+                self.report["notes"].append(f"tunnel {t.key} run {int(round(a))}-{int(round(b))} m rejected: "
+                                            f"{int(bad.sum())} floor vertices without cover")
                 continue
+            g = shapely.coverage_union_all(self._bore_faces[idx])     # emitted floor footprint (relations use it)
             sides = self._bore_sides(idx)
             wv, wt = meshing.walls(None, lambda x, y: zf(x, y) + H, zf, rings=sides, levels=self._tun_levels)
             cv, ct = np.column_stack([fv[:, :2], ceil]), ft[:, [0, 2, 1]]
@@ -786,8 +798,10 @@ class NorwaySceneBuilder(SceneBuilder):
                 rp = self.inputs[inp].provenance(steps=(step, "clearance-policy@1"))
                 a, b = ((f.source_id, f.key), (u.source_id, u.key)) if over_is_f else ((u.source_id, u.key),
                                                                                       (f.source_id, f.key))
+                # M1-R06: an NVDB bru/tunnelløp record states that a structure exists, not the vertical order of this
+                # particular pair (e.g. a buffered road or a terrain remainder): the ordering is model-selected
                 self.relations.append(Relation("crossing", a, b, clr, Kind.INFERRED, rp,
-                                               (("order", Kind.OBSERVED), ("clearance", Kind.INFERRED))))
+                                               (("order", Kind.INFERRED), ("clearance", Kind.INFERRED))))
 
     def run(self):
         self.load()

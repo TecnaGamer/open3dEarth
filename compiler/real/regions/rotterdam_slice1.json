@@ -21,7 +21,6 @@
   "drape_cell_mm": 2000,
   "road_grading_window_cells": 3,
   "water_level_nap_mm": 0,
-  "geoid_offset_mm": 43000,
   "level_rise_mm": 4000,
   "ramp_slope_permille": 50,
   "deck_thickness_mm": 800,
@@ -33,7 +32,6 @@
  },
  "param_notes": {
   "water_level_nap_mm": "PROCEDURAL/ESTIMATE: Nieuwe Maas is tidal; no gauge data ingested; fixed NAP+0.0 m",
-  "geoid_offset_mm": "ESTIMATE: constant NAP->ETRS89 ellipsoidal offset; NLGEO2018 grid not available offline; absolute h uncertain by metres, relative heights unaffected by the constant",
   "level_rise_mm": "ESTIMATE: metres of rise per BGT relatieveHoogteligging step (BGT has order only, no metric height)",
   "ramp_slope_permille": "ESTIMATE: deck ramp gradient from landings",
   "deck_thickness_mm": "ESTIMATE: bridge slab thickness used for the underside",

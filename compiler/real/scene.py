@@ -79,6 +79,7 @@ class Piece:
     trimmed_m2: float = 0.0
     comp: int = -1
     faces: object = None       # conforming arrangement faces owned by this piece (meshing.conform_partition)
+    src: object = None         # the candidate's source polygon (before precedence trimming)
 
 
 def material_of(inp: str, p: dict) -> tuple:
@@ -197,7 +198,8 @@ class SceneBuilder:
                 self.report["dropped"]["trimmed_away_or_sliver"] += 1
                 released.append(faces[fi])
                 continue
-            pieces.append(Piece(inp, rec, rec.level, own, max(0.0, g.area - own.area), faces=faces[np.sort(fi)]))
+            pieces.append(Piece(inp, rec, rec.level, own, max(0.0, g.area - own.area), faces=faces[np.sort(fi)],
+                                src=geoms[i]))
         self._unowned = np.concatenate(released) if released else np.zeros(0, dtype=object)
         return pieces
 
@@ -247,8 +249,9 @@ class SceneBuilder:
                                  "g_ref_mm": int(round(self.g_ref * 1000)), "water_level_mm": self.P["water_level_nap_mm"]}
 
     def level0_upper(self, x, y):
-        """Clamp reference for stacked surfaces: >= every level-0 surface (draped or water) near (x, y)."""
-        return np.maximum(self.field.upper(x, y), self.wl)
+        """Clamp reference for stacked surfaces: >= every EMITTED level-0 surface (draped or water) near (x, y),
+        including ground raised by the shore rule (M1-R03)."""
+        return np.maximum(np.maximum(self.field.upper(x, y), self.wl), self.shore_upper(x, y))
 
     def level0_z(self, x, y):
         z = self.field.sample(x, y)
@@ -399,17 +402,26 @@ class SceneBuilder:
         (adjacent tops are equal or differ by >= 2T) and more than T above every ground vertex of its ring, so no
         shared edge has a step 0 < |dz| <= T (which the exact gate rejects). cap lowers to the lattice level below;
         None -> no admissible level (the structure is dropped)."""
+        res = self.step_level_rule(z, gmax, cap)
+        return None if res is None else res[0]
+
+    def step_level_rule(self, z, gmax, cap=None):
+        """step_level plus the rule that decided the edit (M1-R03): 'step_lattice_round' (nearest 2T lattice level,
+        |edit| <= T by construction: the declared rounding bound), 'step_ground_lift' (raised to the lowest lattice
+        level > T above ring ground: unbounded, an explicit construction choice), 'step_cap' (lowered to the lattice
+        level below the cap)."""
         T = DEFAULT_POLICY.coincide_mm
         s = 2 * T
         need = int(np.ceil(gmax * 1000.0)) + T + 1
         r = int(np.floor(z * 1000.0 / s + 0.5)) * s
+        rule = "step_lattice_round"
         if r < need:
-            r = -(-need // s) * s
+            r, rule = -(-need // s) * s, "step_ground_lift"
         if cap is not None and r > cap * 1000.0:
-            r = int(np.floor(cap * 1000.0 / s)) * s
+            r, rule = int(np.floor(cap * 1000.0 / s)) * s, "step_cap"
             if r < need:
                 return None
-        return r / 1000.0
+        return r / 1000.0, rule
 
     def set_shore(self, water_pieces, other_pieces, wl):
         """Shore rule (ADR-reassessment 1a.5): a ground vertex shared with a water surface lies more than T above the
@@ -430,6 +442,31 @@ class SceneBuilder:
             other = np.union1d(other, kx * (1 << 32) + ky)
         self._shore = np.intersect1d(keys(water_pieces), other)
         self._shore_z = wl + (DEFAULT_POLICY.coincide_mm + 1) / 1000.0
+        # field cells touched by a shore vertex (a vertex on a cell edge/corner touches every adjacent cell): draped
+        # triangles never leave their grid cell, so only these cells can carry raised ground
+        f = self.field
+        fs = [p.faces for p in water_pieces if p.faces is not None and len(p.faces)]
+        c = shapely.get_coordinates(shapely.boundary(np.concatenate(fs))) if fs else np.zeros((0, 2))
+        kx, ky = meshing.lattice_key(c[:, 0], c[:, 1])
+        on = np.isin(kx * (1 << 32) + ky, self._shore)
+        sx, sy = c[on, 0], c[on, 1]
+        cells = set()
+        for dx in (-1e-6, 1e-6):
+            for dy in (-1e-6, 1e-6):
+                ci = np.floor((sx + dx - f.x0) / f.cell).astype(np.int64)
+                cj = np.floor((sy + dy - f.y0) / f.cell).astype(np.int64)
+                cells.update((ci * (1 << 32) + cj).tolist())
+        self._shore_cells = np.array(sorted(cells), np.int64)
+
+    def shore_upper(self, x, y):
+        """Upper bound of shore-raised ground at (x, y): the shore height inside a cell touched by a shore vertex."""
+        sc = getattr(self, "_shore_cells", None)
+        x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
+        if sc is None or not len(sc):
+            return np.full(x.shape, -np.inf)
+        f = self.field
+        c = np.floor((x - f.x0) / f.cell).astype(np.int64) * (1 << 32) + np.floor((y - f.y0) / f.cell).astype(np.int64)
+        return np.where(np.isin(c, sc), self._shore_z, -np.inf)
 
     def ground_z(self, x, y):
         """Height of every draped level-0 ground surface: the field, raised to the shore level on shoreline vertices
@@ -453,7 +490,7 @@ class SceneBuilder:
         gap = self.P["min_gap_mm"] / 1000.0
         t = self.P["deck_thickness_mm"] / 1000.0
         zb = ztop - t
-        ok = zb >= self.level0_upper(x, y) + gap
+        ok = zb >= self.level0_upper(x, y) + gap          # level0_upper includes emitted shore heights
         return zb, ok
 
     # ---- features ----------------------------------------------------------------------------------------------------------
@@ -470,9 +507,47 @@ class SceneBuilder:
         return (Kind.INFERRED if n else Kind.OBSERVED), int(round(1000.0 * n / len(verts)))
 
     @staticmethod
-    def drape_assertions(zkind):
-        """BGT footprint (observed), DTM height (zkind), surface shape = the draped DTM field (observed)."""
-        return (("footprint", Kind.OBSERVED), ("height", zkind), ("surface", Kind.OBSERVED))
+    def footprint_kind(p) -> Kind:
+        """Footprint assertion of an emitted piece (M1-R06): OBSERVED only if the emitted footprint IS the source
+        polygon up to the declared snap-rounding bound (Hausdorff <= OWNER_EPS_MM, checked both ways); a footprint
+        trimmed by higher-precedence owners is a model choice: INFERRED."""
+        if p.src is None:
+            return Kind.INFERRED
+        eps = meshing.OWNER_EPS_MM / 1000.0
+        ok = bool(shapely.covers(shapely.buffer(p.geom, eps), p.src)) and \
+            bool(shapely.covers(shapely.buffer(p.src, eps), p.geom))
+        return Kind.OBSERVED if ok else Kind.INFERRED
+
+    @staticmethod
+    def drape_assertions(zkind, fpkind=Kind.INFERRED):
+        """Footprint (fpkind: OBSERVED only if untrimmed), DTM height (zkind), surface = the draped DTM field."""
+        return (("footprint", fpkind), ("height", zkind), ("surface", Kind.OBSERVED))
+
+    # ---- displacement accounting (M1-R03) ---------------------------------------------------------------------------
+    def record_edit(self, plan, rule, new_z):
+        """Append one elevation edit (rule, delta mm) to a plan's edit list; returns new_z."""
+        d = int(round(new_z * 1000.0)) - int(round(plan["z"] * 1000.0))
+        if d:
+            plan["edits"].append((rule, d))
+            s = self.report.setdefault("displacement", {}).setdefault(rule, {"count": 0, "max_abs_mm": 0})
+            s["count"] += 1
+            s["max_abs_mm"] = max(s["max_abs_mm"], abs(d))
+        plan["z"] = new_z
+        return new_z
+
+    @staticmethod
+    def edit_attrs(source_z, plan) -> dict:
+        """Per-feature displacement record: source height, ordered edits, total displacement (emitted - source)."""
+        return {"z_source_mm": int(round(source_z * 1000.0)),
+                "z_edits": ";".join(f"{r}:{d:+d}" for r, d in plan["edits"]) or "none",
+                "z_displacement_mm": sum(d for _, d in plan["edits"])}
+
+    def shore_lift_mm(self, v) -> int:
+        """Largest raise of a draped vertex above the DTM field by the shore rule (mm; 0 if none)."""
+        if not len(v):
+            return 0
+        d = v[:, 2] - self.field.sample(v[:, 0], v[:, 1])
+        return max(0, int(np.ceil(float(d.max()) * 1000.0 - 1e-6)))
 
     def compose(self):
         self.features = []
@@ -538,9 +613,10 @@ class SceneBuilder:
             v, t = meshing.drape_faces(p.faces, self.ground_z)
             kind, pm = self.z_kind(v, shore=True)
             attrs = dict(base_attrs, material=mat, z_rule="dtm_field" + ("_graded" if p.inp == "bgt_wegdeel" else ""),
-                         z_inferred_permille=pm)
-            self._add(p.inp, r.key, cls, kind, v, t, attrs, combine_prov(self.prov(p.inp, r), [dtm_prov], (cell_step,)),
-                      fp=p.geom, assertions=self.drape_assertions(kind))
+                         z_inferred_permille=pm, z_shore_lift_max_mm=self.shore_lift_mm(v))
+            asr = self.drape_assertions(kind, self.footprint_kind(p))
+            self._add(p.inp, r.key, cls, meet(k for _, k in asr), v, t, attrs,
+                      combine_prov(self.prov(p.inp, r), [dtm_prov], (cell_step,)), fp=p.geom, assertions=asr)
         # unclassified ground
         rest_faces = self.unowned.get(0, np.zeros(0, dtype=object))       # faces of the SAME arrangement
         rest_polys = list(shapely.get_parts(shapely.coverage_union_all(rest_faces))) if len(rest_faces) else []
@@ -556,6 +632,7 @@ class SceneBuilder:
             self._add(DERIVED_SOURCE, f"unclassified-ground:{self.region['name']}", "ground_unclassified",
                       Kind.INFERRED if kind == Kind.INFERRED else Kind.UNKNOWN, v, t,
                       {"material": "ground", "z_rule": "dtm_field", "z_inferred_permille": pm, "parts": len(rest_polys),
+                       "z_shore_lift_max_mm": self.shore_lift_mm(v),
                        "class_note": "no current BGT level-0 polygon covers this area"}, prov)
         self._nwb(dtm_prov)
         self._relations()
@@ -588,22 +665,25 @@ class SceneBuilder:
         else:
             roof, kind, rule = base + self.P["default_building_height_mm"] / 1000.0, Kind.INFERRED, \
                 "default_height_no_3dbag_match"
+        src, ed = roof, {"z": roof, "edits": []}          # M1-R03: every edit of the source height is recorded
         if roof - base < min_h:
-            roof, kind, rule = base + min_h, Kind.INFERRED, rule + "+min_height_clamp"
+            roof, kind, rule = self.record_edit(ed, "min_height_clamp", base + min_h), Kind.INFERRED, \
+                rule + "+min_height_clamp"
         # a building under an elevated deck must stay below the deck underside (3D BAG heights there may describe the
         # deck itself, since AHN sees the top-most surface)
         lim = self.deck_ceiling(p.geom)
         if lim is not None and roof > lim:
-            roof, kind, rule = lim, Kind.INFERRED, rule + "+roof_clamped_below_deck"
-        top = self.step_level(roof, gmax, cap=lim)
-        if top is None:
+            roof, kind, rule = self.record_edit(ed, "deck_clamp", lim), Kind.INFERRED, rule + "+roof_clamped_below_deck"
+        res = self.step_level_rule(roof, gmax, cap=lim)
+        if res is None:
             self.report["dropped"]["building_no_admissible_top"] = \
                 self.report["dropped"].get("building_no_admissible_top", 0) + 1
             return None
+        top = self.record_edit(ed, res[1], res[0])
         if top != roof:
             kind = Kind.INFERRED if abs(top - roof) > 0 else kind
             rule += "+step_lattice"
-        return {"base": base, "top": top, "kind": kind, "rule": rule, "h": h}
+        return {"base": base, "top": top, "kind": kind, "rule": rule, "h": h, "edit": self.edit_attrs(src, ed)}
 
     def _building(self, p, attrs, dtm_prov, plan):
         r = p.rec
@@ -618,9 +698,9 @@ class SceneBuilder:
                                levels=self._wall_levels)
         v, t = meshing.merge((rv, rt), (wv, wt))
         attrs.update(material="building", z_rule=rule, base_mm=int(round(base * 1000)), roof_mm=int(round(roof * 1000)),
-                     lod="LoD1-like extrusion of BGT footprint")
+                     lod="LoD1-like extrusion of BGT footprint", **plan["edit"])
         # flat roof + vertical walls + DTM base are constructed (extrude-lod1 INFERS): surface INFERRED
-        asr = (("footprint", Kind.OBSERVED), ("height", kind), ("surface", Kind.INFERRED))
+        asr = (("footprint", self.footprint_kind(p)), ("height", kind), ("surface", Kind.INFERRED))
         steps = ("extrude-lod1@1",) + (("step-lattice@1",) if "step_lattice" in rule else ())
         self._add(self.inputs[p.inp].source_id, r.key, "building", meet(k for _, k in asr), v, t, attrs,
                   combine_prov(self.prov(p.inp, r), extra, steps), assertions=asr)
@@ -633,11 +713,13 @@ class SceneBuilder:
             top, rule = base + 1.0, "pier_default_1m"
         else:
             top, rule = lim + self.P["min_gap_mm"] / 1000.0 - self.P["pier_top_gap_mm"] / 1000.0, "pier_to_deck_underside"
-        top = self.step_level(top, self.ring_ground_max(p.geom), cap=top)
-        if top is None or top < base + 0.5:
+        src, ed = top, {"z": top, "edits": []}
+        res = self.step_level_rule(top, self.ring_ground_max(p.geom), cap=top)
+        if res is None or res[0] < base + 0.5:
             self.report["dropped"]["pier_no_headroom"] = self.report["dropped"].get("pier_no_headroom", 0) + 1
             return None
-        return {"base": base, "top": top, "rule": rule + "+step_lattice"}
+        top = self.record_edit(ed, res[1], res[0])
+        return {"base": base, "top": top, "rule": rule + "+step_lattice", "edit": self.edit_attrs(src, ed)}
 
     def _pier(self, p, attrs, dtm_prov, plan):
         r = p.rec
@@ -646,7 +728,8 @@ class SceneBuilder:
         wv, wt = meshing.walls(p.geom, lambda x, y: np.full(np.shape(x), top), lambda x, y: np.full(np.shape(x), base),
                                levels=self._wall_levels)
         v, t = meshing.merge((rv, rt), (wv, wt))
-        attrs.update(material="concrete", z_rule=plan["rule"], base_mm=int(round(base * 1000)), top_mm=int(round(top * 1000)))
+        attrs.update(material="concrete", z_rule=plan["rule"], base_mm=int(round(base * 1000)), top_mm=int(round(top * 1000)),
+                     **plan["edit"])
         self._add(self.inputs[p.inp].source_id, r.key, "bridge_pier", Kind.INFERRED, v, t, attrs,
                   combine_prov(self.prov(p.inp, r), [dtm_prov], ("pier-prism@1", "step-lattice@1")))
 
@@ -745,8 +828,10 @@ class SceneBuilder:
                     # (inferred deck heights) is not part of this claim, so its provenance is the source record only
                     rp = self.inputs[inp_of[f.source_id]].provenance(steps=("crossing-from-relatieveHoogteligging@1",
                                                                             "clearance-policy@1"))
+                    # M1-R06: the derived remainder has no relatieveHoogteligging of its own: order model-selected
+                    order = Kind.INFERRED if u.source_id == DERIVED_SOURCE else Kind.OBSERVED
                     self.relations.append(Relation("crossing", (f.source_id, f.key), (u.source_id, u.key), clr,
-                                                   Kind.INFERRED, rp, (("order", Kind.OBSERVED),
+                                                   Kind.INFERRED, rp, (("order", order),
                                                                        ("clearance", Kind.INFERRED))))
         assert all(r.over in by_key and r.under in by_key for r in self.relations)
 

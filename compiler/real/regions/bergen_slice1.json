@@ -13,7 +13,6 @@
  },
  "params": {
   "drape_cell_mm": 2000,
-  "geoid_offset_mm": 47000,
   "sea_level_mm": 0,
   "deck_thickness_mm": 1200,
   "min_gap_mm": 300,
@@ -36,7 +35,6 @@
   "terrain_tile_mm": 100000
  },
  "param_notes": {
-  "geoid_offset_mm": "ESTIMATE: constant NN2000 -> ETRS89 ellipsoidal offset for Bergen; HREF2018 geoid grid not available offline; absolute h uncertain by metres, relative heights unaffected by the constant",
   "sea_level_mm": "ESTIMATE: NN2000 0.0 m; tidal range in Bergen about 1-2 m (not modelled, no gauge data ingested)",
   "deck_thickness_mm": "ESTIMATE: box-girder deck depth used for the underside (NVDB gives no deck depth)",
   "min_gap_mm": "compiler-guaranteed vertical gap between stacked surfaces (declared crossing clearance = half of it)",

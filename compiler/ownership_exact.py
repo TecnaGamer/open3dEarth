@@ -38,13 +38,33 @@ import shapely
 
 from .coordinates import Q_EXP
 
-VALIDATOR_VERSION = "ownership-exact@1"
+VALIDATOR_VERSION = "ownership-exact@2"      # @2 (M1-fix): exact mixed-phase exclusion, certified report extrema,
+                                               # input domain checks. Caches key on validator_digest(), not this.
 MATRIX_SHIFT = 12                  # M = round(2^12 * basis): up axis within ~2^-12 rad of ENU up
 V_PER_METRE_LOG2 = MATRIX_SHIFT - Q_EXP          # 1 m ~ 2^29 V units along each axis (|M row| = 2^12 (1 +- 2^-12))
 D_LIMIT = 2 ** 31                  # |p - o| per component, in quanta (frame extent 8.192 km = 2^30 q)
 _U = math.ldexp(1, -53)            # unit roundoff of binary64 (written without a float literal)
 _CHUNK = 200_000
 _EXACT_FALLBACK = True             # test hook ONLY (mutation test): False trusts undecided float signs
+MAX_POLICY_MM = 1_000_000          # domain of T and declared clearances (1 km): keeps every offset |dz - c| < 2^53
+MAX_RATIO_DEN = 2 ** 24            # domain of policy ratio denominators: every lifted constant < 2^53
+_INT63 = 2 ** 62                   # positions and origin must satisfy |x| < 2^62 before any int64 subtraction
+_REPORT_ERR_V = 2 ** 14            # reported approximations are recomputed exactly when their bound exceeds ~30 um
+
+
+def validator_digest() -> str:
+    """Implementation identity of the gate (sha256 of this module's source). Ownership caches key on this, so a gate
+    repair invalidates a cached verdict even if VALIDATOR_VERSION is not bumped (M1-R07)."""
+    import hashlib
+    from pathlib import Path
+    return "sha256:" + hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+
+
+def implementation_identity() -> dict:
+    """Everything that implements a verdict: version label, module source digest and the runtime libraries the gate
+    calls (numpy arithmetic; shapely/GEOS STRtree candidate generation). Part of every ownership action key."""
+    return {"validator": VALIDATOR_VERSION, "code": validator_digest(), "numpy": np.__version__,
+            "shapely": shapely.__version__, "geos": shapely.geos_version_string}
 
 
 @dataclass(frozen=True)
@@ -56,12 +76,12 @@ class Policy:
     back_to_back: str = "ALLOWED"         # opposite-facing coincident steep pairs: ALLOWED (counted) or ERROR
 
     def __post_init__(self):
-        if type(self.coincide_mm) is not int or self.coincide_mm < 0:
-            raise ValueError("coincide_mm must be a non-negative int")
+        if type(self.coincide_mm) is not int or not 0 <= self.coincide_mm <= MAX_POLICY_MM:
+            raise ValueError(f"coincide_mm must be an int in [0, {MAX_POLICY_MM}]")
         for name in ("theta_f_cos2", "alpha_sin2"):
             n, d = getattr(self, name)
-            if not (type(n) is int and type(d) is int and 0 < n < d):
-                raise ValueError(f"{name} must be (num, den) ints with 0 < num < den")
+            if not (type(n) is int and type(d) is int and 0 < n < d <= MAX_RATIO_DEN):
+                raise ValueError(f"{name} must be (num, den) ints with 0 < num < den <= 2^24")
         if self.back_to_back not in ("ALLOWED", "ERROR"):
             raise ValueError("back_to_back must be ALLOWED or ERROR")
 
@@ -264,22 +284,55 @@ def _expr_heights(ns, A, B, c):
     return EA + EB + X
 
 
-def _approx_heights(A, B):
-    """Float approximations of f at the 15 candidates (REPORTING only)."""
-    nAu, nAw, nAk = _normal(F_NS, A)
-    nBu, nBw, nBk = _normal(F_NS, B)
-    z = np.zeros(len(A), np.int64)
-    EA = [(e.v / nBk.v) for e in _expr_heights(F_NS, A, B, z)[:3]]
-    EB = [(e.v / nAk.v) for e in _expr_heights(F_NS, A, B, z)[3:6]]
-    out = EA + EB
+def _approx_heights(A, B, valid=None):
+    """Approximations of f at the 15 candidates (REPORTING only; never decide). Each value is a float quotient with a
+    rigorous error bound from the FE filter; rows where a valid candidate's bound exceeds _REPORT_ERR_V (ill-conditioned
+    denominators, M1-R08) are recomputed from exact Python-int numerators and denominators."""
+    n = len(A)
+    z = np.zeros(n, np.int64)
+    nA, nB = _normal(F_NS, A), _normal(F_NS, B)
+    H = _expr_heights(F_NS, A, B, z)
+    nums, dens = [], []
+    for j in range(3):
+        nums.append(H[j])
+        dens.append(nB[2])
+    for j in range(3):
+        nums.append(H[3 + j])
+        dens.append(nA[2])
     for i in range(3):
         for k in range(3):
-            p1 = _orient(F_NS, B[:, k], B[:, (k + 1) % 3], A[:, i]).v
-            p2 = _orient(F_NS, B[:, k], B[:, (k + 1) % 3], A[:, (i + 1) % 3]).v
-            den = p1 - p2
-            with np.errstate(divide="ignore", invalid="ignore"):
-                out.append(np.where(den != 0, (p1 * EA[(i + 1) % 3] - p2 * EA[i]) / np.where(den != 0, den, 1), 0))
-    return np.stack(out)
+            p1 = _orient(F_NS, B[:, k], B[:, (k + 1) % 3], A[:, i])
+            p2 = _orient(F_NS, B[:, k], B[:, (k + 1) % 3], A[:, (i + 1) % 3])
+            nums.append(H[6 + 3 * i + k])
+            dens.append((p1 - p2) * nB[2])
+    out = np.zeros((15, n))
+    bad = np.zeros(n, bool)
+    if valid is None:
+        valid = np.ones((15, n), bool)
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        for r, (nu, de) in enumerate(zip(nums, dens)):
+            ok = np.abs(de.v) > 2 * de.e
+            q = np.where(ok, nu.v / np.where(de.v != 0, de.v, 1), 0)
+            err = np.where(ok, (nu.e + np.abs(q) * de.e) / np.where(ok, np.abs(de.v) - de.e, 1), np.inf)
+            out[r] = q
+            bad |= valid[r] & ~(err <= _REPORT_ERR_V)
+    rows = np.flatnonzero(bad)
+    if len(rows):
+        Ar, Br = A[rows], B[rows]
+        zr = np.zeros(len(rows), np.int64)
+        nAx, nBx = _normal(X_NS, Ar), _normal(X_NS, Br)
+        Hx = _expr_heights(X_NS, Ar, Br, zr)
+        dx = [nBx[2]] * 3 + [nAx[2]] * 3
+        for i in range(3):
+            for k in range(3):
+                p1 = _orient(X_NS, Br[:, k], Br[:, (k + 1) % 3], Ar[:, i])
+                p2 = _orient(X_NS, Br[:, k], Br[:, (k + 1) % 3], Ar[:, (i + 1) % 3])
+                dx.append((p1 - p2) * nBx[2])
+        for r in range(15):
+            for m, row in enumerate(rows):
+                d = int(dx[r][m])
+                out[r, row] = float(Fraction(int(Hx[r][m]), d)) if d else 0
+    return out
 
 
 # ---- the piece machinery ------------------------------------------------------------------------------------------------
@@ -361,7 +414,7 @@ def _classify(A, B, t_v, stats):
     down = ~np.any(valid & (s_lo >= 0), axis=0)               # f < -T at every candidate
     c = np.where(up, 2, np.where(down, 3, 1)).astype(np.int8)
     cls[idx] = c
-    f = _approx_heights(A2, B2)
+    f = _approx_heights(A2, B2, valid)
     fv = np.where(valid, f, np.nan)
     lo[idx] = np.nanmin(fv, axis=0)
     hi[idx] = np.nanmax(fv, axis=0)
@@ -387,9 +440,11 @@ def _claim_problems(c, origin) -> list:
         return ["empty claim (no triangles)"]
     if not bool(np.all((t >= 0) & (t < len(p)))):
         return ["triangle index out of range"]
-    d = p - origin
-    if not bool(np.all(np.abs(d) < D_LIMIT)):
-        return [f"position outside the validated domain |p - o| < 2^31 q"]
+    if len(p) and not (-_INT63 < int(p.min()) and int(p.max()) < _INT63):
+        return ["position outside the validated domain |p| < 2^62 q (checked before int64 subtraction)"]
+    d = p - origin                                             # exact: |p|, |o| < 2^62
+    if len(d) and not (-D_LIMIT < int(d.min()) and int(d.max()) < D_LIMIT):
+        return ["position outside the validated domain |p - o| < 2^31 q"]
     return []
 
 
@@ -430,11 +485,44 @@ def _box_pairs(lo, hi, owner, brute=False):
     return pairs[o]
 
 
+# ---- mixed (S x S, S x F) broad phase: exact, conservative exclusion ------------------------------------------------------
+def _expr_tilt_exclusion(ns, T, D, Rn, P1, P2):
+    """Both > 0 iff cos^2(tilt) > cos^2(theta_F - alpha) exactly, where cos(theta_F - alpha) = c_t c_a + s_t s_a:
+    X = D N_h^2 - Rn |N|^2 > 0 and X^2 - P1 P2 |N|^4 > 0 (D = den_f den_a, Rn = num_f (den_a - num_a) +
+    (den_f - num_f) num_a, P1 P2 = 4 num_f (den_f - num_f) num_a (den_a - num_a))."""
+    L = ns.lift
+    nu, nw, nh = _normal(ns, T)
+    n2 = nu * nu + nw * nw + nh * nh
+    X = L(D) * (nh * nh) - L(Rn) * n2
+    return [X, X * X - L(P1) * (L(P2) * (n2 * n2))]
+
+
+def mixed_phase_mask(T, flat, policy, stats):
+    """Triangles that take part in the S x S / S x F phase: every steep triangle, and every flat triangle that is NOT
+    certified (exact integer predicate, float filter + exact fallback) to have tilt < theta_F - alpha. The angle
+    between normal lines is a metric, so such a flat triangle is more than alpha from every steep triangle (tilt >
+    theta_F) and the near-parallel predicate is false for all its mixed pairs: the exclusion never changes a verdict
+    (M1-R01: the former float-tilt prefilter did)."""
+    (nf, df), (na, da) = policy.theta_f_cos2, policy.alpha_sin2
+    keep = np.ones(len(T), bool)
+    if nf * da >= (da - na) * df or not len(T):                # theta_F <= alpha: nothing can be excluded
+        return keep
+    D, Rn = df * da, nf * (da - na) + (df - nf) * na
+    P1, P2 = nf * (df - nf), 4 * na * (da - na)
+    fi = np.flatnonzero(flat)
+    s = _filtered(lambda ns, T: _expr_tilt_exclusion(ns, T, D, Rn, P1, P2), len(fi), T[fi], stats=stats,
+                  key="tilt_fallbacks")
+    keep[fi[(s[0] > 0) & (s[1] > 0)]] = False
+    return keep
+
+
 # ---- validate -------------------------------------------------------------------------------------------------------------
 def validate(claims: list, crossings: list, frame, policy: Policy = DEFAULT_POLICY, _brute: bool = False) -> dict:
     """Return a canonical (ints/strings only) ownership report; status 'OK' or 'ERROR'."""
     claims = sorted(claims, key=lambda c: c.owner)
     origin = np.asarray(frame.origin_q, np.int64)
+    if not bool(np.all(np.abs(origin) < _INT63)):
+        raise ValueError("frame origin outside |o| < 2^62 q")
     M = frame_matrix(frame)
     stats: dict = {}
     errors, valid = [], []
@@ -501,14 +589,9 @@ def validate(claims: list, crossings: list, frame, policy: Policy = DEFAULT_POLI
 
     # ---- S x S and S x F: near-parallel coincidence along the dominant horizontal axis ----------------------------------
     num_a, den_a = policy.alpha_sin2
-    # conservative candidate set: steep triangles plus flat ones within alpha of theta_F (tilt is 1-Lipschitz)
-    nn = _normal(F_NS, T_all)
-    nmag = np.sqrt(nn[0].v ** 2 + nn[1].v ** 2 + nn[2].v ** 2)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        cos_tilt = np.abs(nn[2].v) / nmag
-    theta_f = math.acos(math.sqrt(num_f / den_f))
-    alpha = math.asin(math.sqrt(num_a / den_a))
-    near = ~flat | (cos_tilt <= math.cos(max(0, theta_f - 2 * alpha)))
+    # conservative candidate set (exact; brute force = every triangle, the all-pairs reference)
+    near = np.ones(len(T_all), bool) if _brute else mixed_phase_mask(T_all, flat, policy, stats)
+    stats["mixed_phase_triangles"] = int(near.sum())
     si = np.flatnonzero(near)
     TS = T_all[si]
     lo3, hi3 = TS.min(axis=1).astype(np.float64) - t_v, TS.max(axis=1).astype(np.float64) + t_v
@@ -569,7 +652,12 @@ def validate(claims: list, crossings: list, frame, policy: Policy = DEFAULT_POLI
                             "min_separation_mm_approx": v_to_mm(r["up_sep"] if up else r["down_sep"])})
     idx_of = {nm: i for i, nm in enumerate(name_of)}
     declared = set()
-    for x in sorted(crossings, key=lambda x: x.relation_id):
+    bad_x = [x for x in crossings if type(x.min_clearance_mm) is not int or
+             not 0 <= x.min_clearance_mm <= MAX_POLICY_MM]
+    for x in sorted(bad_x, key=lambda x: str(x.relation_id)):
+        errors.append({"code": "INVALID_CROSSING", "relation": x.relation_id,
+                       "problem": f"min_clearance_mm must be an int in [0, {MAX_POLICY_MM}]"})
+    for x in sorted((x for x in crossings if x not in bad_x), key=lambda x: x.relation_id):
         key = tuple(sorted((x.over, x.under)))
         declared.add(key)
         v = verdict.get(key)
@@ -592,7 +680,7 @@ def validate(claims: list, crossings: list, frame, policy: Policy = DEFAULT_POLI
         s, valid = _piece_signs(A, B, o, cv, stats)             # sign(f - C)
         bad = np.any(valid & (s < 0), axis=0)
         if bad.any():
-            f = np.where(valid, _approx_heights(A, B), np.nan)
+            f = np.where(valid, _approx_heights(A, B, valid), np.nan)
             errors.append({"code": "CLEARANCE_VIOLATION", "relation": x.relation_id, "over": x.over, "under": x.under,
                            "pieces_below_clearance": int(bad.sum()), "required_mm": x.min_clearance_mm,
                            "min_separation_mm_approx": v_to_mm(np.nanmin(f))})

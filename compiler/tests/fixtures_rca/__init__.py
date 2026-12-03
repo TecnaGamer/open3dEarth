@@ -153,3 +153,27 @@ def declared_deck():
 
 
 MUST_PASS = ("shared_edge_contact", "party_walls", "declared_deck")
+
+
+# ---- M1-fix: reviews/M1-review.md LOCAL-MEASURED reproductions (permanent) -------------------------------------------
+M1R01_N = 158228532
+
+
+def m1r01_cancellation_flat_steep():
+    """M1-R01: a flat triangle (exact normal direction ~ (-12, 0, 7): tilt 59.7 deg) whose float normal cancels to
+    'horizontal', overlapping a same-facing steep triangle (normal ~ (-7, 0, 4): tilt 60.3 deg) within alpha. The old
+    float tilt prefilter dropped the flat triangle from the mixed broad phase: OK with zero steep candidates."""
+    n = M1R01_N
+    a = claim_q("f-a", "road", [[(0, 0, 0), (7 * n, n - 1, 12 * n), (7 * (n + 1), n, 12 * (n + 1))]])
+    b = claim_q("f-b", "road", [[(-400, -500, -700), (400, -500, 700), (400, 500, 700)]])
+    return [a, b], []
+
+
+MUST_FAIL["m1r01_cancellation_flat_steep"] = {"DOUBLE_OWNERSHIP"}
+
+
+def m1r08_skinny_stack(dz=100000):
+    """M1-R08: two identical skinny plan triangles separated by dz quanta (100000 q = 762.9 mm). The old report gave
+    min_separation_mm_approx = 0 (rounded normals lost their denominator)."""
+    t = [(0, 0, 0), (100000000, 99999999, 0), (100000001, 100000000, 0)]
+    return [claim_q("f-a", "road", [t]), claim_q("f-b", "road", [[(x, y, z + dz) for x, y, z in t]])], []

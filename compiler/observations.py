@@ -28,13 +28,18 @@ def meet(kinds) -> Kind:
 
 
 def _assertions(a, kind: Kind, default_names: tuple, what: str) -> tuple:
-    """Normalize an assertion vector ((name, Kind), ...) -> sorted tuple of (name, Kind). Empty -> every default name
-    carries `kind`. The record's kind must equal the meet of its assertions."""
+    """Normalize an assertion vector ((name, Kind), ...) -> sorted tuple of (name, Kind). Empty -> explicit legacy
+    normalization: every default name carries `kind`. A non-empty vector must name EXACTLY the default names (M1-R06:
+    a partial vector such as only height=OBSERVED must not stand for the whole record). The record's kind must equal
+    the meet of its assertions."""
     if not a:
         a = tuple((n, kind) for n in default_names)
     out = tuple(sorted((str(n), Kind(k)) for n, k in (a.items() if isinstance(a, dict) else a)))
     if len({n for n, _ in out}) != len(out) or not all(n for n, _ in out):
         raise ValueError(f"{what}: assertion names must be distinct and non-empty")
+    if {n for n, _ in out} != set(default_names):
+        raise ProvenanceError(f"INCOMPLETE_ASSERTIONS: {what} names {sorted(n for n, _ in out)} != "
+                              f"{sorted(default_names)}")
     if meet(k for _, k in out) != kind:
         raise ProvenanceError(f"MISLABELED_EVIDENCE: {what} kind {kind.value} != meet of assertions "
                               f"{[(n, k.value) for n, k in out]}")

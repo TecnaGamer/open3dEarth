@@ -14,7 +14,8 @@ from . import workspace
 from .build import Builder, RELEASE_FILES, check_stale, commit_generation, verify_release
 from .coordinates import FrameError
 from .identity import IdentityError
-from .ownership_exact import DEFAULT_POLICY, Claim, Crossing, OwnershipError, VALIDATOR_VERSION, validate
+from .ownership_exact import (DEFAULT_POLICY, Claim, Crossing, OwnershipError, VALIDATOR_VERSION,
+                              implementation_identity, validate)
 from .store import OutputLock, StoreError, purge_tmp, atomic_write_bytes
 
 def _builders() -> dict:
@@ -108,7 +109,9 @@ def compile_fixture(spec_path: Path, out: Path, namespace: str = "o3e-default", 
         own_in = [[f, geo[f]["geometry"], geo[f]["class"]] for f in sorted(geo)]
         own_d, own_k = b.run("ownership", VALIDATOR_VERSION, {"features": own_in, "crossings": x_inputs,
                                                               "frame": frame.digest,
-                                                              "policy": DEFAULT_POLICY.to_record()}, run_ownership)
+                                                              "policy": DEFAULT_POLICY.to_record(),
+                                                              "implementation": implementation_identity(),
+                                                              "claim_rule": "every feature"}, run_ownership)
         report = json.loads(b.cas.get(own_d))
         if report["status"] != "OK":
             raise OwnershipError(report)
