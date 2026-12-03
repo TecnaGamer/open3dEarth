@@ -27,7 +27,7 @@ Every architecture-related report must compare multiple fundamentally different 
 | R-002 | 02 | Conflation, identity, uncertainty, corrections layer | Sonnet | R-014 partial | D1-D3 | hand-back (8 experiments; GERS has no old-to-new ID map) |
 | R-016 | 16 | Offline compilation, determinism, content-addressed incremental builds, heterogeneous CPU/GPU (AMD ROCm/Vulkan + CUDA) workers | Sonnet (escalate determinism to Opus) | - | E1-E4 | hand-back (13 experiments; X5 blocked on NVIDIA machine; needs Opus review R-016b) |
 | R-017 | 17 | Storage, compression, dedup, hosting economics (separate from R-016) | Sonnet | - | E1,E6 | hand-back (8 experiments; X1 needs approval; most per-class bytes are ESTIMATE) |
-| R-019 | 19 | Interop standards: Haiku discovery/catalog; architectural conclusions reviewed by stronger model | Haiku then review (Opus) | - | F-series | hand-back partial (33 candidates, 19 VERIFIED; R-019b Opus review dispatched) |
+| R-019 | 19 | Interop standards: Haiku discovery/catalog; architectural conclusions reviewed by stronger model | Haiku then review (Opus) | - | F-series | hand-back partial; R-019b Opus review done (corrections filed) |
 | R-021 | 21 | Existing systems survey: academia, OSS reconstruction, national 3D mapping, digital twins, civil engineering software, AV simulation, photogrammetry/semantic recon, planetary renderers, standards, reusable algorithms/libraries; output = reuse vs build | Sonnet (+Opus synthesis) | - | all | hand-back (thin academic coverage; follow-up R-021b proposed) |
 | R-022 | - | Data-sharing with BeamNG.Earth: shared cache feasibility (licence + reproducibility) | Sonnet; reads only authorized BNE inputs, none yet | R-014 | E1,D4 | backlog |
 Not started: WS04-13, 18, 20.

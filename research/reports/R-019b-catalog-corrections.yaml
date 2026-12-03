@@ -1,0 +1,264 @@
+# R-019b corrections and additions to research/reports/R-019-catalog.yaml
+# Author model: claude-opus-5-5. Date: 2026-12-03. Role: research reviewer (read-only on R-019 files).
+# Method: primary pages opened via WebFetch (small-model summary, re-quoted only where text was returned verbatim),
+#   or raw spec/licence text fetched with curl from the steward's own repository/site and grepped locally (exact text),
+#   or GitHub REST API repo metadata (licence detection is GitHub's SPDX guess; treat as a pointer, not as the licence).
+# status: VERIFIED (matches R-019) | MISMATCH (R-019 wrong or materially incomplete; correction given)
+#         | PARTIAL (some fields confirmed, others not) | UNREACHABLE (primary page blocked) | FILLED (R-019 stub now sourced)
+#         | STILL-UNVERIFIED
+# method tags: RAW = exact text from steward repo/site; WF = WebFetch summary; API = GitHub API metadata; SEARCH = web search summary (secondary).
+# Licence readings are NOT legal advice. They record what the text says; rights questions go to R-014 / a qualified person.
+# Evidence label for every field below: PUBLISHED (from the cited page) unless marked DEDUCED.
+
+verification_sample:
+  - name: glTF 2.0
+    status: VERIFIED
+    checked: "version 2.0.1, build 2021-10-11 23:01:57Z (RAW, spec header)"
+    added:
+      - "KhronosGroup/glTF specification/ contains only 1.0 and 2.0 folders (API, 2026-12-03). 'glTF 2.1' is referenced by CesiumGS documents (3D Tiles 2.0 draft, cesium-native README) but no Khronos-published glTF 2.1 spec was found. DEDUCED: treat glTF 2.1 as not yet a published Khronos standard."
+      - "Baseline POSITION storage is 3x FLOAT (12 bytes/vertex) per KHR_mesh_quantization README; dequantization rides on node transforms (RAW)."
+    url: https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html
+
+  - name: EXT_meshopt_compression
+    status: MISMATCH
+    r019_said: "known_limits: ... triangle strips not recommended; mode 1 triangle lists only; exponent clamping required"
+    correction: >
+      'mode 1' is the extension's TRIANGLES compression mode, not glTF primitive mode. README: "Mode 1 only supports triangle
+      list storage; indices of other topology types can be stored using mode 2." So other topologies ARE storable (via INDICES).
+      Exact restrictions (RAW): ATTRIBUTES byteStride divisible by 4 and <= 256; TRIANGLES count divisible by 3; TRIANGLES/INDICES
+      byteStride 2 or 4 and filter NONE; OCTAHEDRAL stride 4 or 8; QUATERNION stride 8; EXPONENTIAL stride divisible by 4;
+      "use of a compression filter restricts byteStride which effectively prohibits storing interleaved data".
+      'exponent clamping required' was not found in the text returned; STILL-UNVERIFIED.
+      Fallback: buffers may be tagged "fallback"; if the fallback buffer has no URI and is not the GLB chunk the extension must be required.
+    added:
+      - "Successor KHR_meshopt_compression exists in KhronosGroup/glTF extensions/2.0/Khronos with Status 'Release Candidate' (RAW). Adds filter COLOR. Must not be combined with EXT_meshopt_compression on the same bufferView or buffer."
+    status_field: "Complete, Ratified by the Khronos Group (RAW) - matches R-019"
+    url: https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Vendor/EXT_meshopt_compression/README.md
+
+  - name: OGC 3D Tiles 1.1
+    status: PARTIAL   # technical rows verified; maturity and licence corrected; doc id filled
+    corrections:
+      maturity: "OGC Community Standard (not 'standard'): OGC 22-025r4, version 1.1, submitted 2022-10-07, approved 2022-12-17, published 2023-01-12 (RAW, docs.ogc.org header). 3D Tiles 1.0 = OGC CS 18-053r2, approved 2018-12-14 (RAW, repo README)."
+      spec_licence: "Repo specification/LICENSE.adoc: 'Copyright 2016 - 2022 Cesium GS, Inc. This Specification is licensed under ... CC BY 4.0' and contributors granted OGC a royalty-free licence to modify/distribute under CC BY 4.0 (RAW). OGC-published copy: 'Use of this document is subject to the license agreement at https://www.ogc.org/license' (RAW). Repo has no top-level LICENSE (API returns none)."
+    added:
+      - "Metadata is core in 1.1: tileset/tile/group/content/feature metadata with schema or schemaUri; 3D Metadata Specification supports noData, offset/scale, enums, classes (RAW)."
+      - "Bounding volumes: box, sphere, region (EPSG:4979 radians); 3DTILES_bounding_volume_S2 as extension (WF + extension list via API)."
+      - "Global CRS 'often' EPSG:4978 ECEF but not required (WF quoting spec README)."
+      - "No time-dynamic content in 1.1 (only tilesetVersion cache query) (WF). 3D Tiles 2.0 is 'Currently in development' with Vector Tiles, Voxels, Time Dynamic Tiles (EXT_node_visibility_conditions), AEC, Gaussian splats, all on glTF 2.1 extensions (RAW next/2.0/README.md)."
+      - "Extension registry (repo extensions/): 3DTILES_batch_table_hierarchy, _bounding_volume_S2, _content_gltf, _draco_point_compression, _ellipsoid, _implicit_tiling, _metadata, _multiple_contents (API)."
+    url: https://docs.ogc.org/cs/22-025r4/22-025r4.html
+
+  - name: EXT_structural_metadata / EXT_mesh_features (glTF, used by 3D Tiles 1.1)
+    status: FILLED   # absent from R-019
+    fields:
+      steward: "CesiumGS (vendor extensions in CesiumGS/glTF fork, branch 3d-tiles-next); not in the KhronosGroup Vendor folder (API)"
+      status: "README Status: Draft (both), last README commit 2026-08-17 (RAW + API). Caveat: status may be stale relative to ecosystem usage; do not cite as ratified."
+      represents: "schema/classes/enums; property tables (per feature ID), property attributes (per vertex), property textures (per texel); feature IDs via _FEATURE_ID_n attributes or textures (RAW)"
+      optionality: "EXT_mesh_features 'optional ... extensionsUsed, not extensionsRequired' (RAW)"
+    url: https://github.com/CesiumGS/glTF/tree/3d-tiles-next/extensions/2.0/Vendor/EXT_structural_metadata
+
+  - name: OGC I3S
+    status: PARTIAL
+    corrections:
+      spec_licence: >
+        Resolved (not legal advice). Esri/i3s-spec README: "Both the current I3S specification and the OGC standard are licensed under
+        the Creative Commons Attribution-NoDerivatives 4.0 International Public License. Implementers can use the standard in services,
+        clients or processing tools without restrictions ... modified or extended versions of the standard may not be redistributed"
+        (RAW). Inconsistency: the repo LICENSE.md file contains CC BY-ND 3.0 Unported text (RAW). JSON resources, validator, examples:
+        Apache 2.0 (RAW).
+      ref_impl_licence: "R-019 put the spec repo here. Esri/i3s-spec is the specification, not a reference implementation; converter tool (i3s_converter) licence not checked."
+      maturity: "OGC Community Standard I3S 1.3 (OGC 17-014r9). Community spec evolves per layer: docs for 1.6-1.10 and point cloud 2.x; OGC synchronised 'at regular intervals' (RAW)."
+    added:
+      - "Layer types: 3D object, integrated mesh, point, point cloud, building scene layer (RAW)."
+      - "Bounding volumes MBS or OBB; node pages (flat array); geometry with Draco since 1.7 (RAW)."
+      - "CRS: global mode only EPSG 4326 or 4490 with vertex offsets from node centre in metres; local mode any other EPSG; ellipsoidal or gravity-related vertical CRS (RAW)."
+      - "Time: v1.10 added timeInfo (start/end time) to 3D object and point layers; rangeInfo (e.g. floors); v1.9 ISO 8601 times (RAW version_history.md, updated 2024-11-05)."
+    url: https://github.com/Esri/i3s-spec
+
+  - name: OGC CityGML 3.0
+    status: PARTIAL
+    corrections:
+      date: "Part 1 Conceptual Model OGC 20-010, version 3.0.0, approved 2021-06-04, published 2021-09-13 (RAW header)."
+      spec_licence: >
+        Resolved (not legal advice): OGC 'License Agreement' grants, free of charge, rights "to implement, use, copy, modify, merge,
+        publish, distribute, and/or sublicense", provided copyright notices are retained; modified copies must say they include
+        modifications not approved by OGC; "THIS LICENSE IS A COPYRIGHT LICENSE ONLY, AND DOES NOT CONVEY ANY RIGHTS UNDER ANY PATENTS".
+        Document also "available on a royalty free, non-discriminatory basis" (RAW).
+      represents: "Modules: Core, Appearance, CityFurniture, CityObjectGroup, Dynamizer, Generics, LandUse, PointCloud, Relief, Transportation, Vegetation, Versioning, WaterBody, Construction, Bridge, Building, Tunnel; ADE clause 9 (RAW TOC)."
+      streaming_lod: "LOD is semantic, not screen-space: 'four predefined Levels of Detail (LOD 0-3)' for outdoor and indoor (RAW). No streaming mechanism in the conceptual model (DEDUCED)."
+    added:
+      - "Space concept: OccupiedSpace / UnoccupiedSpace; physical vs logical spaces; traffic spaces bounded by road surfaces; DTM as boundary between over- and underground space (RAW)."
+      - "Dynamizer: properties as time series linked to sensors/services/files; Versioning: concurrent versions and feature histories (RAW)."
+      - "GitHub repo opengeospatial/CityGML-3.0CM reports MIT (copyright 2013 3DXScape) - repo licence for model files, NOT the standard text; odd holder, treat as unclear (RAW)."
+      - "Part 2 (GML encoding 21-006r2) not re-checked."
+    url: https://docs.ogc.org/is/20-010/20-010.html
+
+  - name: CityJSON
+    status: FILLED
+    fields:
+      version: "2.0.2 (GitHub release 2026-03-27) (API)"
+      spec_licence: "cityjson/specs repo: CC0-1.0 (API SPDX)"
+      represents: "JSON encoding for a subset of the CityGML 3.0.0 data model (RAW README)"
+      not_checked: "OGC Community Standard status of CityJSON; CityJSONSeq details."
+    url: https://github.com/cityjson/specs
+
+  - name: OpenUSD
+    status: PARTIAL
+    corrections:
+      version: "GitHub latest release v26.11.1, 2026-10-21 (API). R-019 '26.11 docs' consistent."
+      ref_impl_licence: "Tomorrow Open Source Technology License 1.0 (TOST): 'differs from the original Apache License 2.0 in the following manner. Section 6 (\"Trademarks\") is different.' (RAW LICENSE.txt). Intro page: 'released under the TOST license' (WF)."
+      spec_licence: "AOUSD Core Specification 1.0: ratification announced 2025-12-17 (SEARCH summary of Linux Foundation/AOUSD press; secondary). Licence of the specification text NOT found on the AOUSD blog (WF). UNRESOLVED."
+    added:
+      - "Composition: sublayers, references, payloads (deferred load), variants, inherits, specializes; attributes vary over time (timeSamples/splines); value clips spread time samples across files; SdfFileFormat plugins incl. dynamic file formats (WF intro page)."
+      - "Intro page has no mention of geospatial/georeferencing (WF). Core Spec 1.0 excludes domain vocabularies, materials, physics (WF AOUSD blog)."
+    url: https://openusd.org/release/intro.html
+
+  - name: ASAM OpenDRIVE
+    status: MISMATCH
+    r019_said: "spec_licence: Free download; members login; non-members accept ASAM T&C"; "known_limits: Static only; roadside objects need other formats"
+    correction: >
+      The 1.9.0 specification (HTML edition dated 2026-05-08) states: "In alteration to the regular license terms, ASAM allows unrestricted
+      distribution of this standard ... 'The licensor grants everyone a basic, non-exclusive and unlimited license to use the standard
+      ASAM OpenDRIVE'." (RAW). The ASAM product page still gates the download behind member login or a details form (WF).
+      Scope is static, but the spec covers more than R-019 states: georeferencing (clause 8.5), road elevation methods, CRG surfaces,
+      lane layers and lane groups, direct and virtual junctions, junction elevation grid, objects with outlines/skeletons, tunnels (13.11),
+      bridges (13.12), railroads with switches and stations (clause 15) (RAW TOC). 3D models of trees/buildings need other formats (WF product page).
+      Superelevation/lateral shape not visible in the TOC fetched; STILL-UNVERIFIED for 1.9.0.
+    url: https://publications.pages.asam.net/standards/ASAM_OpenDRIVE/ASAM_OpenDRIVE_Specification/v1.9.0/specification/index.html
+
+  - name: COPC
+    status: PARTIAL
+    checked: "v1.0; LAZ 1.4; PDRF 6, 7, 8 only; info VLR first at offset 375 (160 bytes); hierarchy VLR pages keyed level/x/y/z (EPT); readable sequentially by any variably-chunked LAZ 1.4 reader (WF)."
+    corrections:
+      spec_licence: >
+        Conflicting signals (not legal advice): page text "(c)2021, Hobu, Inc. All rights reserved." (WF) vs the site's source repo
+        copcio/copcio.github.io LICENSE = MIT, "Copyright (c) 2021 copcio", covering "this software and associated documentation files" (RAW).
+        Whether the MIT grant covers the specification text is UNRESOLVED; ask the steward.
+      known_limits: "R-019 'browsers need CORS' not confirmed in returned text. No CRS requirement stated on page (WF); revision note removed WKT VLR offset/size from info VLR."
+    added:
+      - "ASPRS has since published LAS 1.5 (GitHub release '1.5.R00', 2025-08-26; lasformat.org titled 'ASPRS LAS 1.5 Specification'). COPC 1.0 is defined against LAZ 1.4; compatibility with LAS 1.5 not stated (DEDUCED)."
+    url: https://copc.io/
+
+  - name: GeoPackage
+    status: VERIFIED
+    added:
+      - "OGC 12-128r19 version 1.4.0, approved 2023-12-05, published 2024-02-06, OGC Encoding Standard, stage Approved (RAW docs.ogc.org header)."
+      - "Licence: same OGC License Agreement text as CityGML (copyright only, no patent rights) (RAW). Not legal advice."
+      - "Caution: www.geopackage.org/spec/ shows 'Publication Date: TBD' and 'Request for Comment' - a working copy; cite docs.ogc.org/is/12-128r19 instead (WF)."
+    url: https://docs.ogc.org/is/12-128r19/12-128r19.html
+
+  - name: Cesium for Unreal
+    status: VERIFIED
+    added:
+      - "Latest release v2.32.0, 2026-12-01 (API). Last release per old UE: 5.4 v2.21.1, 5.5 v2.28.0 (RAW README table). Policy: three most recent UE versions (RAW)."
+      - "Built on cesium-native (Apache-2.0) shared by Cesium for Unreal, Unity, Omniverse (RAW)."
+    url: https://github.com/CesiumGS/cesium-unreal
+
+filled_stubs:
+  - name: KHR_texture_basisu / KTX 2.0
+    status: FILLED
+    fields:
+      ktx_version: "KTX 2.0, document revision 2.0.4, 2025-02-20; ratified 2020-08-14 (WF spec header)"
+      gltf_ext_status: "KHR_texture_basisu: Complete, Ratified by the Khronos Group (RAW)"
+      represents: "KTX2 container: 2D/3D/array/cubemap textures with mips; vkFormat or DFD; supercompression None/BasisLZ/Zstandard/ZLIB; key/value metadata; mips stored smallest-first enabling streaming (WF). glTF ext allows ETC1S+BasisLZ or UASTC(+optional Zstd) with PNG/JPEG fallback or extensionsRequired (RAW)."
+      spec_licence: "Khronos conditional copyright licence to use and reproduce the unmodified specification; no patent/trademark rights (WF). Not legal advice."
+      ref_impl: "KhronosGroup/KTX-Software: files 'generally fall under the Apache 2.0 license'; REUSE-compliant; special case external/etcdec/etcdec.cxx 'is not open source' (RAW LICENSE.md)."
+    urls: [https://registry.khronos.org/KTX/specs/2.0/ktxspec.v2.html, https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_texture_basisu]
+
+  - name: EXT_mesh_gpu_instancing
+    status: FILLED
+    fields:
+      status: "Complete, Ratified by the Khronos Group (RAW)"
+      represents: "per-node instance TRANSLATION/ROTATION/SCALE accessors (+ custom _ID etc.); InstanceXform = T*R*S; no non-instanced fallback so should be in extensionsRequired (RAW)"
+      limits: "No per-instance materials or per-instance animation ('omitted ... for lack of a clear mechanism'); custom attributes like _ID, _VELOCITY allowed (RAW)"
+    url: https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_mesh_gpu_instancing
+
+  - name: IFC 4.3
+    status: FILLED (partial; buildingSMART docs site and ISO page UNREACHABLE, Cloudflare/403)
+    fields:
+      steward: buildingSMART International
+      version: "IFC 4.3.2.x (official dev repo 'will be the base for new versions of IFC') (RAW). ISO 16739-1:2024 identity NOT confirmed (iso.org 403)."
+      spec_licence: "'Formal (static) releases are published under Creative Commons Attribution-NoDerivatives 4.0 International (CC BY-ND 4.0).' (RAW README). Dev repo LICENSE.md: copyright buildingSMART, use in software development permitted with attribution; 'Prior written consent is required if changes are made to the technical specification.' (RAW). Not legal advice."
+      represents: "Entities present in 4.3.x repo tree (API): IfcAlignment, IfcAlignmentCant, IfcRoad, IfcRailway, IfcBridge, IfcMarineFacility, IfcEarthworksCut, IfcCourse, IfcGeotechnicalStratum, IfcBorehole, IfcGeographicElement, IfcMapConversion, IfcMapConversionScaled, IfcProjectedCRS, IfcRigidOperation."
+      known_limits: "No IfcTunnel entity in the 4.3.x tree (API search, DEDUCED absence => tunnels not a first-class facility in 4.3)."
+    url: https://github.com/buildingSMART/IFC4.3.x-development
+
+  - name: Lanelet2
+    status: FILLED
+    fields:
+      steward: "FZI Forschungszentrum Informatik (repo owner) (API)"
+      version: "1.2.3, released 2026-06-18 (API)"
+      ref_impl_licence: "BSD-3-Clause (RAW README + API)"
+      represents: "C++ library + map model: points, linestrings, polygons, lanelets, areas, regulatory elements; routing per participant; lat/lon <-> local metric projection; IO for osm-XML format ('does not mean it can deal with osm maps') (RAW)"
+      known_limits: "Maps 'layed out in the x-y plane'; z 'less important' but used to tell crossing vs intersecting roads; height assumed metric w.r.t. WGS84 ellipsoid; a '2.5D' layer-index approach is allowed but may need routing reconfiguration (RAW LaneletPrimitives.md). Format is not a formal standard (DEDUCED)."
+    url: https://github.com/fzi-forschungszentrum-informatik/Lanelet2
+
+  - name: LAS / LAZ (ASPRS)
+    status: FILLED (partial)
+    fields:
+      version: "LAS 1.5 R00 (GitHub release 2025-08-26) (API); lasformat.org titled 'ASPRS LAS 1.5 Specification', lists PDRF 6-10 and 'OGC Coordinate System WKT Record (Required)' (WF TOC)"
+      spec_licence: "Not stated on fetched pages; UNRESOLVED"
+      not_checked: "LAZ (compression) is not an ASPRS spec; its licence/steward not checked here"
+    url: https://lasformat.org
+
+  - name: E57
+    status: FILLED (partial; astm.org 403)
+    fields:
+      steward: "ASTM, designation E2807-11(2019)e1 (as linked from libE57Format README; standard page UNREACHABLE)"
+      represents: "3D point data, attributes (colour, intensity), 2D images from 3D imaging systems (RAW libE57Format README)"
+      ref_impl: "asmaloney/libE57Format (C++), licence not checked"
+      spec_licence: "ASTM standards are normally sold; not confirmed (UNREACHABLE)"
+
+  - name: osgEarth
+    status: FILLED
+    fields:
+      steward: "Pelican Mapping (repo moved gwaldron/osgearth -> pelicanmapping/osgearth) (API)"
+      ref_impl_licence: "MIT, 'Copyright (c) 2026 Pelican Mapping' (RAW LICENSE.txt). Older releases were under a different licence (prior knowledge, not checked) - check per version."
+      represents: "C++17 3D maps and terrain SDK on OpenSceneGraph and GDAL (RAW README)"
+      not_checked: "3D Tiles / glTF support status"
+    url: https://github.com/pelicanmapping/osgearth
+
+  - name: Cesium for Unity
+    status: FILLED
+    fields: {ref_impl_licence: "Apache-2.0 (RAW README)", version: "v1.27.0, 2026-12-02 (API)", represents: "3D Tiles streaming in Unity on WGS84 globe; physics/collision integration (RAW)"}
+
+  - name: cesium-native (adapter core)
+    status: FILLED
+    fields:
+      licence: Apache-2.0 (RAW)
+      represents: "3D Tiles runtime streaming/LOD selection/culling/cache, glTF read/write, quantized-mesh terrain, raster/vector overlays, geospatial math (RAW libraries table)"
+      adapter_interface: "IPrepareRendererResources: 'When implemented for a rendering engine, allows renderer resources to be created and destroyed under the control of a Tileset' - prepareInLoadThread (async), prepareInMainThread, free, attach/detachRasterInMainThread (RAW header)"
+    url: https://github.com/CesiumGS/cesium-native
+
+  - name: Unity glTFast (com.unity.cloud.gltfast)
+    status: FILLED
+    fields: {licence: "Apache-2.0 (RAW)", gltf_extensions: "KHR_texture_basisu, KHR_mesh_quantization, EXT_mesh_gpu_instancing, EXT_meshopt_compression (via package), KHR_draco_mesh_compression (RAW features.md)"}
+
+  - name: Godot glTF
+    status: FILLED
+    fields:
+      runtime: "GLTFDocument + GLTFState load and save glTF in exported projects (runtime) (RAW docs); FBX runtime load since 4.3 via ufbx"
+      extension_api: "GLTFDocumentExtension virtuals: _import_preflight, _parse_node_extensions, _import_post_parse, _generate_scene_node, _import_node, _import_post, _export_preflight, _convert_scene_node, _export_node, _export_post ... (RAW class reference)"
+      gltf_extensions: "KHR_texture_basisu via gltf_document_extension_texture_ktx (RAW source). No 'meshopt', 'gpu_instancing' or 'draco' string in modules/gltf/gltf_document.cpp/.h on master (DEDUCED absence from two files only; not exhaustive)."
+      not_checked: "3D Tiles plugins for Godot"
+
+  - name: Blender glTF IO
+    status: FILLED
+    fields: {represents: "Khronos glTF 2.0 importer/exporter bundled with Blender 2.80+; main mirrored into Blender main (to become Blender 5.2) (RAW README)", licence: "not re-checked"}
+
+  - name: Unreal Engine (Interchange, LWC)
+    status: FILLED (partial)
+    fields:
+      interchange: "UE 5.9 docs: 'Unreal Engine's import and export framework'; 'can be used at runtime'; customizable pipeline stack via Blueprint or Python; formats not listed on that page (WF)"
+      lwc: "Large World Coordinates: 64-bit doubles in core types; default WORLD_MAX about 88 million km; labelled Beta on the page; Niagara stays float with grid cells (WF)"
+      datasmith: STILL-UNVERIFIED
+
+  - name: 3D Tiles Next
+    status: MISMATCH (stub mis-scoped)
+    correction: "The current CesiumGS forward work is '3D Tiles 2.0' in next/2.0, 'Currently in development' (RAW). Replace the '3D Tiles Next' stub with that; its features are drafts, not a standard."
+
+  - name: Quantized Mesh
+    status: STILL-UNVERIFIED
+    note: "CesiumGS/quantized-mesh repo has no licence detected by GitHub API; spec content not opened. cesium-native reads quantized-mesh-1.0 (RAW)."
+
+still_unverified: [IndoorGML, OGC API Features/Coverages, OpenSCENARIO, KML, OBJ/PLY/FBX/STL, Datasmith, BeamNG, QGIS, Zarr spec version, GeoParquet spec licence, MVT, PMTiles, FlatGeobuf, COG (not re-checked in R-019b)]
