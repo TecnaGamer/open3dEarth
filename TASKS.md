@@ -235,3 +235,10 @@ Do not finalize any major architecture decision during wave 1.
   - PLATEAU site policy: PDL 1.0 default, CC BY compatible, ODC-BY/ODbL options: CONFIRMED. Page does not itself state commercial use/redistribution; PDL 1.0 text not read; some content restricted by other law (Survey Act). Report's "commercial" implication UNVERIFIED here.
 - NOT yet checked: NVDB CC0 scope, Singapore ODL, GUGiK, US federal inventories, PGC, GEBCO.
 - Status: EXT-006 = useful lead list, licences partially verified; not authoritative. EXT-001/002 still running.
+
+## 2026-12-03 EXT-001 and EXT-002 (Codex) returns
+- Files: external-research/returns/EXT-001-report-codex.md, EXT-002-report-codex.md (desktop research, no downloads, no software run).
+- EXT-001 top reuse: PDAL, GDAL/PROJ, SUMO netconvert, Roofer (buildings), OSM2World. EXT-002 top reuse: USGS 3DEP + FHWA inventories, ASAM OpenDRIVE + qc-opendrive, SUMO netconvert. Both say no source shows reliable recovery of multilevel order, hidden bore geometry and lane topology together.
+- Convergence on netconvert is NOT independent evidence (shared public sources; same family).
+- Spot-check (PUBLISHED, primary pages): ASAM OpenDRIVE 1.9.0, released 19 May 2026: CONFIRMED. SUMO licence EPL-2.0 (GPL v2+ secondary): CONFIRMED. SUMO "1.28.0, Oct 2026" claim NOT confirmed: DLR download page shows latest 1.29.0 dated 03.12.2026; EXT-002 pin/version statement is stale or unsupported (minor).
+- Unchecked: all other citations, 3DEP public-domain status, qc-opendrive MPL-2.0, Roofer/3DBAG figures.

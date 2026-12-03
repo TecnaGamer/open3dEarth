@@ -25,3 +25,8 @@ Purpose: learn which agents/tools produce useful research. NOT a productivity sc
 - New: 20 candidate open datasets with licence/access metadata; no measurements (metadata-only by design).
 - Citation accuracy: 3/3 spot-checked primary claims confirmed on the points checked; two licence-to-product inferences (swisstopo per-product, PLATEAU commercial) went beyond what the cited page states. Source table marks all "Partial" access.
 - Cost: one agent run; verification 3 cheap fetches. Not independent of any prior agent (new area).
+
+## EXT-001 / EXT-002 Codex (2026-12-03)
+- Both discovery-only; found reusable tools (PDAL, GDAL/PROJ, netconvert, Roofer, OSM2World, qc-opendrive, Clothoids, OpenLane-V2). No measurements.
+- Citation accuracy: 2 of 3 spot-checked version/licence claims confirmed; SUMO 1.28.0 date unsupported (current is 1.29.0). Overlap between the two reports is not independent confirmation.
+- Interim wrapper hand-backs again arrived before files existed; read files directly.
