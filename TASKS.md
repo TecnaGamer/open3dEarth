@@ -136,3 +136,6 @@ Do not finalize any major architecture decision during wave 1.
 
 ### M-001 update: user-named public sources
 - /players/ and /players/advanced: JS shells, no values. /stats/ : 404. /stats/advanced : raw JSON (586 KB; only first ~40 KB read verbatim, rest model-summarised): countries counts, dem24h source/zoom/category counters, errors7d, hourly records (online, playing, per-host req counts, 3600 s apart). No units/definitions. Individual-level data not seen in the verbatim part. NOT yet processed locally; no bandwidth/cache/storage/cost data in it.
+
+### R-026 Tunnels, terrain/walls, water (Sonnet) status: hand-back (awaiting review)
+- Report: research/reports/R-026-tunnels-terrain-walls-water.md. Desk synthesis only; every PUBLISHED label inherited, nothing re-opened. No winner among T-a..T-f, W-a..W-e, H-a..H-e. Bathymetry: only GEBCO (~450 m, terms unread) and a NOAA row (UNCLEAR-BLOCKING); no water level/flow/tide/river-bed source in the catalog. 11 synthetic experiments X-W1..X-W11 proposed (need methodology review + user approval). Open user/coordinator decisions: vertical policy and geoid owner, cut/fill overlap rule, floor ownership in tunnels, tide state of canonical coastline.
