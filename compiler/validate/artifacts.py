@@ -143,6 +143,8 @@ class Scene:
     relations: list = field(default_factory=list)   # dicts: over, under, min_clearance_mm, relation_id
     lines: dict = field(default_factory=dict)       # fid -> (k,3) ENU polyline
     meta: dict = field(default_factory=dict)
+    ext: list = field(default_factory=list)          # per feature: [[source_id, key], ...] (features.json external_keys)
+    assertions: list = field(default_factory=list)   # per feature: {aspect: OBSERVED|INFERRED} (features.json)
     _cache: dict = field(default_factory=dict)
 
     # ----- per-triangle derived arrays (lazy) -----
@@ -350,12 +352,16 @@ def load_scene(rel: Path, digests: dict, check_products: bool = True):
         for r in json.loads(pv.read_bytes()).get("relations", []):
             rels.append({k: r.get(k) for k in ("relation_id", "kind", "over", "under", "min_clearance_mm")})
     meta = {"release_dir": str(rel), "region": man.get("region"), "frame_digest": man["frame"].get("digest"),
-            "consistency": consistency, "digests": digests, "frame_decoder": frame_decoder}
+            "consistency": consistency, "digests": digests, "frame_decoder": frame_decoder,
+            "frame_record": man["frame"]["record"], "scene_report": (man.get("scene") or {}).get("report", {}),
+            "config": man.get("config", {}), "inputs": man.get("inputs", [])}
     return Scene(fids=fids, cls=cls, attrs=attrs, level=level, V=np.ascontiguousarray(V), T=T, S=S,
-                 relations=rels, lines=lines, meta=meta)
+                 relations=rels, lines=lines, meta=meta,
+                 ext=[[list(k) for k in f.get("external_keys", [])] for f in feats],
+                 assertions=[{a: v for a, v in f.get("assertions", [])} for f in feats])
 
 
-def scene_from_features(features: list, relations=(), lines=None) -> Scene:
+def scene_from_features(features: list, relations=(), lines=None, meta=None) -> Scene:
     """Synthetic scenes for tests: features = [{feature_id, class, attrs, V (k,3) ENU, T (j,3)}]."""
     Vs, Ts, Ss = [], [], []
     base = 0
@@ -372,4 +378,6 @@ def scene_from_features(features: list, relations=(), lines=None) -> Scene:
                  level=np.array([level_of(c, a) for c, a in zip(cls, attrs)], np.int64),
                  V=np.concatenate(Vs) if Vs else np.zeros((0, 3)), T=np.concatenate(Ts) if Ts else np.zeros((0, 3), int),
                  S=np.concatenate(Ss) if Ss else np.zeros(0, int), relations=list(relations),
-                 lines=dict(lines or {}), meta={"consistency": None})
+                 lines=dict(lines or {}), meta=dict(meta or {"consistency": None}),
+                 ext=[[list(k) for k in f.get("ext", [])] for f in features],
+                 assertions=[dict(f.get("assertions", {})) for f in features])

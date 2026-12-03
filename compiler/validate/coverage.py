@@ -1,14 +1,15 @@
-"""COVERAGE check (VAL-1, incremental scope v1: ground holes + road-surface holes)."""
+"""COVERAGE check (VAL-1; VAL-2: decision O ground-hole semantics, ground under elevated surfaces)."""
 from __future__ import annotations
 
 import numpy as np
 import shapely
 
+from .policy import PRISMS
 from .report import FAIL, NOT_CHECKED, PASS, finding, loc, sub
 
 CHECK_ID = "coverage"
-CHECK_VERSION = "coverage@1"
-POLICY_FIELDS = ("vertical_sin", "hole_floor_m2")
+CHECK_VERSION = "coverage@2"
+POLICY_FIELDS = ("vertical_sin", "hole_floor_m2", "probe_eps_m", "probe_spacing_m", "passage_clearance_m")
 ROADLIKE = ("road", "road_verge", "tunnel_road", "bridge_structure", "deck_surface")
 
 
@@ -40,6 +41,55 @@ def _neighbour_classes(scene, U_parts, tree, hole, limit=6):
     return sorted({str(scene.cls[U_parts[j]]) for j in idx})[:limit]
 
 
+def _hole_cover(scene, policy, h, A, atree, a_idx, gmask):
+    """Decision O split of one ground hole h: no owned surface / covered at grade / covered only by an elevated surface.
+    Rim ground z = level-0 surfaces at the hole outline (probes every probe_spacing_m + vertices); a covering piece is at
+    grade if every piece vertex lies < passage_clearance_m above the nearest rim probe (cuts below the rim are at grade:
+    the surface is the ground there; their side walls are judged by wall_closure)."""
+    cov = h.intersection(A) if not A.is_empty else shapely.Polygon()
+    rec = {"no_surface_m2": h.area - cov.area, "covered_m2": cov.area, "at_grade_m2": 0.0, "elevated_m2": 0.0,
+           "elevated_max_height_m": None}
+    if cov.area < policy.hole_floor_m2:
+        rec["no_surface_m2"] = h.area
+        rec["covered_m2"] = 0.0
+        return rec, shapely.Polygon()
+    rim = shapely.get_coordinates(shapely.segmentize(h.exterior, policy.probe_spacing_m))
+    pi, ti, z = scene.surfaces_near(rim, policy.probe_eps_m, gmask)
+    zg = np.full(len(rim), -np.inf)
+    np.maximum.at(zg, pi, z)
+    ok = np.isfinite(zg)
+    if not ok.any():
+        rec["at_grade_m2"] = None
+        rec["rim_ground"] = "none"
+        return rec, shapely.Polygon()
+    rim, zg = rim[ok], zg[ok]
+    polys, _ = scene.tri_polys()
+    cand = a_idx[atree.query(h, predicate="intersects")]
+    pieces = shapely.intersection(polys[cand], h)
+    ar = shapely.area(pieces)
+    k = ar > 0
+    cand, pieces = cand[k], pieces[k]
+    if not len(cand):
+        return rec, shapely.Polygon()
+    xy, idx = shapely.get_coordinates(pieces, return_index=True)
+    zs = scene.z_on(cand[idx], xy[:, 0], xy[:, 1])
+    d2 = (xy[:, None, 0] - rim[None, :, 0]) ** 2 + (xy[:, None, 1] - rim[None, :, 1]) ** 2 if len(rim) * len(xy) < 4e7 \
+        else None
+    if d2 is not None:
+        zref = zg[np.argmin(d2, axis=1)]
+    else:                                                    # large hole: nearest rim probe via an STRtree
+        t = shapely.STRtree(shapely.points(rim))
+        zref = zg[t.nearest(shapely.points(xy))]
+    hgt = np.full(len(cand), -np.inf)
+    np.maximum.at(hgt, idx, zs - zref)
+    at = hgt < policy.passage_clearance_m
+    AG = shapely.union_all(pieces[at]) if at.any() else shapely.Polygon()
+    EL = cov.difference(AG) if not AG.is_empty else cov
+    rec.update(at_grade_m2=cov.area - EL.area, elevated_m2=EL.area,
+               elevated_max_height_m=float(hgt[~at].max()) if (~at).any() else None)
+    return rec, EL
+
+
 def run(scene, policy) -> list:
     subs = []
     fu = feature_unions(scene, policy)
@@ -51,26 +101,57 @@ def run(scene, policy) -> list:
     G = shapely.union_all(fu[ground])
     gtree = shapely.STRtree(fu[ground])
     E = shapely.union_all(fu[elevated]) if len(elevated) else shapely.Polygon()
+    # decision O: owned surfaces of every other level (up-facing plan projection) can fill a level-0 hole
+    other = np.flatnonzero((scene.level != 0) & ~lines)
+    A = shapely.union_all(fu[other]) if len(other) else shapely.Polygon()
+    up = scene.up_mask(policy)
+    a_idx = np.flatnonzero(up & np.isin(scene.S, other))
+    polys, _ = scene.tri_polys()
+    atree = shapely.STRtree(polys[a_idx]) if len(a_idx) else None
+    gmask = up & (scene.tri_level() == 0) & ~np.isin(scene.tri_class(), ["road_centerline"] + list(PRISMS))
     holes = _interiors(G)
-    big, small = [], []
+    big, small, under = [], [], []
     for h in holes:
         a = h.area
         rec = finding([], area_m2=a, at=loc(h.centroid.x, h.centroid.y),
                       under_elevated_share=(h.intersection(E).area / a) if a > 0 and not E.is_empty else 0.0,
                       perimeter_m=h.length)
+        if atree is not None and a >= policy.hole_floor_m2:
+            hc, EL = _hole_cover(scene, policy, h, A, atree, a_idx, gmask)
+        else:
+            hc, EL = {"no_surface_m2": a, "covered_m2": 0.0, "at_grade_m2": 0.0, "elevated_m2": 0.0,
+                      "elevated_max_height_m": None}, shapely.Polygon()
+        rec.update(hc)
         if a >= policy.hole_floor_m2:
             rec["neighbour_classes"] = _neighbour_classes(scene, ground, gtree, h)
             rec["feature_ids"] = [scene.fids[ground[j]] for j in gtree.query(h.buffer(0.05), predicate="intersects")][:12]
+        if rec["no_surface_m2"] >= policy.hole_floor_m2:
             big.append(rec)
         else:
             small.append(rec)
-    big.sort(key=lambda r: -r["area_m2"])
+        if rec["elevated_m2"] >= policy.hole_floor_m2:
+            c = EL.representative_point()
+            under.append(dict(rec, elevated_at=loc(c.x, c.y)))
+    big.sort(key=lambda r: -r["no_surface_m2"])
+    covered = [r for r in big + small if r["covered_m2"] > 0]
     subs.append(sub("ground_holes", FAIL if big else PASS,
-                    {"holes": len(big), "holes_total_m2": sum(r["area_m2"] for r in big),
-                     "largest_m2": big[0]["area_m2"] if big else 0.0,
-                     "holes_below_floor": len(small), "below_floor_total_m2": sum(r["area_m2"] for r in small),
+                    {"holes": len(big), "holes_no_surface_m2": sum(r["no_surface_m2"] for r in big),
+                     "largest_no_surface_m2": big[0]["no_surface_m2"] if big else 0.0,
+                     "holes_below_floor": len(small), "below_floor_no_surface_m2": sum(r["no_surface_m2"] for r in small),
+                     "level0_interior_rings": len(holes), "level0_rings_total_m2": sum(r["area_m2"] for r in big + small),
+                     "rings_covered_by_other_level": len(covered),
+                     "covered_at_grade_m2": sum(r["at_grade_m2"] or 0.0 for r in covered),
+                     "covered_elevated_only_m2": sum(r["elevated_m2"] for r in covered),
                      "under_elevated_holes": sum(1 for r in big if r["under_elevated_share"] > 0.5),
-                     "ground_area_m2": G.area}, big))
+                     "ground_area_m2": G.area,
+                     "semantics": "decision O: a hole is level-0 ring area with NO owned surface at any level"}, big))
+    under.sort(key=lambda r: -r["elevated_m2"])
+    subs.append(sub("ground_under_elevated", FAIL if under else PASS,
+                    {"rings": len(under), "elevated_only_m2": sum(r["elevated_m2"] for r in under),
+                     "largest_m2": under[0]["elevated_m2"] if under else 0.0,
+                     "max_height_m": max((r["elevated_max_height_m"] for r in under), default=None),
+                     "rule": "level-0 ring area covered only by surfaces >= passage_clearance_m above the rim ground "
+                             "(ground missing under an overpass; provisional)"}, under))
     rect = scene.extent_rect()
     border = rect.difference(G)
     border = shapely.difference(border, shapely.union_all(holes)) if holes else border

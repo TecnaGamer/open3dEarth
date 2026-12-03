@@ -6,14 +6,15 @@ import os
 import time
 from pathlib import Path
 
-from . import clearance, connectivity, continuity, coverage, geometry, ground
+from . import clearance, closure, connectivity, continuity, coverage, fidelity, geometry, ground, landing
 from .artifacts import IntegrityError, artifact_digests, load_scene, resolve_release
 from .policy import DEFAULT_POLICY
 from .report import (FAIL, NOT_CHECKED, PASS, Profile, aggregate, cache_get, cache_key, cache_put, code_digest,
                      jsonable, library_identity)
 
 SUITE_VERSION = "o3e-validate@1"
-CHECKS = {m.CHECK_ID: m for m in (geometry, coverage, continuity, clearance, ground, connectivity)}
+CHECKS = {m.CHECK_ID: m for m in (geometry, coverage, continuity, clearance, ground, connectivity, closure, fidelity,
+                                    landing)}
 
 
 def run_check(mod, scene, policy) -> dict:

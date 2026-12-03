@@ -120,7 +120,7 @@ class Coverage(unittest.TestCase):
         holed = grid(0, 10, 0, 10, skip=lambda x, y: 4 < x < 6 and 4 < y < 5)
         bad = subs(coverage.run(scene_from_features([F("t", "terrain", holed)]), POL))
         self.assertEqual(bad["ground_holes"]["status"], "FAIL")
-        self.assertAlmostEqual(bad["ground_holes"]["measured"]["holes_total_m2"], 2.0, places=6)
+        self.assertAlmostEqual(bad["ground_holes"]["measured"]["holes_no_surface_m2"], 2.0, places=6)
 
     def test_hole_filled_by_other_owner_is_not_a_hole(self):
         holed = grid(0, 10, 0, 10, skip=lambda x, y: 4 < x < 6 and 4 < y < 6)
@@ -134,13 +134,16 @@ class Coverage(unittest.TestCase):
         self.assertEqual(r["road_surface_holes"]["status"], "FAIL")
         self.assertAlmostEqual(r["road_surface_holes"]["findings"][0]["uncovered_m2"], 1.0, places=6)
 
-    def test_hole_under_deck_still_a_ground_hole(self):
+    def test_hole_under_deck_is_ground_missing_under_elevated(self):
+        # VAL-2 / decision O: a ring covered by an owned surface is not a ground hole; covered only by a surface
+        # >= passage_clearance above the rim it is ground missing under an overpass (ground_under_elevated)
         holed = grid(0, 10, 0, 10, skip=lambda x, y: 4 < x < 6 and 4 < y < 6)
         deck = grid(3, 7, 3, 7, z=6.0)
         r = subs(coverage.run(scene_from_features([F("t", "terrain", holed),
                                                    F("d", "road", deck, bgt_level=1)]), POL))
-        self.assertEqual(r["ground_holes"]["status"], "FAIL")
-        self.assertGreater(r["ground_holes"]["findings"][0]["under_elevated_share"], 0.99)
+        self.assertEqual(r["ground_holes"]["status"], "PASS")
+        self.assertEqual(r["ground_under_elevated"]["status"], "FAIL")
+        self.assertAlmostEqual(r["ground_under_elevated"]["measured"]["elevated_only_m2"], 4.0, places=6)
 
 
 # ---------------------------------------------------------------- CONTINUITY + CONNECTIVITY

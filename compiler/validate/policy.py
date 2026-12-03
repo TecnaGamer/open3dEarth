@@ -19,7 +19,7 @@ LINE_CLASSES = ("road_centerline",)
 
 @dataclass(frozen=True)
 class Policy:
-    version: str = "val-policy@1"
+    version: str = "val-policy@2"
     # geometry
     vertical_sin: float = 0.0174524                 # |n_z| / |n| below sin(1 deg): vertical (wall) triangle
     tiny_area_m2: float = 1e-6                      # reported count only (exact-zero area is the FAIL criterion)
@@ -50,12 +50,29 @@ class Policy:
     float_gap_max_m: float = 0.05                   # base above the lowest adjacent ground
     sunk_max_m: float = 0.50                        # base below the lowest adjacent ground (sunk all around)
     pier_top_gap_max_m: float = 0.10                # pier top below the deck underside
+    # wall closure (VAL-2)
+    closure_probe_m: float = 0.05                   # plan offset of the outward/inward probes (> joint_eps, > deck joint)
+    closure_spacing_m: float = 0.5                  # edge sample spacing (sampled: a gap shorter than this can be missed)
+    wall_eps_m: float = 0.02                        # a vertical face closes an edge if its plan trace is within this
+    closure_tol_m: float = 0.05                     # uncovered vertical extent tolerated per sample (provisional)
+    tunnel_mouth_reach_m: float = 10.0              # report label only: a tunnel ceiling below an edge near a portal
+    # source fidelity (VAL-2)
+    src_iou_min: float = 0.98                       # class-level plan IoU, delivered vs source (provisional)
+    src_outside_tol_m: float = 0.05                 # delivered footprint may lie this far outside its source polygon
+    src_outside_max_m2: float = 1.0                 # ... and this much area outside it per feature (provisional)
+    src_min_area_m2: float = 0.5                    # source polygons below this are not expected (compiler min_area)
+    src_centreline_cover_min: float = 0.95          # share of at-grade NVDB centreline length over a road surface
+    src_road_reach_m: float = 12.0                  # spurious road = road area farther than this from any centreline
+    # landing cross-check (VAL-2)
+    landing_station_r_m: float = 0.6                # joint samples within this of a declared landing station
     # connectivity
     drivable_grade_max: float = 0.15                # per drivable triangle (provisional)
     boundary_m: float = 2.0                         # "cut by the region boundary" if within this of the extent
     provisional: tuple = field(default=("step_max_m", "grade_break_max", "centreline_offset_max_m",
                                         "road_headroom_min_m", "tunnel_cover_min_m", "walk_step_max_m", "carried_road_min_share", "passage_clearance_m", "float_gap_max_m", "sunk_max_m",
-                                        "pier_top_gap_max_m", "drivable_grade_max"))
+                                        "pier_top_gap_max_m", "drivable_grade_max", "wall_eps_m", "closure_tol_m",
+                                        "src_iou_min", "src_outside_tol_m", "src_outside_max_m2",
+                                        "src_centreline_cover_min", "src_road_reach_m"))
 
     def to_record(self) -> dict:
         r = asdict(self)

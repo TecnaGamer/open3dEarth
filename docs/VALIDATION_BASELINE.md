@@ -133,3 +133,71 @@ Landing steps (scene measure, compiler/real/continuity.py, emitted meshes):
   the 1.1-6.2 m ends are elevated ends by the PC-1 1 m rule (NVDB Z vs DTM) or deck-deck junctions. Nygardstangen VI
   (NVDB Brukategori Stottekonstruksjon, a retaining wall) is no longer a deck (explicit rule; M2-a dropped it only by
   its mask).
+
+## After VAL-2 (2026-12-03, TASK VAL-2; validator code changed, compiler unchanged)
+New/changed checks (design: compiler/validate/DESIGN_VAL2.md): coverage@2 (decision O), wall_closure@1,
+source_fidelity@1 (+ independent raw reader compiler/validate/sources.py), landing_crosscheck@1, ground_contact@2
+(pier tops vs the declared construction gap, pier_evidence). Fresh compiles of the current tree:
+out/val2/{rotterdam,bergen}/build, releases 318bcf368e3b... (Rotterdam, 189.5 s, 2.49 GB peak) and c2cadbe87cef...
+(Bergen, 54.4 s, 1.38 GB): byte-identical to M2-b's out/m2b/after_*. Reports: out/val2/reports/{rotterdam,bergen}.json
+(+ .summary.txt). All numbers LOCAL-MEASURED; thresholds marked provisional in policy.py (val-policy@2) were not tuned.
+
+| check (subcheck) | Rotterdam | Bergen |
+|---|---|---|
+| coverage: ground_holes (decision O: ring area with NO owned surface) | FAIL 474 rings, 1223 m2; largest 1214 m2 inside the 8194 m2 ring at (-48, 352) | FAIL 1095 slivers, 6.3 m2 (largest 0.37 m2) |
+| coverage: rings covered by another level (not holes) | 12 rings: 2900 m2 at grade, 4112 m2 elevated only | 49 rings: 285 m2 at grade, 24 m2 elevated only |
+| coverage: ground_under_elevated (provisional: cover >= 2 m above rim ground) | FAIL 10 rings, 4112 m2 (4082 m2 under the north approach deck, up to 9.0 m high) | FAIL 39 rings, 24 m2 (largest 6.6 m2) |
+| wall_closure: elevated_edge (needs closure / unclosed) | FAIL 5642 / 4162 m, 47 features; mostly level-1 BGT `structure` surfaces 3.2-7.3 m above water/ground with no fascia or underside (774 / 487 / 394 m) | FAIL 3263 / 412 m, 11 bridge_structure (side edges along landing blends, up to 8.1 m uncovered) |
+| wall_closure: overhang (edge under a ceiling/deck with nothing below) | FAIL 438 / 283 m (roads/terrain under the north approach deck, up to 8.2 m) | FAIL 1830 / 37 m (terrain under decks near viaduct ends) |
+| wall_closure: bank | FAIL 3708 / 169 m (153 m of it <= 0.25 m high: quay `structure` edges) | FAIL 1306 / 11 m (<= 0.73 m) |
+| wall_closure: step_edge | FAIL 22 / 22 m (<= 0.11 m) | FAIL 98 / 10 m (max 5.0 m) |
+| wall_closure: portal_cut / tunnel_mouth | n/a (no tunnels) | portal_cut FAIL 0.3 m (one sample, 23 m uncovered); tunnel_mouth PASS (34 m needing closure, all closed) |
+| wall_closure: void edges (plan gap, region edge excluded) | FAIL 385 m (roads under the north approach) | FAIL 0.46 m |
+| source_fidelity: road (BGT wegdeel) | PASS: 1167/1167 matched, class IoU 0.99993, Hausdorff (untrimmed) p50 0.6 mm, p95 7 mm; 3 features lose 21.5 m2 without declared trimmed_mm2 | road_vs_source FAIL: NVDB centreline cover 98.1 %; 117 segments < 95 % (3027353-3-3: 139 m uncovered; Gangfelt 57 %); 891 m2 road > 12 m from any centreline; IoU NOT_CHECKED (no source polygons) |
+| source_fidelity: road_verge / water | PASS (IoU 0.99977 / 0.999999) | water PASS (IoU 0.9996; sea rebuilt from OSM coastline independently) |
+| source_fidelity: building | FAIL: IoU 0.959; 4 BGT pand missing, 5597 m2 (3 under the north approach: 2860 / 2272 / 435 m2) | PASS: IoU 0.99995; 3 OSM keys absent but 100 % covered by other delivered buildings (overlapping OSM outlines) |
+| source_fidelity: pier | FAIL: 9/10 matched (IoU 0.9994); the missing one = declared pier_no_headroom | NOT_CHECKED: NVDB Bru has no pier geometry or span count |
+| source_fidelity: domain_coverage (declared box, 5 cm edge strip) | FAIL 35 border slivers, 1.05 m2 (VAL-1's 1066 m2 was the estimated-domain artefact) | FAIL 34 slivers, 0.40 m2 |
+| landing_crosscheck (from collision, at the release's landing stations) | FAIL: 14 ends (claim 20), vertex-exact max 107 mm within 0.25 m of a station (claim <= 37 mm); 3 ends > 50 mm (107 / 82 / 52); run-end samples max 242 mm (claim 187 / 68 / 232) | FAIL (cap only): centreline steps -0.1 / +0.3 mm (claim 1 / 5 mm: consistent); full-landing cap max 62.6 mm at Nonnekloppen (claim <= 50 mm); partial-landing centreline -0.4..+0.5 mm (consistent) |
+| ground_contact: pier_tops (physical 0.10 m provisional / declared 0.20 m) | FAIL 5/9; gap p50 0.26, max 0.42 m; 5 exceed declared + 0.05 m | FAIL 33/33; gap 0.21-0.40 m; 23 exceed declared + 0.05 m |
+| ground_contact: piers_ground | PASS 5 checked; 4 piers with NO ground probe (undecided, reported) | PASS 33 |
+| ground_contact: pier_evidence | PASS: 9 piers from BGT pijler polygons (assert INFERRED: conservative) | PASS: 33 piers by NVDB span rule, all INFERRED; derived minimum 52 supports, 33 delivered; count is a derived lower bound, not observed |
+
+Discrepancies with M2-b claims (reported, not re-labelled):
+1. Rotterdam landing steps: M2-b measured at 1 m samples near landing stations (compiler/real/continuity.py) and
+   claimed <= 37 mm. The delivered collision has deck-road joint vertices 0.25 m from a landing station with steps of
+   107 mm (probe-confirmed: deck road level 3 at 3.940 m vs road level 0 at 3.835 m at (486.71, -24.58)). The deck is
+   matched AT stations (<= 30 mm within 0.09 m) but not at road vertices between stations (DEDUCED from the probe:
+   linear deck between stations vs road nodes off-station). The end count also differs (14 chained ends vs 20).
+2. Bergen full landings: cap-wide claim <= 50 mm at 9 points; vertex-exact cap max is 62.6 mm (Nonnekloppen, 2 joint
+   samples over 50 mm). Centreline values agree.
+3. M2-b-4 says "count OBSERVED" for Bergen supports. The release labels every pier INFERRED; NVDB Bru carries no
+   span count, so the count ceil(Lengde / Lengste spenn) - 1 is a derived lower bound (DEDUCED).
+4. M2-b-4 item 3 lists "168 m2 of pand G0599.16fd01722b03 (5.9 %) kept as intended" under the north ramp. The delivered
+   release has NO feature for that pand (or for 2 neighbours): manifest dropped.building_no_admissible_top = 3. The three
+   footprints (5568 m2) lie entirely in the 8194 m2 ground ring; 1213 of its 1214 m2 no-surface area is inside them and
+   4354 m2 of elevated deck lies over them (LOCAL-MEASURED).
+
+Failed attempts (evidence kept in handoffs/VAL-2-1.md): (a) wall_closure read the neighbour at the 5 cm probe:
+slope x 5 cm read as steps, 2.9 km false step edges in Bergen; fixed (plane at the edge point; mutation M1 fails the
+slope test). (b) Low-side edges (water below terrain) were counted as voids (3.2 km); fixed with the low-side /
+enclosed rules (mutation M2 fails the tunnel test). (c) Clipped coastlines did not node with the box outline (1 face,
+water IoU 0); fixed by noding full coastlines (mutation M4 fails the coastline-side test).
+
+Profile (final runs, nice 19, <= 6 threads, machine load 17-23 from other agents: timings are noisy):
+| check | Rotterdam wall s | Bergen wall s |
+|---|---|---|
+| geometry / coverage / continuity / clearance | 21.3 / 27.0 / 10.9 / 10.1 | 11.9 / 11.5 / 1.6 / 7.4 |
+| ground_contact / connectivity | 0.8 / 0.5 | 0.4 / 0.2 |
+| wall_closure (818k / 454k edge samples) | 6.3 | 2.5 |
+| source_fidelity (raw hash + read + transform + compare) | 18.2 | 4.3 |
+| landing_crosscheck | 0.3 | 0.05 |
+| total / process peak RSS | 97.7 s / 2.02 GB | 41.1 s / 1.07 GB |
+| fully cached rerun | 0.19 s | 0.17 s |
+coverage@2 roughly doubles coverage time (per-ring cover split). Cache key = check id/version + sha256 of every
+compiler/validate/*.py + policy record + manifest/product digests + library versions; raw source bytes are bound
+because sources.py refuses any raw file whose sha256 differs from manifest.inputs (inside the manifest digest).
+
+Still NOT_CHECKED: watertight solids, non-2.5D self-intersection, navigational clearance, Bergen road polygons (no
+source polygons), Bergen pier positions (no source), Rotterdam centreline vs source (judged by wegdeel polygons),
+lane-level drivability; wall_closure is sampled every 0.5 m (gaps shorter than that can be missed).
