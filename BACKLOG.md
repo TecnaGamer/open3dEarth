@@ -23,3 +23,12 @@ Refine after research/external/SYNTHESIS.md lands.
 | M5 | Public technical preview | TODO | publication needs separate approval |
 | LIC | Licence register for chosen dependencies and datasets (GPL/AGPL/ODbL/CC BY-SA) | TODO | counsel posture still open |
 | OPEN | Four contract owners (decision function, identity registry, observation store, interface owner) | TODO | M0 implements provisional owners; revisit |
+
+## Reprioritisation 2026-12-03 (user, after M1 scenes)
+Order: (1) GEO-1 official datum transforms + grids (prereq for accuracy measurement); (2) separate validators: ownership / geometry validity / coverage /
+continuity / clearance / connectivity / drivability, added incrementally on DELIVERED artifacts, verdicts cached by artifact digest + validator version, profile before
+optimising; (3) bridge-end steps -> continuous transport surfaces; PC-1 AHN point-cloud deck elevations + Bergen equivalents (reuse PDAL etc.); (4) property-level provenance
+(per-property evidence, no loosening of rules); (5) TOOLS-1 evaluate PDAL/3dfier/City4CFD/Roofer/CGAL etc. with reuse/reject/defer evidence; (6) compact binary products,
+sizes measured separately (geometry/collision/metadata/visual); authority independent of delivery compression; no custom planetary format; (7) VIS-1 visual baseline
+(aerial, ground, bridge approach, portal, wireframe, collision, observed-vs-inferred); (8) M2 then M3. M1-fix (review findings) runs in parallel. No publication.
+Baseline (LOCAL-MEASURED, exact-gate code): Rotterdam 104.7 s / 1.94 GB / 136.4 MB; Bergen 33.3 s / 1.22 GB / 79.8 MB.
