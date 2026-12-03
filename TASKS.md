@@ -10,7 +10,7 @@ Limits (user, 2026-12-03): max 4 concurrent research agents, max 2 concurrent re
 - Correction log: initial report claimed "56 issues"; correct count is 46 (11+8+5+5+7+10). Matrix contains 46 entries. Fixed 2026-12-03.
 - Residual: matrix prevention/acceptance fields are hypotheses; acceptance criteria not yet measurable.
 
-### T-001 Independent review of traceability matrix  [Review] status: assigned (Codex, read-only)
+### T-001 Independent review of traceability matrix  [Review] status: hand-back; verdict CHANGES-REQUIRED (46 IDs, 11/8/5/5/7/10, no duplicates, all UNVERIFIED; fidelity and trace gaps)
 - Verify: count (46), completeness vs full original report, accidental duplication, fidelity of root causes, no resolved claims, all UNVERIFIED.
 - Output: reviews/T-001-verdict.md (structured verdict).
 
@@ -35,3 +35,7 @@ Do not finalize any major architecture decision during wave 1.
 
 ## Phase 0 deliverables added 2026-12-03
 - DATA_POLICY.md, RESOURCES.md (compute inventory incl. unverified remote machines).
+
+### T-002 Revise traceability matrix per T-001 findings  [Documentation] status: assigned (Sonnet)
+- Inputs: reviews/T-001-verdict.md, source report, matrix. Output: revised requirements/traceability.md; disputes (with evidence) in reviews/T-002-responses.md.
+- Then: T-003 re-review by Codex (read-only) before technical acceptance of T-000/T-001.
