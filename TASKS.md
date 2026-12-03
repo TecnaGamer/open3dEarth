@@ -92,3 +92,7 @@ Do not finalize any major architecture decision during wave 1.
 | R-027 | WS09-12: street-level reconstruction, buildings/facades, vegetation, materials | Sonnet (+Codex) | queued |
 | R-028 | WS13,18: navigation/dynamic infrastructure; streaming/client install costs | Sonnet | queued |
 | R-029 | WS20: automated reconstruction validation (may merge into T-010) | Opus | queued |
+
+### W2-B result: CHANGES-REQUIRED (6 Major; reviews/W2-B-verdict.md). Not patched in R-015/R-016b; folded into R-016c scope:
+- W2-B-01 separate representation spacing from end-to-end error; -02 B4 magnitude fits tangent-plane drop but causation unverified; -03 integer predicate widths need scoping (W2-B recomputed table: e.g. +-2^23 m: 2^-17 m quantum -> orient2d 84 bits, orient3d 127, incircle 169, insphere 213; 1 mm -> 70/106/141/178; conflicts with R-016b's 128/192/192-256 statements); -04 tolerance works as a metric but the 11 contract classes (user list) need independent explicit obligations (table in verdict); -05 scope geographic nesting claims and test coverage; -06 limit conclusions from weak/narrow evidence.
+- R-016c MUST start from W2-B-04 table and W2-B-03 numbers; no coordinate quantum or exact-arithmetic mechanism selected.
