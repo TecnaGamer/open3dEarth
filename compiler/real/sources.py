@@ -22,7 +22,10 @@ from shapely.geometry import shape
 from ..adapters import AdapterError
 from ..observations import Provenance
 
-ADAPTER_VERSIONS = {"raster": "ahn-dtm@1", "bgt": "bgt-ogc@1", "nwb": "nwb-ogc@1", "3dbag": "3dbag-cityjson@1"}
+ADAPTER_VERSIONS = {"raster": "ahn-dtm@1", "bgt": "bgt-ogc@1", "nwb": "nwb-ogc@1", "3dbag": "3dbag-cityjson@1",
+                    # M1-b (Norway profile, sources_no.py)
+                    "hoydedata": "hoydedata-wcs@1", "nvdb_obj": "nvdb-vegobjekt@1", "nvdb_seg": "nvdb-vegnett@1",
+                    "osm": "osm-overpass@1"}
 BGT_CURRENT_STATUS = {"bestaand"}
 BAG3D_CURRENT_STATUS = {"Pand in gebruik", "Pand in gebruik (niet ingemeten)", "Verbouwing pand",
                         "Bouw gestart", "Sloopvergunning verleend"}
@@ -52,7 +55,7 @@ class InputFile:
                           source_version=f"{s.get('source_version') or 'unversioned'}; {self.digest}",
                           vintage=vintage or s.get("source_version") or "unknown",
                           retrieved=s.get("retrieval_time_utc", "unknown"),
-                          licence_id=s["licence_id"], attribution=s["attribution"],
+                          licence_id=terms_registry().licence_for_source(self.source_id), attribution=s["attribution"],
                           processing=(ADAPTER_VERSIONS[self.kind],) + tuple(steps),
                           terms=terms_registry().terms_for_source(self.source_id))
 
@@ -66,6 +69,21 @@ def terms_registry():
         from ..terms import TermsRegistry
         _TERMS["r"] = TermsRegistry.load()
     return _TERMS["r"]
+
+
+def check_sidecar_licence(name: str, source_id: str, sidecar_licence: str):
+    """The provenance licence is the terms record's SPDX id (never sidecar free text). The acquisition sidecar's
+    licence label must agree: equal to the record's licence_id, or listed verbatim in the record's
+    `sidecar_licence_ids` (a reviewed mapping of a free-text label). Sources covered by no record pass here and fail
+    later in the terms gate (UNKNOWN_TERMS)."""
+    reg = terms_registry()
+    cover = reg.covering(source_id)
+    if len(cover) != 1:
+        return
+    rec = reg.records[cover[0]]
+    if sidecar_licence != rec["licence_id"] and sidecar_licence not in rec.get("sidecar_licence_ids", []):
+        raise AdapterError(f"input {name}: sidecar licence {sidecar_licence!r} does not match terms record "
+                           f"{cover[0]} ({rec['licence_id']}) and is not a registered sidecar label")
 
 
 def open_input(name: str, spec: dict, data_root: Path) -> InputFile:
@@ -82,6 +100,7 @@ def open_input(name: str, spec: dict, data_root: Path) -> InputFile:
     d = sha256_file(p)
     if d != "sha256:" + sc["sha256"]:
         raise AdapterError(f"input {name}: sha256 {d} does not match acquisition sidecar {sc['sha256']}")
+    check_sidecar_licence(name, spec["source_id"], sc["licence_id"])
     return InputFile(name, p, spec["source_id"], spec["kind"], d, p.stat().st_size, sc)
 
 
@@ -247,11 +266,11 @@ class DTM:
     nodata_share_permille: int
 
 
-def load_dtm(inp: InputFile, bbox) -> DTM:
+def load_dtm(inp: InputFile, bbox, epsg: int = 28992) -> DTM:
     import rasterio
     with rasterio.open(inp.path) as ds:
-        if ds.crs is None or ds.crs.to_epsg() != 28992:
-            raise AdapterError(f"{inp.name}: CRS must be EPSG:28992")
+        if ds.crs is None or ds.crs.to_epsg() != epsg:
+            raise AdapterError(f"{inp.name}: CRS must be EPSG:{epsg}")
         t = ds.transform
         if t.b != 0 or t.d != 0 or t.a != -t.e:
             raise AdapterError(f"{inp.name}: rotated or non-square raster")

@@ -25,6 +25,7 @@ from ..ownership import DEGENERATE_AREA, Claim, Crossing, OwnershipError
 from ..pipeline import identity_section
 from ..store import OutputLock, StoreError, atomic_write_bytes, purge_tmp
 from . import REAL_VERSION, meshing, ownership_scaled, products_real, rd, scene, sources, terrain
+from . import scene_no, utm
 
 SCENE_MAGIC = b"O3ESCN\x00\x01"
 DEFAULT_DATA_ROOT = Path("/home/tecnagamer/open3dearth-data")
@@ -45,7 +46,35 @@ def code_digest() -> str:
 def _versions():
     return {"real": REAL_VERSION, "code": code_digest(), "scene": scene.SCENE_VERSION, "terrain": terrain.TERRAIN_VERSION,
             "mesh": meshing.MESH_VERSION, "rd": rd.RD_VERSION, "adapters": dict(sorted(sources.ADAPTER_VERSIONS.items())),
-            "builders": _builders()}
+            "builders": _builders(), "scene_no": scene_no.SCENE_VERSION, "utm": utm.UTM_VERSION}
+
+
+# ---- region profiles: the ONLY place where the CRS converter, scene builder and step table are chosen ----------------
+def profile(region: dict) -> str:
+    p = region.get("profile", "nl")
+    if p not in ("nl", "no"):
+        raise ValueError(f"unknown region profile {p!r}")
+    return p
+
+
+def make_converter(region: dict):
+    if profile(region) == "no":
+        return utm.ProjConverter(region["crs_epsg"], region["params"]["geoid_offset_mm"], "NN2000")
+    return rd.RDConverter(region["params"]["geoid_offset_mm"])
+
+
+def region_bbox_mm(region: dict) -> list:
+    return region["bbox_mm"] if profile(region) == "no" else region["bbox_rd_mm"]
+
+
+def scene_module(region: dict):
+    return scene_no if profile(region) == "no" else scene
+
+
+def _bbox_config(region: dict) -> dict:
+    if profile(region) == "no":
+        return {"bbox_mm": region["bbox_mm"], "crs_epsg": region["crs_epsg"], "profile": "no"}
+    return {"bbox_rd_mm": region["bbox_rd_mm"]}
 
 
 def _builders():
@@ -67,8 +96,8 @@ def declared_inputs(region: dict, data_root: Path) -> list:
     return out
 
 
-def region_frame(region: dict, conv: rd.RDConverter):
-    b = region["bbox_rd_mm"]
+def region_frame(region: dict, conv):
+    b = region_bbox_mm(region)
     return conv.frame((b[0] + b[2]) / 2000.0, (b[1] + b[3]) / 2000.0, 0.0)
 
 
@@ -135,13 +164,15 @@ def decode_scene(data: bytes, frame):
 
 
 def dependency_identity(region, inputs, builder, namespace, frame, conv) -> dict:
+    sm = scene_module(region)
+    cfg = {"registry_namespace": namespace, "region": region["name"],
+           "terms_registry": sources.terms_registry().digest,
+           "step_effects": canon.digest_obj(sorted(sm.STEP_EVIDENCE.items())),
+           "params": region["params"], "frame": frame.digest, "coordinate_conversion": conv.record}
+    cfg.update(_bbox_config(region))
     return {"compiler": COMPILER_VERSION, "tools": builder.tools,
             "adapter": {"id": "real-region", "version": _versions()}, "inputs": inputs,
-            "builders": _builders(), "config": {"registry_namespace": namespace, "region": region["name"],
-                                                "terms_registry": sources.terms_registry().digest,
-                                                "step_effects": canon.digest_obj(sorted(scene.STEP_EVIDENCE.items())),
-                                                "bbox_rd_mm": region["bbox_rd_mm"], "params": region["params"],
-                                                "frame": frame.digest, "coordinate_conversion": conv.record}}
+            "builders": _builders(), "config": cfg}
 
 
 def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e-default", on_commit=None) -> dict:
@@ -150,20 +181,24 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
     with OutputLock(out):
         purge_tmp(out)
         b = Builder(out)
-        conv = rd.RDConverter(region["params"]["geoid_offset_mm"])
+        conv = make_converter(region)
+        sm = scene_module(region)
         frame = region_frame(region, conv)
         inputs = declared_inputs(region, data_root)
         scene_inputs = {"inputs": [[i["name"], i["digest"]] for i in inputs], "params": region["params"],
-                        "bbox": region["bbox_rd_mm"], "versions": _versions(), "frame": frame.digest,
+                        "bbox": region_bbox_mm(region), "versions": _versions(), "frame": frame.digest,
                         "conversion": conv.record, "terms_registry": sources.terms_registry().digest}
+        if profile(region) != "nl":
+            scene_inputs["profile"] = profile(region)
 
         def run_scene():
-            feats, rels, report = scene.SceneBuilder(region, data_root).run()
+            builder = scene_no.NorwaySceneBuilder if profile(region) == "no" else scene.SceneBuilder
+            feats, rels, report = builder(region, data_root).run()
             return encode_scene(feats, rels, report, conv)
-        scene_d, _ = b.run("scene", scene.SCENE_VERSION, scene_inputs, run_scene)
+        scene_d, _ = b.run("scene", sm.SCENE_VERSION, scene_inputs, run_scene)
         obs, rels, report = decode_scene(b.cas.get(scene_d), frame)
 
-        terms_summary = terms_mod.gate(obs, rels, sources.terms_registry(), scene.STEP_EVIDENCE)
+        terms_summary = terms_mod.gate(obs, rels, sources.terms_registry(), sm.STEP_EVIDENCE)
         ledger, _ = workspace.load_ledger(out, namespace)        # fail closed on a lost ledger
         rec = ledger.reconcile(obs)
         by_fid = rec.geometry
@@ -200,7 +235,7 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
 
         def run_ownership():
             claims = [Claim(f["feature_id"], f["class"], frame.ecef_q_to_local(f["positions_q"])[f["triangles"]])
-                      for f in load_features() if f["class"] not in scene.LINE_CLASSES]
+                      for f in load_features() if f["class"] not in sm.LINE_CLASSES]
             return canon.canonical_bytes(ownership_scaled.validate(claims, crossings))
         own_in = [[f, geo[f]["g"], geo[f]["c"]] for f in sorted(geo)]
         x_in = [[c.relation_id, c.over, c.under, c.min_clearance_mm] for c in crossings]
@@ -271,7 +306,7 @@ def verify_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e-
     if integ["manifest"]["identity"]["ledger"]["digest"] != cur.ledger:
         return {"status": "CORRUPT", "problems": ["ledger digest in manifest != CURRENT"], "release": cur.release}
     region = load_region(region_path)
-    conv = rd.RDConverter(region["params"]["geoid_offset_mm"])
+    conv = make_converter(region)
     dep = dependency_identity(region, declared_inputs(region, data_root), Builder(out), namespace,
                               region_frame(region, conv), conv)
     diffs = check_stale(integ["manifest"], dep)
@@ -280,3 +315,21 @@ def verify_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e-
 
 def write_run_log(out: Path, info: dict):
     atomic_write_bytes(Path(out) / "runs" / "last_run.json", json.dumps(info, sort_keys=True, indent=1).encode())
+
+
+def viewer_views(region_path) -> dict | None:
+    """Region-declared camera presets (region CRS coordinates + height) -> glTF viewer coordinates via the same
+    converter and frame as the compile (x = east, y = up, z = -north). None if the region declares no views."""
+    region = load_region(region_path)
+    views = region.get("viewer", {}).get("views")
+    if not views:
+        return None
+    conv = make_converter(region)
+    frame = region_frame(region, conv)
+    out = {}
+    for name in sorted(views):
+        v = views[name]
+        enu = frame.ecef_q_to_local(conv.to_ecef_q(np.array([v["cam"], v["target"]], np.float64)))
+        gl = [[round(float(e[0]), 2), round(float(e[2]), 2), round(float(-e[1]), 2)] for e in enu]
+        out[name] = {"cam": gl[0], "target": gl[1], "xray": bool(v.get("xray", False))}
+    return out

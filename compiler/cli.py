@@ -30,10 +30,12 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     _add_src(sub.add_parser("compile", help="compile a fixture to a content-addressed release"))
     _add_src(sub.add_parser("verify", help="check CURRENT release integrity and staleness"))
-    rc = sub.add_parser("recover", help="explicitly select a verified release as the committed generation "
-                                         "(its identity ledger snapshot becomes authoritative)")
+    rc = sub.add_parser("recover", help="without a selection: roll forward to the newest verifiable commit; with "
+                                         "--release/--commit: select an older generation (later serials are burnt, "
+                                         "abandoned IDs tombstoned, a new generation is published)")
     rc.add_argument("--out", required=True)
-    rc.add_argument("--release", required=True, help="release directory name under <out>/releases")
+    rc.add_argument("--release", default=None, help="release directory name under <out>/releases")
+    rc.add_argument("--commit", default=None, help="commit object digest (sha256:...)")
     rc.add_argument("--namespace", default="o3e-default")
     fx = sub.add_parser("fixtures", help="write or check fixture JSON files")
     fx.add_argument("--write", action="store_true")
@@ -62,7 +64,7 @@ def main(argv=None) -> int:
         from .store import StoreError
         from .workspace import recover
         try:
-            r = recover(Path(args.out), args.release, args.namespace)
+            r = recover(Path(args.out), args.release, args.namespace, commit=args.commit)
         except (StoreError, IdentityError) as e:
             print(json.dumps({"status": "ERROR", "error": type(e).__name__, "detail": str(e)}, sort_keys=True))
             return 2
@@ -131,7 +133,7 @@ def _region_cmd(args) -> int:
     if args.cmd == "view-region":
         from .real import viewer
         r = viewer.build_viewer(Path(args.out), Path(args.viewer_dir), Path(args.three_dir),
-                                Path(args.screens) if args.screens else None)
+                                Path(args.screens) if args.screens else None, pipeline_real.viewer_views(args.region))
         print(json.dumps(r, sort_keys=True))
         return 0 if r.get("status") == "OK" else 2
     t0 = time.perf_counter()

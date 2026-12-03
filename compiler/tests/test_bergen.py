@@ -1,0 +1,373 @@
+"""M1-b tests: Norway profile adapters and Bergen slice invariants (contrasting terrain: slopes, sea, NVDB bridges and
+tunnels, OSM fallback layers).
+
+Unit tests use small synthetic inputs (always run). Region tests compile the Bergen slice twice from clean (about
+2-4 min on a loaded machine) and are skipped if the downloaded data are absent.
+Fail-first / detection evidence (greenfield): each invariant test also feeds a deliberately broken variant (tunnel
+draped onto / lifted through the terrain, deck flattened onto the ground, missing terms, tunnel linkage disabled)
+to the same check and asserts that it is detected.
+Run: <venv python> -I -B -m unittest discover -s compiler/tests -t .
+"""
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import shapely
+
+from compiler.adapters import AdapterError
+from compiler.observations import Kind, ProvenanceError
+
+REPO = Path(__file__).resolve().parents[2]
+DATA_ROOT = Path(os.environ.get("O3E_DATA_ROOT", "/home/tecnagamer/open3dearth-data"))
+REGION = REPO / "compiler" / "real" / "regions" / "bergen_slice1.json"
+HAVE_DATA = (DATA_ROOT / "raw" / "nvdb" / "bergen_slice1" / "vegobjekter_67_tunnellop.json").exists()
+
+
+def _sidecar(p: Path, licence: str):
+    from compiler.real.sources import sha256_file
+    d = sha256_file(p)
+    Path(str(p) + ".provenance.json").write_text(json.dumps(
+        {"licence_id": licence, "attribution": "test", "sha256": d.split(":")[1],
+         "retrieval_time_utc": "2026-12-03T00:00:00Z"}))
+
+
+def _nvdb_obj(oid, z=5.0, ended=None, name="B"):
+    return {"id": oid, "metadata": {"type": {"id": 60}, "versjon": 1, "startdato": "2025-01-01", "sluttdato": ended},
+            "egenskaper": [{"navn": "Navn", "verdi": name}, {"navn": "Bredde", "verdi": 7.5}],
+            "geometri": {"wkt": f"LINESTRING Z (10 10 {z}, 50 10 {z})", "srid": 5973},
+            "lokasjon": {"stedfestinger": [{"type": "Linje", "veglenkesekvensid": 7, "startposisjon": 0.1,
+                                            "sluttposisjon": 0.2, "kjørefelt": ["1", "3"]}]}}
+
+
+class TestNorwayAdapters(unittest.TestCase):
+    def test_sidecar_licence_must_match_terms_registry(self):
+        from compiler.real.sources import open_input
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "x.json"
+            p.write_text("{}")
+            spec = {"path": "x.json", "source_id": "no.nvdb.bru", "kind": "nvdb_obj"}
+            _sidecar(p, "NLOD-2.0")
+            inp = open_input("x", spec, Path(tmp))
+            self.assertEqual(inp.provenance().licence_id, "NLOD-2.0")
+            self.assertEqual(inp.provenance().terms, ("no.nvdb@1",))
+            _sidecar(p, "CC0-1.0")                                  # wrong legal label -> refused
+            with self.assertRaises(AdapterError):
+                open_input("x", spec, Path(tmp))
+            # free-text Hoydedata label is accepted only because the terms record lists it verbatim
+            spec_h = {"path": "x.json", "source_id": "no.hoydedata.dtm1", "kind": "hoydedata"}
+            _sidecar(p, "CC-BY-4.0 (dataset, per DATA-1 4a); service record: INSPIRE noConditionsApply")
+            self.assertEqual(open_input("x", spec_h, Path(tmp)).provenance().licence_id, "CC-BY-4.0")
+            _sidecar(p, "CC-BY-4.0 (dataset); something else")
+            with self.assertRaises(AdapterError):
+                open_input("x", spec_h, Path(tmp))
+            _sidecar(p, "ODbL-1.0")
+            spec_o = {"path": "x.json", "source_id": "org.osm.overpass", "kind": "osm"}
+            self.assertEqual(open_input("x", spec_o, Path(tmp)).provenance().licence_id, "ODbL-1.0")
+
+    def test_nvdb_objects_lifecycle_sentinel_duplicates(self):
+        from compiler.real.sources import open_input
+        from compiler.real.sources_no import load_nvdb_objects
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "b.json"
+            spec = {"path": "b.json", "source_id": "no.nvdb.bru", "kind": "nvdb_obj"}
+            objs = [_nvdb_obj(1), _nvdb_obj(2, ended="2025-06-01"), _nvdb_obj(3, z=-999999.0), _nvdb_obj(1)]
+            p.write_text(json.dumps({"vegobjekttype": 60, "objekter": objs}))
+            _sidecar(p, "NLOD-2.0")
+            recs, rep = load_nvdb_objects(open_input("b", spec, Path(tmp)), (0, 0, 100, 100))
+            self.assertEqual([r.key for r in recs], ["1"])
+            self.assertEqual((rep.dropped_ended, rep.dropped_empty, rep.kept), (1, 1, 1))
+            self.assertEqual(recs[0].props["bredde_mm"], 7500)
+            self.assertEqual(recs[0].props["kjorefelt"], "1,3")
+            self.assertEqual(recs[0].refs, ((7, 0.1, 0.2),))
+            objs[3] = _nvdb_obj(1, name="other")                   # same id, different content -> no silent pick
+            p.write_text(json.dumps({"vegobjekttype": 60, "objekter": objs}))
+            _sidecar(p, "NLOD-2.0")
+            with self.assertRaises(AdapterError):
+                load_nvdb_objects(open_input("b", spec, Path(tmp)), (0, 0, 100, 100))
+
+    def test_linear_reference_overlap_and_lane_side(self):
+        from compiler.real.scene_no import _lane_side
+        from compiler.real.sources_no import NvdbObject, refs_overlap
+        self.assertTrue(refs_overlap(((7, 0.0, 0.5),), ((7, 0.4, 0.9),)))
+        self.assertFalse(refs_overlap(((7, 0.0, 0.4),), ((7, 0.4, 0.9),)))     # touching is not overlap
+        self.assertFalse(refs_overlap(((7, 0.0, 0.5),), ((8, 0.0, 0.5),)))
+        mk = lambda lanes: NvdbObject("1", 67, np.zeros((2, 3)), {"kjorefelt": lanes} if lanes else {}, (), "")  # noqa
+        self.assertEqual([_lane_side(mk(x)) for x in ("1,3", "2,4", "1,2", "")], [1, -1, 0, 0])
+
+    def test_sea_polygon_follows_coastline_orientation(self):
+        from compiler.real.sources_no import OsmRecord, sea_polygon
+        box = (0.0, 0.0, 100.0, 100.0)
+        line = shapely.linestrings([[0.0, 50.0], [100.0, 50.0]])        # heading east: water on the right = south
+        sea, votes = sea_polygon([OsmRecord("way/1", line, {"natural": "coastline"})], box)
+        self.assertAlmostEqual(sea.area, 5000.0, places=3)
+        self.assertLess(sea.centroid.y, 50.0)
+        rev = shapely.linestrings([[100.0, 50.0], [0.0, 50.0]])
+        sea2, _ = sea_polygon([OsmRecord("way/1", rev, {"natural": "coastline"})], box)
+        self.assertGreater(sea2.centroid.y, 50.0)
+        self.assertTrue(sea_polygon([], box)[0].is_empty)
+
+    def test_terms_gate_rejects_missing_or_wrong_terms(self):
+        """Detection evidence for 'provenance/terms on all features': the gate fails closed."""
+        from compiler.real import scene_no, sources
+        from compiler.observations import Provenance
+        from compiler.terms import check_provenance
+        reg = sources.terms_registry()
+        ok = Provenance("org.osm.overpass", "v; sha256:0", "2026", "2026", "ODbL-1.0", "OSM", ("osm-overpass@1",),
+                        ("org.osm@1",))
+        check_provenance(ok, Kind.OBSERVED, reg, scene_no.STEP_EVIDENCE, "ok")
+        bad = [Provenance("org.osm.overpass", "v", "2026", "2026", "ODbL-1.0", "OSM", ("osm-overpass@1",), ()),
+               Provenance("org.osm.overpass", "v", "2026", "2026", "CC0-1.0", "OSM", ("osm-overpass@1",), ("org.osm@1",)),
+               Provenance("no.nvdb.bru", "v", "2026", "2026", "ODbL-1.0", "x", ("nvdb-vegobjekt@1",), ("org.osm@1",))]
+        for p in bad:
+            with self.assertRaises(ProvenanceError):
+                check_provenance(p, Kind.INFERRED, reg, scene_no.STEP_EVIDENCE, "bad")
+        # an INFERS step can never be labelled OBSERVED (tunnel corridor geometry is inferred)
+        inf = Provenance("no.nvdb.tunnellop", "v", "2026", "2026", "NLOD-2.0", "x",
+                         ("nvdb-vegobjekt@1", "tunnel-corridor@1"), ("no.nvdb@1",))
+        with self.assertRaises(ProvenanceError):
+            check_provenance(inf, Kind.OBSERVED, reg, scene_no.STEP_EVIDENCE, "inf")
+        check_provenance(inf, Kind.INFERRED, reg, scene_no.STEP_EVIDENCE, "inf")
+
+
+def _attrs(f):
+    return dict((k, v) for k, v in f["attributes"])
+
+
+@unittest.skipUnless(HAVE_DATA, "Bergen slice data not present")
+class TestBergenRegion(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from compiler.real import pipeline_real
+        cls.pr = pipeline_real
+        cls._td = tempfile.TemporaryDirectory(prefix="o3e-m1b-", dir=os.environ.get("O3E_TEST_TMP"))
+        cls.tmp = Path(cls._td.name)
+        cls.r1 = pipeline_real.compile_region(REGION, cls.tmp / "a", DATA_ROOT)
+        cls.rel = Path(cls.r1["release_dir"])
+        cls.features = json.loads((cls.rel / "features.json").read_bytes())["features"]
+        cls.byid = {f["feature_id"]: f for f in cls.features}
+        cls.prov = json.loads((cls.rel / "provenance.json").read_bytes())
+        cls.own = json.loads((cls.rel / "ownership.json").read_bytes())
+        cls.manifest = json.loads((cls.rel / "manifest.json").read_bytes())
+        region = pipeline_real.load_region(REGION)
+        cls.frame = pipeline_real.region_frame(region, pipeline_real.make_converter(region))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._td.cleanup()
+
+    def tris(self, f):
+        pos = np.array(f["positions_q"], dtype=np.int64).reshape(-1, 3)
+        tri = np.array(f["triangles"], dtype=np.int64).reshape(-1, 3)
+        return self.frame.ecef_q_to_local(pos)[tri]
+
+    def fp(self, f):
+        from compiler.real.ownership_scaled import footprint
+        return footprint(self.tris(f))[0]
+
+    def of_class(self, *cls):
+        return [f for f in self.features if f["class"] in cls]
+
+    # ---- determinism -------------------------------------------------------------------------------------------
+    def test_deterministic_bytes_and_incremental_rerun(self):
+        r2 = self.pr.compile_region(REGION, self.tmp / "b", DATA_ROOT)
+        self.assertEqual(self.r1["release"], r2["release"])
+        for p in sorted(self.rel.iterdir()):
+            self.assertEqual(p.read_bytes(), (Path(r2["release_dir"]) / p.name).read_bytes(), p.name)
+        r3 = self.pr.compile_region(REGION, self.tmp / "b", DATA_ROOT)
+        self.assertEqual(r3["executed"], 0)
+        self.assertEqual(self.pr.verify_region(REGION, self.tmp / "b", DATA_ROOT)["status"], "OK")
+
+    # ---- tunnels ------------------------------------------------------------------------------------------------
+    def test_tunnel_not_collapsed_into_terrain(self):
+        self.assertEqual(self.own["status"], "OK")
+        bores = self.of_class("tunnel_bore")
+        roads = self.of_class("tunnel_road")
+        names = {_attrs(f)["nvdb_name"] for f in bores}
+        self.assertEqual(len(names), 4, names)                     # all four NVDB Tunnelløp have a bored section
+        self.assertEqual(len(self.of_class("tunnel_portal")), 4)    # one portal per in-bbox endpoint
+        tun_ids = {f["feature_id"] for f in bores + roads}
+        decl = [s for s in self.own["stacked"] if s["declared_crossing"] and s["lower"] in tun_ids]
+        self.assertTrue({s["lower"] for s in decl} == tun_ids)    # every tunnel surface has terrain/road above it
+        for s in decl:
+            self.assertIn(self.byid[s["upper"]]["class"], ("terrain", "road", "water"))
+            self.assertGreaterEqual(s["min_separation_mm"], 150)
+        self.assertFalse([s for s in self.own["stacked"] if s["upper"] in tun_ids and
+                          self.byid[s["lower"]]["class"] in ("terrain", "road", "water")])
+
+    def test_terrain_above_bore_is_not_cut(self):
+        """Terrain/roads/buildings at level 0 cover the whole bore footprint: the surface above the tunnel is
+        continuous (only the portal cuts, outside the bored section, remove terrain)."""
+        level0 = [f for f in self.features if f["class"] in ("terrain", "road", "building", "water")]
+        for b in self.of_class("tunnel_bore"):
+            bfp = self.fp(b)
+            x0, y0, x1, y1 = bfp.bounds
+            near = [f for f in level0 if shapely.intersects(shapely.box(x0, y0, x1, y1), self.fp(f))]
+            cover = shapely.union_all([self.fp(f) for f in near])
+            hole = shapely.difference(bfp, cover).area
+            self.assertLess(hole, 0.01 * bfp.area + 0.5, (_attrs(b)["nvdb_name"], hole, bfp.area))
+            terr = shapely.union_all([self.fp(f) for f in near if f["class"] == "terrain"])
+            self.assertGreater(shapely.intersection(bfp, terr).area, 0.5 * bfp.area)
+
+    def test_gate_detects_tunnel_draped_or_lifted(self):
+        """Fail-first on real geometry: the same claims pass; the bore draped onto the terrain or lifted through it
+        must fail the ownership gate."""
+        from compiler.ownership import Claim, Crossing
+        from compiler.real.ownership_scaled import validate, z_at
+        bore = [f for f in self.of_class("tunnel_bore") if "øst" in _attrs(f)["nvdb_name"]][0]
+        decl = [s for s in self.own["stacked"] if s["declared_crossing"] and s["lower"] == bore["feature_id"]
+                and self.byid[s["upper"]]["class"] == "terrain"]
+        self.assertTrue(decl)
+        terr = [self.byid[s["upper"]] for s in decl]
+        tt = np.concatenate([self.tris(f) for f in terr])
+        xs = [Crossing(f["feature_id"], bore["feature_id"], 150, f"rel-{i}") for i, f in enumerate(terr)]
+        base = self.tris(bore)
+        claims = lambda t: [Claim(bore["feature_id"], "tunnel_bore", t)] + [  # noqa: E731
+            Claim(f["feature_id"], "terrain", self.tris(f)) for f in terr]
+        self.assertEqual(validate(claims(base), xs)["status"], "OK")
+        flat = base.copy()                                         # ceiling draped onto the terrain surface
+        zmin, _ = z_at(tt, flat.reshape(-1, 3)[:, :2])
+        z = zmin.reshape(flat.shape[:2])
+        flat[:, :, 2] = np.where(np.isfinite(z), z, flat[:, :, 2])
+        n = np.cross(flat[:, 1] - flat[:, 0], flat[:, 2] - flat[:, 0])
+        flat = flat[np.sqrt((n * n).sum(axis=1)) / 2.0 > 1e-6]     # vertical walls collapse: drop them
+        bad = validate(claims(flat), xs)
+        self.assertEqual(bad["status"], "ERROR")
+        self.assertIn("COLLAPSED_STACKED_CROSSING", {e["code"] for e in bad["errors"]})
+        lifted = base.copy()
+        lifted[:, :, 2] += 60.0                                    # bore lifted above the hill: wrong order
+        bad = validate(claims(lifted), xs)
+        self.assertIn("COLLAPSED_STACKED_CROSSING", {e["code"] for e in bad["errors"]})
+
+    def _tunnel_linked_segments(self):
+        from compiler.real import pipeline_real, sources_no
+        from compiler.real.sources import open_input
+        region = pipeline_real.load_region(REGION)
+        bbox = tuple(v / 1000.0 for v in region["bbox_mm"])
+        tun, _ = sources_no.load_nvdb_objects(open_input("t", region["inputs"]["nvdb_tunnellop"], DATA_ROOT), bbox)
+        seg, _ = sources_no.load_nvdb_segments(open_input("s", region["inputs"]["nvdb_vegnett"], DATA_ROOT), bbox)
+        return {s.key for s in seg if any(sources_no.refs_overlap(s.refs, t.refs) for t in tun)}
+
+    def test_in_tunnel_roads_not_draped_on_terrain(self):
+        """The road INSIDE a tunnel (NVDB segments linked to a Tunnelløp by linear reference, own or
+        superstedfesting) is never draped on the terrain above the bore; at-grade streets that legitimately cross
+        above a tunnel are not affected. Detection evidence: with linkage and the Z safety net disabled, the same
+        check finds the linked segments draped over the bores."""
+        linked = self._tunnel_linked_segments()
+        self.assertGreaterEqual(len(linked), 4)
+        bfp = shapely.union_all([self.fp(f) for f in self.of_class("tunnel_road")])
+        over = sum(shapely.intersection(self.fp(f), bfp).area for f in self.of_class("road")
+                   if f["external_keys"][0][1] in linked and shapely.intersects(self.fp(f), bfp))
+        self.assertLess(over, 60.0)                                # round end caps at the portal only
+        from compiler.real import pipeline_real, scene_no
+        region = pipeline_real.load_region(REGION)
+        region["params"] = dict(region["params"], road_underground_mm=10 ** 7)
+        orig = scene_no.refs_overlap
+        scene_no.refs_overlap = lambda a, b: False
+        try:
+            sb = scene_no.NorwaySceneBuilder(region, DATA_ROOT)
+            feats, _, _ = sb.run()
+        finally:
+            scene_no.refs_overlap = orig
+        tun = shapely.union_all([f.fp for f in feats if f.cls == "tunnel_road"])
+        broken = sum(shapely.intersection(f.fp, tun).area for f in feats if f.cls == "road" and f.key in linked)
+        self.assertGreater(broken, 4 * max(over, 60.0))
+
+    # ---- bridges ------------------------------------------------------------------------------------------------
+    def test_bridge_stacked(self):
+        bridges = {f["feature_id"]: f for f in self.of_class("bridge_structure")}
+        self.assertGreaterEqual(len(bridges), 8)
+        decl = [s for s in self.own["stacked"] if s["declared_crossing"] and (s["upper"] in bridges or s["lower"] in bridges)]
+        self.assertGreaterEqual(len(decl), 20)
+        for s in decl:
+            self.assertIn(s["upper"], bridges)                     # the deck is above, never below
+            self.assertGreaterEqual(s["min_separation_mm"], 150)
+        viad = [f for f in bridges.values() if "viad" in _attrs(f).get("nvdb_name", "").lower()]
+        self.assertEqual(len(viad), 2)
+        under_roads = [s for s in decl if s["upper"] in {f["feature_id"] for f in viad}
+                       and self.byid[s["lower"]]["class"] == "road"]
+        self.assertTrue(under_roads)
+        for f in bridges.values():
+            a = _attrs(f)
+            self.assertEqual(f["kind"], "INFERRED")
+            self.assertEqual(a["z_rule"], "nvdb_centreline_z_flat_crossfall")
+        # NVDB records that never clear the ground (culverts, retaining wall, portal structures) are not decks
+        rep = self.manifest["scene"]["report"]["structures"]
+        self.assertTrue(any("Støttekonstruksjon" in x[2] for x in rep["bridges_not_emitted"]))
+
+    def test_gate_detects_flattened_deck(self):
+        from compiler.ownership import Claim, Crossing
+        from compiler.real.ownership_scaled import validate
+        bridges = {f["feature_id"]: f for f in self.of_class("bridge_structure")}
+        s = max((s for s in self.own["stacked"] if s["declared_crossing"] and s["upper"] in bridges),
+                key=lambda s: s["min_separation_mm"])
+        deck, low = self.byid[s["upper"]], self.byid[s["lower"]]
+        xs = [Crossing(deck["feature_id"], low["feature_id"], 150, "rel-t")]
+        dt, lt = self.tris(deck), self.tris(low)
+        self.assertEqual(validate([Claim(deck["feature_id"], "bridge_structure", dt),
+                                   Claim(low["feature_id"], low["class"], lt)], xs)["status"], "OK")
+        flat = dt.copy()
+        flat[:, :, 2] = float(np.median(lt[:, :, 2]))
+        n = np.cross(flat[:, 1] - flat[:, 0], flat[:, 2] - flat[:, 0])
+        flat = flat[np.sqrt((n * n).sum(axis=1)) / 2.0 > 1e-6]
+        low_flat = lt.copy()
+        low_flat[:, :, 2] = float(np.median(lt[:, :, 2]))
+        bad = validate([Claim(deck["feature_id"], "bridge_structure", flat),
+                        Claim(low["feature_id"], low["class"], low_flat)], xs)
+        self.assertEqual(bad["status"], "ERROR")
+        self.assertIn("COLLAPSED_STACKED_CROSSING", {e["code"] for e in bad["errors"]})
+
+    # ---- provenance / terms / labels ----------------------------------------------------------------------------
+    def test_provenance_and_terms_on_every_feature(self):
+        pf = {p["feature_id"]: p for p in self.prov["features"]}
+        self.assertEqual(set(pf), set(self.byid))
+        self.assertGreater(len(pf), 1000)
+        lic = {}
+        for fid, p in pf.items():
+            for o in p["observations"]:
+                pr = o["provenance"]
+                for k in ("source_id", "source_version", "vintage", "retrieved", "licence_id", "attribution"):
+                    self.assertTrue(pr[k], (fid, k))
+                self.assertTrue(pr["terms"], fid)
+                self.assertTrue(pr["processing"])
+                self.assertIn("sha256:", pr["source_version"])
+                lic[fid] = pr["licence_id"]
+        for f in self.features:
+            src = f["external_keys"][0][0]
+            if src.startswith("org.osm."):
+                self.assertIn("ODbL-1.0", lic[f["feature_id"]])
+            if src.startswith("no.nvdb."):
+                self.assertIn("NLOD-2.0", lic[f["feature_id"]])
+            if f["class"] in ("terrain", "building", "road", "bridge_structure", "tunnel_bore"):
+                self.assertIn("CC-BY-4.0", lic[f["feature_id"]])       # DTM heights contribute
+            if f["class"] == "terrain":
+                self.assertIn("ODbL-1.0", lic[f["feature_id"]])        # footprint shaped by OSM owners (conservative)
+        used = set(self.manifest["terms"]["terms_used"])
+        self.assertTrue({"no.hoydedata@1", "no.nvdb@1", "org.osm@1"} <= used)
+        att = " ".join(a["attribution"] for a in self.prov["attribution"])
+        for s in ("OpenStreetMap", "NVDB", "Kartverket"):
+            self.assertIn(s, att)
+
+    def test_inferred_labelling_and_dom_not_terrain(self):
+        n_obs = 0
+        for f in self.features:
+            a = _attrs(f)
+            if f["class"] in ("water", "bank_wall", "bridge_structure", "tunnel_bore", "tunnel_road", "tunnel_portal",
+                              "road"):
+                self.assertEqual(f["kind"], "INFERRED", f["class"])
+            if f["class"] == "building":
+                if f["kind"] == "OBSERVED":
+                    self.assertEqual(a["z_rule"], "osm_height_tag")
+                else:
+                    self.assertNotEqual(a["z_rule"], "osm_height_tag")
+            if f["class"] == "terrain":
+                self.assertEqual(f["kind"], "OBSERVED")
+                self.assertEqual(a["z_rule"], "dtm_field")
+                n_obs += 1
+        self.assertGreater(n_obs, 50)
+        # the DOM enters only as a labelled comparison attribute, never as a feature's primary source
+        self.assertFalse([f for f in self.features if f["external_keys"][0][0] == "no.hoydedata.dom1"])
+        cmp = [f for f in self.of_class("building") if "cmp_dom_minus_dtm_p90_mm" in _attrs(f)]
+        self.assertGreater(len(cmp), 100)

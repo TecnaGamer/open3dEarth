@@ -21,13 +21,14 @@ PALETTE = {"asphalt": [62, 62, 68], "bike_path": [158, 72, 62], "pavement": [170
            "grass": [96, 142, 70], "vegetation": [62, 112, 56], "paved": [152, 147, 137], "paved_open": [142, 137, 122],
            "sand": [212, 197, 152], "yard": [162, 152, 132], "bare": [152, 137, 112], "water": [52, 96, 146],
            "quay": [118, 112, 106], "building": [208, 198, 182], "concrete": [182, 178, 170], "wall": [132, 126, 120],
-           "structure": [150, 150, 156], "ground": [140, 120, 100], "centerline": [255, 216, 0]}
+           "structure": [150, 150, 156], "ground": [140, 120, 100], "centerline": [255, 216, 0],
+           "tunnel_lining": [232, 122, 32]}
 DEFAULT_COLOR = [255, 0, 255]
 PHYSICS = {"asphalt": "asphalt", "bike_path": "asphalt", "transit_lane": "asphalt", "parking": "asphalt",
            "pavement": "paving", "paved": "paving", "paved_open": "paving", "rail_bed": "gravel", "verge": "soil",
            "verge_grass": "grass", "grass": "grass", "vegetation": "grass", "sand": "sand", "yard": "soil", "bare": "soil",
            "ground": "soil", "water": "water_surface", "quay": "concrete", "building": "concrete", "concrete": "concrete",
-           "wall": "concrete", "structure": "concrete"}
+           "wall": "concrete", "structure": "concrete", "tunnel_lining": "concrete"}
 
 
 def _attr(f, k, default=""):

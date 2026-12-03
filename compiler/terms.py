@@ -56,6 +56,9 @@ class TermsRegistry:
         return sorted(k for k, r in self.records.items()
                       if source_id in r["sources"] or any(source_id.startswith(p) for p in r["source_prefixes"]))
 
+    def licence_for_source(self, source_id: str) -> str:
+        return " AND ".join(sorted({self.records[t]["licence_id"] for t in self.terms_for_source(source_id)}))
+
     def terms_for_source(self, source_id: str) -> tuple:
         c = self.covering(source_id)
         if len(c) != 1:

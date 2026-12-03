@@ -52,7 +52,11 @@ const sun=new THREE.DirectionalLight(0xffffff,0.55); sun.position.set(-300,700,4
 const camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,1,20000);
 const controls=new THREE.OrbitControls(camera,renderer.domElement);
 const views={top:[[0,1500,1],[0,0,0]],oblique:[[-650,520,780],[0,0,0]],bridge:[[-90,120,140],[210,8,-170]]};
-const v=views[q.get('view')||'oblique']||views.oblique; camera.position.set(...v[0]); controls.target.set(...v[1]); controls.update();
+if(M.views) Object.keys(M.views).forEach(function(k){ views[k]=[M.views[k].cam,M.views[k].target]; });
+const vname=q.get('view')||'oblique', v=views[vname]||views.oblique; camera.position.set(...v[0]); controls.target.set(...v[1]); controls.update();
+camera.near=Math.max(0.2,camera.position.distanceTo(controls.target)/2000); camera.updateProjectionMatrix();
+const xray=q.has('xray')||!!(M.views&&M.views[vname]&&M.views[vname].xray);
+const XRAY_CLASSES={terrain:1,road:1,water:1,bank_wall:1,building:1,road_verge:1,ground_unclassified:1};
 const bin=atob(window.O3E_GLB_B64), buf=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) buf[i]=bin.charCodeAt(i);
 const byMat={}, nodes=[]; const tint=new THREE.MeshBasicMaterial({color:0xff7a1a,side:THREE.DoubleSide});
 new THREE.GLTFLoader().parse(buf.buffer,'',function(g){
@@ -60,6 +64,9 @@ new THREE.GLTFLoader().parse(buf.buffer,'',function(g){
     const m=o.userData.material; (byMat[m]=byMat[m]||[]).push(o);
     o.traverse(function(c){ if(c.isMesh){ c.userData.base=c.material; } }); });
   scene.add(g.scene);
+  if(xray){ nodes.forEach(function(n){ if(!XRAY_CLASSES[n.userData.class]) return;
+    n.traverse(function(c){ if(c.isMesh){ c.material=c.material.clone(); c.material.transparent=true; c.material.opacity=0.28;
+      c.material.depthWrite=false; c.userData.base=c.material; c.renderOrder=2; } }); }); }
   const lg=document.getElementById('legend');
   Object.keys(byMat).sort().forEach(function(m){ const o=byMat[m][0]; let col='#888';
     o.traverse(function(c){ if(c.material&&c.material.color) col='#'+c.material.color.getHexString(); });
@@ -88,7 +95,9 @@ addEventListener('resize',function(){ camera.aspect=innerWidth/innerHeight; came
 """
 
 
-def build_viewer(out: Path, viewer_dir: Path, three_dir: Path, screens: Path | None = None) -> dict:
+def build_viewer(out: Path, viewer_dir: Path, three_dir: Path, screens: Path | None = None, views: dict | None = None) -> dict:
+    """views (optional): {name: {"cam": [x, y, z], "target": [x, y, z], "xray": bool}} in glTF viewer coordinates
+    (x = east, y = up, z = -north, metres from the frame origin); they replace the default screenshot set."""
     rel = current_release(out)
     if rel is None or verify_release(rel)["status"] != "OK":
         return {"status": "ERROR", "detail": "no valid CURRENT release"}
@@ -103,6 +112,8 @@ def build_viewer(out: Path, viewer_dir: Path, three_dir: Path, screens: Path | N
         ". Viewer: three.js (MIT). Approximate scene: see provenance kind/z_rule."
     meta = {"region": manifest["region"], "release": rel.name, "features": len(prov["features"]),
             "attribution": attribution}
+    if views:
+        meta["views"] = views
     viewer_dir.mkdir(parents=True, exist_ok=True)
     rel_three = os.path.relpath(three_dir, viewer_dir)
     (viewer_dir / "index.html").write_text(HTML.replace("__THREE__", rel_three))
@@ -112,17 +123,18 @@ def build_viewer(out: Path, viewer_dir: Path, three_dir: Path, screens: Path | N
     result = {"status": "OK", "viewer": str(viewer_dir / "index.html"), "release": rel.name,
               "scene_data_bytes": (viewer_dir / "scene_data.js").stat().st_size}
     if screens is not None:
-        result["screens"] = screenshots(viewer_dir / "index.html", screens)
+        result["screens"] = screenshots(viewer_dir / "index.html", screens,
+                                        {k: f"view={k}" for k in sorted(views)} if views else None)
     return result
 
 
-def screenshots(index: Path, screens: Path, size=(1600, 1000)) -> dict:
+def screenshots(index: Path, screens: Path, views: dict | None = None, size=(1600, 1000)) -> dict:
     exe = shutil.which("chromium") or shutil.which("google-chrome")
     if not exe:
         return {"error": "no chromium found"}
     screens.mkdir(parents=True, exist_ok=True)
     out = {}
-    for name, qs in VIEWS.items():
+    for name, qs in (views or VIEWS).items():
         png = screens / f"{name}.png"
         url = index.resolve().as_uri() + "?shot=1&" + qs
         cmd = [exe, "--headless=new", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars",

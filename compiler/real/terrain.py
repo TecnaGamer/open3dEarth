@@ -65,6 +65,24 @@ class Field:
         j = np.clip(np.floor((np.asarray(y, np.float64) - self.y0) / self.cell).astype(np.int64), 0, ny - 1)
         return self._cm[j, i]
 
+    def lower(self, x, y):
+        """Conservative LOWER bound of any draped level-0 surface near (x, y): min of the field nodes of the containing
+        cell and its 8 neighbours (mirror of upper(); M1-b tunnel cover check). A vertex at or below lower - gap lies
+        below every draped triangle in each cell it can touch."""
+        if getattr(self, "_cmin", None) is None:
+            z = self.z
+            cm = np.minimum(np.minimum(z[:-1, :-1], z[1:, :-1]), np.minimum(z[:-1, 1:], z[1:, 1:]))
+            p = np.pad(cm, 1, mode="edge")
+            d = cm.copy()
+            for dj in (0, 1, 2):
+                for di in (0, 1, 2):
+                    d = np.minimum(d, p[dj: dj + cm.shape[0], di: di + cm.shape[1]])
+            self._cmin = d
+        ny, nx = self._cmin.shape
+        i = np.clip(np.floor((np.asarray(x, np.float64) - self.x0) / self.cell).astype(np.int64), 0, nx - 1)
+        j = np.clip(np.floor((np.asarray(y, np.float64) - self.y0) / self.cell).astype(np.int64), 0, ny - 1)
+        return self._cmin[j, i]
+
     def inferred_weight(self, x, y):
         return self._bilinear(self.inferred, x, y)
 
