@@ -64,3 +64,5 @@ Do not finalize any major architecture decision during wave 1.
 
 ### T-008 result: CHANGES-REQUIRED (3 High, 3 Medium, 1 Low) on R-001c. Confirms citation tally should be 20/2/4 (not 19/2/5).
 ### R-001d Revise R-001c per T-008  [Research] status: assigned (Opus). Output: revised R-001c-comparison.md + reviews/R-001d-responses.md; then narrow Codex verification T-009 (only if findings were accepted).
+
+### R-016b result: hand-back (12 experiments Y1-Y12; corrects R-016 and R-015 claims; thresholds need user ratification)
