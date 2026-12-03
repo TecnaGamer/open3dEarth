@@ -164,3 +164,8 @@ Do not finalize any major architecture decision during wave 1.
 - Report: datasets/bne_workload/REPORT_public_v0.md (OBSERVED-BNE, aggregates only). Covers concurrency/player-hours (7d + 22.3 d available), unique installs, country shares, client-side bytes/requests per host (24 h, 7 d). Raw JSON outside repo.
 - STILL UNOBTAINED: CDN/origin bandwidth, cache-hit, storage ops, object sizes, costs, geographic cells. Need an authenticated/private source (awaiting user). 30d/90d unavailable (collector data starts 2026-11-11).
 - May be given to R-017/R-024/R-025/R-028 as scenario parameters only (not as the new platform's workload).
+
+### R-016c review result: CHANGES-REQUIRED (Codex). reviews/R-016c-review.md (5 Major findings; K-01..K-22 audited, mostly sound)
+- F1: R-016c's inclusive-endpoint widths (130/173/218) are inflated; correct inclusive widths: orient2d 85, orient3d 127, incircle 169, insphere 213, origin-side 124 (strict orient2d 84). Listed incircle/insphere witnesses need 162/202 bits, not the claimed values. Separate exact-value from sign-only experiments in Z1; independent homogeneous big-integer oracle. (My earlier relay of "inclusive adds a bit, orient3d 130" is superseded: do not use.)
+- F2: taint rule not carried through all dependencies (class 6, class 10 seam texels, protected manifest); cache single-result invariant must be scoped to reproducible actions. F3: one accountable owner + rejecting oracle per tested contract. F4: CV promotion/drift/output rights enforceable. F5: scope platform (GPU) evidence; unverified claims must not rank candidates.
+- Repair round 1 on R-016c. A second round triggers reassessment.
