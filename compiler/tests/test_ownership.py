@@ -2,7 +2,16 @@ import unittest
 
 import numpy as np
 
-from compiler.ownership import Claim, Crossing, validate
+from compiler.ownership_exact import Crossing, validate as _validate
+from compiler.tests.fixtures_rca import FRAME, claim_m
+
+
+def validate(claims, crossings):
+    return _validate(claims, crossings, FRAME)          # M0-S2: the ONE exact gate on shipped quanta
+
+
+def Claim(owner, cls, tris):
+    return claim_m(owner, cls, tris)
 
 
 def square(x0, y0, size, z, z2=None):
@@ -30,7 +39,7 @@ class Ownership(unittest.TestCase):
         self.assertEqual(rep["status"], "OK")
         self.assertEqual(len(rep["stacked"]), 1)
         s = rep["stacked"][0]
-        self.assertEqual((s["upper"], s["lower"], s["min_separation_mm"], s["declared_crossing"]),
+        self.assertEqual((s["upper"], s["lower"], s["min_separation_mm_approx"], s["declared_crossing"]),
                          ("f-deck", "f-road", 6500, True))
 
     def test_collapsed_and_clearance_and_wrong_order(self):

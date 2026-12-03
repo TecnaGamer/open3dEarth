@@ -137,6 +137,35 @@ def _attrs(f):
 
 
 @unittest.skipUnless(HAVE_DATA, "Bergen slice data not present")
+def z_at(tris, pts, eps=1e-9):
+    """Test helper (moved from the deleted ownership_scaled): per point (min z, max z) over all triangles containing
+    it in XY (NaN where none). Used only to construct a draped-bore counterexample."""
+    n = len(pts)
+    zmin, zmax = np.full(n, np.inf), np.full(n, -np.inf)
+    lo, hi = tris[:, :, :2].min(axis=1), tris[:, :, :2].max(axis=1)
+    for k0 in range(0, n, 64):
+        p = pts[k0:k0 + 64]
+        cand = np.nonzero(np.any((lo[None, :, 0] <= p[:, None, 0]) & (p[:, None, 0] <= hi[None, :, 0]) &
+                                 (lo[None, :, 1] <= p[:, None, 1]) & (p[:, None, 1] <= hi[None, :, 1]), axis=0))[0]
+        if not len(cand):
+            continue
+        t = tris[cand]
+        x0, y0, z0 = t[:, 0, 0], t[:, 0, 1], t[:, 0, 2]
+        x1, y1, z1 = t[:, 1, 0], t[:, 1, 1], t[:, 1, 2]
+        x2, y2, z2 = t[:, 2, 0], t[:, 2, 1], t[:, 2, 2]
+        det = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)
+        px, py = p[:, None, 0], p[:, None, 1]
+        l1 = ((px - x0) * (y2 - y0) - (x2 - x0) * (py - y0)) / det
+        l2 = ((x1 - x0) * (py - y0) - (px - x0) * (y1 - y0)) / det
+        inside = (1.0 - l1 - l2 >= -eps) & (l1 >= -eps) & (l2 >= -eps)
+        z = z0 * (1.0 - l1 - l2) + z1 * l1 + z2 * l2
+        zmin[k0:k0 + 64] = np.where(inside, z, np.inf).min(axis=1)
+        zmax[k0:k0 + 64] = np.where(inside, z, -np.inf).max(axis=1)
+    zmin[~np.isfinite(zmin)] = np.nan
+    zmax[~np.isfinite(zmax)] = np.nan
+    return zmin, zmax
+
+
 class TestBergenRegion(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -164,8 +193,28 @@ class TestBergenRegion(unittest.TestCase):
         return self.frame.ecef_q_to_local(pos)[tri]
 
     def fp(self, f):
-        from compiler.real.ownership_scaled import footprint
-        return footprint(self.tris(f))[0]
+        """XY footprint of the non-vertical triangles (M0-S2: local helper; ownership_scaled was deleted)."""
+        t = self.tris(f)
+        n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        t = t[np.abs(n[:, 2]) > 0.05 * np.sqrt((n * n).sum(axis=1))]
+        if not len(t):
+            return shapely.Polygon()
+        return shapely.union_all(shapely.polygons(np.concatenate([t[:, :, :2], t[:, :1, :2]], axis=1)))
+
+    def qclaim(self, f_or_id, cls, tris_local=None):
+        """Exact-gate claim: the shipped quanta of a feature, or local triangles re-quantized through the frame."""
+        from compiler.ownership_exact import Claim
+        if tris_local is None:
+            f = f_or_id
+            return Claim(f["feature_id"], cls, np.array(f["positions_q"], np.int64).reshape(-1, 3),
+                         np.array(f["triangles"], np.int64).reshape(-1, 3))
+        v = tris_local.reshape(-1, 3)
+        uniq, inv = np.unique(v, axis=0, return_inverse=True)
+        return Claim(f_or_id, cls, self.frame.local_to_ecef_q(uniq), inv.reshape(-1, 3).astype(np.int64))
+
+    def validate(self, claims, xs):
+        from compiler.ownership_exact import validate
+        return validate(claims, xs, self.frame)
 
     def of_class(self, *cls):
         return [f for f in self.features if f["class"] in cls]
@@ -193,8 +242,15 @@ class TestBergenRegion(unittest.TestCase):
         self.assertTrue({s["lower"] for s in decl} == tun_ids)    # every tunnel surface has terrain/road above it
         for s in decl:
             self.assertIn(self.byid[s["upper"]]["class"], ("terrain", "road", "water"))
-            self.assertGreaterEqual(s["min_separation_mm"], 150)
-        self.assertFalse([s for s in self.own["stacked"] if s["upper"] in tun_ids and
+            self.assertGreaterEqual(s["min_separation_mm_approx"], 150)
+        # M0-S2 adaptation: the exact gate also reports the um-wide projection sliver where a bore ceiling ends
+        # above ITS OWN portal floor at the mouth (vertical step H, tilt of V-up); that pair is not "tunnel above
+        # ground". Every other terrain/road/water surface must still never lie below a tunnel surface.
+        def own_portal(s):
+            return self.byid[s["lower"]]["external_keys"][0][1].split("#")[0] == \
+                self.byid[s["upper"]]["external_keys"][0][1].split("#")[0] and "#portal" in \
+                self.byid[s["lower"]]["external_keys"][0][1]
+        self.assertFalse([s for s in self.own["stacked"] if s["upper"] in tun_ids and not own_portal(s) and
                           self.byid[s["lower"]]["class"] in ("terrain", "road", "water")])
 
     def test_terrain_above_bore_is_not_cut(self):
@@ -214,8 +270,8 @@ class TestBergenRegion(unittest.TestCase):
     def test_gate_detects_tunnel_draped_or_lifted(self):
         """Fail-first on real geometry: the same claims pass; the bore draped onto the terrain or lifted through it
         must fail the ownership gate."""
-        from compiler.ownership import Claim, Crossing
-        from compiler.real.ownership_scaled import validate, z_at
+        from compiler.ownership_exact import Crossing
+        validate = self.validate
         bore = [f for f in self.of_class("tunnel_bore") if "øst" in _attrs(f)["nvdb_name"]][0]
         decl = [s for s in self.own["stacked"] if s["declared_crossing"] and s["lower"] == bore["feature_id"]
                 and self.byid[s["upper"]]["class"] == "terrain"]
@@ -224,9 +280,10 @@ class TestBergenRegion(unittest.TestCase):
         tt = np.concatenate([self.tris(f) for f in terr])
         xs = [Crossing(f["feature_id"], bore["feature_id"], 150, f"rel-{i}") for i, f in enumerate(terr)]
         base = self.tris(bore)
-        claims = lambda t: [Claim(bore["feature_id"], "tunnel_bore", t)] + [  # noqa: E731
-            Claim(f["feature_id"], "terrain", self.tris(f)) for f in terr]
-        self.assertEqual(validate(claims(base), xs)["status"], "OK")
+        claims = lambda t: [self.qclaim(bore["feature_id"], "tunnel_bore", t)] + [  # noqa: E731
+            self.qclaim(f, "terrain") for f in terr]
+        self.assertEqual(validate([self.qclaim(bore, "tunnel_bore")] + [self.qclaim(f, "terrain") for f in terr],
+                                  xs)["status"], "OK")
         flat = base.copy()                                         # ceiling draped onto the terrain surface
         zmin, _ = z_at(tt, flat.reshape(-1, 3)[:, :2])
         z = zmin.reshape(flat.shape[:2])
@@ -283,7 +340,7 @@ class TestBergenRegion(unittest.TestCase):
         self.assertGreaterEqual(len(decl), 20)
         for s in decl:
             self.assertIn(s["upper"], bridges)                     # the deck is above, never below
-            self.assertGreaterEqual(s["min_separation_mm"], 150)
+            self.assertGreaterEqual(s["min_separation_mm_approx"], 150)
         viad = [f for f in bridges.values() if "viad" in _attrs(f).get("nvdb_name", "").lower()]
         self.assertEqual(len(viad), 2)
         under_roads = [s for s in decl if s["upper"] in {f["feature_id"] for f in viad}
@@ -298,24 +355,24 @@ class TestBergenRegion(unittest.TestCase):
         self.assertTrue(any("Støttekonstruksjon" in x[2] for x in rep["bridges_not_emitted"]))
 
     def test_gate_detects_flattened_deck(self):
-        from compiler.ownership import Claim, Crossing
-        from compiler.real.ownership_scaled import validate
+        from compiler.ownership_exact import Crossing
+        validate = self.validate
         bridges = {f["feature_id"]: f for f in self.of_class("bridge_structure")}
         s = max((s for s in self.own["stacked"] if s["declared_crossing"] and s["upper"] in bridges),
-                key=lambda s: s["min_separation_mm"])
+                key=lambda s: s["min_separation_mm_approx"])
         deck, low = self.byid[s["upper"]], self.byid[s["lower"]]
         xs = [Crossing(deck["feature_id"], low["feature_id"], 150, "rel-t")]
         dt, lt = self.tris(deck), self.tris(low)
-        self.assertEqual(validate([Claim(deck["feature_id"], "bridge_structure", dt),
-                                   Claim(low["feature_id"], low["class"], lt)], xs)["status"], "OK")
+        self.assertEqual(validate([self.qclaim(deck, "bridge_structure"), self.qclaim(low, low["class"])],
+                                  xs)["status"], "OK")
         flat = dt.copy()
         flat[:, :, 2] = float(np.median(lt[:, :, 2]))
         n = np.cross(flat[:, 1] - flat[:, 0], flat[:, 2] - flat[:, 0])
         flat = flat[np.sqrt((n * n).sum(axis=1)) / 2.0 > 1e-6]
         low_flat = lt.copy()
         low_flat[:, :, 2] = float(np.median(lt[:, :, 2]))
-        bad = validate([Claim(deck["feature_id"], "bridge_structure", flat),
-                        Claim(low["feature_id"], low["class"], low_flat)], xs)
+        bad = validate([self.qclaim(deck["feature_id"], "bridge_structure", flat),
+                        self.qclaim(low["feature_id"], low["class"], low_flat)], xs)
         self.assertEqual(bad["status"], "ERROR")
         self.assertIn("COLLAPSED_STACKED_CROSSING", {e["code"] for e in bad["errors"]})
 
@@ -357,13 +414,16 @@ class TestBergenRegion(unittest.TestCase):
             if f["class"] in ("water", "bank_wall", "bridge_structure", "tunnel_bore", "tunnel_road", "tunnel_portal",
                               "road"):
                 self.assertEqual(f["kind"], "INFERRED", f["class"])
+            # M0-S2 (ADR-reassessment 1b): kind = meet of assertions. Extruded buildings have an inferred surface;
+            # terrain tiles have an inferred footprint (remainder after inferred road buffers); a height is OBSERVED
+            # only when nothing inferred touched it
+            asr = dict(f["assertions"])
             if f["class"] == "building":
-                if f["kind"] == "OBSERVED":
+                self.assertEqual((f["kind"], asr["surface"]), ("INFERRED", "INFERRED"))
+                if asr["height"] == "OBSERVED":
                     self.assertEqual(a["z_rule"], "osm_height_tag")
-                else:
-                    self.assertNotEqual(a["z_rule"], "osm_height_tag")
             if f["class"] == "terrain":
-                self.assertEqual(f["kind"], "OBSERVED")
+                self.assertEqual((f["kind"], asr["footprint"]), ("INFERRED", "INFERRED"))
                 self.assertEqual(a["z_rule"], "dtm_field")
                 n_obs += 1
         self.assertGreater(n_obs, 50)

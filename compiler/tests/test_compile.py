@@ -114,9 +114,12 @@ class Incremental(TmpCase):
     def test_cache_hit_requires_valid_blob(self):
         p = fixtures.path("flat_terrain")
         out = self.tmp / "out"
-        pipeline.compile_fixture(p, out)
-        blobs = sorted((out / "cas").rglob("*"))
-        victim = [b for b in blobs if b.is_file()][0]
+        r0 = pipeline.compile_fixture(p, out)
+        # M0-S2 adaptation (invariant unchanged): corrupt the blob of a product ACTION output. The former victim
+        # ("first blob in digest order") became a commit/ledger blob after content changes, which no action reads.
+        man = json.loads((out / "releases" / r0["release"] / "manifest.json").read_bytes())
+        algo, h = man["products"]["features.json"]["digest"].split(":", 1)
+        victim = out / "cas" / algo / h[:2] / h
         victim.write_bytes(b"corrupted")
         r = pipeline.compile_fixture(p, out)
         self.assertGreaterEqual(len(r["executed"]), 1)
@@ -130,7 +133,9 @@ class StaleCorrupt(TmpCase):
         out = self.tmp / "out"
         _, r = run_cli("compile", "--fixture-file", p, "--out", out, check=0)
         self.assertEqual(run_cli("verify", "--fixture-file", p, "--out", out)[0], 0)
-        spec["features"][1]["shape"]["half_width_mm"] = 4000
+        # M0-S2 adaptation (invariant unchanged: a changed input makes the release STALE). A narrower road/west
+        # would end with vertices ON the tunnel's end edge: a T-junction the exact ownership gate rightly rejects.
+        spec["features"][1]["attributes"] = {"note": "changed input"}
         write_spec(spec, p)
         code, v = run_cli("verify", "--fixture-file", p, "--out", out)
         self.assertEqual((code, v["status"]), (3, "STALE"))

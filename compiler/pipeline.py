@@ -14,7 +14,7 @@ from . import workspace
 from .build import Builder, RELEASE_FILES, check_stale, commit_generation, verify_release
 from .coordinates import FrameError
 from .identity import IdentityError
-from .ownership import Claim, Crossing, OwnershipError, VALIDATOR_VERSION, validate
+from .ownership_exact import DEFAULT_POLICY, Claim, Crossing, OwnershipError, VALIDATOR_VERSION, validate
 from .store import OutputLock, StoreError, purge_tmp, atomic_write_bytes
 
 def _builders() -> dict:
@@ -101,13 +101,14 @@ def compile_fixture(spec_path: Path, out: Path, namespace: str = "o3e-default", 
         crossings = [Crossing(of, uf, r.min_clearance_mm, r.relation_id) for r, of, uf in resolved_rels]
 
         def run_ownership():
-            claims = [Claim(f["feature_id"], f["class"], frame.ecef_q_to_local(f["positions_q"])[f["triangles"]])
+            claims = [Claim(f["feature_id"], f["class"], f["positions_q"], f["triangles"])
                       for f in load_features(["class"])]
-            return canon.canonical_bytes(validate(claims, crossings))
+            return canon.canonical_bytes(validate(claims, crossings, frame))          # exact gate, shipped quanta
         x_inputs = [[c.relation_id, c.over, c.under, c.min_clearance_mm] for c in crossings]
         own_in = [[f, geo[f]["geometry"], geo[f]["class"]] for f in sorted(geo)]
         own_d, own_k = b.run("ownership", VALIDATOR_VERSION, {"features": own_in, "crossings": x_inputs,
-                                                              "frame": frame.digest}, run_ownership)
+                                                              "frame": frame.digest,
+                                                              "policy": DEFAULT_POLICY.to_record()}, run_ownership)
         report = json.loads(b.cas.get(own_d))
         if report["status"] != "OK":
             raise OwnershipError(report)

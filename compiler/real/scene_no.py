@@ -20,10 +20,11 @@ from dataclasses import dataclass
 import numpy as np
 import shapely
 
-from ..observations import Kind, Provenance, Relation
+from ..observations import Kind, Provenance, Relation, meet
 from . import meshing
 from .scene import STEP_EVIDENCE as NL_STEP_EVIDENCE
 from .scene import SceneBuilder, SceneFeature, _footprint, combine_prov  # noqa: F401
+from ..ownership_exact import DEFAULT_POLICY
 from .sources import load_dtm, open_input
 from .sources_no import load_nvdb_objects, load_nvdb_segments, load_osm, refs_overlap, sea_polygon
 from .terrain import TERRAIN_VERSION, build_field
@@ -33,12 +34,13 @@ LINE_CLASSES = ("road_centerline",)
 
 STEP_EVIDENCE = dict(NL_STEP_EVIDENCE, **{
     "hoydedata-wcs": "PRESERVES", "nvdb-vegobjekt": "PRESERVES", "nvdb-vegnett": "PRESERVES", "osm-overpass": "PRESERVES",
-    "tile-minus-level0": "PRESERVES",        # terrain tile = DTM heights on the area no other level-0 owner claims
+    "tile-minus-level0": "INFERS",           # tile footprint = remainder after (inferred) road buffers: not observed
     "osm-height-tag": "PRESERVES", "dom-comparison-attr": "PRESERVES", "coastline-sea": "PRESERVES",
     "osm-levels-height": "INFERS", "default-height": "INFERS", "roof-slope-raise": "INFERS",
     "roof-clamp-below-deck": "INFERS", "road-buffer-width": "INFERS", "pond-level": "INFERS",
     "deck-nvdb-z": "INFERS", "tunnel-corridor": "INFERS", "tunnel-portal-cut": "INFERS", "bore-side-offset": "INFERS",
     "crossing-from-nvdb-bru": "PRESERVES", "crossing-from-nvdb-tunnellop": "PRESERVES",
+    "clearance-policy": "INFERS",
 })
 
 # level-0 precedence (lower wins)
@@ -416,21 +418,57 @@ class NorwaySceneBuilder(SceneBuilder):
     def compose(self):
         self.features, self.relations = [], []
         cands = self.cut_cands + self.building_cands() + self.road_cands + self.water_cands()
-        self.L0 = self._partition(cands)
+        # tunnel floor corridors join the SAME arrangement as a second layer: portal floors and bore floors then share
+        # their boundary vertices exactly (no T-junction at the portal)
+        box = shapely.box(*self.bbox)
+        self._bore_runs = []
+        for ei, e in enumerate(self.tun):
+            for k, (a, b) in enumerate(e["runs"]):
+                if b - a < 1.0:
+                    continue
+                sub = _substring(e["line"], a, b)
+                g = shapely.intersection(shapely.buffer(sub, e["r"]["w"] / 2.0, cap_style="flat"), box)
+                if not g.is_empty:
+                    self._bore_runs.append((ei, k, a, b, sub, g))
+        self.L0 = self._partition(cands, layers=[[r[5] for r in self._bore_runs]])
+        self._bore_faces = self._layer_faces[0] if self._layer_faces else []
+        self._tunnel_wall_levels()
+        self.water_union = shapely.union_all(np.array([p.geom for p in self.L0 if p.inp == "water"], dtype=object)) \
+            if any(p.inp == "water" for p in self.L0) else shapely.Polygon()
+        self.set_shore([p for p in self.L0 if p.inp == "water" and p.rec.data == "sea"],
+                       [p for p in self.L0 if p.inp not in ("water", "building", "tunnel_cut")], self.wl)
         cell_step = f"drape-cell-{self.P['drape_cell_mm']}mm@1"
+        # decks FIRST: their emitted meshes bound every level-0 structure under them (deck_ceiling)
+        self._deck_meshes, self._deck_index = [], None
+        for d in self.comps:
+            n0 = len(self.features)
+            self._deck(d)
+            for f in self.features[n0:]:
+                self._deck_meshes.append((f.verts, f.tris, f.cls == "bridge_structure"))
+        plans, self._wall_levels = {}, {}
+        for p in self.L0:
+            if p.inp == "building":
+                plan = self._plan_building_no(p)
+                if plan is None:
+                    continue
+                plans[id(p)] = plan
+                ring = np.concatenate(meshing.rings_of(p.geom))
+                kx, ky = meshing.lattice_key(ring[:, 0], ring[:, 1])
+                for k in zip(kx.tolist(), ky.tolist()):
+                    self._wall_levels.setdefault(k, set()).update((plan["base"], plan["roof"]))
+        self._wall_levels = {k: sorted(v) for k, v in self._wall_levels.items()}
         for p in self.L0:
             attrs = {"level": 0, "trimmed_mm2": int(round(p.trimmed_m2 * 1e6))}
             if p.inp == "tunnel_cut":
                 self._portal(p, attrs)
             elif p.inp == "building":
-                self._building_no(p, attrs)
+                if id(p) in plans:
+                    self._building_no(p, attrs, plans[id(p)])
             elif p.inp == "water":
                 self._water(p, attrs)
             else:
                 self._road(p, attrs, cell_step)
         self._terrain_tiles(cell_step)
-        for d in self.comps:
-            self._deck(d)
         for e in self.tun:
             self._bore(e)
         self._relations_no()
@@ -438,14 +476,14 @@ class NorwaySceneBuilder(SceneBuilder):
     def _road(self, p, attrs, cell_step):
         d = p.rec.data
         sg = d["seg"]
-        v, t = meshing.drape(p.geom, self.field)
-        kind, pm = self.z_kind(v)
+        v, t = meshing.drape_faces(p.faces, self.ground_z)
+        kind, pm = self.z_kind(v, shore=True)
         attrs.update({f"src_{k}": val for k, val in sg.props.items() if val not in ("", 0)})
         attrs.update(material=d["mat"], z_rule="dtm_field", width_rule=d["wrule"], width_mm=int(round(d["w"] * 1000)),
                      z_inferred_permille=pm, removed_on_structures=",".join(d["removed"]))
         self._add(None, sg.key, "road", Kind.INFERRED, v, t, attrs,
                   combine_prov(self.prov("nvdb_vegnett", sg), [self.dtm_prov], ("road-buffer-width@1", cell_step)),
-                  fp=p.geom)
+                  fp=p.geom, assertions=(("footprint", Kind.INFERRED), ("height", kind), ("surface", Kind.OBSERVED)))
 
     def _water(self, p, attrs):
         steps = ("water-flat@1",)
@@ -456,30 +494,33 @@ class NorwaySceneBuilder(SceneBuilder):
             attrs["coastline_ways"] = ",".join(c.key for c in self.osm["coastline"])
         else:
             ring = np.concatenate(meshing.rings_of(p.geom))
-            wl, rule = float(self.field.sample(ring[:, 0], ring[:, 1]).min()), "pond_lowest_ring_ground"
+            # pond level on the 2T lattice and more than T below every ring ground vertex (no fading shore step)
+            T = DEFAULT_POLICY.coincide_mm
+            g = int(np.floor(float(self.field.sample(ring[:, 0], ring[:, 1]).min()) * 1000.0)) - T - 1
+            wl, rule = (g // (2 * T)) * (2 * T) / 1000.0, "pond_below_lowest_ring_ground"
             base = self.osm_prov(("pond-level@1",) + steps)
             key = p.rec.key
             attrs["osm_water"] = p.rec.data.tags.get("water", "")
-        v, t = meshing.flat(p.geom, wl)
+        v, t = meshing.drape_faces(p.faces, lambda x, y: np.full(np.shape(x), wl))
         attrs.update(material="water", z_rule=rule, water_level_mm=int(round(wl * 1000)))
         self._add(None, key, "water", Kind.INFERRED, v, t, attrs,
                   combine_prov(base, [self.dtm_prov] if rule.startswith("pond") else [], ()), fp=p.geom)
         bbox_ring = shapely.boundary(shapely.box(*self.bbox))
         shore = shapely.difference(shapely.boundary(p.geom), bbox_ring.buffer(0.01))
-        wv, wt = meshing.walls(None, self.field.sample, lambda x, y: np.full(np.shape(x), wl),
+        wv, wt = meshing.walls(None, self.ground_z, lambda x, y: np.full(np.shape(x), wl),
                                max_seg=self.field.cell, rings=meshing.lines_of(shore))
         if len(wt):
             self._add(None, key + "#bank", "bank_wall", Kind.INFERRED, wv, wt,
                       {"material": "quay", "z_rule": "water_level_to_ground_field", "level": 0},
                       combine_prov(base, [self.dtm_prov], ("bank-wall@1",)))
 
-    def _building_no(self, p, attrs):
+    def _plan_building_no(self, p):
         b = p.rec.data
         tg = b.tags
         ring = np.concatenate(meshing.rings_of(p.geom))
         gz = self.field.sample(ring[:, 0], ring[:, 1])
-        base, gmax = float(gz.min()), float(gz.max())
-        steps, kind = ["extrude-lod1@1"], Kind.OBSERVED
+        base, gmax = float(gz.min()), self.ring_ground_max(p.geom)
+        steps, kind = ["extrude-lod1@1"], Kind.OBSERVED          # kind of the HEIGHT assertion
         h = _num(tg.get("height", ""))
         if h is not None and h > 0:
             rule = "osm_height_tag"
@@ -505,10 +546,23 @@ class NorwaySceneBuilder(SceneBuilder):
         if lim is not None and roof > lim:
             if lim < gmax + 0.5:
                 self._drop("building_under_deck_no_headroom")
-                return
+                return None
             roof = lim
             rule, kind = rule + "+roof_clamped_below_deck", Kind.INFERRED
             steps.append("roof-clamp-below-deck@1")
+        top = self.step_level(roof, gmax, cap=lim)
+        if top is None:
+            self._drop("building_no_admissible_top")
+            return None
+        if top != roof:
+            rule, kind = rule + "+step_lattice", Kind.INFERRED
+            steps.append("step-lattice@1")
+        return {"base": base, "roof": top, "rule": rule, "kind": kind, "steps": steps}
+
+    def _building_no(self, p, attrs, plan):
+        b = p.rec.data
+        tg = b.tags
+        base, roof, rule, kind, steps = plan["base"], plan["roof"], plan["rule"], plan["kind"], plan["steps"]
         extra = [self.dtm_prov]
         if self.dom is not None:
             dd = self._dom_minus_dtm(p.geom)
@@ -517,13 +571,16 @@ class NorwaySceneBuilder(SceneBuilder):
                 attrs["cmp_note"] = "DOM-DTM comparison only (not used for geometry)"
                 extra.append(self.inputs["dom"].provenance(steps=("dom-comparison-attr@1",)))
         rv, rt = meshing.flat(p.geom, roof)
-        wv, wt = meshing.walls(p.geom, lambda x, y: np.full(np.shape(x), roof), lambda x, y: np.full(np.shape(x), base))
+        wv, wt = meshing.walls(p.geom, lambda x, y: np.full(np.shape(x), roof), lambda x, y: np.full(np.shape(x), base),
+                               levels=self._wall_levels)
         v, t = meshing.merge((rv, rt), (wv, wt))
         attrs.update({f"osm_{k.replace(':', '_')}": val for k, val in sorted(tg.items())
                       if k in ("building", "height", "building:levels", "name", "ref:bygningsnr")})
         attrs.update(material="building", z_rule=rule, base_mm=int(round(base * 1000)), roof_mm=int(round(roof * 1000)),
                      lod="LoD1-like extrusion of OSM footprint")
-        self._add(None, b.key, "building", kind, v, t, attrs, combine_prov(self.osm_prov(), extra, tuple(steps)))
+        asr = (("footprint", Kind.OBSERVED), ("height", kind), ("surface", Kind.INFERRED))   # extrude-lod1 INFERS
+        self._add(None, b.key, "building", meet(k for _, k in asr), v, t, attrs,
+                  combine_prov(self.osm_prov(), extra, tuple(steps)), assertions=asr)
 
     def _dom_minus_dtm(self, geom):
         x0, y0, x1, y1 = geom.bounds
@@ -539,6 +596,60 @@ class NorwaySceneBuilder(SceneBuilder):
         d = self.dom.z[r[ok], c[ok]] - self.dtm.z[r[ok], c[ok]]
         d = d[np.isfinite(d)]
         return int(round(float(np.percentile(d, 90)) * 1000)) if len(d) else None
+
+    def _bore_sides(self, idx):
+        """Side edges of a bore run, taken from the CONFORMED floor boundary (lattice vertices shared with the portal):
+        ring segments whose both endpoints lie on the corridor's side offset lines (2 mm selection radius)."""
+        ei, k, a, b, sub, g = self._bore_runs[idx]
+        faces = self._bore_faces[idx]
+        if not len(faces):
+            return []
+        w = self.tun[ei]["r"]["w"]
+        side = shapely.union_all([shapely.offset_curve(sub, s * w / 2.0) for s in (1, -1)])
+        out = []
+        for ring in meshing.rings_of(shapely.coverage_union_all(faces)):
+            d = shapely.distance(shapely.points(ring), side)
+            on = d <= 0.002
+            seg = on[:-1] & on[1:]
+            for s0, s1 in _runs(seg):
+                out.append(ring[s0:s1 + 2])
+        return out
+
+    def _portal_fns(self, p):
+        entry, pi = p.rec.data
+        r, po = entry["r"], entry["portals"][pi]
+        zf, H = r["zfn"], r["H"]
+        pp = shapely.line_interpolate_point(entry["line"], po["s"])
+        c = np.asarray(pp.coords[0])
+        nv = np.asarray(po["nrm"])
+        hw_line = shapely.buffer(shapely.linestrings([c - nv * (r["w"] / 2.0 + 0.5), c + nv * (r["w"] / 2.0 + 0.5)]),
+                                 0.05)
+        ztop = lambda x, y: np.maximum(self.field.sample(x, y), zf(x, y))      # noqa: E731
+        zbot = lambda x, y: np.minimum(self.field.sample(x, y), zf(x, y))      # noqa: E731
+
+        def wall_bot(x, y):
+            return np.where(shapely.intersects_xy(hw_line, x, y), zf(x, y) + H, zbot(x, y))
+        return ztop, wall_bot, pp
+
+    def _tunnel_wall_levels(self):
+        """Column levels shared by portal walls and bore walls (conforming vertical edges at the portal)."""
+        lv = {}
+
+        def add(pts, *fns):
+            kx, ky = meshing.lattice_key(pts[:, 0], pts[:, 1])
+            vals = [f(pts[:, 0], pts[:, 1]) for f in fns]
+            for i, k in enumerate(zip(kx.tolist(), ky.tolist())):
+                lv.setdefault(k, set()).update(float(v[i]) for v in vals)
+        for p in self.L0:
+            if p.inp == "tunnel_cut":
+                ztop, wall_bot, _ = self._portal_fns(p)
+                add(np.concatenate(meshing.rings_of(p.geom)), ztop, wall_bot)
+        for idx, (ei, *_r) in enumerate(self._bore_runs):
+            r = self.tun[ei]["r"]
+            sides = self._bore_sides(idx)
+            if sides:
+                add(np.concatenate(sides), r["zfn"], lambda x, y, r=r: r["zfn"](x, y) + r["H"])
+        self._tun_levels = {k: sorted(v) for k, v in lv.items()}
 
     def _portal(self, p, attrs):
         entry, pi = p.rec.data
@@ -559,8 +670,8 @@ class NorwaySceneBuilder(SceneBuilder):
 
         def wall_bot(x, y):
             return np.where(on_hw(x, y), zf(x, y) + H, zbot(x, y))
-        fv, ft = meshing.drape(p.geom, self.field, zf)
-        wv, wt = meshing.walls(p.geom, ztop, wall_bot, max_seg=self.field.cell)
+        fv, ft = meshing.drape_faces(p.faces, zf)
+        wv, wt = meshing.walls(p.geom, ztop, wall_bot, levels=self._tun_levels)
         prov_t = self.prov("nvdb_tunnellop", t)
         base_attrs = dict(attrs, nvdb_name=t.props.get("name", ""), width_rule=r["width_rule"],
                           height_rule=r["height_rule"], bore_offset_mm=int(round(r["offset"] * 1000)),
@@ -581,26 +692,27 @@ class NorwaySceneBuilder(SceneBuilder):
     def _terrain_tiles(self, cell_step):
         tile = self.P["terrain_tile_mm"] / 1000.0
         x0, y0, x1, y1 = self.bbox
-        covered = shapely.union_all(np.array([p.geom for p in self.L0], dtype=object)) if self.L0 else shapely.Polygon()
-        rest = shapely.difference(shapely.box(*self.bbox), covered)
-        shapely.prepare(rest)
+        faces = self._unowned                               # unowned faces of the SAME level-0 arrangement
+        reps = shapely.get_coordinates(shapely.point_on_surface(faces)) if len(faces) else np.zeros((0, 2))
+        ti = np.floor((reps[:, 0] - x0) / tile).astype(np.int64) if len(faces) else np.zeros(0, np.int64)
+        tj = np.floor((reps[:, 1] - y0) / tile).astype(np.int64) if len(faces) else np.zeros(0, np.int64)
         contrib = [self.osm_prov(), self.inputs["nvdb_vegnett"].provenance(), self.inputs["nvdb_tunnellop"].provenance()]
         nt = 0
         for j, ty in enumerate(np.arange(y0, y1 - 1e-6, tile)):
             for i, tx in enumerate(np.arange(x0, x1 - 1e-6, tile)):
-                g = shapely.intersection(rest, shapely.box(tx, ty, min(tx + tile, x1), min(ty + tile, y1)))
-                polys = [q for q in shapely.get_parts(shapely.make_valid(g)) if q.geom_type == "Polygon"
-                         and q.area >= self.P["min_area_mm2"] / 1e6]
-                if not polys:
+                fi = np.flatnonzero((ti == i) & (tj == j))
+                if not len(fi):
                     continue
-                g = shapely.union_all(polys)
-                v, t = meshing.drape(g, self.field)
-                kind, pm = self.z_kind(v)
+                g = shapely.coverage_union_all(faces[fi])
+                polys = list(shapely.get_parts(g))
+                v, t = meshing.drape_faces(faces[fi], self.ground_z)
+                kind, pm = self.z_kind(v, shore=True)
                 key = f"terrain-tile:E{int(round(tx))}N{int(round(ty))}"
-                self._add(None, key, "terrain", kind, v, t,
+                self._add(None, key, "terrain", Kind.INFERRED, v, t,
                           {"material": "ground", "z_rule": "dtm_field", "z_inferred_permille": pm, "level": 0,
                            "parts": len(polys), "class_note": "DTM ground not owned by another level-0 feature"},
-                          combine_prov(self.dtm_prov, contrib, ("tile-minus-level0@1", cell_step)), fp=g)
+                          combine_prov(self.dtm_prov, contrib, ("tile-minus-level0@1", cell_step)), fp=g,
+                          assertions=(("footprint", Kind.INFERRED), ("height", kind), ("surface", Kind.OBSERVED)))
                 nt += 1
         self.report["terrain_tiles"] = nt
 
@@ -624,17 +736,13 @@ class NorwaySceneBuilder(SceneBuilder):
     def _bore(self, e):
         r = e["r"]
         t, zf, H, w = r["rec"], r["zfn"], r["H"], r["w"]
-        box = shapely.box(*self.bbox)
         gap = self.P["min_gap_mm"] / 1000.0
         steps = ("tunnel-corridor@1",) + (("bore-side-offset@1",) if r["offset"] else ())
-        for k, (a, b) in enumerate(e["runs"]):
-            if b - a < 1.0:
+        ei = next(i for i, x in enumerate(self.tun) if x is e)
+        for idx, (ej, k, a, b, sub, g) in enumerate(self._bore_runs):
+            if ej != ei:
                 continue
-            sub = _substring(e["line"], a, b)
-            g = shapely.intersection(shapely.buffer(sub, w / 2.0, cap_style="flat"), box)
-            if g.is_empty:
-                continue
-            fv, ft = meshing.drape(g, self.field, zf)
+            fv, ft = meshing.drape_faces(self._bore_faces[idx], zf)
             ceil = fv[:, 2] + H
             bad = ceil > self.level0_lower(fv[:, 0], fv[:, 1]) - gap
             if bad.any():                         # verified, not assumed: drop triangles touching an uncovered vertex
@@ -643,11 +751,8 @@ class NorwaySceneBuilder(SceneBuilder):
                 ft = ft[keep]
             if not len(ft):
                 continue
-            sides = []
-            for sgn in (1, -1):
-                oc = shapely.intersection(shapely.offset_curve(sub, sgn * w / 2.0), box)
-                sides.extend(meshing.lines_of(oc))
-            wv, wt = meshing.walls(None, lambda x, y: zf(x, y) + H, zf, max_seg=self.field.cell, rings=sides)
+            sides = self._bore_sides(idx)
+            wv, wt = meshing.walls(None, lambda x, y: zf(x, y) + H, zf, rings=sides, levels=self._tun_levels)
             cv, ct = np.column_stack([fv[:, :2], ceil]), ft[:, [0, 2, 1]]
             base_attrs = {"level": -1, "nvdb_name": t.props.get("name", ""), "width_rule": r["width_rule"],
                           "width_mm": int(round(w * 1000)), "height_rule": r["height_rule"],
@@ -678,10 +783,11 @@ class NorwaySceneBuilder(SceneBuilder):
                 if shapely.intersection(fp, lower_fp[j]).area <= 1.0:
                     continue
                 u = lower[j]
-                rp = self.inputs[inp].provenance(steps=(step,))
+                rp = self.inputs[inp].provenance(steps=(step, "clearance-policy@1"))
                 a, b = ((f.source_id, f.key), (u.source_id, u.key)) if over_is_f else ((u.source_id, u.key),
                                                                                       (f.source_id, f.key))
-                self.relations.append(Relation("crossing", a, b, clr, Kind.OBSERVED, rp))
+                self.relations.append(Relation("crossing", a, b, clr, Kind.INFERRED, rp,
+                                               (("order", Kind.OBSERVED), ("clearance", Kind.INFERRED))))
 
     def run(self):
         self.load()

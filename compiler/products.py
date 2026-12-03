@@ -10,11 +10,11 @@ import numpy as np
 from . import canon
 from .coordinates import LocalFrame, PrecisionError
 
-FEATURE_BUILDER_VERSION = "feature@1"
+FEATURE_BUILDER_VERSION = "feature@2"
 FEATURES_BUILDER_VERSION = "features@1"
 VISUAL_BUILDER_VERSION = "visual-glb@1"
 COLLISION_BUILDER_VERSION = "collision-o3col@1"
-PROVENANCE_BUILDER_VERSION = "provenance@2"
+PROVENANCE_BUILDER_VERSION = "provenance@3"
 
 VISUAL_MAX_ERROR_M = 1e-3
 COLLISION_MAX_ERROR_M = 1e-6
@@ -31,11 +31,14 @@ def feature_record(fid: str, obs, frame_digest: str, supporting=()) -> bytes:
     """obs provides the canonical geometry (single observation or the SELECTed alias); supporting observations are
     listed after it (identity/provenance links only; their geometry is not used)."""
     sup = sorted(supporting, key=lambda o: o.observation_id)
+    for o in [obs] + sup:
+        o.verify_id()                     # consumption check: stored ID == digest of the body as consumed (review-2 K)
     return canon.canonical_bytes({
         "schema": "o3e.feature", "schema_version": 1, "feature_id": fid, "class": obs.feature_class,
         "kind": obs.kind.value, "frame": frame_digest, "observations": [obs.observation_id] + [o.observation_id for o in sup],
         "external_keys": [list(obs.source_key)] + [list(o.source_key) for o in sup],
         "attributes": [[k, v] for k, v in obs.attributes],
+        "assertions": [[n, k.value] for n, k in obs.assertions],
         "positions_q": [int(v) for v in obs.positions_q.ravel()], "triangles": [int(v) for v in obs.triangles.ravel()]})
 
 
@@ -154,6 +157,7 @@ def read_o3col(data: bytes):
 def _obs_entry(o, role):
     """Rehashable observation record: digest(body) == observation_id; body carries the payload array digests, so
     the geometry observation can be checked against features.json (audit/replay)."""
+    o.verify_id()
     return {"observation_id": o.observation_id, "role": role, "external_key": list(o.source_key),
             "provenance": o.provenance.to_record(), "body": o.body()}
 
@@ -172,7 +176,8 @@ def provenance_doc(assignment: list, relations: list, supporting=None, selection
             p = x.provenance
             attrib.setdefault((p.licence_id, p.attribution), set()).add(p.source_id)
     rels = [{"relation_id": r.relation_id, "kind": r.kind, "over": of, "under": uf,
-             "min_clearance_mm": r.min_clearance_mm, "evidence": r.evidence.value, "provenance": r.provenance.to_record()}
+             "min_clearance_mm": r.min_clearance_mm, "evidence": r.evidence.value, "provenance": r.provenance.to_record(),
+             "assertions": [[n, k.value] for n, k in r.assertions]}
             for r, of, uf in sorted(relations, key=lambda x: x[0].relation_id)]
     for r, _, _ in relations:
         attrib.setdefault((r.provenance.licence_id, r.provenance.attribution), set()).add(r.provenance.source_id)

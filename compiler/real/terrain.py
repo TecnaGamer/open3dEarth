@@ -86,6 +86,10 @@ class Field:
     def inferred_weight(self, x, y):
         return self._bilinear(self.inferred, x, y)
 
+    def graded_weight(self, x, y):
+        """Bilinear weight of road-graded (smoothed, i.e. inferred) nodes at (x, y); > 0 -> height not observed."""
+        return self._bilinear(self.graded, x, y)
+
 
 def _block_mean(dtm, x0, y0, cell, nx, ny):
     """Mean of valid DTM cells in a cell x cell window centred on each node."""

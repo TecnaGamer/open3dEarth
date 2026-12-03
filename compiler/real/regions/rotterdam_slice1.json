@@ -29,8 +29,7 @@
   "pier_top_gap_mm": 200,
   "default_building_height_mm": 9000,
   "min_building_height_mm": 2500,
-  "min_area_mm2": 500000,
-  "observed_z_max_inferred_permille": 50
+  "min_area_mm2": 500000
  },
  "param_notes": {
   "water_level_nap_mm": "PROCEDURAL/ESTIMATE: Nieuwe Maas is tidal; no gauge data ingested; fixed NAP+0.0 m",

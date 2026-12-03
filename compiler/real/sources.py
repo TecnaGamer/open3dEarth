@@ -48,6 +48,7 @@ class InputFile:
     digest: str
     size: int
     sidecar: dict
+    sidecar_digest: str = ""   # sha256 of the acquisition sidecar bytes (bound into scene key and manifest, review-2 J)
 
     def provenance(self, vintage: str | None = None, steps: tuple = ()) -> Provenance:
         s = self.sidecar
@@ -93,7 +94,8 @@ def open_input(name: str, spec: dict, data_root: Path) -> InputFile:
         raise AdapterError(f"input {name}: missing file {p}")
     if not side.exists():
         raise AdapterError(f"input {name}: missing provenance sidecar {side}")
-    sc = json.loads(side.read_bytes())
+    side_bytes = side.read_bytes()
+    sc = json.loads(side_bytes)
     for k in ("licence_id", "attribution", "sha256"):
         if not sc.get(k):
             raise AdapterError(f"input {name}: sidecar lacks {k}")
@@ -101,7 +103,8 @@ def open_input(name: str, spec: dict, data_root: Path) -> InputFile:
     if d != "sha256:" + sc["sha256"]:
         raise AdapterError(f"input {name}: sha256 {d} does not match acquisition sidecar {sc['sha256']}")
     check_sidecar_licence(name, spec["source_id"], sc["licence_id"])
-    return InputFile(name, p, spec["source_id"], spec["kind"], d, p.stat().st_size, sc)
+    return InputFile(name, p, spec["source_id"], spec["kind"], d, p.stat().st_size, sc,
+                     "sha256:" + hashlib.sha256(side_bytes).hexdigest())
 
 
 # ---- vector records ------------------------------------------------------------------------------------------------

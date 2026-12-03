@@ -33,7 +33,6 @@
                          "garage": 3000, "garages": 3000, "carport": 3000, "shed": 3000, "cabin": 4000, "apartments": 15000},
   "min_roof_above_ground_mm": 2500,
   "min_area_mm2": 500000,
-  "observed_z_max_inferred_permille": 50,
   "terrain_tile_mm": 100000
  },
  "param_notes": {

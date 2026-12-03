@@ -83,23 +83,20 @@ class TestAdapters(unittest.TestCase):
         self.assertTrue(np.all(f.inferred[inside]))
         self.assertFalse(np.any(f.inferred[(X < 4) | (X > 16)]))
 
-    def test_scaled_validator_matches_m0_on_fixtures(self):
-        """Same verdicts (status and error codes) as the M0 reference validator on every ownership fixture."""
+    def test_exact_gate_verdicts_on_fixtures(self):
+        """M0-S2 (replaces the scaled-vs-M0 equivalence test; ONE validator now exists): the exact gate passes every
+        valid synthetic fixture and rejects the ownership-invalid ones, on the shipped quanta."""
         from compiler import fixtures
         from compiler.adapters import SyntheticAdapter
-        from compiler.ownership import Claim, Crossing, validate as v0
-        from compiler.real.ownership_scaled import validate as v1
+        from compiler.ownership_exact import Claim, Crossing, validate
         for name in ("flat_terrain", "stacked_crossing", "at_grade_crossing", "tunnel_hill",
                      "invalid_double_ownership", "invalid_collapsed_stack"):
             ad = SyntheticAdapter(fixtures.path(name))
             fr = ad.frame()
-            claims = [Claim(o.external_key, o.feature_class, fr.ecef_q_to_local(o.positions_q)[o.triangles])
-                      for o in ad.observations()]
+            claims = [Claim(o.external_key, o.feature_class, o.positions_q, o.triangles) for o in ad.observations()]
             xs = [Crossing(r.over[1], r.under[1], r.min_clearance_mm, r.relation_id) for r in ad.relations()]
-            a, b = v0(claims, xs), v1(claims, xs)
-            self.assertEqual(a["status"], b["status"], name)
-            self.assertEqual(sorted({e["code"] for e in a["errors"]}), sorted({e["code"] for e in b["errors"]}), name)
-            self.assertEqual(len(a["stacked"]), len(b["stacked"]), name)
+            rep = validate(claims, xs, fr)
+            self.assertEqual(rep["status"], "ERROR" if name.startswith("invalid") else "OK", (name, rep["errors"]))
 
 
 @unittest.skipUnless(HAVE_DATA, "Rotterdam slice data not present")
@@ -170,17 +167,16 @@ class TestRotterdamRegion(unittest.TestCase):
         self.assertGreaterEqual(len(declared), 10)
         for s in declared:
             self.assertIn(s["upper"], bridges)                     # the bridge is above, never below
-            self.assertGreaterEqual(s["min_separation_mm"], 150)
+            self.assertGreaterEqual(s["min_separation_mm_approx"], 150)
         main = [f for f in bridges.values() if self._attrs(f).get("bgt_level") == 3]
         self.assertEqual(len(main), 1)                            # Erasmusbrug deck (BGT overbruggingsdeel, level 3)
         under_water = [s for s in declared if s["upper"] == main[0]["feature_id"] and s["classes"][1] == "water"]
         self.assertTrue(under_water)
-        self.assertGreaterEqual(max(s["min_separation_mm"] for s in under_water), 5000)
+        self.assertGreaterEqual(max(s["min_separation_mm_approx"] for s in under_water), 5000)
 
     def test_validator_rejects_collapsed_deck(self):
         """Fail-first evidence on real geometry: flatten the Erasmusbrug onto the river and the gate must fail."""
-        from compiler.ownership import Claim, Crossing
-        from compiler.real.ownership_scaled import validate
+        from compiler.ownership_exact import Claim, Crossing, validate as _v
         from compiler.real import rd
         region = self.pr.load_region(REGION)
         frame = self.pr.region_frame(region, rd.RDConverter(region["params"]["geoid_offset_mm"]))
@@ -189,22 +185,26 @@ class TestRotterdamRegion(unittest.TestCase):
         s = [s for s in self.own["stacked"] if s["upper"] == main["feature_id"] and s["classes"][1] == "water"][0]
         water = byid[s["lower"]]
 
+        def validate(claims, xs):
+            return _v(claims, xs, frame)
+
         def claim(f, flatten_to=None, drop_collapsed=False):
             pos = np.array(f["positions_q"], dtype=np.int64).reshape(-1, 3)
             tri = np.array(f["triangles"], dtype=np.int64).reshape(-1, 3)
-            loc = frame.ecef_q_to_local(pos)
             if flatten_to is not None:
+                loc = frame.ecef_q_to_local(pos)
                 loc[:, 2] = flatten_to
-            t = loc[tri]
-            if drop_collapsed:     # M0-fix: the slab's vertical sides collapse to zero area when flattened
+                pos = frame.local_to_ecef_q(loc)
+            if drop_collapsed:     # the slab's vertical sides collapse to (near) zero area when flattened
+                t = frame.ecef_q_to_local(pos)[tri]
                 n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
-                t = t[np.sqrt((n * n).sum(axis=1)) / 2.0 > 1e-6]
-            return Claim(f["feature_id"], f["class"], t)
+                tri = tri[np.abs(n[:, 2]) > 0.5 * np.sqrt((n * n).sum(axis=1))]      # keep the flat-ish surfaces
+            return Claim(f["feature_id"], f["class"], pos, tri)
         wz = float(frame.ecef_q_to_local(np.array(water["positions_q"][:3], dtype=np.int64).reshape(1, 3))[0, 2])
         xs = [Crossing(main["feature_id"], water["feature_id"], 150, "rel-test")]
         ok = validate([claim(main), claim(water)], xs)
         self.assertEqual(ok["status"], "OK")
-        # M0-fix: flattening as-is now also produces degenerate triangles -> gate fails (INVALID_CLAIM) ...
+        # flattening as-is must fail (collapsed slab: coincident surfaces and/or exactly degenerate sides) ...
         self.assertEqual(validate([claim(main, flatten_to=wz), claim(water)], xs)["status"], "ERROR")
         # ... and the collapsed deck SURFACE (degenerate sides removed) must fail with the specific code
         bad = validate([claim(main, flatten_to=wz, drop_collapsed=True), claim(water)], xs)
@@ -212,15 +212,23 @@ class TestRotterdamRegion(unittest.TestCase):
         self.assertIn("COLLAPSED_STACKED_CROSSING", {e["code"] for e in bad["errors"]})
 
     def test_inferred_labelling(self):
+        """M0-S2 (ADR-reassessment 1b): kind = meet of the assertion vector, no thresholds. One void-filled, graded
+        or shore-raised vertex makes the height INFERRED; extruded buildings have an inferred surface; crossings
+        have an observed order and an inferred (policy) clearance. The OBSERVED count drops: that is the honest
+        result (M0-fix had > 1000 OBSERVED under the 50 permille vote)."""
+        from compiler.observations import Kind, meet
         n_obs = 0
         for f in self.features:
             a = self._attrs(f)
-            if f["class"] in ("water", "bank_wall", "bridge_structure", "bridge_pier", "deck_surface"):
+            asr = dict(f["assertions"])
+            self.assertEqual(f["kind"], meet(Kind(k) for k in asr.values()).value, f["feature_id"])
+            if f["class"] in ("water", "bank_wall", "bridge_structure", "bridge_pier", "deck_surface", "building"):
                 self.assertEqual(f["kind"], "INFERRED", f["class"])
-            if a.get("z_inferred_permille", 0) > 50:
-                self.assertEqual(f["kind"], "INFERRED")              # mostly void-filled DTM heights
-            if f["class"] == "building" and "default_height" in str(a.get("z_rule")):
-                self.assertEqual(f["kind"], "INFERRED")
+            if a.get("z_inferred_permille", 0) > 0:
+                self.assertEqual(asr["height"], "INFERRED")
             if f["kind"] == "OBSERVED":
                 n_obs += 1
-        self.assertGreater(n_obs, 1000)
+        self.assertLess(n_obs, len(self.features) // 10)
+        for r in self.prov["relations"]:
+            self.assertEqual((r["evidence"], dict(r["assertions"])), ("INFERRED", {"clearance": "INFERRED",
+                                                                                  "order": "OBSERVED"}))

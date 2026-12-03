@@ -214,19 +214,20 @@ def codes(rep):
 
 
 class R03Ownership(unittest.TestCase):
+    """M0-S2: ported to the ONE exact gate (ownership_exact); the two approximate validators were deleted."""
     def validators(self):
-        from compiler.ownership import validate as v0
-        from compiler.real.ownership_scaled import validate as v1
-        return (("m0", v0), ("scaled", v1))
+        from compiler.ownership_exact import validate
+        from compiler.tests.fixtures_rca import FRAME
+        return (("exact", lambda claims, xs: validate(claims, xs, FRAME)),)
 
     def test_tiny_coplanar_claims_rejected(self):
-        from compiler.ownership import Claim
+        from compiler.tests.fixtures_rca import claim_m as Claim
         for name, v in self.validators():
             rep = v([Claim("f-a", "road", square(0, 0, 0.02, 0)), Claim("f-b", "road", square(0, 0, 0.02, 0))], [])
             self.assertIn("DOUBLE_OWNERSHIP", codes(rep), name)
 
     def test_coincident_vertical_surfaces_rejected_back_to_back_allowed(self):
-        from compiler.ownership import Claim
+        from compiler.tests.fixtures_rca import claim_m as Claim
         for name, v in self.validators():
             same = v([Claim("f-a", "building", wall(0, 10, 0, 0, 5, +1)),
                       Claim("f-b", "building", wall(2, 12, 0.01, 0, 5, +1))], [])
@@ -236,18 +237,23 @@ class R03Ownership(unittest.TestCase):
             self.assertEqual(party["status"], "OK", (name, party["errors"]))
 
     def test_empty_degenerate_and_nonfinite_claims_rejected_not_crashing(self):
-        from compiler.ownership import Claim
+        # M0-S2: claims are shipped int64 quanta, so "non-finite" becomes a float payload (wrong dtype) and an
+        # out-of-domain position; degenerate means EXACTLY zero normal (no area floor)
+        from compiler.ownership_exact import Claim as QC
+        from compiler.tests.fixtures_rca import claim_m as Claim, claim_q
         good = Claim("f-g", "road", square(100, 100, 5, 0))
-        degenerate = np.array([[[0, 0, 0], [1, 1, 0], [2, 2, 0]]], float)          # collinear, zero area
-        nonfinite = square(0, 0, 1, 0)
-        nonfinite[0, 0, 2] = np.nan
+        degenerate = claim_q("f-x", "road", [[(0, 0, 0), (1, 1, 0), (2, 2, 0)]])          # collinear, zero area
+        empty = QC("f-x", "road", np.zeros((0, 3), np.int64), np.zeros((0, 3), np.int64))
+        floaty = QC("f-x", "road", good.positions_q.astype(float), good.triangles)
+        far = QC("f-x", "road", good.positions_q + 2 ** 32, good.triangles)
+        badidx = QC("f-x", "road", good.positions_q, good.triangles + 100)
         for name, v in self.validators():
-            for bad in (np.zeros((0, 3, 3)), degenerate, nonfinite, np.zeros((2, 3))):
-                rep = v([good, Claim("f-x", "road", bad)], [])
-                self.assertIn("INVALID_CLAIM", codes(rep), (name, bad.shape))
+            for bad in (empty, degenerate, floaty, far, badidx):
+                rep = v([good, bad], [])
+                self.assertIn("INVALID_CLAIM", codes(rep), name)
 
     def test_opposite_order_overlaps_between_same_owners_rejected(self):
-        from compiler.ownership import Claim
+        from compiler.tests.fixtures_rca import claim_m as Claim
         a = np.concatenate([square(0, 0, 10, 5), square(100, 0, 10, 0)])
         b = np.concatenate([square(0, 0, 10, 0), square(100, 0, 10, 5)])
         for name, v in self.validators():
@@ -255,7 +261,9 @@ class R03Ownership(unittest.TestCase):
             self.assertIn("INCONSISTENT_STACK_ORDER", codes(rep), name)
 
     def test_tessellation_independent_and_threshold(self):
-        from compiler.ownership import COINCIDE_TOL, Claim
+        from compiler.ownership_exact import DEFAULT_POLICY
+        from compiler.tests.fixtures_rca import claim_m as Claim
+        COINCIDE_TOL = DEFAULT_POLICY.coincide_mm / 1000.0
         for name, v in self.validators():
             rep = v([Claim("f-a", "road", square(0, 0, 10, 0)), Claim("f-b", "terrain", fan_square(0, 0, 10, 0.0))], [])
             self.assertIn("DOUBLE_OWNERSHIP", codes(rep), name)

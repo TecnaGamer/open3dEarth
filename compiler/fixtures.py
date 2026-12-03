@@ -39,8 +39,8 @@ def _terrain(cuts=(), height=None):
                       "height": height or {"type": "flat", "z_mm": 0}, "cuts": [list(c) for c in cuts]}}
 
 
-def _strip(key, cls, kind, axis, s0, s1, c=0, hw=5 * M, profile=None, attrs=None):
-    sh = {"type": "strip", "axis": axis, "s0_mm": s0, "s1_mm": s1, "c_mm": c, "half_width_mm": hw, "step_mm": 5 * M}
+def _strip(key, cls, kind, axis, s0, s1, c=0, hw=5 * M, profile=None, attrs=None, step=5 * M):
+    sh = {"type": "strip", "axis": axis, "s0_mm": s0, "s1_mm": s1, "c_mm": c, "half_width_mm": hw, "step_mm": step}
     if profile:
         sh["profile"] = profile
     f = {"key": key, "source": "syn-roads", "class": cls, "kind": kind, "shape": sh}
@@ -65,8 +65,12 @@ def stacked_crossing():
     ramp_s = [[-100 * M, 0], [-40 * M, 0], [-15 * M, 6500]]
     ramp_n = [[15 * M, 6500], [40 * M, 0], [100 * M, 0]]
     feats = [
+        # M0-S2: terrain beside the ramp feet is cut too. A ramp edge that rises from 0 next to terrain would be a
+        # step fading from 0, which the exact ownership gate rejects (construction rule, ADR-reassessment 1a.5)
         _terrain(cuts=[(-100 * M, -5 * M, 100 * M, 5 * M), (-5 * M, 35 * M, 5 * M, 100 * M),
-                       (-5 * M, -100 * M, 5 * M, -35 * M)]),
+                       (-5 * M, -100 * M, 5 * M, -35 * M), (-10 * M, -40 * M, -5 * M, -35 * M),
+                       (5 * M, -40 * M, 10 * M, -35 * M), (-10 * M, 35 * M, -5 * M, 40 * M),
+                       (5 * M, 35 * M, 10 * M, 40 * M)]),
         _strip("road/lower", "road", "OBSERVED", "x", -100 * M, 100 * M, attrs={"width_mm": 10 * M}),
         _strip("road/upper-s", "road", "OBSERVED", "y", -100 * M, -15 * M, profile=ramp_s),
         _strip("bridge/deck", "bridge_deck", "INFERRED", "y", -15 * M, 15 * M, profile=[[-15 * M, 6500]],
@@ -85,7 +89,8 @@ def at_grade_crossing():
         _strip("road/A-e", "road", "OBSERVED", "x", 5 * M, 100 * M),
         _strip("road/B-s", "road", "OBSERVED", "y", -100 * M, -5 * M),
         _strip("road/B-n", "road", "OBSERVED", "y", 5 * M, 100 * M),
-        _strip("junction/1", "junction", "PROCEDURAL", "x", -5 * M, 5 * M),
+        # M0-S2: one station per junction side, so its edges carry exactly the road ends' vertices (no T-junction)
+        _strip("junction/1", "junction", "PROCEDURAL", "x", -5 * M, 5 * M, step=10 * M),
     ]
     return _spec("at_grade_crossing", feats)
 
@@ -94,7 +99,10 @@ def tunnel_hill():
     """Sketch: road at z=0 passes under a 30 m polynomial hill; terrain cut where cover < 6 m (cutting)."""
     hill = {"type": "bump", "cx_mm": 0, "cy_mm": 0, "r_mm": 80 * M, "h_mm": 30 * M}
     feats = [
-        _terrain(cuts=[(-100 * M, -5 * M, -55 * M, 5 * M), (55 * M, -5 * M, 100 * M, 5 * M)], height=hill),
+        # M0-S2: terrain beside the approach roads is cut where the hill rises from 0 (no fading step; see above)
+        _terrain(cuts=[(-100 * M, -5 * M, -55 * M, 5 * M), (55 * M, -5 * M, 100 * M, 5 * M),
+                       (-80 * M, 5 * M, -55 * M, 10 * M), (-80 * M, -10 * M, -55 * M, -5 * M),
+                       (55 * M, 5 * M, 80 * M, 10 * M), (55 * M, -10 * M, 80 * M, -5 * M)], height=hill),
         _strip("road/west", "road", "OBSERVED", "x", -100 * M, -55 * M),
         _strip("tunnel/1", "tunnel_road", "INFERRED", "x", -55 * M, 55 * M),
         _strip("road/east", "road", "OBSERVED", "x", 55 * M, 100 * M),

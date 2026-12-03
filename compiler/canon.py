@@ -80,7 +80,7 @@ CURRENT_SCHEMAS = {
     "o3e.terms_registry": 1,
     "o3e.manifest": 1,
     "o3e.feature": 1,
-    "o3e.ownership_report": 1,
+    "o3e.ownership_report": 2,     # v2: exact gate (ownership-exact@1); v1 reports are not read by any path
     "o3e.fixture": 1,
     "o3e.action": 1,
 }

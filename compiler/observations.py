@@ -17,6 +17,34 @@ class Kind(str, enum.Enum):
     UNKNOWN = "UNKNOWN"
 
 
+_STRENGTH = {Kind.OBSERVED: 3, Kind.INFERRED: 2, Kind.PROCEDURAL: 1, Kind.UNKNOWN: 0}
+
+
+def meet(kinds) -> Kind:
+    """Evidence meet (ADR-reassessment 1b): the WEAKEST of all contributions (OBSERVED > INFERRED > PROCEDURAL >
+    UNKNOWN). No thresholds, no votes: one inferred contribution makes the result inferred. Empty -> UNKNOWN."""
+    ks = [Kind(k) for k in kinds]
+    return min(ks, key=lambda k: _STRENGTH[k]) if ks else Kind.UNKNOWN
+
+
+def _assertions(a, kind: Kind, default_names: tuple, what: str) -> tuple:
+    """Normalize an assertion vector ((name, Kind), ...) -> sorted tuple of (name, Kind). Empty -> every default name
+    carries `kind`. The record's kind must equal the meet of its assertions."""
+    if not a:
+        a = tuple((n, kind) for n in default_names)
+    out = tuple(sorted((str(n), Kind(k)) for n, k in (a.items() if isinstance(a, dict) else a)))
+    if len({n for n, _ in out}) != len(out) or not all(n for n, _ in out):
+        raise ValueError(f"{what}: assertion names must be distinct and non-empty")
+    if meet(k for _, k in out) != kind:
+        raise ProvenanceError(f"MISLABELED_EVIDENCE: {what} kind {kind.value} != meet of assertions "
+                              f"{[(n, k.value) for n, k in out]}")
+    return out
+
+
+FEATURE_ASSERTIONS = ("footprint", "height", "surface")
+RELATION_ASSERTIONS = ("clearance", "order")
+
+
 class ProvenanceError(ValueError):
     pass
 
@@ -60,11 +88,34 @@ class Provenance:
                    r["attribution"], tuple(r["processing"]), tuple(r.get("terms", ())))
 
 
-def _immutable(arr: np.ndarray) -> np.ndarray:
-    """int64 array backed by an immutable bytes object: its WRITEABLE flag can never be re-enabled, so content (and
-    hence the stored observation_id) cannot be changed after construction."""
-    le = np.ascontiguousarray(arr, dtype="<i8")
-    return np.frombuffer(le.tobytes(), dtype="<i8").reshape(le.shape)
+class _Payload:
+    """Immutable int64 payload: the bytes object is the only state. Every access returns a FRESH read-only view, so
+    neither content nor shape/strides metadata of the hashed payload can be changed through the returned array."""
+    __slots__ = ("_b", "_shape")
+
+    def __init__(self, arr: np.ndarray):
+        le = np.ascontiguousarray(arr, dtype="<i8")
+        object.__setattr__(self, "_b", le.tobytes())
+        object.__setattr__(self, "_shape", tuple(int(v) for v in le.shape))
+
+    def __setattr__(self, k, v):
+        raise AttributeError("payload is immutable")
+
+    def view(self) -> np.ndarray:
+        return np.frombuffer(self._b, dtype="<i8").reshape(self._shape)
+
+
+def _payload_property(name):
+    slot = "_" + name
+
+    def get(self):
+        return self.__dict__[slot].view()
+
+    def set_(self, value):                 # only the dataclass __init__ may set it (once); afterwards frozen
+        if slot in self.__dict__:
+            raise AttributeError(f"cannot assign to field {name!r}")
+        self.__dict__["_raw_" + name] = value
+    return property(get, set_)
 
 
 def _shape(a: np.ndarray, cols: int, what: str):
@@ -85,6 +136,7 @@ class Observation:
     provenance: Provenance
     attributes: tuple = ()         # sorted ((key, int|str), ...)
     observation_id: str = field(default="", compare=False)
+    assertions: tuple = ()         # ((name, Kind), ...): per-assertion evidence; kind == meet(assertions)
 
     def __post_init__(self):
         if not isinstance(self.provenance, Provenance):
@@ -93,25 +145,36 @@ class Observation:
             raise ValueError("kind must be a Kind")
         if not self.external_key or not self.feature_class:
             raise ValueError("external_key and feature_class are required")
-        if np.asarray(self.positions_q).dtype.kind == "f":
+        raw_p, raw_t = self.__dict__.pop("_raw_positions_q"), self.__dict__.pop("_raw_triangles")
+        if np.asarray(raw_p).dtype.kind == "f":
             raise PrecisionError("positions_q: positions must be quantized int64 ECEF, not float")
-        pos = validate_quanta(self.positions_q, "positions_q")          # dtype + domain before narrowing
+        pos = validate_quanta(raw_p, "positions_q")          # dtype + domain before narrowing
         _shape(pos, 3, "positions_q")
-        t = np.asarray(self.triangles)
+        t = np.asarray(raw_t)
         if t.dtype.kind not in "iu":
             raise ValueError(f"triangles: integer indices required, got {t.dtype}")
         _shape(t, 3, "triangles")
         if t.size and not bool(np.all((t >= 0) & (t < len(pos)))):     # checked in the native dtype
             raise ValueError("triangle index out of range")
-        pos, tri = _immutable(pos), _immutable(t)
         attrs = tuple(sorted((str(k), v) for k, v in self.attributes))
         for _, v in attrs:
             if isinstance(v, float) or not isinstance(v, (int, str)):
                 raise canon.CanonicalError("attribute values must be int or str (explicit units)")
-        object.__setattr__(self, "positions_q", pos)
-        object.__setattr__(self, "triangles", tri)
+        self.__dict__["_positions_q"] = _Payload(pos)
+        self.__dict__["_triangles"] = _Payload(t)
         object.__setattr__(self, "attributes", attrs)
-        object.__setattr__(self, "observation_id", "obs-" + canon.hex_of(canon.digest_obj(self.body())))
+        object.__setattr__(self, "assertions", _assertions(self.assertions, self.kind, FEATURE_ASSERTIONS,
+                                                           f"observation {self.external_key}"))
+        object.__setattr__(self, "observation_id", self.recompute_id())
+
+    def recompute_id(self) -> str:
+        return "obs-" + canon.hex_of(canon.digest_obj(self.body()))
+
+    def verify_id(self):
+        """Consumption check (review-2 K): the stored ID must equal the digest of the body as it is now."""
+        if self.recompute_id() != self.observation_id:
+            raise ProvenanceError(f"OBSERVATION_ID_MISMATCH: {self.external_key} body no longer matches "
+                                  f"{self.observation_id}")
 
     def body(self) -> dict:
         return {"schema": "o3e.observation", "schema_version": 1, "external_key": self.external_key,
@@ -119,7 +182,8 @@ class Observation:
                 "kind": self.kind.value, "frame": self.frame_digest,
                 "positions_q": canon.array_digest(self.positions_q), "n_positions": int(len(self.positions_q)),
                 "triangles": canon.array_digest(self.triangles), "n_triangles": int(len(self.triangles)),
-                "attributes": [[k, v] for k, v in self.attributes], "provenance": self.provenance.to_record()}
+                "attributes": [[k, v] for k, v in self.attributes], "provenance": self.provenance.to_record(),
+                "assertions": [[n, k.value] for n, k in self.assertions]}
 
     @property
     def source_key(self) -> tuple:
@@ -141,6 +205,7 @@ class Relation:
     min_clearance_mm: int
     evidence: Kind
     provenance: Provenance
+    assertions: tuple = ()         # ((name, Kind), ...) e.g. order OBSERVED, clearance INFERRED; evidence = meet
 
     def __post_init__(self):
         if self.kind != "crossing":
@@ -149,12 +214,18 @@ class Relation:
             raise ProvenanceError("relation without provenance")
         if not isinstance(self.min_clearance_mm, int) or self.min_clearance_mm < 0:
             raise ValueError("min_clearance_mm must be a non-negative int")
+        object.__setattr__(self, "assertions", _assertions(self.assertions, Kind(self.evidence), RELATION_ASSERTIONS,
+                                                           f"relation {self.over}->{self.under}"))
 
     def to_record(self) -> dict:
         return {"kind": self.kind, "over": list(self.over), "under": list(self.under),
                 "min_clearance_mm": self.min_clearance_mm, "evidence": self.evidence.value,
-                "provenance": self.provenance.to_record()}
+                "provenance": self.provenance.to_record(), "assertions": [[n, k.value] for n, k in self.assertions]}
 
     @property
     def relation_id(self) -> str:
         return "rel-" + canon.hex_of(canon.digest_obj(self.to_record()))
+
+
+Observation.positions_q = _payload_property("positions_q")
+Observation.triangles = _payload_property("triangles")

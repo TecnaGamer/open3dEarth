@@ -88,7 +88,7 @@ def main(argv=None) -> int:
     from .coordinates import FrameError, PrecisionError
     from .identity import IdentityError
     from .observations import ProvenanceError
-    from .ownership import OwnershipError
+    from .ownership_exact import OwnershipError
     from .store import StoreError
     if args.cmd == "verify":
         r = pipeline.verify(_spec_path(args), Path(args.out), args.namespace)
@@ -123,7 +123,7 @@ def _region_cmd(args) -> int:
     from .coordinates import FrameError, PrecisionError
     from .identity import IdentityError
     from .observations import ProvenanceError
-    from .ownership import OwnershipError
+    from .ownership_exact import OwnershipError
     from .real import pipeline_real
     from .store import StoreError
     if args.cmd == "verify-region":

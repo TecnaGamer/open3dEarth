@@ -3,13 +3,19 @@
 All functions take RD-metre 2D shapely geometry and return (verts (n,3) float64 RD/NAP metres, tris (m,3) int64).
 Triangulation: GEOS constrained Delaunay (shapely.constrained_delaunay_triangles), which honours holes.
 Vertices are welded on a 1 mm lattice and emitted in sorted order, so output is independent of GEOS part order.
+
+Conformity (ADR-reassessment 1a.5, construction obligation of the exact ownership gate): a level's surfaces are meshed
+from ONE planar arrangement (conform_partition): every candidate boundary, every field grid line and the region ring
+are noded together by GEOS snap-rounding on the 1 mm lattice and polygonized. Each face gets exactly one owner (lowest
+precedence rank whose polygon contains the face), so ownership is a partition by construction, and two faces that
+share an edge share its exact vertex sequence, so their triangulations conform (no T-junctions, no rounding slivers).
 """
 from __future__ import annotations
 
 import numpy as np
 import shapely
 
-MESH_VERSION = "mesh@1"
+MESH_VERSION = "mesh@2"
 WELD_MM = 1.0
 
 
@@ -80,6 +86,70 @@ def drape(poly, field, z_fn=None):
     return np.column_stack([v2, z]), tris
 
 
+def grid_lines(bbox, cell: float):
+    """Field grid lines x0 + i*cell, y0 + j*cell inside the region box (exact multiples on the 1 mm lattice)."""
+    x0, y0, x1, y1 = bbox
+    nx, ny = int(round((x1 - x0) / cell)), int(round((y1 - y0) / cell))
+    xs, ys = x0 + np.arange(1, nx) * cell, y0 + np.arange(1, ny) * cell
+    v = shapely.linestrings(np.stack([np.stack([xs, np.full(len(xs), y0)], 1), np.stack([xs, np.full(len(xs), y1)], 1)], 1))
+    h = shapely.linestrings(np.stack([np.stack([np.full(len(ys), x0), ys], 1), np.stack([np.full(len(ys), x1), ys], 1)], 1))
+    return np.concatenate([v, h])
+
+
+def conform_partition(geoms, bbox, cell: float = 0.0, layers=()):
+    """geoms: candidate polygons in precedence order (index = rank, lower wins). Returns (owner per face (-1 =
+    unowned), faces) of ONE snap-rounded (1 mm) arrangement of all boundaries + grid lines (cell > 0) + the region
+    ring, restricted to the region box. Every face lies inside one grid cell when cell > 0."""
+    box = shapely.box(*bbox)
+    geoms = np.asarray(geoms, dtype=object)
+    lines = [shapely.boundary(box)]
+    if len(geoms):
+        lines.extend(shapely.get_parts(shapely.boundary(shapely.intersection(geoms, box))))
+    for lay in layers:                    # further polygon layers (e.g. tunnel floors) share the SAME arrangement
+        if len(lay):
+            lines.extend(shapely.get_parts(shapely.boundary(shapely.intersection(np.asarray(lay, dtype=object), box))))
+    if cell > 0:
+        lines.extend(grid_lines(bbox, cell))
+    lines = np.array([g for g in lines if g is not None and not g.is_empty], dtype=object)
+    noded = shapely.union_all(lines, grid_size=WELD_MM / 1000.0)
+    faces = shapely.get_parts(shapely.polygonize(shapely.get_parts(noded)))
+    faces = faces[shapely.area(faces) > 0]
+    reps = shapely.point_on_surface(faces)
+    inside = shapely.contains_xy(box, shapely.get_coordinates(reps)[:, 0], shapely.get_coordinates(reps)[:, 1])
+    faces, reps = faces[inside], reps[inside]
+    owner = np.full(len(faces), -1, np.int64)
+    if len(geoms):
+        tree = shapely.STRtree(geoms)
+        fi, gi = tree.query(reps, predicate="intersects")
+        o = np.lexsort((gi, fi))
+        fi, gi = fi[o], gi[o]
+        first = np.ones(len(fi), bool)
+        first[1:] = fi[1:] != fi[:-1]
+        owner[fi[first]] = gi[first]                  # lowest rank containing the face's interior point
+    order = np.lexsort((shapely.get_coordinates(reps)[:, 1], shapely.get_coordinates(reps)[:, 0]))
+    if not layers:
+        return owner[order], faces[order]
+    lay_own = []
+    for lay in layers:
+        lo = np.full(len(faces), -1, np.int64)
+        if len(lay):
+            fi, gi = shapely.STRtree(np.asarray(lay, dtype=object)).query(reps, predicate="intersects")
+            o = np.lexsort((gi, fi))
+            fi, gi = fi[o], gi[o]
+            first = np.ones(len(fi), bool)
+            first[1:] = fi[1:] != fi[:-1]
+            lo[fi[first]] = gi[first]
+        lay_own.append(lo[order])
+    return owner[order], faces[order], lay_own
+
+
+def drape_faces(faces, z_fn):
+    """Triangulate conforming faces (CDT per face, no Steiner points) and lift with z_fn(x, y)."""
+    v2, tris = weld(_tri_coords(faces))
+    z = z_fn(v2[:, 0], v2[:, 1]) if len(v2) else np.zeros(0)
+    return np.column_stack([v2, z]), tris
+
+
 def flat(poly, z: float):
     v2, tris = weld(_tri_coords([poly]))
     return np.column_stack([v2, np.full(len(v2), float(z))]), tris
@@ -107,10 +177,38 @@ def lines_of(geom):
     return out
 
 
-def walls(geom, z_top_fn, z_bot_fn, max_seg: float = 0.0, rings=None):
+def lattice_key(x, y):
+    return np.rint(np.asarray(x) * (1000.0 / WELD_MM)).astype(np.int64), np.rint(np.asarray(y) * (1000.0 / WELD_MM)).astype(np.int64)
+
+
+def _zipper(a2, b2, za, zb):
+    """Triangles between two vertical columns (a2 with sorted levels za, b2 with zb), oriented like the quad
+    (a_bot, b_bot, b_top), (a_bot, b_top, a_top). Every level of either column is a vertex: no T-junction on the
+    shared vertical edge with a neighbouring wall that uses those levels."""
+    va = [(a2[0], a2[1], z) for z in za]
+    vb = [(b2[0], b2[1], z) for z in zb]
+    tris, i, j = [], 0, 0
+    while i < len(za) - 1 or j < len(zb) - 1:
+        if j < len(zb) - 1 and (i == len(za) - 1 or zb[j + 1] <= za[i + 1]):
+            tris.append((("a", i), ("b", j), ("b", j + 1)))
+            j += 1
+        else:
+            tris.append((("a", i), ("b", j), ("a", i + 1)))
+            i += 1
+    verts = va + vb
+    idx = {("a", k): k for k in range(len(va))}
+    idx.update({("b", k): len(va) + k for k in range(len(vb))})
+    return np.array(verts, np.float64), np.array([[idx[t[0]], idx[t[1]], idx[t[2]]] for t in tris], np.int64)
+
+
+def walls(geom, z_top_fn, z_bot_fn, max_seg: float = 0.0, rings=None, levels=None):
     """Vertical quads along every ring edge (or along `rings`, a list of (k,2) polylines) between z_bot_fn(x,y) and
-    z_top_fn(x,y) (both vectorised). Edges where top <= bottom are dropped. Returns verts3d, tris."""
+    z_top_fn(x,y) (both vectorised). Edges where top <= bottom are dropped. Returns verts3d, tris.
+    levels: optional {lattice key (ix, iy): sorted z levels}: each wall column is split at every listed level strictly
+    inside its own [bottom, top], so collinear walls of different owners meeting at a vertical edge conform."""
     vs, ts, base = [], [], 0
+    if rings is None:                     # exterior CCW, holes CW: every wall faces out of its solid (party walls of
+        geom = shapely.orient_polygons(geom)          # adjacent buildings are then opposite-facing, not coincident)
     for r in (rings if rings is not None else rings_of(geom)):
         if max_seg > 0:
             r = np.asarray(shapely.segmentize(shapely.linestrings(r), max_seg).coords)[:, :2]
@@ -123,6 +221,18 @@ def walls(geom, z_top_fn, z_bot_fn, max_seg: float = 0.0, rings=None):
         a, b, za_t, zb_t, za_b, zb_b = a[keep], b[keep], za_t[keep], zb_t[keep], za_b[keep], zb_b[keep]
         n = len(a)
         if not n:
+            continue
+        if levels is not None:
+            ka, kb = np.stack(lattice_key(a[:, 0], a[:, 1]), 1), np.stack(lattice_key(b[:, 0], b[:, 1]), 1)
+            for k in range(n):
+                cols = []
+                for key, lo, hi in ((tuple(ka[k]), za_b[k], za_t[k]), (tuple(kb[k]), zb_b[k], zb_t[k])):
+                    ex = [z for z in levels.get(key, ()) if lo < z < hi]
+                    cols.append(sorted({float(lo), float(hi), *ex}))
+                vv, tt = _zipper(a[k], b[k], cols[0], cols[1])
+                vs.append(vv)
+                ts.append(tt + base)
+                base += len(vv)
             continue
         v = np.empty((n, 4, 3))
         v[:, 0, :2], v[:, 1, :2], v[:, 2, :2], v[:, 3, :2] = a, b, b, a

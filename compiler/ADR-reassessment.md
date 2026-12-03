@@ -12,7 +12,28 @@ release + ledger writes nothing. (v) HWM claims are counted even when unverified
 (vi) ENU contract: tolerance 1e-9 per basis component, supported origins |h| <= 15 km and >= 100 km from the polar
 axis (polar frames fail closed). (vii) NOT done in step 2: the adapter decoder precision contract for float32
 relative raster heights (lives in compiler/real/, owned by M1-b at the time); verify checks the commit + manifest
-binding but does not replay the ledger (the ledger bytes are bound through the manifest digest). Steps (3)-(7) open.
+binding but does not replay the ledger (the ledger bytes are bound through the manifest digest).
+**Steps (3)-(7) IMPLEMENTED by TASK M0-S2 (2026-12-03, not committed; see handoffs/M0-S2-2.md).** Deviations and
+decisions, DEDUCED unless marked: (viii) exact arithmetic = float64 filter with a rigorous running error bound (class
+FE) and re-evaluation of every uncertified row with Python integers from the same expression code (not Shewchuk's
+expansion arithmetic); the mutation test disables the fallback and must change a verdict. (ix) S x S / S x F pairs are
+compared along the x or y axis dominant in the facing-corrected normal sum (symmetric in the pair), with T measured
+along that axis. (x) Undeclared stacks must have ONE exact sign per owner pair (all pieces), not per connected piece;
+mixed order is INCONSISTENT_STACK_ORDER. (xi) Relation clearance is checked exactly on every piece (sign of dz - C at
+each piece vertex); report separations are float approximations labelled `_approx` and never decide. (xii) Evidence:
+assertion vectors {footprint, height, surface} / {order, clearance}; graded (road-smoothed) DTM nodes and shore-raised
+vertices downgrade the height assertion like void fill; Bergen `tile-minus-level0` is INFERS (remainder footprint after
+inferred road buffers). (xiii) Construction rules found by the experiment gate, all in compiler/real/ (no validator
+tolerance): one snap-rounded (1 mm) noded arrangement per level incl. the field grid and tunnel floor layer
+(meshing.conform_partition); outward wall orientation; wall columns split at every neighbour's levels; flat tops on a
+2T lattice and > T above their ring ground (`step-lattice`, INFERS); ground vertices shared with sea/river water raised
+to wl + T + 1 mm (`shore rule`), ponds set below their ring ground - T; deck_ceiling exact over emitted deck meshes.
+Root cause of the last three (DEDUCED, LOCAL-MEASURED on both regions): V-up differs from the construction vertical
+by up to ~2e-4 rad (M rounding + Earth curvature), so any shared edge whose step fades from 0 to > 0, or stays in
+(0, T], projects to a um-wide positive-area wedge with |dz| <= T, which the exact gate correctly rejects.
+Defaults chosen here (REVERSIBLE, recorded in ownership_exact.Policy and every report): T = 50 mm; theta_F = 60 deg
+(cos^2 = 1/4); alpha = asin(1/32) ~ 1.79 deg (sin^2 = 1/1024); back-to-back opposite-facing contact ALLOWED (counted;
+Policy(back_to_back="ERROR") available). Coverage obligations deferred: every report has `coverage: NOT_CHECKED`.
 Original status: no code changed. Inputs: reviews/M0-review.md, reviews/M0-review-2.md, DESIGN_M0.md,
 ADR-identity.md, real/DESIGN_M1.md, handoffs/M0-fix-3.md, ownership.py, real/ownership_scaled.py, real/pipeline_real.py,
 real/scene.py, workspace.py, build.py, identity.py, coordinates.py. Labels: DEDUCED unless marked ESTIMATE or PUBLISHED.
@@ -198,4 +219,5 @@ work exceeds about 4 agent-days, cut M1 further to the exact validator on level-
 stacks, and list the remaining features as UNVALIDATED (failing closed for publication). Never reinstate a
 significance tolerance.
 **OPEN policy for the user:** the values of T (50 mm today), α and θ_F; whether back-to-back opposite-facing
-contact is allowed; whether undeclared stacks become errors in M2.
+contact is allowed; whether undeclared stacks become errors in M2. **M0-S2 defaults (reversible):** T = 50 mm,
+θ_F = 60°, α = asin(1/32), back-to-back allowed; undeclared stacks reported as OBSERVED_NOT_CERTIFIED.

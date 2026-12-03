@@ -13,7 +13,6 @@ from pathlib import Path
 
 import numpy as np
 
-from ..coordinates import Q
 
 from .. import COMPILER_VERSION, canon, products
 from .. import terms as terms_mod
@@ -21,10 +20,11 @@ from .. import workspace
 from ..build import Builder, RELEASE_FILES, check_stale, commit_generation, verify_release
 from ..identity import IdentityError
 from ..observations import Kind, Observation, Provenance, Relation
-from ..ownership import DEGENERATE_AREA, Claim, Crossing, OwnershipError
+from .. import ownership_exact
+from ..ownership_exact import Claim, Crossing, OwnershipError
 from ..pipeline import identity_section
 from ..store import OutputLock, StoreError, atomic_write_bytes, purge_tmp
-from . import REAL_VERSION, meshing, ownership_scaled, products_real, rd, scene, sources, terrain
+from . import REAL_VERSION, meshing, products_real, rd, scene, sources, terrain
 from . import scene_no, utm
 
 SCENE_MAGIC = b"O3ESCN\x00\x01"
@@ -37,7 +37,7 @@ def code_digest() -> str:
     h = []
     for p in sorted(q for q in Path(__file__).resolve().parent.glob("*.py") if q.name != "viewer.py"):
         h.append([p.name, canon.digest_bytes(p.read_bytes())])
-    for name in ("coordinates.py", "observations.py", "adapters.py", "products.py", "ownership.py", "terms.py"):
+    for name in ("coordinates.py", "observations.py", "adapters.py", "products.py", "ownership_exact.py", "terms.py"):
         p = Path(__file__).resolve().parent.parent / name
         h.append([name, canon.digest_bytes(p.read_bytes())])
     return canon.digest_obj(h)
@@ -79,7 +79,7 @@ def _bbox_config(region: dict) -> dict:
 
 def _builders():
     return {"feature": products.FEATURE_BUILDER_VERSION, "features": products.FEATURES_BUILDER_VERSION,
-            "ownership": ownership_scaled.VALIDATOR_VERSION, "visual": products_real.VISUAL_BUILDER_VERSION,
+            "ownership": ownership_exact.VALIDATOR_VERSION, "visual": products_real.VISUAL_BUILDER_VERSION,
             "collision": products_real.COLLISION_BUILDER_VERSION, "provenance": products.PROVENANCE_BUILDER_VERSION}
 
 
@@ -91,8 +91,11 @@ def declared_inputs(region: dict, data_root: Path) -> list:
     out = []
     for n, s in sorted(region["inputs"].items()):
         inp = sources.open_input(n, s, data_root)
+        # every byte that determines the release is keyed (review-2 J): payload digest, acquisition sidecar bytes and
+        # the normalized provenance record the adapter emits (terms, licence, adapter step version)
         out.append({"name": n, "source_id": inp.source_id, "digest": inp.digest, "size": inp.size,
-                    "licence_id": inp.sidecar["licence_id"]})
+                    "licence_id": inp.sidecar["licence_id"], "sidecar": inp.sidecar_digest,
+                    "provenance": canon.digest_obj(inp.provenance().to_record())})
     return out
 
 
@@ -102,6 +105,21 @@ def region_frame(region: dict, conv):
 
 
 # ---- scene blob (deterministic binary container) ----------------------------------------------------------------------
+def exactly_degenerate(fq: np.ndarray, tris: np.ndarray) -> np.ndarray:
+    """True where a triangle has an exactly zero normal in the shipped int64 ECEF quanta (no area floor)."""
+    d1 = fq[tris[:, 1]] - fq[tris[:, 0]]
+    d2 = fq[tris[:, 2]] - fq[tris[:, 0]]
+    small = np.all(np.abs(d1) < 2 ** 30, axis=1) & np.all(np.abs(d2) < 2 ** 30, axis=1)   # products < 2^61: exact
+    out = np.zeros(len(tris), bool)
+    a, b = d1[small], d2[small]
+    out[small] = np.all(np.stack([a[:, 1] * b[:, 2] - a[:, 2] * b[:, 1], a[:, 2] * b[:, 0] - a[:, 0] * b[:, 2],
+                                  a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]], axis=1) == 0, axis=1)
+    for k in np.flatnonzero(~small):                                                     # Python ints (exact)
+        x, y = [int(v) for v in d1[k]], [int(v) for v in d2[k]]
+        out[k] = (x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]) == (0, 0, 0)
+    return out
+
+
 def encode_scene(feats, rels, report, conv) -> bytes:
     allv = np.concatenate([f.verts for f in feats]) if feats else np.zeros((0, 3))
     q = conv.to_ecef_q(allv)
@@ -110,19 +128,16 @@ def encode_scene(feats, rels, report, conv) -> bytes:
         tris = np.asarray(f.tris, np.int64).reshape(-1, 3)
         prov = f.prov
         if len(tris):
-            # triangles that carry no surface after quantization (area <= 1.5x the ownership gate's degenerate
-            # limit, in exact-integer ECEF differences scaled by q) are removed; recorded as a processing step
-            fq = q[vo:vo + len(f.verts)]
-            d1 = (fq[tris[:, 1]] - fq[tris[:, 0]]).astype(np.float64) * Q
-            d2 = (fq[tris[:, 2]] - fq[tris[:, 0]]).astype(np.float64) * Q
-            area = np.sqrt((np.cross(d1, d2) ** 2).sum(axis=1)) / 2.0
-            keep = area > 1.5 * DEGENERATE_AREA
+            # ONLY triangles that are exactly degenerate in the shipped quanta are removed (they carry no surface, so
+            # nothing is lost and the step PRESERVES); validation runs after this, on the shipped geometry
+            keep = ~exactly_degenerate(q[vo:vo + len(f.verts)], tris)
             if not keep.all():
                 dropped += int((~keep).sum())
                 tris = tris[keep]
                 prov = prov.with_step("drop-degenerate-tris@1")
         vo += len(f.verts)
         meta.append({"source": f.source_id, "key": f.key, "cls": f.cls, "kind": f.kind.value,
+                     "assert": [[n, k.value] for n, k in sorted(f.assertions)],
                      "attrs": [[k, v] for k, v in sorted(f.attrs.items())], "prov": prov.to_record(),
                      "nv": int(len(f.verts)), "nt": int(len(tris))})
         tri_parts.append(tris)
@@ -153,13 +168,14 @@ def decode_scene(data: bytes, frame):
         obs.append(Observation(external_key=m["key"], feature_class=m["cls"], kind=Kind(m["kind"]),
                                frame_digest=frame.digest, positions_q=q[vo:vo + m["nv"]],
                                triangles=t[to:to + m["nt"]], provenance=_prov(m["prov"]),
-                               attributes=tuple((k, v) for k, v in m["attrs"])))
+                               attributes=tuple((k, v) for k, v in m["attrs"]),
+                               assertions=tuple((n, Kind(k)) for n, k in m["assert"])))
         if m["source"] != obs[-1].provenance.source_id:
             raise ValueError("scene blob source/provenance mismatch")
         vo += m["nv"]
         to += m["nt"]
     rels = [Relation(r["kind"], tuple(r["over"]), tuple(r["under"]), r["min_clearance_mm"], Kind(r["evidence"]),
-                     _prov(r["provenance"])) for r in h["relations"]]
+                     _prov(r["provenance"]), tuple((n, Kind(k)) for n, k in r["assertions"])) for r in h["relations"]]
     return obs, rels, h["report"]
 
 
@@ -175,6 +191,19 @@ def dependency_identity(region, inputs, builder, namespace, frame, conv) -> dict
             "builders": _builders(), "config": cfg}
 
 
+def scene_key_inputs(region, inputs, frame, conv) -> dict:
+    """Action key of the scene: every byte that determines it (review-2 J): payload digests, acquisition sidecar
+    digests, normalized provenance record digests, params, frame, conversion, terms registry, step effects, code."""
+    sm = scene_module(region)
+    k = {"inputs": [[i["name"], i["digest"], i["sidecar"], i["provenance"]] for i in inputs],
+         "params": region["params"], "bbox": region_bbox_mm(region), "versions": _versions(), "frame": frame.digest,
+         "conversion": conv.record, "terms_registry": sources.terms_registry().digest,
+         "step_effects": canon.digest_obj(sorted(sm.STEP_EVIDENCE.items()))}
+    if profile(region) != "nl":
+        k["profile"] = profile(region)
+    return k
+
+
 def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e-default", on_commit=None) -> dict:
     out = Path(out)
     region = load_region(region_path)
@@ -185,11 +214,7 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         sm = scene_module(region)
         frame = region_frame(region, conv)
         inputs = declared_inputs(region, data_root)
-        scene_inputs = {"inputs": [[i["name"], i["digest"]] for i in inputs], "params": region["params"],
-                        "bbox": region_bbox_mm(region), "versions": _versions(), "frame": frame.digest,
-                        "conversion": conv.record, "terms_registry": sources.terms_registry().digest}
-        if profile(region) != "nl":
-            scene_inputs["profile"] = profile(region)
+        scene_inputs = scene_key_inputs(region, inputs, frame, conv)
 
         def run_scene():
             builder = scene_no.NorwaySceneBuilder if profile(region) == "no" else scene.SceneBuilder
@@ -233,14 +258,15 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
                    "s": list(by_fid[f].source_key)} for f in by_fid}
         crossings = [Crossing(of, uf, r.min_clearance_mm, r.relation_id) for r, of, uf in resolved]
 
-        def run_ownership():
-            claims = [Claim(f["feature_id"], f["class"], frame.ecef_q_to_local(f["positions_q"])[f["triangles"]])
+        def run_ownership():          # the ONE exact gate, on the shipped quanta (after every geometry step)
+            claims = [Claim(f["feature_id"], f["class"], f["positions_q"], f["triangles"])
                       for f in load_features() if f["class"] not in sm.LINE_CLASSES]
-            return canon.canonical_bytes(ownership_scaled.validate(claims, crossings))
+            return canon.canonical_bytes(ownership_exact.validate(claims, crossings, frame))
         own_in = [[f, geo[f]["g"], geo[f]["c"]] for f in sorted(geo)]
         x_in = [[c.relation_id, c.over, c.under, c.min_clearance_mm] for c in crossings]
-        own_d, own_k = b.run("ownership", ownership_scaled.VALIDATOR_VERSION,
-                             {"features": own_in, "crossings": x_in, "frame": frame.digest}, run_ownership)
+        own_d, own_k = b.run("ownership", ownership_exact.VALIDATOR_VERSION,
+                             {"features": own_in, "crossings": x_in, "frame": frame.digest,
+                              "policy": ownership_exact.DEFAULT_POLICY.to_record()}, run_ownership)
         own = json.loads(b.cas.get(own_d))
         if own["status"] != "OK":
             raise OwnershipError(own)

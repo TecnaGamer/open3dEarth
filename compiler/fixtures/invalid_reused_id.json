@@ -102,7 +102,7 @@
     "half_width_mm": 5000,
     "s0_mm": -5000,
     "s1_mm": 5000,
-    "step_mm": 5000,
+    "step_mm": 10000,
     "type": "strip"
    },
    "source": "syn-roads"
