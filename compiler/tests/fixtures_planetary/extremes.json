@@ -1,0 +1,11 @@
+{"_note": "PLN-1 planetary-extreme geodetic samples (WGS84 lat deg, lon deg, ellipsoidal h m). Test inputs only.",
+ "points": {
+  "equator_surface": [0.0, 0.0, 0.0],
+  "equator_antimeridian": [0.0, 180.0, 0.0],
+  "north_pole": [90.0, 0.0, 0.0],
+  "south_pole": [-90.0, 0.0, 0.0],
+  "leo_400km": [0.0, 0.0, 400000.0],
+  "alt_10000km_equator": [0.0, 0.0, 10000000.0],
+  "alt_10000km_pole": [90.0, 0.0, 10000000.0],
+  "antipode_of_bergen_surface": [-60.39, -174.68, 0.0]
+ }}

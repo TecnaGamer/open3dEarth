@@ -1,0 +1,7 @@
+{"_note": "PLN-1: a 4-vertex road strip crossing the antimeridian at lat 0, as (lat deg, lon deg, h m); frame origin on the antimeridian. ~330 m long, 10 m wide.",
+ "frame_lat_lon_h": [0.0, 180.0, 0.0],
+ "centreline_lonlat": [[179.999, 0.0], [179.9995, 0.0], [-179.9995, 0.0], [-179.999, 0.0]],
+ "half_width_lat_deg": 0.00005,
+ "region_a_vertex_count": 6,
+ "region_b_vertex_count": 8
+}
