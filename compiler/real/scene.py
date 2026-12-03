@@ -26,6 +26,18 @@ from .sources import load_3dbag, load_bgt, load_dtm, load_nwb, open_input
 from .terrain import TERRAIN_VERSION, build_field
 
 SCENE_VERSION = "scene@1"
+LINE_CLASSES = ("road_centerline",)       # polyline features: not surface claims
+
+# Evidence effect of every processing step used by the real path (terms.py gate; a floor, never an upgrade).
+STEP_EVIDENCE = {
+    "ahn-dtm": "PRESERVES", "bgt-ogc": "PRESERVES", "nwb-ogc": "PRESERVES", "3dbag-cityjson": "PRESERVES",
+    "terrain-field": "PRESERVES",          # void-filled cells are flagged per feature (z_inferred_permille -> kind)
+    "scene": "PRESERVES", "drape-cell-*": "PRESERVES", "drape-line": "PRESERVES", "extrude-lod1": "PRESERVES",
+    "b3_h_dak_70p": "PRESERVES", "crossing-from-relatieveHoogteligging": "PRESERVES", "contrib:*": "PRESERVES",
+    "drop-degenerate-tris": "PRESERVES",   # removes triangles with no surface (area <= 1.5e-6 m^2) after quantization
+    "water-flat": "INFERS", "bank-wall": "INFERS", "pier-prism": "INFERS", "deck-z-rule": "INFERS",
+    "deck-underside": "INFERS", "bbox-minus-bgt-level0": "INFERS",
+}
 DERIVED_SOURCE = "o3e.derived"
 
 # precedence: lower number wins inside one level
@@ -106,8 +118,9 @@ def combine_prov(base: Provenance, extra: list, steps: tuple, vintage: str | Non
     att = sorted({base.attribution} | {e.attribution for e in extra})
     contrib = ",".join(sorted({e.source_id + "@" + e.source_version.split("; ")[-1][:19] for e in extra}))
     proc = base.processing + tuple(steps) + ((f"contrib:{contrib}@1",) if contrib else ())
+    terms = tuple(sorted(set(base.terms).union(*(e.terms for e in extra))))
     return Provenance(base.source_id, base.source_version, vintage or base.vintage, base.retrieved,
-                      " AND ".join(lic), " | ".join(att), proc)
+                      " AND ".join(lic), " | ".join(att), proc, terms)
 
 
 def _rep_points(geoms):
@@ -427,7 +440,8 @@ class SceneBuilder:
             kind, pm = self.z_kind(v)
             prov = Provenance(DERIVED_SOURCE, f"{SCENE_VERSION}; region {self.region['name']}", dtm_prov.vintage,
                               dtm_prov.retrieved, "CC0-1.0", "BGT, Kadaster / PDOK (CC0 1.0) | " + dtm_prov.attribution,
-                              (SCENE_VERSION, "bbox-minus-bgt-level0@1", cell_step))
+                              (SCENE_VERSION, "bbox-minus-bgt-level0@1", cell_step),
+                              tuple(sorted(set(self.inputs["bgt_wegdeel"].provenance().terms) | set(dtm_prov.terms))))
             self._add(DERIVED_SOURCE, f"unclassified-ground:{self.region['name']}", "ground_unclassified",
                       Kind.INFERRED if kind == Kind.INFERRED else Kind.UNKNOWN, v, t,
                       {"material": "ground", "z_rule": "dtm_field", "z_inferred_permille": pm, "parts": len(rest_polys),
@@ -591,6 +605,7 @@ class SceneBuilder:
         lower_fp = np.array([_footprint(f) for f in lower], dtype=object)
         tree = shapely.STRtree(lower_fp)
         clr = self.P["min_gap_mm"] // 2
+        inp_of = {i.source_id: n for n, i in self.inputs.items()}
         for f in sorted(self.features, key=lambda f: f.key):
             if f.cls != "bridge_structure":
                 continue
@@ -598,8 +613,11 @@ class SceneBuilder:
             for j in sorted(tree.query(fp, predicate="intersects")):
                 if shapely.intersection(fp, lower_fp[j]).area > 1.0:
                     u = lower[j]
+                    # the ORDER comes from BGT relatieveHoogteligging (observed); the bridge's geometric processing
+                    # (inferred deck heights) is not part of this claim, so its provenance is the source record only
+                    rp = self.inputs[inp_of[f.source_id]].provenance(steps=("crossing-from-relatieveHoogteligging@1",))
                     self.relations.append(Relation("crossing", (f.source_id, f.key), (u.source_id, u.key), clr,
-                                                   Kind.OBSERVED, f.prov.with_step("crossing-from-relatieveHoogteligging@1")))
+                                                   Kind.OBSERVED, rp))
         assert all(r.over in by_key and r.under in by_key for r in self.relations)
 
     def run(self):

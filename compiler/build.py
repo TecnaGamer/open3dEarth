@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from . import COMPILER_VERSION, canon
-from .store import CAS, atomic_write_bytes, publish_dir
+from .store import CAS, StoreError, atomic_write_bytes, mkdirs, publish_dir
 
 
 def tool_versions() -> dict:
@@ -44,11 +44,13 @@ class Builder:
         if entry.exists():
             try:
                 rec = json.loads(entry.read_bytes())
-                if rec.get("key") == key and self.cas.verify(rec["digest"]):
+                if isinstance(rec, dict) and rec.get("key") == key and rec.get("name") == name and \
+                        isinstance(rec.get("digest"), str) and isinstance(rec.get("size"), int) and \
+                        self.cas.verify(rec["digest"]) and self.cas.path(rec["digest"]).stat().st_size == rec["size"]:
                     self.skipped.append(name)
                     return rec["digest"], key
-            except (ValueError, KeyError):
-                pass  # unreadable entry: treat as miss and overwrite atomically
+            except (ValueError, OSError, canon.CanonicalError):
+                pass  # unreadable/malformed entry: treat as miss and overwrite atomically
         data = fn()
         digest = self.cas.put(data)
         atomic_write_bytes(entry, canon.canonical_bytes({"key": key, "name": name, "digest": digest,
@@ -58,39 +60,98 @@ class Builder:
 
 
 RELEASE_FILES = ("features.json", "ownership.json", "provenance.json", "visual.glb", "collision.o3col")
+GENERATION_FILES = RELEASE_FILES + ("manifest.json", "ledger.json")
 
 
-def publish_release(builder: Builder, manifest: dict) -> str:
-    """Write <root>/releases/<manifest hex>/ atomically, then move CURRENT. Returns the manifest hex."""
+def commit_generation(builder: Builder, manifest: dict, ledger) -> str:
+    """Stage products + manifest + ledger snapshot as one release directory and commit it with ONE atomic CURRENT
+    write (release, manifest digest, ledger digest). Returns the manifest hex. Caller holds the output lock."""
+    from .workspace import RELEASE_NAME_RE, CurrentRecord, write_current, write_marker
+    lbytes = ledger.canonical_bytes()
+    ldig = builder.cas.put(lbytes)
+    manifest["identity"]["ledger"] = {"digest": ldig, "size": len(lbytes), "head": ledger.head,
+                                      "next_serial": ledger.next_serial}
     mbytes = canon.canonical_bytes(manifest)
     mhex = canon.hex_of(canon.digest_bytes(mbytes))
-    final = builder.root / "releases" / mhex
-    if final.exists() and verify_release(final)["status"] != "OK":
-        quarantine = builder.root / "quarantine" / f"{mhex}-{uuid.uuid4().hex}"
-        quarantine.parent.mkdir(parents=True, exist_ok=True)
-        final.rename(quarantine)
-    if not final.exists():
+    rels = builder.root / "releases"
+    corrupt = []
+    target = None
+    for n in range(0, 1000):                        # first existing valid copy, else first free name
+        name = mhex if n == 0 else f"{mhex}~{n}"
+        d = rels / name
+        if not d.exists():
+            if target is None:
+                target = d
+            break
+        if verify_release(d)["status"] == "OK":
+            target = d
+            break
+        corrupt.append(d)
+    if target is None:
+        raise StoreError("too many corrupt copies of one release")
+    assert RELEASE_NAME_RE.match(target.name)
+    if not target.exists():
         staging = builder.root / "tmp" / f"release-{uuid.uuid4().hex}"
-        staging.mkdir(parents=True)
+        mkdirs(staging)
         for fname in RELEASE_FILES:
             (staging / fname).write_bytes(builder.cas.get(manifest["products"][fname]["digest"]))
+        (staging / "ledger.json").write_bytes(lbytes)
         (staging / "manifest.json").write_bytes(mbytes)
-        publish_dir(staging, final)
-    atomic_write_bytes(builder.root / "CURRENT", (mhex + "\n").encode())
+        publish_dir(staging, target)
+    write_current(builder.root, CurrentRecord(target.name, "sha256:" + mhex, ldig))     # THE commit point
+    write_marker(builder.root, "initialized", ledger.authority)
+    for d in corrupt:                                # only after CURRENT has moved off them: never a live path
+        q = builder.root / "quarantine" / f"{d.name}-{uuid.uuid4().hex}"
+        mkdirs(q.parent)
+        d.rename(q)
     return mhex
 
 
+def _problems_manifest(manifest) -> list:
+    if not isinstance(manifest, dict) or manifest.get("schema") != "o3e.manifest":
+        return ["manifest is not an o3e.manifest object"]
+    prods = manifest.get("products")
+    if not isinstance(prods, dict) or set(prods) != set(RELEASE_FILES):
+        return [f"manifest product set {sorted(prods) if isinstance(prods, dict) else type(prods).__name__} "
+                f"!= {sorted(RELEASE_FILES)}"]
+    out = []
+    for n, p in sorted(prods.items()):
+        if not isinstance(p, dict) or not isinstance(p.get("digest"), str) or type(p.get("size")) is not int:
+            out.append(f"{n}: malformed product entry")
+    led = manifest.get("identity", {}).get("ledger") if isinstance(manifest.get("identity"), dict) else None
+    if not isinstance(led, dict) or not isinstance(led.get("digest"), str) or type(led.get("size")) is not int:
+        out.append("identity.ledger entry missing or malformed")
+    return out
+
+
 def verify_release(rel_dir: Path) -> dict:
-    """Integrity only: manifest digest == directory name; every product re-hashes to the manifest digest."""
-    problems = []
+    """Integrity only: name == manifest digest (optionally ~n copy suffix); manifest shape and EXACT product set;
+    every product and the ledger snapshot re-hash to the manifest. Never raises on bad content: returns CORRUPT."""
+    from .workspace import RELEASE_NAME_RE
+    rel_dir = Path(rel_dir)
+    m = RELEASE_NAME_RE.match(rel_dir.name)
+    if not m:
+        return {"status": "CORRUPT", "problems": ["release directory name is not a manifest digest"]}
     try:
         mbytes = (rel_dir / "manifest.json").read_bytes()
         manifest = json.loads(mbytes)
     except (OSError, ValueError) as e:
         return {"status": "CORRUPT", "problems": [f"manifest unreadable: {e}"]}
-    if canon.hex_of(canon.digest_bytes(mbytes)) != rel_dir.name:
+    problems = []
+    if canon.hex_of(canon.digest_bytes(mbytes)) != m.group(1):
         problems.append("manifest digest does not match release directory name")
-    for fname, p in sorted(manifest.get("products", {}).items()):
+    shape = _problems_manifest(manifest)
+    if shape:
+        return {"status": "CORRUPT", "problems": problems + shape}
+    try:
+        present = sorted(p.name for p in rel_dir.iterdir())
+    except OSError as e:
+        return {"status": "CORRUPT", "problems": problems + [f"release unreadable: {e}"]}
+    if present != sorted(GENERATION_FILES):
+        problems.append(f"release file set {present} != {sorted(GENERATION_FILES)}")
+    entries = dict(manifest["products"])
+    entries["ledger.json"] = manifest["identity"]["ledger"]
+    for fname, p in sorted(entries.items()):
         try:
             data = (rel_dir / fname).read_bytes()
         except OSError:
@@ -102,10 +163,13 @@ def verify_release(rel_dir: Path) -> dict:
 
 
 def current_release(root: Path):
-    cur = Path(root) / "CURRENT"
-    if not cur.exists():
+    """Directory of the committed generation, or None (no CURRENT or malformed CURRENT)."""
+    from .workspace import read_current, release_dir
+    try:
+        cur = read_current(root)
+    except StoreError:
         return None
-    return Path(root) / "releases" / cur.read_text().strip()
+    return None if cur is None else release_dir(root, cur)
 
 
 def check_stale(manifest: dict, current_inputs: dict) -> list:

@@ -1,5 +1,6 @@
-"""Compile orchestration: adapter -> observations -> identity -> feature records -> ownership gate ->
-independent products -> manifest -> atomic release. Commit order: blobs, release dir, CURRENT, registry."""
+"""Compile orchestration: adapter -> observations -> terms/evidence gate -> identity ledger reconciliation ->
+feature records -> ownership gate -> independent products -> manifest -> ONE atomic commit (release dir with ledger
+snapshot, then CURRENT naming release + manifest + ledger). See compiler/ADR-identity.md."""
 from __future__ import annotations
 
 import json
@@ -7,11 +8,13 @@ from pathlib import Path
 
 from . import COMPILER_VERSION, canon, products
 from .adapters import SyntheticAdapter
-from .build import Builder, RELEASE_FILES, check_stale, current_release, publish_release, verify_release
+from . import terms as terms_mod
+from . import workspace
+from .build import Builder, RELEASE_FILES, check_stale, commit_generation, verify_release
 from .coordinates import FrameError
-from .identity import IdentityError, Registry
+from .identity import IdentityError
 from .ownership import Claim, Crossing, OwnershipError, VALIDATOR_VERSION, validate
-from .store import OutputLock, purge_tmp, atomic_write_bytes
+from .store import OutputLock, StoreError, purge_tmp, atomic_write_bytes
 
 def _builders() -> dict:
     # read at call time so a version bump (or a test monkeypatch) is picked up
@@ -20,15 +23,28 @@ def _builders() -> dict:
             "collision": products.COLLISION_BUILDER_VERSION, "provenance": products.PROVENANCE_BUILDER_VERSION}
 
 
-def dependency_identity(adapter, builder: Builder, namespace: str) -> dict:
+def dependency_identity(adapter, builder: Builder, namespace: str, terms=None) -> dict:
+    terms = terms or terms_mod.TermsRegistry.load()
     return {"compiler": COMPILER_VERSION, "tools": builder.tools,
             "adapter": {"id": adapter.adapter_id, "version": adapter.adapter_version},
             "inputs": sorted(adapter.declared_inputs(), key=lambda d: d["name"]),
-            "builders": _builders(), "config": {"registry_namespace": namespace}}
+            "builders": _builders(),
+            "config": {"registry_namespace": namespace, "terms_registry": terms.digest,
+                       "step_effects": canon.digest_obj(sorted(terms_mod.M0_STEP_EFFECTS.items())),
+                       "visual_default_color": products.DEFAULT_COLOR}}
 
 
-def compile_fixture(spec_path: Path, out: Path, namespace: str = "o3e-default", observation_order=None) -> dict:
-    """observation_order: optional callable(list) -> list used by tests to permute adapter output."""
+def identity_section(namespace, rec, obs) -> dict:
+    return {"namespace": namespace,
+            "assignment": [[o.observation_id, rec.assignment[o.observation_id]]
+                           for o in sorted(obs, key=lambda o: o.observation_id)],
+            "selections": [[f, rec.selection[f]] for f in sorted(rec.selection)]}
+
+
+def compile_fixture(spec_path: Path, out: Path, namespace: str = "o3e-default", observation_order=None,
+                    on_commit=None) -> dict:
+    """observation_order: optional callable(list) -> list used by tests to permute adapter output.
+    on_commit: optional callable(result) run INSIDE the output lock after the commit (e.g. the run log)."""
     out = Path(out)
     with OutputLock(out):
         purge_tmp(out)
@@ -43,20 +59,15 @@ def compile_fixture(spec_path: Path, out: Path, namespace: str = "o3e-default", 
         for o in obs:
             if o.frame_digest != frame.digest:
                 raise FrameError(f"observation {o.observation_id} in a different frame (no transformation in M0)")
+        terms = terms_mod.TermsRegistry.load()
+        terms_summary = terms_mod.gate(obs, rels, terms, terms_mod.M0_STEP_EFFECTS)
 
-        reg_path = out / "state" / "registry.json"
-        registry = Registry.load(reg_path, namespace)
-        assignment = registry.assign(obs)
-        by_fid = {}
-        for o in obs:
-            fid = assignment[o.observation_id]
-            if fid in by_fid:
-                raise IdentityError(f"UNRESOLVED_MULTI_OBSERVATION: {fid} has several geometry observations "
-                                    "(fusion not implemented in M0)")
-            by_fid[fid] = o
+        ledger, _ = workspace.load_ledger(out, namespace)        # fail closed on a lost ledger
+        rec = ledger.reconcile(obs)                                # validated before any decision is recorded
+        by_fid = rec.geometry
 
         def fid_of(source_key):
-            fid = registry.extmap.get(tuple(source_key))
+            fid = ledger.fid_of(source_key)
             if fid is None or fid not in by_fid:
                 raise IdentityError(f"relation references unknown feature {source_key}")
             return fid
@@ -66,9 +77,12 @@ def compile_fixture(spec_path: Path, out: Path, namespace: str = "o3e-default", 
         feat_digests = {}
         for fid in sorted(by_fid):
             o = by_fid[fid]
-            d, _ = b.run(f"feature:{fid}", products.FEATURE_BUILDER_VERSION,
-                         {"feature_id": fid, "observation": o.observation_id, "frame": frame.digest},
-                         lambda o=o, fid=fid: products.feature_record(fid, o, frame.digest))
+            sup = rec.supporting.get(fid, [])
+            inputs = {"feature_id": fid, "observation": o.observation_id, "frame": frame.digest}
+            if sup:
+                inputs["supporting"] = [s.observation_id for s in sup]
+            d, _ = b.run(f"feature:{fid}", products.FEATURE_BUILDER_VERSION, inputs,
+                         lambda o=o, fid=fid, sup=sup: products.feature_record(fid, o, frame.digest, sup))
             feat_digests[fid] = d
         feat_inputs = [[fid, feat_digests[fid]] for fid in sorted(feat_digests)]
         # Declared-input projections: a builder may read ONLY the fields its action key covers.
@@ -103,54 +117,63 @@ def compile_fixture(spec_path: Path, out: Path, namespace: str = "o3e-default", 
         prod["ownership.json"] = (own_d, own_k)
         vis_in = [[f, geo[f]["geometry"], geo[f]["class"], geo[f]["kind"]] for f in sorted(geo)]
         prod["visual.glb"] = b.run("visual", products.VISUAL_BUILDER_VERSION,
-                                   {"features": vis_in, "frame": frame.digest, "palette": products.PALETTE},
+                                   {"features": vis_in, "frame": frame.digest,
+                                    "palette": {"classes": products.PALETTE, "default": products.DEFAULT_COLOR}},
                                    lambda: products.visual_glb(load_features(["class", "kind"]), frame))
         col_in = [[f, geo[f]["geometry"], geo[f]["class"]] for f in sorted(geo)]
         prod["collision.o3col"] = b.run("collision", products.COLLISION_BUILDER_VERSION,
                                         {"features": col_in, "frame": frame.digest, "physics": products.PHYSICS},
                                         lambda: products.collision_o3col(load_features(["class"]), frame))
-        prov_inputs = {"features": [[fid, by_fid[fid].observation_id] for fid in sorted(by_fid)],
+        prov_inputs = {"features": [[fid, by_fid[fid].observation_id,
+                                     [s.observation_id for s in rec.supporting.get(fid, [])], rec.selection.get(fid)]
+                                    for fid in sorted(by_fid)],
                        "relations": [[r.relation_id, of, uf] for r, of, uf in resolved_rels]}
         prod["provenance.json"] = b.run("provenance", products.PROVENANCE_BUILDER_VERSION, prov_inputs,
-                                        lambda: products.provenance_doc(list(by_fid.items()), resolved_rels))
+                                        lambda: products.provenance_doc(list(by_fid.items()), resolved_rels,
+                                                                        rec.supporting, rec.selection))
 
-        dep = dependency_identity(adapter, b, namespace)
+        dep = dependency_identity(adapter, b, namespace, terms)
         manifest = dict(dep)
         manifest.update({
             "schema": "o3e.manifest", "schema_version": 1, "fixture": adapter.spec["name"],
             "frame": {"digest": frame.digest, "record": frame.to_record()},
-            "identity": {"namespace": namespace, "registry_digest": registry.digest,
-                         "assignment": [[o.observation_id, assignment[o.observation_id]]
-                                        for o in sorted(obs, key=lambda o: o.observation_id)]},
+            "identity": identity_section(namespace, rec, obs),
+            "terms": terms_summary,
             "observations": sorted(o.observation_id for o in obs),
             "relations": [r.relation_id for r, _, _ in resolved_rels],
             "products": {name: {"digest": d, "size": b.cas.path(d).stat().st_size, "action_key": k}
                          for name, (d, k) in sorted(prod.items())},
         })
         assert set(manifest["products"]) == set(RELEASE_FILES)
-        mhex = publish_release(b, manifest)
-        registry.save(reg_path)          # after CURRENT: a crash before this replays deterministically
+        mhex = commit_generation(b, manifest, ledger)            # THE commit: release + ledger, one CURRENT write
         purge_tmp(out)
-        result = {"release": mhex, "release_dir": str(out / "releases" / mhex), "executed": b.executed,
-                  "skipped": b.skipped, "features": len(by_fid), "stacked": len(report["stacked"])}
+        cur = workspace.read_current(out)
+        result = {"release": mhex, "release_dir": str(workspace.release_dir(out, cur)), "executed": b.executed,
+                  "skipped": b.skipped, "features": len(by_fid), "stacked": len(report["stacked"]),
+                  "ledger": cur.ledger, "created_ids": len(rec.created)}
+        if on_commit:
+            on_commit(result)
         return result
 
 
 def verify(spec_path: Path, out: Path, namespace: str = "o3e-default") -> dict:
-    rel = current_release(out)
-    if rel is None or not rel.exists():
+    """Verify ONE captured generation: CURRENT is read once; everything else comes from that immutable release."""
+    try:
+        cur = workspace.read_current(out)
+    except StoreError as e:
+        return {"status": "CORRUPT", "problems": [str(e)]}
+    if cur is None:
         return {"status": "MISSING", "problems": ["no CURRENT release"]}
+    rel = workspace.release_dir(out, cur)
     integ = verify_release(rel)
     if integ["status"] != "OK":
-        return {"status": "CORRUPT", "problems": integ["problems"], "release": rel.name}
+        return {"status": "CORRUPT", "problems": integ["problems"], "release": cur.release}
     manifest = integ["manifest"]
+    if manifest["identity"]["ledger"]["digest"] != cur.ledger:
+        return {"status": "CORRUPT", "problems": ["ledger digest in manifest != CURRENT"], "release": cur.release}
     adapter = SyntheticAdapter(spec_path)
-    dep = dependency_identity(adapter, Builder(out), namespace)
-    diffs = check_stale(manifest, dep)
-    reg = Registry.load(Path(out) / "state" / "registry.json", namespace)
-    if reg.digest != manifest["identity"]["registry_digest"]:
-        diffs.append("registry")
-    return {"status": "STALE" if diffs else "OK", "problems": diffs, "release": rel.name}
+    diffs = check_stale(manifest, dependency_identity(adapter, Builder(out), namespace))
+    return {"status": "STALE" if diffs else "OK", "problems": diffs, "release": cur.release.split("~")[0]}
 
 
 def write_run_log(out: Path, info: dict):

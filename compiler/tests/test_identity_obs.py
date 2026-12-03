@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from compiler import canon
-from compiler.identity import IdentityError, Registry
+from compiler.identity import IdentityError, IdentityLedger
 from compiler.observations import Kind, Observation, Provenance, ProvenanceError
 
 from .helpers import TmpCase
@@ -52,80 +52,80 @@ class Observations(unittest.TestCase):
 
 
 class Identity(TmpCase):
+    # M0-fix: adapted from the Registry API to the IdentityLedger API (same invariants; see handoffs/M0-fix-2.md)
     def test_reproducible_and_order_independent(self):
         batch = [obs(f"k{i}", z=i) for i in range(30)]
-        r1, r2 = Registry(), Registry()
-        a1 = r1.assign(batch)
+        r1, r2 = IdentityLedger(), IdentityLedger()
+        a1 = r1.reconcile(batch).assignment
         shuffled = batch[:]
         random.Random(7).shuffle(shuffled)
-        a2 = r2.assign(shuffled)
+        a2 = r2.reconcile(shuffled).assignment
         self.assertEqual(a1, a2)
         self.assertEqual(r1.digest, r2.digest)
         self.assertEqual(len(set(a1.values())), 30)
 
     def test_id_persists_through_geometry_class_and_source_key_change(self):
-        r = Registry()
-        fid = r.assign([obs("way/1", z=0)])[obs("way/1").observation_id]
+        r = IdentityLedger()
+        fid = r.reconcile([obs("way/1", z=0)]).assignment[obs("way/1").observation_id]
+        n_events = len(r.events)
         moved = obs("way/1", z=500, cls="bridge_deck")
-        self.assertEqual(r.assign([moved])[moved.observation_id], fid)        # UPDATE, same ID
-        self.assertEqual(r.events[-1]["type"], "UPDATE")
-        r.remap(("src-b", "renumbered/9"), fid)                                 # source changed its ID scheme
+        self.assertEqual(r.reconcile([moved]).assignment[moved.observation_id], fid)   # same ID
+        self.assertEqual(len(r.events), n_events)            # content change is not an identity decision
+        r.add_alias(fid, ("src-b", "renumbered/9"), reason="source changed its ID scheme")
         o3 = obs("renumbered/9", src="src-b", z=7)
-        self.assertEqual(r.assign([o3])[o3.observation_id], fid)
+        self.assertEqual(r.reconcile([o3]).assignment[o3.observation_id], fid)
         self.assertNotIn("way/1", fid)
         self.assertNotIn(moved.observation_id[4:20], fid)                      # not the current content hash
 
     def test_reused_ids_rejected(self):
-        r = Registry()
-        fid = r.assign([obs("a")])[obs("a").observation_id]
+        r = IdentityLedger()
+        fid = r.reconcile([obs("a")]).assignment[obs("a").observation_id]
         with self.assertRaises(IdentityError):
-            r.import_id(fid, [("src-x", "y")], "bk")
-        r.retire(fid, "demolished")
+            r.import_legacy(fid, [("src-x", "y")])
+        r.retire(fid, reason="demolished")
         with self.assertRaises(IdentityError):                                  # retired IDs are never reused
-            r.import_id(fid, [("src-x", "z")], "bk")
-        with self.assertRaises(IdentityError):                                  # retired mapping needs explicit remap
-            r.assign([obs("a", z=3)])
+            r.import_legacy(fid, [("src-x", "z")])
+        with self.assertRaises(IdentityError):                                  # released key needs a decision
+            r.reconcile([obs("a", z=3)])
         with self.assertRaises(IdentityError):                                  # duplicate external key in a batch
-            Registry().assign([obs("dup", z=1), obs("dup", z=2)])
-        # re-allocation with the same birth key after retirement yields a fresh ID
-        r2 = Registry()
-        f1 = r2.assign([obs("b")])[obs("b").observation_id]
-        r2.retire(f1, "gone")
-        self.assertNotEqual(r2._allocate(obs("b").observation_id), f1)
+            IdentityLedger().reconcile([obs("dup", z=1), obs("dup", z=2)])
+        # an explicit re-creation for the released key yields a fresh ID
+        r2 = IdentityLedger()
+        f1 = r2.reconcile([obs("b")]).assignment[obs("b").observation_id]
+        r2.retire(f1, reason="gone")
+        self.assertNotEqual(r2.create([("src-a", "b")], reason="recycled key", reuse_released=True), f1)
 
     def test_split_merge_lineage(self):
-        r = Registry()
-        a = r.assign([obs("a"), obs("b", z=1)])
+        r = IdentityLedger()
+        a = r.reconcile([obs("a"), obs("b", z=1)]).assignment
         fa, fb = a[obs("a").observation_id], a[obs("b", z=1).observation_id]
-        s1, s2 = r.split(fa, ["bk-s1", "bk-s2"], {("src-a", "a"): 0})
+        s1, s2 = r.split(fa, [[("src-a", "a")], []], reason="split")
         self.assertEqual(r.resolve(fa), sorted([s1, s2]))
-        self.assertEqual(r.extmap[("src-a", "a")], s1)
-        m = r.merge([s2, fb], "bk-m")
+        self.assertEqual(r.fid_of(("src-a", "a")), s1)
+        m = r.merge([s2, fb], reason="merge")
         self.assertEqual(r.resolve(fa), sorted([s1, m]))
         self.assertEqual(r.resolve(fb), [m])
         self.assertEqual(r.entries[m]["predecessors"], sorted([s2, fb]))
-        self.assertEqual(r.extmap[("src-a", "b")], m)
+        self.assertEqual(r.fid_of(("src-a", "b")), m)
 
     def test_persistence_and_tamper_detection(self):
-        r = Registry()
-        r.assign([obs(f"k{i}", z=i) for i in range(5)])
-        p = self.tmp / "registry.json"
-        r.save(p)
-        r2 = Registry.load(p)
+        r = IdentityLedger()
+        r.reconcile([obs(f"k{i}", z=i) for i in range(5)])
+        p = self.tmp / "ledger.json"
+        p.write_bytes(r.canonical_bytes())
+        r2 = IdentityLedger.from_bytes(p.read_bytes())
         self.assertEqual(r2.digest, r.digest)
-        self.assertEqual(r2.extmap, r.extmap)
+        self.assertEqual(r2.aliases, r.aliases)
         rec = json.loads(p.read_bytes())
         rec["events"] = rec["events"][:-1]                                     # truncated log
-        p.write_bytes(canon.canonical_bytes(rec))
         with self.assertRaises(IdentityError):
-            Registry.load(p)
-        rec = json.loads(canon.canonical_bytes(r.to_record()))
+            IdentityLedger.from_record(rec)
+        rec = json.loads(r.canonical_bytes())
         rec["events"][1]["fid"] = rec["events"][0]["fid"]                      # duplicated allocation
         with self.assertRaises(IdentityError):
-            Registry.from_record(rec)
-        p.write_bytes(b"{not json")
+            IdentityLedger.from_record(rec)
         with self.assertRaises(IdentityError):
-            Registry.load(p)
+            IdentityLedger.from_bytes(b"{not json")
 
 
 if __name__ == "__main__":

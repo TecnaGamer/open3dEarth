@@ -49,14 +49,12 @@ def assert_no_corruption(tc, out):
     if rels.exists():
         for d in rels.iterdir():
             tc.assertEqual(verify_release(d)["status"], "OK", f"corrupt release {d}")
-    cur = out / "CURRENT"
-    if cur.exists():
-        tc.assertTrue((rels / cur.read_text().strip()).is_dir(), "CURRENT points to a missing release")
+    if (out / "CURRENT").exists():                       # M0-fix: CURRENT is a validated commit record
+        from compiler.build import current_release
+        cur = current_release(out)
+        tc.assertTrue(cur is not None and cur.is_dir(), "CURRENT points to a missing release")
     for entry in (out / "cache" / "actions").glob("*.json") if (out / "cache" / "actions").exists() else []:
         json.loads(entry.read_bytes())       # action entries are whole or absent
-    reg = out / "state" / "registry.json"
-    if reg.exists():
-        json.loads(reg.read_bytes())
 
 
 class Crash(TmpCase):
@@ -68,11 +66,13 @@ class Crash(TmpCase):
     def test_kill_points_leave_no_corrupt_output_and_restart_matches_clean(self):
         spec = write_spec(load_spec("stacked_crossing"), self.tmp / "spec.json")
         _, clean = run_cli("compile", "--fixture-file", spec, "--out", self.tmp / "clean", check=0)
-        for point in ("blob", "release", "current", "registry"):
+        # M0-fix: no separate registry write exists any more (ledger commits with the release); the former
+        # "registry" kill point is covered by test_m0_fix.R05Transaction.test_no_window_where_...
+        for point in ("blob", "release", "current"):
             out = self.tmp / f"k-{point}"
             self._kill(out, spec, point)
             assert_no_corruption(self, out)
-            if point in ("blob", "release", "current"):
+            if True:
                 self.assertFalse((out / "CURRENT").exists(), point)
             _, r = run_cli("compile", "--fixture-file", spec, "--out", out, check=0)
             self.assertEqual(r["release"], clean["release"], point)
@@ -88,7 +88,8 @@ class Crash(TmpCase):
         write_spec(spec_d, spec)
         self._kill(out, spec, "current")
         assert_no_corruption(self, out)
-        self.assertEqual((out / "CURRENT").read_text().strip(), old["release"])   # old complete state
+        from compiler.build import current_release
+        self.assertEqual(current_release(out).name, old["release"])                # old complete state
         _, new = run_cli("compile", "--fixture-file", spec, "--out", out, check=0)
         self.assertNotEqual(new["release"], old["release"])
         self.assertEqual(run_cli("verify", "--fixture-file", spec, "--out", out)[0], 0)

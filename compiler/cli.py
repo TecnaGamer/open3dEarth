@@ -30,6 +30,11 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     _add_src(sub.add_parser("compile", help="compile a fixture to a content-addressed release"))
     _add_src(sub.add_parser("verify", help="check CURRENT release integrity and staleness"))
+    rc = sub.add_parser("recover", help="explicitly select a verified release as the committed generation "
+                                         "(its identity ledger snapshot becomes authoritative)")
+    rc.add_argument("--out", required=True)
+    rc.add_argument("--release", required=True, help="release directory name under <out>/releases")
+    rc.add_argument("--namespace", default="o3e-default")
     fx = sub.add_parser("fixtures", help="write or check fixture JSON files")
     fx.add_argument("--write", action="store_true")
     fr = sub.add_parser("frame", help="print a pinned local frame record for an anchor")
@@ -52,6 +57,17 @@ def main(argv=None) -> int:
     if args.cmd in ("compile-region", "verify-region", "view-region"):
         return _region_cmd(args)
 
+    if args.cmd == "recover":
+        from .identity import IdentityError
+        from .store import StoreError
+        from .workspace import recover
+        try:
+            r = recover(Path(args.out), args.release, args.namespace)
+        except (StoreError, IdentityError) as e:
+            print(json.dumps({"status": "ERROR", "error": type(e).__name__, "detail": str(e)}, sort_keys=True))
+            return 2
+        print(json.dumps(r, sort_keys=True))
+        return 0
     if args.cmd == "fixtures":
         if args.write:
             fixtures.write_all()
@@ -78,8 +94,15 @@ def main(argv=None) -> int:
         return {"OK": 0, "STALE": 3}.get(r["status"], 4)
 
     t0 = time.perf_counter()
+
+    def finish(r):                      # runs inside the output lock, right after the commit
+        rss_kib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss   # KiB on Linux
+        size = sum(p.stat().st_size for p in Path(r["release_dir"]).iterdir())
+        r.update({"status": "OK", "wall_s": round(time.perf_counter() - t0, 4), "peak_rss_kib": rss_kib,
+                  "release_bytes": size})
+        pipeline.write_run_log(Path(args.out), r)
     try:
-        r = pipeline.compile_fixture(_spec_path(args), Path(args.out), args.namespace)
+        r = pipeline.compile_fixture(_spec_path(args), Path(args.out), args.namespace, on_commit=finish)
     except OwnershipError as e:
         print(json.dumps({"status": "ERROR", "error": "OwnershipError", "detail": str(e),
                           "errors": e.report["errors"]}, sort_keys=True))
@@ -88,11 +111,6 @@ def main(argv=None) -> int:
             SchemaError, StoreError) as e:
         print(json.dumps({"status": "ERROR", "error": type(e).__name__, "detail": str(e)}, sort_keys=True))
         return 2
-    wall = time.perf_counter() - t0
-    rss_kib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss   # KiB on Linux
-    size = sum(p.stat().st_size for p in Path(r["release_dir"]).iterdir())
-    r.update({"status": "OK", "wall_s": round(wall, 4), "peak_rss_kib": rss_kib, "release_bytes": size})
-    pipeline.write_run_log(Path(args.out), r)
     print(json.dumps(r, sort_keys=True))
     return 0
 
@@ -117,8 +135,18 @@ def _region_cmd(args) -> int:
         print(json.dumps(r, sort_keys=True))
         return 0 if r.get("status") == "OK" else 2
     t0 = time.perf_counter()
+
+    def finish(r):                      # runs inside the output lock, right after the commit
+        rel = Path(r["release_dir"])
+        sizes = {p.name: p.stat().st_size for p in sorted(rel.iterdir())}
+        r.update({"status": "OK", "wall_s": round(time.perf_counter() - t0, 3),
+                  "peak_rss_kib_self": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+                  "peak_rss_kib_children": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
+                  "release_bytes": sum(sizes.values()), "file_bytes": sizes})
+        pipeline_real.write_run_log(Path(args.out), r)
     try:
-        r = pipeline_real.compile_region(args.region, Path(args.out), Path(args.data_root), args.namespace)
+        r = pipeline_real.compile_region(args.region, Path(args.out), Path(args.data_root), args.namespace,
+                                         on_commit=finish)
     except OwnershipError as e:
         errs = e.report["errors"]
         print(json.dumps({"status": "ERROR", "error": "OwnershipError", "detail": str(e), "n_errors": len(errs),
@@ -128,13 +156,5 @@ def _region_cmd(args) -> int:
             SchemaError, StoreError) as e:
         print(json.dumps({"status": "ERROR", "error": type(e).__name__, "detail": str(e)}, sort_keys=True))
         return 2
-    wall = time.perf_counter() - t0
-    rel = Path(r["release_dir"])
-    sizes = {p.name: p.stat().st_size for p in sorted(rel.iterdir())}
-    r.update({"status": "OK", "wall_s": round(wall, 3),
-              "peak_rss_kib_self": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
-              "peak_rss_kib_children": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
-              "release_bytes": sum(sizes.values()), "file_bytes": sizes})
-    pipeline_real.write_run_log(Path(args.out), r)
     print(json.dumps(r, sort_keys=True))
     return 0

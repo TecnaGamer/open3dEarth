@@ -1,7 +1,11 @@
 # DESIGN_M1 (TASK M1-a): first real geographic scene, Rotterdam slice 1
 
 All choices are PROVISIONAL defaults (DECISIONS.md "Undecided" governs). Labels: DEDUCED unless stated.
-Builds on DESIGN_M0 without modifying identity.py / coordinates.py (public API only).
+Builds on DESIGN_M0. M0-fix (2026-12-03): identity via IdentityLedger + one-commit generation (ADR-identity.md);
+inputs carry resolvable terms (terms/registry.json) and every processing step has a registered evidence effect
+(scene.STEP_EVIDENCE); crossing relations carry the BGT source provenance (order evidence), not the inferred deck
+chain; degenerate triangles (<= 1.5e-6 m^2 after quantization) are dropped in encode_scene (step drop-degenerate-tris);
+ownership-scaled@2 shares the M0 v2 gates.
 
 ## Data path
 inputs (sha256-checked against acquisition sidecars) -> adapters (sources.py) -> scene composition (scene.py, RD New/NAP
@@ -25,7 +29,7 @@ Input drift: sidecar sha256 mismatch -> AdapterError; changed input -> STALE in 
 default height, kind INFERRED. Building under a deck -> roof clamped below the underside (INFERRED) or dropped if no
 headroom (counted). Pier without headroom -> dropped (counted). Coincident/crossing surfaces from different owners ->
 release blocked (DOUBLE_OWNERSHIP etc.), never auto-repaired. Features that disappear between compiles are NOT retired in
-the registry (M0 limitation; they remain active entries without a release record).
+the ledger (no retire-on-absence policy yet; they remain active without a release record).
 
 ## Acceptance (tests: compiler/tests/test_real.py, 10 tests; plus 36 M0 tests)
 Ended/planned/duplicate-current filtering; sidecar mismatch rejected; DTM voids filled and flagged; scaled validator gives

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import canon
-from .coordinates import K_LIMIT, PrecisionError, reject_low_precision
+from .coordinates import PrecisionError, validate_quanta
 
 
 class Kind(str, enum.Enum):
@@ -30,6 +30,7 @@ class Provenance:
     licence_id: str         # SPDX-like identifier or project licence-record id
     attribution: str        # attribution text required by the licence
     processing: tuple = ()  # ordered processing steps "name@version"
+    terms: tuple = ()       # resolvable terms records "terms_id@version", one per contributing source (see terms.py)
 
     def __post_init__(self):
         for name in ("source_id", "source_version", "vintage", "retrieved", "licence_id", "attribution"):
@@ -39,26 +40,36 @@ class Provenance:
         if not isinstance(self.processing, tuple) or not self.processing or \
                 not all(isinstance(s, str) and "@" in s for s in self.processing):
             raise ProvenanceError("provenance.processing must be a non-empty tuple of 'step@version'")
+        if not isinstance(self.terms, tuple) or not all(isinstance(t, str) and "@" in t for t in self.terms) or \
+                len(set(self.terms)) != len(self.terms):
+            raise ProvenanceError("provenance.terms must be a tuple of distinct 'terms_id@version' strings")
 
     def to_record(self) -> dict:
         return {"schema": "o3e.provenance", "schema_version": 1, "source_id": self.source_id,
                 "source_version": self.source_version, "vintage": self.vintage, "retrieved": self.retrieved,
-                "licence_id": self.licence_id, "attribution": self.attribution, "processing": list(self.processing)}
+                "licence_id": self.licence_id, "attribution": self.attribution, "processing": list(self.processing),
+                "terms": sorted(self.terms)}
 
     def with_step(self, step: str) -> "Provenance":
         return Provenance(self.source_id, self.source_version, self.vintage, self.retrieved, self.licence_id,
-                          self.attribution, self.processing + (step,))
+                          self.attribution, self.processing + (step,), self.terms)
+
+    @classmethod
+    def from_record(cls, r: dict) -> "Provenance":
+        return cls(r["source_id"], r["source_version"], r["vintage"], r["retrieved"], r["licence_id"],
+                   r["attribution"], tuple(r["processing"]), tuple(r.get("terms", ())))
 
 
-def _frozen_int_array(a, cols: int, what: str) -> np.ndarray:
-    arr = reject_low_precision(a, what)
-    if arr.dtype.kind == "f":
-        raise PrecisionError(f"{what}: positions must be quantized int64 ECEF, not float")
-    arr = np.array(arr, dtype=np.int64, copy=True)
-    if arr.ndim != 2 or arr.shape[1] != cols:
-        raise ValueError(f"{what}: expected (n,{cols}) array, got {arr.shape}")
-    arr.flags.writeable = False
-    return arr
+def _immutable(arr: np.ndarray) -> np.ndarray:
+    """int64 array backed by an immutable bytes object: its WRITEABLE flag can never be re-enabled, so content (and
+    hence the stored observation_id) cannot be changed after construction."""
+    le = np.ascontiguousarray(arr, dtype="<i8")
+    return np.frombuffer(le.tobytes(), dtype="<i8").reshape(le.shape)
+
+
+def _shape(a: np.ndarray, cols: int, what: str):
+    if a.ndim != 2 or a.shape[1] != cols:
+        raise ValueError(f"{what}: expected (n,{cols}) array, got {a.shape}")
 
 
 @dataclass(frozen=True)
@@ -82,12 +93,17 @@ class Observation:
             raise ValueError("kind must be a Kind")
         if not self.external_key or not self.feature_class:
             raise ValueError("external_key and feature_class are required")
-        pos = _frozen_int_array(self.positions_q, 3, "positions_q")
-        tri = _frozen_int_array(self.triangles, 3, "triangles")
-        if pos.size and int(np.max(np.abs(pos))) >= K_LIMIT:
-            raise PrecisionError("positions_q outside domain")
-        if tri.size and (int(tri.min()) < 0 or int(tri.max()) >= len(pos)):
+        if np.asarray(self.positions_q).dtype.kind == "f":
+            raise PrecisionError("positions_q: positions must be quantized int64 ECEF, not float")
+        pos = validate_quanta(self.positions_q, "positions_q")          # dtype + domain before narrowing
+        _shape(pos, 3, "positions_q")
+        t = np.asarray(self.triangles)
+        if t.dtype.kind not in "iu":
+            raise ValueError(f"triangles: integer indices required, got {t.dtype}")
+        _shape(t, 3, "triangles")
+        if t.size and not bool(np.all((t >= 0) & (t < len(pos)))):     # checked in the native dtype
             raise ValueError("triangle index out of range")
+        pos, tri = _immutable(pos), _immutable(t)
         attrs = tuple(sorted((str(k), v) for k, v in self.attributes))
         for _, v in attrs:
             if isinstance(v, float) or not isinstance(v, (int, str)):

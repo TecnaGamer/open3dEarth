@@ -189,18 +189,25 @@ class TestRotterdamRegion(unittest.TestCase):
         s = [s for s in self.own["stacked"] if s["upper"] == main["feature_id"] and s["classes"][1] == "water"][0]
         water = byid[s["lower"]]
 
-        def claim(f, flatten_to=None):
+        def claim(f, flatten_to=None, drop_collapsed=False):
             pos = np.array(f["positions_q"], dtype=np.int64).reshape(-1, 3)
             tri = np.array(f["triangles"], dtype=np.int64).reshape(-1, 3)
             loc = frame.ecef_q_to_local(pos)
             if flatten_to is not None:
                 loc[:, 2] = flatten_to
-            return Claim(f["feature_id"], f["class"], loc[tri])
+            t = loc[tri]
+            if drop_collapsed:     # M0-fix: the slab's vertical sides collapse to zero area when flattened
+                n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+                t = t[np.sqrt((n * n).sum(axis=1)) / 2.0 > 1e-6]
+            return Claim(f["feature_id"], f["class"], t)
         wz = float(frame.ecef_q_to_local(np.array(water["positions_q"][:3], dtype=np.int64).reshape(1, 3))[0, 2])
         xs = [Crossing(main["feature_id"], water["feature_id"], 150, "rel-test")]
         ok = validate([claim(main), claim(water)], xs)
         self.assertEqual(ok["status"], "OK")
-        bad = validate([claim(main, flatten_to=wz), claim(water)], xs)
+        # M0-fix: flattening as-is now also produces degenerate triangles -> gate fails (INVALID_CLAIM) ...
+        self.assertEqual(validate([claim(main, flatten_to=wz), claim(water)], xs)["status"], "ERROR")
+        # ... and the collapsed deck SURFACE (degenerate sides removed) must fail with the specific code
+        bad = validate([claim(main, flatten_to=wz, drop_collapsed=True), claim(water)], xs)
         self.assertEqual(bad["status"], "ERROR")
         self.assertIn("COLLAPSED_STACKED_CROSSING", {e["code"] for e in bad["errors"]})
 

@@ -73,7 +73,11 @@ CURRENT_SCHEMAS = {
     "o3e.observation": 1,
     "o3e.provenance": 1,
     "o3e.frame": 1,
-    "o3e.registry": 1,
+    "o3e.registry": 1,          # legacy (pre-ledger); detected and refused by workspace.load_ledger
+    "o3e.identity_ledger": 1,
+    "o3e.current": 1,
+    "o3e.workspace": 1,
+    "o3e.terms_registry": 1,
     "o3e.manifest": 1,
     "o3e.feature": 1,
     "o3e.ownership_report": 1,

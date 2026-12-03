@@ -13,12 +13,17 @@ from pathlib import Path
 
 import numpy as np
 
+from ..coordinates import Q
+
 from .. import COMPILER_VERSION, canon, products
-from ..build import Builder, RELEASE_FILES, check_stale, current_release, publish_release, verify_release
-from ..identity import IdentityError, Registry
+from .. import terms as terms_mod
+from .. import workspace
+from ..build import Builder, RELEASE_FILES, check_stale, commit_generation, verify_release
+from ..identity import IdentityError
 from ..observations import Kind, Observation, Provenance, Relation
-from ..ownership import Claim, Crossing, OwnershipError
-from ..store import OutputLock, atomic_write_bytes, purge_tmp
+from ..ownership import DEGENERATE_AREA, Claim, Crossing, OwnershipError
+from ..pipeline import identity_section
+from ..store import OutputLock, StoreError, atomic_write_bytes, purge_tmp
 from . import REAL_VERSION, meshing, ownership_scaled, products_real, rd, scene, sources, terrain
 
 SCENE_MAGIC = b"O3ESCN\x00\x01"
@@ -31,7 +36,7 @@ def code_digest() -> str:
     h = []
     for p in sorted(q for q in Path(__file__).resolve().parent.glob("*.py") if q.name != "viewer.py"):
         h.append([p.name, canon.digest_bytes(p.read_bytes())])
-    for name in ("coordinates.py", "observations.py", "adapters.py", "products.py", "ownership.py"):
+    for name in ("coordinates.py", "observations.py", "adapters.py", "products.py", "ownership.py", "terms.py"):
         p = Path(__file__).resolve().parent.parent / name
         h.append([name, canon.digest_bytes(p.read_bytes())])
     return canon.digest_obj(h)
@@ -71,12 +76,28 @@ def region_frame(region: dict, conv: rd.RDConverter):
 def encode_scene(feats, rels, report, conv) -> bytes:
     allv = np.concatenate([f.verts for f in feats]) if feats else np.zeros((0, 3))
     q = conv.to_ecef_q(allv)
-    meta, tri_parts = [], []
+    meta, tri_parts, vo, dropped = [], [], 0, 0
     for f in feats:
+        tris = np.asarray(f.tris, np.int64).reshape(-1, 3)
+        prov = f.prov
+        if len(tris):
+            # triangles that carry no surface after quantization (area <= 1.5x the ownership gate's degenerate
+            # limit, in exact-integer ECEF differences scaled by q) are removed; recorded as a processing step
+            fq = q[vo:vo + len(f.verts)]
+            d1 = (fq[tris[:, 1]] - fq[tris[:, 0]]).astype(np.float64) * Q
+            d2 = (fq[tris[:, 2]] - fq[tris[:, 0]]).astype(np.float64) * Q
+            area = np.sqrt((np.cross(d1, d2) ** 2).sum(axis=1)) / 2.0
+            keep = area > 1.5 * DEGENERATE_AREA
+            if not keep.all():
+                dropped += int((~keep).sum())
+                tris = tris[keep]
+                prov = prov.with_step("drop-degenerate-tris@1")
+        vo += len(f.verts)
         meta.append({"source": f.source_id, "key": f.key, "cls": f.cls, "kind": f.kind.value,
-                     "attrs": [[k, v] for k, v in sorted(f.attrs.items())], "prov": f.prov.to_record(),
-                     "nv": int(len(f.verts)), "nt": int(len(f.tris))})
-        tri_parts.append(np.asarray(f.tris, np.int64).reshape(-1, 3))
+                     "attrs": [[k, v] for k, v in sorted(f.attrs.items())], "prov": prov.to_record(),
+                     "nv": int(len(f.verts)), "nt": int(len(tris))})
+        tri_parts.append(tris)
+    report = dict(report, degenerate_triangles_dropped=dropped)
     tris = np.concatenate(tri_parts) if tri_parts else np.zeros((0, 3), np.int64)
     header = canon.canonical_bytes({"schema": "o3e.scene_blob", "features": meta,
                                     "relations": [r.to_record() for r in rels], "report": report})
@@ -85,8 +106,7 @@ def encode_scene(feats, rels, report, conv) -> bytes:
 
 
 def _prov(r: dict) -> Provenance:
-    return Provenance(r["source_id"], r["source_version"], r["vintage"], r["retrieved"], r["licence_id"],
-                      r["attribution"], tuple(r["processing"]))
+    return Provenance.from_record(r)
 
 
 def decode_scene(data: bytes, frame):
@@ -118,11 +138,13 @@ def dependency_identity(region, inputs, builder, namespace, frame, conv) -> dict
     return {"compiler": COMPILER_VERSION, "tools": builder.tools,
             "adapter": {"id": "real-region", "version": _versions()}, "inputs": inputs,
             "builders": _builders(), "config": {"registry_namespace": namespace, "region": region["name"],
+                                                "terms_registry": sources.terms_registry().digest,
+                                                "step_effects": canon.digest_obj(sorted(scene.STEP_EVIDENCE.items())),
                                                 "bbox_rd_mm": region["bbox_rd_mm"], "params": region["params"],
                                                 "frame": frame.digest, "coordinate_conversion": conv.record}}
 
 
-def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e-default") -> dict:
+def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e-default", on_commit=None) -> dict:
     out = Path(out)
     region = load_region(region_path)
     with OutputLock(out):
@@ -133,7 +155,7 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         inputs = declared_inputs(region, data_root)
         scene_inputs = {"inputs": [[i["name"], i["digest"]] for i in inputs], "params": region["params"],
                         "bbox": region["bbox_rd_mm"], "versions": _versions(), "frame": frame.digest,
-                        "conversion": conv.record}
+                        "conversion": conv.record, "terms_registry": sources.terms_registry().digest}
 
         def run_scene():
             feats, rels, report = scene.SceneBuilder(region, data_root).run()
@@ -141,18 +163,13 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         scene_d, _ = b.run("scene", scene.SCENE_VERSION, scene_inputs, run_scene)
         obs, rels, report = decode_scene(b.cas.get(scene_d), frame)
 
-        reg_path = out / "state" / "registry.json"
-        registry = Registry.load(reg_path, namespace)
-        assignment = registry.assign(obs)
-        by_fid = {}
-        for o in obs:
-            fid = assignment[o.observation_id]
-            if fid in by_fid:
-                raise IdentityError(f"UNRESOLVED_MULTI_OBSERVATION: {fid}")
-            by_fid[fid] = o
+        terms_summary = terms_mod.gate(obs, rels, sources.terms_registry(), scene.STEP_EVIDENCE)
+        ledger, _ = workspace.load_ledger(out, namespace)        # fail closed on a lost ledger
+        rec = ledger.reconcile(obs)
+        by_fid = rec.geometry
 
         def fid_of(k):
-            fid = registry.extmap.get(tuple(k))
+            fid = ledger.fid_of(k)
             if fid is None or fid not in by_fid:
                 raise IdentityError(f"relation references unknown feature {k}")
             return fid
@@ -161,9 +178,12 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         feat_d = {}
         for fid in sorted(by_fid):
             o = by_fid[fid]
-            feat_d[fid], _ = b.run(f"feature:{fid}", products.FEATURE_BUILDER_VERSION,
-                                   {"feature_id": fid, "observation": o.observation_id, "frame": frame.digest},
-                                   lambda o=o, fid=fid: products.feature_record(fid, o, frame.digest))
+            sup = rec.supporting.get(fid, [])
+            fin = {"feature_id": fid, "observation": o.observation_id, "frame": frame.digest}
+            if sup:
+                fin["supporting"] = [x.observation_id for x in sup]
+            feat_d[fid], _ = b.run(f"feature:{fid}", products.FEATURE_BUILDER_VERSION, fin,
+                                   lambda o=o, fid=fid, sup=sup: products.feature_record(fid, o, frame.digest, sup))
         cache = {}
 
         def load_features():
@@ -180,7 +200,7 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
 
         def run_ownership():
             claims = [Claim(f["feature_id"], f["class"], frame.ecef_q_to_local(f["positions_q"])[f["triangles"]])
-                      for f in load_features() if len(f["triangles"])]
+                      for f in load_features() if f["class"] not in scene.LINE_CLASSES]
             return canon.canonical_bytes(ownership_scaled.validate(claims, crossings))
         own_in = [[f, geo[f]["g"], geo[f]["c"]] for f in sorted(geo)]
         x_in = [[c.relation_id, c.over, c.under, c.min_clearance_mm] for c in crossings]
@@ -202,51 +222,60 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         prod["collision.o3col"] = b.run("collision", products_real.COLLISION_BUILDER_VERSION,
                                         {"features": col_in, "frame": frame.digest, "physics": products_real.PHYSICS},
                                         lambda: products_real.collision_o3col(load_features(), frame))
-        prov_in = {"features": [[f, by_fid[f].observation_id] for f in sorted(by_fid)],
+        prov_in = {"features": [[f, by_fid[f].observation_id, [x.observation_id for x in rec.supporting.get(f, [])],
+                                 rec.selection.get(f)] for f in sorted(by_fid)],
                    "relations": [[r.relation_id, of, uf] for r, of, uf in resolved]}
         prod["provenance.json"] = b.run("provenance", products.PROVENANCE_BUILDER_VERSION, prov_in,
-                                        lambda: products.provenance_doc(list(by_fid.items()), resolved))
+                                        lambda: products.provenance_doc(list(by_fid.items()), resolved,
+                                                                        rec.supporting, rec.selection))
 
         manifest = dependency_identity(region, inputs, b, namespace, frame, conv)
         manifest.update({
             "schema": "o3e.manifest", "schema_version": 1, "region": region["name"],
             "frame": {"digest": frame.digest, "record": frame.to_record()},
             "scene": {"digest": scene_d, "report": report},
-            "identity": {"namespace": namespace, "registry_digest": registry.digest,
-                         "assignment": [[o.observation_id, assignment[o.observation_id]]
-                                        for o in sorted(obs, key=lambda o: o.observation_id)]},
+            "identity": identity_section(namespace, rec, obs),
+            "terms": terms_summary,
             "observations": sorted(o.observation_id for o in obs),
             "relations": [r.relation_id for r, _, _ in resolved],
             "products": {n: {"digest": d, "size": b.cas.path(d).stat().st_size, "action_key": k}
                          for n, (d, k) in sorted(prod.items())},
         })
         assert set(manifest["products"]) == set(RELEASE_FILES)
-        mhex = publish_release(b, manifest)
-        registry.save(reg_path)
+        mhex = commit_generation(b, manifest, ledger)            # ONE commit: release + ledger snapshot
         purge_tmp(out)
-        return {"release": mhex, "release_dir": str(out / "releases" / mhex), "executed": len(b.executed),
+        cur = workspace.read_current(out)
+        result = {"release": mhex, "release_dir": str(workspace.release_dir(out, cur)), "executed": len(b.executed),
                 "skipped": len(b.skipped), "executed_names": sorted(set(n.split(":")[0] for n in b.executed)),
                 "features": len(by_fid), "relations": len(resolved), "stacked": len(own["stacked"]),
-                "feature_counts": report["feature_counts"], "kind_counts": report["kind_counts"]}
+                "feature_counts": report["feature_counts"], "kind_counts": report["kind_counts"],
+                "ledger": cur.ledger, "created_ids": len(rec.created),
+                "degenerate_triangles_dropped": report.get("degenerate_triangles_dropped", 0)}
+        if on_commit:
+            on_commit(result)
+        return result
 
 
 def verify_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e-default") -> dict:
+    """Verify ONE captured generation (CURRENT read once; release + ledger snapshot from that directory)."""
     out = Path(out)
-    rel = current_release(out)
-    if rel is None or not rel.exists():
+    try:
+        cur = workspace.read_current(out)
+    except StoreError as e:
+        return {"status": "CORRUPT", "problems": [str(e)]}
+    if cur is None:
         return {"status": "MISSING", "problems": ["no CURRENT release"]}
-    integ = verify_release(rel)
+    integ = verify_release(workspace.release_dir(out, cur))
     if integ["status"] != "OK":
-        return {"status": "CORRUPT", "problems": integ["problems"], "release": rel.name}
+        return {"status": "CORRUPT", "problems": integ["problems"], "release": cur.release}
+    if integ["manifest"]["identity"]["ledger"]["digest"] != cur.ledger:
+        return {"status": "CORRUPT", "problems": ["ledger digest in manifest != CURRENT"], "release": cur.release}
     region = load_region(region_path)
     conv = rd.RDConverter(region["params"]["geoid_offset_mm"])
     dep = dependency_identity(region, declared_inputs(region, data_root), Builder(out), namespace,
                               region_frame(region, conv), conv)
     diffs = check_stale(integ["manifest"], dep)
-    reg = Registry.load(out / "state" / "registry.json", namespace)
-    if reg.digest != integ["manifest"]["identity"]["registry_digest"]:
-        diffs.append("registry")
-    return {"status": "STALE" if diffs else "OK", "problems": diffs, "release": rel.name}
+    return {"status": "STALE" if diffs else "OK", "problems": diffs, "release": cur.release.split("~")[0]}
 
 
 def write_run_log(out: Path, info: dict):

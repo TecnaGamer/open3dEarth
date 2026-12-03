@@ -53,7 +53,19 @@ class InputFile:
                           vintage=vintage or s.get("source_version") or "unknown",
                           retrieved=s.get("retrieval_time_utc", "unknown"),
                           licence_id=s["licence_id"], attribution=s["attribution"],
-                          processing=(ADAPTER_VERSIONS[self.kind],) + tuple(steps))
+                          processing=(ADAPTER_VERSIONS[self.kind],) + tuple(steps),
+                          terms=terms_registry().terms_for_source(self.source_id))
+
+
+_TERMS = {}
+
+
+def terms_registry():
+    """The versioned terms registry (compiler/terms/registry.json); every real input must resolve to one record."""
+    if "r" not in _TERMS:
+        from ..terms import TermsRegistry
+        _TERMS["r"] = TermsRegistry.load()
+    return _TERMS["r"]
 
 
 def open_input(name: str, spec: dict, data_root: Path) -> InputFile:

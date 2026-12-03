@@ -1,0 +1,30 @@
+{
+ "schema": "o3e.terms_registry",
+ "schema_version": 1,
+ "note": "Versioned, resolvable source/terms records. A provenance record must reference (terms_id@version) every record whose terms apply; its licence_id must equal the SPDX AND-combination of the referenced records. Evidence refs point to repo documents; labels are copied from those documents, not re-verified here.",
+ "records": [
+  {"terms_id": "o3e.synthetic-fixture", "version": 1, "licence_id": "CC0-1.0", "synthetic": true,
+   "attribution_required": false, "sources": [], "source_prefixes": ["syn-", "src-"],
+   "evidence": [{"ref": "compiler/fixtures.py (generated test inputs, no third-party data)", "label": "DEDUCED"}]},
+  {"terms_id": "nl.ahn4.dtm05", "version": 1, "licence_id": "CC0-1.0", "synthetic": false,
+   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/", "attribution_required": false,
+   "sources": ["nl.ahn4.dtm05"], "source_prefixes": [],
+   "evidence": [{"ref": "research/external/notes/DATA-1.md table row 1a (AHN4 DTM 0.5 m, CC-0 1.0, VERIFIED)", "label": "PUBLISHED"},
+                {"ref": "acquisition sidecar raw/ahn4-dtm/rotterdam_slice1/dtm_05m.tif.provenance.json (DATA-2)", "label": "LOCAL-MEASURED"}]},
+  {"terms_id": "nl.bgt", "version": 1, "licence_id": "CC0-1.0", "synthetic": false,
+   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/", "attribution_required": false,
+   "sources": [], "source_prefixes": ["nl.bgt."],
+   "evidence": [{"ref": "research/external/notes/DATA-1.md table row 3b (BGT PDOK OGC, CC0 1.0 via API link rel=license, VERIFIED)", "label": "LOCAL-MEASURED"},
+                {"ref": "acquisition sidecars raw/bgt/rotterdam_slice1/*.provenance.json (DATA-2)", "label": "LOCAL-MEASURED"}]},
+  {"terms_id": "nl.nwb-wegen", "version": 1, "licence_id": "CC0-1.0", "synthetic": false,
+   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/", "attribution_required": false,
+   "sources": ["nl.nwb.wegvakken", "nl.nwb.hectopunten"], "source_prefixes": [],
+   "evidence": [{"ref": "research/external/notes/DATA-1.md table row 3c (NWB-Wegen PDOK OGC, CC0 1.0, VERIFIED)", "label": "LOCAL-MEASURED"},
+                {"ref": "acquisition sidecar raw/nwb/rotterdam_slice1/wegvakken.geojson.provenance.json (DATA-2)", "label": "LOCAL-MEASURED"}]},
+  {"terms_id": "nl.3dbag", "version": 1, "licence_id": "CC-BY-4.0", "synthetic": false,
+   "licence_url": "https://creativecommons.org/licenses/by/4.0/", "attribution_required": true,
+   "sources": ["nl.3dbag.pand"], "source_prefixes": [],
+   "evidence": [{"ref": "research/external/notes/DATA-1.md table row 2b (3D BAG, CC BY 4.0, VERIFIED)", "label": "PUBLISHED"},
+                {"ref": "acquisition sidecar raw/3dbag/rotterdam_slice1/pand_pages.jsonl.provenance.json (DATA-2)", "label": "LOCAL-MEASURED"}]}
+ ]
+}

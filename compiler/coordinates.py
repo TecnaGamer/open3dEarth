@@ -8,6 +8,7 @@ Absolute float32 (or float16) is rejected everywhere on the authoritative path.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -18,6 +19,13 @@ Q_EXP = -17
 Q = 2.0 ** Q_EXP              # metres per quantum (exact power of two)
 K_LIMIT = 2 ** 40             # strict: abs(k) < K_LIMIT
 DEFAULT_MAX_EXTENT_MM = 8_192_000   # 8.192 km: float32 relative spacing <= 9.8e-4 m (R-015 LOCAL-MEASURED)
+
+# Supported reference-system contracts (fail closed on anything else). The ETRS89 "approx" entry is the M1 Rotterdam
+# frame: RD->ETRS89 by Helmert (~0.25 m) and NAP + constant geoid offset (ESTIMATE); its labels say so explicitly.
+SUPPORTED_CRS = {
+    "EPSG:4978": {"horizontal_datum": {"WGS 84"}, "vertical_reference": {"WGS 84 ellipsoid"}, "epoch_required": True},
+    "EPSG:4936-approx": {"horizontal_datum": {"ETRS89"}, "vertical_reference": None, "epoch_required": False},
+}
 
 # WGS 84 ellipsoid (defining parameters)
 WGS84_A = 6378137.0
@@ -35,7 +43,21 @@ class FrameError(ValueError):
     pass
 
 
+def _scan_low_precision(obj, what):
+    """Reject float16/float32 scalars hidden in Python sequences BEFORE np.asarray could promote them."""
+    if isinstance(obj, np.ndarray):
+        return
+    if isinstance(obj, np.generic):
+        if obj.dtype.kind == "f" and obj.dtype.itemsize < 8:
+            raise PrecisionError(f"{what}: {obj.dtype} scalar is forbidden on the authoritative path")
+        return
+    if isinstance(obj, (list, tuple)):
+        for v in obj:
+            _scan_low_precision(v, what)
+
+
 def reject_low_precision(arr, what: str) -> np.ndarray:
+    _scan_low_precision(arr, what)
     a = np.asarray(arr)
     if a.dtype.kind == "f" and a.dtype.itemsize < 8:
         raise PrecisionError(f"{what}: {a.dtype} is forbidden on the authoritative path (absolute float32 ban)")
@@ -44,35 +66,58 @@ def reject_low_precision(arr, what: str) -> np.ndarray:
     return a
 
 
+def _in_domain(a: np.ndarray) -> bool:
+    """Explicit lower AND upper comparison in the array's own dtype (no abs: abs(int64 min) overflows)."""
+    if not a.size:
+        return True
+    if a.dtype.kind == "u":
+        return bool(np.all(a < K_LIMIT))
+    return bool(np.all((a > -K_LIMIT) & (a < K_LIMIT)))
+
+
+def validate_quanta(k, what: str) -> np.ndarray:
+    """Integer quanta -> int64, validating dtype and the strict domain BEFORE any narrowing cast."""
+    _scan_low_precision(k, what)
+    a = np.asarray(k)
+    if a.dtype.kind not in "iu":
+        raise PrecisionError(f"{what}: expected integer quanta, got {a.dtype}")
+    if not _in_domain(a):
+        raise PrecisionError(f"{what}: quantized coordinate outside strict domain -2^40 < k < 2^40")
+    return a.astype(np.int64)
+
+
 def _as_xyz_f64(arr, what: str) -> np.ndarray:
-    a = reject_low_precision(arr, what).astype(np.float64, copy=False)
+    a = reject_low_precision(arr, what)
     if a.ndim != 2 or a.shape[1] != 3:
         raise FrameError(f"{what}: expected shape (n,3), got {a.shape}")
+    if a.dtype.kind in "iu":
+        if not bool(np.all((a > -(2 ** 53)) & (a < 2 ** 53))):
+            raise PrecisionError(f"{what}: integer value not exactly representable as float64")
+    a = a.astype(np.float64, copy=False)
     if not np.all(np.isfinite(a)):
         raise PrecisionError(f"{what}: non-finite value")
     return a
 
 
 def _check_domain(k: np.ndarray, what: str):
-    if k.size and int(np.max(np.abs(k))) >= K_LIMIT:
-        raise PrecisionError(f"{what}: quantized coordinate outside strict domain abs(k) < 2^40")
+    if not _in_domain(k):
+        raise PrecisionError(f"{what}: quantized coordinate outside strict domain -2^40 < k < 2^40")
 
 
 def quantize_ecef(xyz_m) -> np.ndarray:
-    """Absolute ECEF metres (float64 or int) -> int64 quanta, round-half-even. Error <= q/2 per axis.
+    """Absolute ECEF metres (float64 or int) -> int64 quanta, round-half-even on the absolute grid (THE tie policy).
+    Error <= q/2 per axis. Range is checked in float64 BEFORE the integer cast (no overflow/wrap).
     float32 input is rejected: at ECEF magnitude its spacing is 0.5 m (R-015)."""
     a = _as_xyz_f64(xyz_m, "quantize_ecef")
-    k = np.rint(a / Q).astype(np.int64)   # division by a power of two is exact
-    _check_domain(k, "quantize_ecef")
-    return k
+    r = np.rint(a / Q)                     # division by a power of two is exact; rint is half-even
+    if r.size and not bool(np.all((r > -K_LIMIT) & (r < K_LIMIT))):
+        raise PrecisionError("quantize_ecef: coordinate outside strict domain -2^40 < k < 2^40")
+    return r.astype(np.int64)
 
 
 def dequantize_ecef(k) -> np.ndarray:
     """int64 quanta -> float64 metres. Exact (abs(k) < 2^40 < 2^53 and q is a power of two)."""
-    k = np.asarray(k)
-    if k.dtype.kind not in "iu":
-        raise PrecisionError("dequantize_ecef expects integer quanta")
-    return k.astype(np.float64) * Q
+    return validate_quanta(k, "dequantize_ecef").astype(np.float64) * Q
 
 
 # ---- records ---------------------------------------------------------------------------------------------------
@@ -88,6 +133,26 @@ class CRSRecord:
     epoch: str = "2024.0"          # string: canonical records carry no floats
     quantum_exp: int = Q_EXP
 
+    def __post_init__(self):
+        for name in ("crs_id", "horizontal_datum", "realization", "vertical_reference", "unit", "epoch"):
+            v = getattr(self, name)
+            if not isinstance(v, str) or not v.strip():
+                raise FrameError(f"crs.{name} missing or empty")
+        spec = SUPPORTED_CRS.get(self.crs_id)
+        if spec is None:
+            raise FrameError(f"unsupported CRS {self.crs_id!r}; supported: {sorted(SUPPORTED_CRS)}")
+        if self.horizontal_datum not in spec["horizontal_datum"]:
+            raise FrameError(f"{self.crs_id}: horizontal_datum {self.horizontal_datum!r} not in {spec['horizontal_datum']}")
+        if spec["vertical_reference"] is not None and self.vertical_reference not in spec["vertical_reference"]:
+            raise FrameError(f"{self.crs_id}: vertical_reference {self.vertical_reference!r} unsupported")
+        if not (re.match(r"^[0-9]{4}\.[0-9]+$", self.epoch) or (self.epoch == "unspecified" and not spec["epoch_required"])):
+            raise FrameError(f"{self.crs_id}: epoch {self.epoch!r} must be a decimal year"
+                             + ("" if spec["epoch_required"] else " or 'unspecified'"))
+        if type(self.quantum_exp) is not int or self.quantum_exp != Q_EXP:
+            raise FrameError(f"unsupported quantum 2^{self.quantum_exp}; this build uses 2^{Q_EXP}")
+        if self.unit != "m":
+            raise FrameError("unit must be metres")
+
     def to_record(self) -> dict:
         return {"crs_id": self.crs_id, "horizontal_datum": self.horizontal_datum, "realization": self.realization,
                 "vertical_reference": self.vertical_reference, "unit": self.unit, "epoch": self.epoch,
@@ -95,12 +160,10 @@ class CRSRecord:
 
     @classmethod
     def from_record(cls, r: dict) -> "CRSRecord":
-        c = cls(**r)
-        if c.quantum_exp != Q_EXP:
-            raise FrameError(f"unsupported quantum 2^{c.quantum_exp}; this build uses 2^{Q_EXP}")
-        if c.unit != "m":
-            raise FrameError("unit must be metres")
-        return c
+        keys = {"crs_id", "horizontal_datum", "realization", "vertical_reference", "unit", "epoch", "quantum_exp"}
+        if not isinstance(r, dict) or set(r) != keys:
+            raise FrameError(f"crs record must have exactly the fields {sorted(keys)}")
+        return cls(**r)
 
 
 @dataclass(frozen=True)
@@ -113,17 +176,27 @@ class LocalFrame:
     crs: CRSRecord = field(default_factory=CRSRecord)
 
     def __post_init__(self):
-        if len(self.origin_q) != 3 or not all(isinstance(v, int) for v in self.origin_q):
-            raise FrameError("origin_q must be 3 ints")
-        if max(abs(v) for v in self.origin_q) >= K_LIMIT:
+        if not isinstance(self.origin_q, tuple) or len(self.origin_q) != 3 or \
+                not all(type(v) is int for v in self.origin_q):
+            raise FrameError("origin_q must be a tuple of 3 Python ints (no floats, no bools, no truncation)")
+        if not all(-K_LIMIT < v < K_LIMIT for v in self.origin_q):
             raise PrecisionError("frame origin outside domain")
-        if len(self.basis_hex) != 9:
-            raise FrameError("basis_hex must have 9 entries")
-        b = self.basis
-        err = np.max(np.abs(b @ b.T - np.eye(3)))
+        if not isinstance(self.basis_hex, tuple) or len(self.basis_hex) != 9 or \
+                not all(isinstance(h, str) for h in self.basis_hex):
+            raise FrameError("basis_hex must be a tuple of 9 hex strings")
+        try:
+            b = self.basis
+        except ValueError:
+            raise FrameError("basis_hex entries must be float.hex() strings") from None
+        if not np.all(np.isfinite(b)):
+            raise FrameError("basis must be finite")
+        err = max(abs(math.fsum(float(b[i, k]) * float(b[j, k]) for k in range(3)) - (1.0 if i == j else 0.0))
+                  for i in range(3) for j in range(3))
         if not err <= 1e-15:
             raise FrameError(f"basis not orthonormal (max error {err:.3e})")
-        if not (0 < self.max_extent_mm <= DEFAULT_MAX_EXTENT_MM):
+        if not isinstance(self.crs, CRSRecord):
+            raise FrameError("crs must be a CRSRecord")
+        if type(self.max_extent_mm) is not int or not (0 < self.max_extent_mm <= DEFAULT_MAX_EXTENT_MM):
             raise FrameError("max_extent_mm must be in (0, 8192000]")
 
     @property
@@ -140,16 +213,27 @@ class LocalFrame:
 
     @classmethod
     def from_record(cls, r: dict) -> "LocalFrame":
+        keys = {"schema", "schema_version", "origin_q", "basis_hex", "max_extent_mm", "crs"}
+        if not isinstance(r, dict) or set(r) != keys:
+            raise FrameError(f"frame record must have exactly the fields {sorted(keys)}")
         r = canon.migrate(r)
-        return cls(origin_q=tuple(int(v) for v in r["origin_q"]), basis_hex=tuple(r["basis_hex"]),
-                   max_extent_mm=int(r["max_extent_mm"]), crs=CRSRecord.from_record(r["crs"]))
+        if not isinstance(r["origin_q"], list) or not isinstance(r["basis_hex"], list):
+            raise FrameError("origin_q and basis_hex must be lists")
+        return cls(origin_q=tuple(r["origin_q"]), basis_hex=tuple(r["basis_hex"]),
+                   max_extent_mm=r["max_extent_mm"], crs=CRSRecord.from_record(r["crs"]))
 
     @property
     def digest(self) -> str:
         return canon.digest_obj(self.to_record())
 
     def local_to_ecef_q(self, local_m) -> np.ndarray:
-        """Local ENU metres (float64) -> int64 ECEF quanta. Error <= q/2 per axis + ~1e-12 m (offsets < 8.2 km)."""
+        """Local ENU metres (float64) -> int64 ECEF quanta.
+
+        Error budget (DEDUCED; tested against an exact rational oracle in test_m0_fix): the offset per component is
+        off = fl(fl(fl(e*b0)+fl(n*b1))+fl(u*b2)), |off - exact| <= g3 * sum|terms| with g3 = 3u/(1-3u), u = 2^-53;
+        at |local| <= 8192 m and |b| <= 1 this is <= 3 * 8192 * 3.4e-16 ~ 8.2e-12 m ~ 1.1e-6 q. The result equals the
+        exact half-even quantization of origin + exact offset unless that value lies within this bound of a tie,
+        where it is one of the two neighbours. Absolute error <= q/2 + 8.2e-12 m per axis."""
         loc = _as_xyz_f64(local_m, "local_to_ecef_q")
         if loc.size and float(np.max(np.abs(loc))) > self.extent_m:
             raise FrameError(f"local coordinate outside frame extent {self.extent_m} m")
@@ -158,28 +242,42 @@ class LocalFrame:
         out = np.empty(loc.shape, dtype=np.int64)
         for c in range(3):
             off = (e * b[0, c] + n * b[1, c]) + u * b[2, c]          # fixed evaluation order, no reductions
-            out[:, c] = self.origin_q[c] + np.rint(off / Q).astype(np.int64)
+            t = off / Q                                               # exact (power of two); |t| < 2^41
+            f = np.floor(t)
+            frac = t - f                                              # exact for |t| < 2^52
+            base = self.origin_q[c] + f.astype(np.int64)              # in range: |origin| < 2^40, |f| < 2^41
+            # round-half-even on the ABSOLUTE grid (same tie policy as quantize_ecef), independent of origin parity
+            up = (frac > 0.5) | ((frac == 0.5) & (base % 2 != 0))
+            out[:, c] = base + up.astype(np.int64)
         _check_domain(out, "local_to_ecef_q")
         return out
 
     def ecef_q_to_local(self, k) -> np.ndarray:
-        """int64 ECEF quanta -> local ENU metres (float64). Integer difference is exact; then <= 4 ulp."""
-        k = np.asarray(k)
-        if k.dtype.kind not in "iu":
-            raise PrecisionError("ecef_q_to_local expects integer quanta")
-        d = (k.astype(np.int64) - np.asarray(self.origin_q, dtype=np.int64)).astype(np.float64) * Q
+        """int64 ECEF quanta -> local ENU metres (float64).
+
+        Error budget (DEDUCED; tested): integer difference and scaling by q are exact; each output component has
+        |err| <= g3 * sum_c |d_c * b_rc| (bounded relative to the sum of absolute products, not to the result, so
+        no uniform ULP-of-result claim under cancellation); <= ~8.2e-12 m at the 8192 m extent. Round trip
+        local -> quanta -> local: <= sqrt(3) * q/2 (~6.61 um, quantization, orthonormal basis) + basis defect
+        (|B B^T - I| <= 1e-15 enforced, contributes <= ~3e-15 * 8192 * sqrt(3) ~ 4.3e-11 m) + 2 * 8.2e-12 m."""
+        k = validate_quanta(k, "ecef_q_to_local")                 # dtype + strict domain before any arithmetic
+        if k.ndim != 2 or k.shape[1] != 3:
+            raise FrameError(f"ecef_q_to_local: expected shape (n,3), got {k.shape}")
+        d = (k - np.asarray(self.origin_q, dtype=np.int64)).astype(np.float64) * Q   # |diff| < 2^41: exact
         b = self.basis
         out = np.empty(d.shape, dtype=np.float64)
         for r in range(3):
             out[:, r] = (d[:, 0] * b[r, 0] + d[:, 1] * b[r, 1]) + d[:, 2] * b[r, 2]
+        if out.size and float(np.max(np.abs(out))) > self.extent_m + Q:
+            raise FrameError(f"ecef_q_to_local: point outside frame extent {self.extent_m} m")
         return out
 
 
 # ---- geodetic tooling (uses libm; results must be pinned, never recomputed on the authoritative path) ------------
 def geodetic_to_ecef(lat_deg, lon_deg, h_m) -> np.ndarray:
-    lat = np.radians(np.asarray(lat_deg, dtype=np.float64))
-    lon = np.radians(np.asarray(lon_deg, dtype=np.float64))
-    h = np.asarray(h_m, dtype=np.float64)
+    lat = np.radians(reject_low_precision(lat_deg, "lat").astype(np.float64))
+    lon = np.radians(reject_low_precision(lon_deg, "lon").astype(np.float64))
+    h = reject_low_precision(h_m, "h").astype(np.float64)
     sl, cl = np.sin(lat), np.cos(lat)
     n = WGS84_A / np.sqrt(1.0 - WGS84_E2 * sl * sl)
     return np.stack([(n + h) * cl * np.cos(lon), (n + h) * cl * np.sin(lon),
@@ -188,7 +286,7 @@ def geodetic_to_ecef(lat_deg, lon_deg, h_m) -> np.ndarray:
 
 def ecef_to_geodetic(xyz) -> np.ndarray:
     """Bowring iteration (fixed 4 rounds). Round trip <= 1e-6 m for |h| < 10 km, incl. poles (tested)."""
-    a = np.asarray(xyz, dtype=np.float64)
+    a = reject_low_precision(xyz, "ecef_to_geodetic").astype(np.float64)
     x, y, z = a[..., 0], a[..., 1], a[..., 2]
     lon = np.arctan2(y, x)
     p = np.hypot(x, y)

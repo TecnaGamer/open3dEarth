@@ -17,9 +17,11 @@ import numpy as np
 import shapely
 import shapely.errors
 
-from ..ownership import AREA_TOL, COINCIDE_TOL, Claim, Crossing  # noqa: F401  (same tolerances and records)
+from ..ownership import (AREA_FLOOR, AREA_TOL, COINCIDE_TOL, Claim, Crossing, aggregate,  # noqa: F401
+                         crossing_errors, gate_claims, is_contact, pair_verdict, split_steep, steep_errors,
+                         tolerances, xy_area)
 
-VALIDATOR_VERSION = "ownership-scaled@1"
+VALIDATOR_VERSION = "ownership-scaled@2"
 EDGE_SHRINK = 0.02       # m: samples are taken this far inside the overlap to avoid boundary ambiguity
 
 
@@ -28,9 +30,7 @@ def _mm(v):
 
 
 def _flat_tris(tris):
-    a, b, c = tris[:, 0, :2], tris[:, 1, :2], tris[:, 2, :2]
-    cross = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
-    return tris[np.abs(cross) > 1e-8]
+    return split_steep(tris)[0]          # steep/vertical triangles go to the shared coplanar predicate
 
 
 def footprint(tris):
@@ -83,8 +83,8 @@ def z_at(tris, pts, eps=1e-9):
 
 def _samples(inter):
     core = shapely.buffer(inter, -EDGE_SHRINK)
-    if core.is_empty:
-        return np.zeros((0, 2))
+    if core.is_empty:                     # overlap narrower than the shrink: interior representative point(s)
+        return shapely.get_coordinates(shapely.point_on_surface(shapely.get_parts(inter)))
     area = core.area
     n = int(min(400, max(16, area / 4.0)))
     step = max(np.sqrt(area / n), 0.05)
@@ -99,21 +99,40 @@ def _samples(inter):
     return np.vstack([pts, reps]) if len(pts) else reps
 
 
+def _pieces(inter, fa, fb):
+    """Classify each connected part of one footprint intersection separately (order per connected overlap)."""
+    out, nsamp = [], 0
+    for part in shapely.get_parts(inter):
+        ar = float(part.area)
+        if is_contact(ar, float(part.length)):
+            continue
+        pts = _samples(part)
+        if not len(pts):
+            continue
+        amin, amax = z_at(fa, pts)
+        bmin, bmax = z_at(fb, pts)
+        ok = np.isfinite(amin) & np.isfinite(bmin)
+        if not ok.any():
+            continue
+        d = np.stack([amin - bmin, amin - bmax, amax - bmin, amax - bmax], axis=1)[ok]
+        out.append((ar, float(d.min()), float(d.max()), float(np.abs(d).min())))
+        nsamp += int(ok.sum())
+    return out, nsamp
+
+
 def validate(claims: list, crossings: list) -> dict:
     claims = sorted(claims, key=lambda c: c.owner)
-    owners = [c.owner for c in claims]
-    errors, stacked = [], []
-    if len(set(owners)) != len(owners):
-        dup = sorted({o for o in owners if owners.count(o) > 1})
-        errors.append({"code": "DUPLICATE_CLAIM_RECORD", "owners": dup})
-    fps, flat = [], []
-    for c in claims:
-        fp, t = footprint(np.asarray(c.tris, dtype=np.float64))
+    valid, errors = gate_claims(claims)
+    errors += steep_errors(valid)
+    stacked, pairs = [], {}
+    fps, flat, areas = [], [], []
+    for c in valid:
+        fp, t = footprint(c.tris)
         fps.append(fp)
         flat.append(t)
+        areas.append(xy_area(t))
     fps = np.array(fps, dtype=object)
-    pairs = {}
-    nonempty = np.array([not g.is_empty for g in fps])
+    nonempty = np.array([not g.is_empty for g in fps], dtype=bool)
     idx = np.nonzero(nonempty)[0]
     if len(idx):
         tree = shapely.STRtree(fps[idx])
@@ -121,57 +140,21 @@ def validate(claims: list, crossings: list) -> dict:
         m = a < b
         ia, ib = idx[a[m]], idx[b[m]]
         inter = shapely.intersection(fps[ia], fps[ib]) if len(ia) else np.zeros(0, dtype=object)
-        areas = shapely.area(inter) if len(ia) else np.zeros(0)
-        for k in np.nonzero(areas > AREA_TOL)[0]:
+        ar = shapely.area(inter) if len(ia) else np.zeros(0)
+        for k in np.nonzero(ar > AREA_FLOOR)[0]:
             i, j = int(ia[k]), int(ib[k])
-            ca, cb = claims[i], claims[j]
+            ca, cb = valid[i], valid[j]
             if ca.owner == cb.owner:
                 continue
-            pts = _samples(inter[k])
-            if not len(pts):
+            pieces, nsamp = _pieces(inter[k], flat[i], flat[j])
+            agg = aggregate(pieces, areas[i], areas[j])
+            if agg is None:
                 continue
-            amin, amax = z_at(flat[i], pts)
-            bmin, bmax = z_at(flat[j], pts)
-            ok = np.isfinite(amin) & np.isfinite(bmin)
-            if not ok.any():
-                continue
-            d = np.stack([amin - bmin, amin - bmax, amax - bmin, amax - bmax], axis=1)[ok]
-            lo, hi = float(d.min()), float(d.max())
-            min_abs = float(np.abs(d).min())
-            agg = {"area": float(areas[k]), "min_dz": lo, "max_dz": hi, "min_abs_dz": min_abs,
-                   "samples": int(ok.sum())}
-            pairs[(ca.owner, cb.owner)] = agg
-            if min_abs <= COINCIDE_TOL or (lo < -COINCIDE_TOL and hi > COINCIDE_TOL):
-                errors.append({"code": "DOUBLE_OWNERSHIP", "owners": [ca.owner, cb.owner],
-                               "classes": [ca.feature_class, cb.feature_class],
-                               "overlap_area_mm2": _mm(agg["area"] * 1000.0), "min_abs_dz_mm": _mm(min_abs)})
-            else:
-                upper, lower = (ca, cb) if lo > 0 else (cb, ca)
-                sep = lo if lo > 0 else -hi
-                stacked.append({"upper": upper.owner, "lower": lower.owner,
-                                "classes": [upper.feature_class, lower.feature_class],
-                                "overlap_area_mm2": _mm(agg["area"] * 1000.0), "min_separation_mm": _mm(sep),
-                                "samples": agg["samples"]})
-    declared = set()
-    conflict_pairs = {tuple(e["owners"]) for e in errors if e["code"] == "DOUBLE_OWNERSHIP"}
-    for x in sorted(crossings, key=lambda x: x.relation_id):
-        key = tuple(sorted((x.over, x.under)))
-        declared.add(key)
-        agg = pairs.get(key)
-        if agg is None:
-            errors.append({"code": "CROSSING_WITHOUT_OVERLAP", "relation": x.relation_id})
-            continue
-        lo = agg["min_dz"] if key[0] == x.over else -agg["max_dz"]
-        if key in conflict_pairs or lo <= COINCIDE_TOL:
-            errors.append({"code": "COLLAPSED_STACKED_CROSSING", "relation": x.relation_id, "over": x.over,
-                           "under": x.under, "min_separation_mm": _mm(lo)})
-        elif lo * 1000.0 < x.min_clearance_mm:
-            errors.append({"code": "CLEARANCE_VIOLATION", "relation": x.relation_id, "over": x.over,
-                           "under": x.under, "min_separation_mm": _mm(lo), "required_mm": x.min_clearance_mm})
-    for s in stacked:
-        s["declared_crossing"] = tuple(sorted((s["upper"], s["lower"]))) in declared
+            agg["samples"] = nsamp
+            pair_verdict(ca, cb, agg, errors, stacked, pairs)
+    crossing_errors(crossings, pairs, errors, stacked)
     return {"schema": "o3e.ownership_report", "schema_version": 1, "validator": VALIDATOR_VERSION,
-            "method": "footprint STRtree + sampled heights (see module doc)",
-            "tolerances": {"coincide_mm": _mm(COINCIDE_TOL), "area_mm2": _mm(AREA_TOL * 1000.0)},
-            "owners": sorted(set(owners)), "stacked": stacked, "errors": errors,
-            "status": "ERROR" if errors else "OK"}
+            "method": "footprint STRtree + sampled heights per connected overlap part (see module doc); "
+                      "steep/vertical: shared facing-aware coplanar predicate",
+            "tolerances": tolerances(), "owners": sorted({c.owner for c in claims}), "stacked": stacked,
+            "errors": errors, "status": "ERROR" if errors else "OK"}

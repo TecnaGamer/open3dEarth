@@ -23,9 +23,11 @@ FRAME = {"schema": "o3e.frame", "schema_version": 1,
 
 SOURCES = {
     "syn-dem": {"source_version": "1", "vintage": "2026-12-01", "retrieved": "synthetic", "licence_id": "CC0-1.0",
-                "attribution": "Synthetic terrain fixture (open3dearth M0)", "processing": ["synthetic.generate@1"]},
+                "attribution": "Synthetic terrain fixture (open3dearth M0)", "processing": ["synthetic.generate@1"],
+                "terms": ["o3e.synthetic-fixture@1"]},
     "syn-roads": {"source_version": "1", "vintage": "2026-12-01", "retrieved": "synthetic", "licence_id": "CC0-1.0",
-                  "attribution": "Synthetic road fixture (open3dearth M0)", "processing": ["synthetic.generate@1"]},
+                  "attribution": "Synthetic road fixture (open3dearth M0)", "processing": ["synthetic.generate@1"],
+                  "terms": ["o3e.synthetic-fixture@1"]},
 }
 
 M = 1000  # mm per metre

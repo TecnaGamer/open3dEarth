@@ -8,7 +8,7 @@ import numpy as np
 
 from compiler import canon, fixtures, pipeline, products
 from compiler.coordinates import LocalFrame
-from compiler.identity import Registry
+from compiler import workspace
 
 from .helpers import TmpCase, load_spec, release_files, run_cli, write_spec
 
@@ -56,8 +56,8 @@ class Determinism(TmpCase):
         f1, f2, f3 = (release_files(r["release_dir"]) for r in (r1, r2, r3))
         self.assertEqual(f1, f2)
         self.assertEqual(f1, f3)
-        self.assertEqual(sorted(f1), ["collision.o3col", "features.json", "manifest.json", "ownership.json",
-                                      "provenance.json", "visual.glb"])
+        self.assertEqual(sorted(f1), ["collision.o3col", "features.json", "ledger.json", "manifest.json",   # M0-fix:
+                                      "ownership.json", "provenance.json", "visual.glb"])              # +ledger
 
     def test_pipeline_order_independent_in_memory(self):
         p = fixtures.path("at_grade_crossing")
@@ -71,7 +71,7 @@ class Determinism(TmpCase):
 
 class Incremental(TmpCase):
     def _fid(self, out, key):
-        return Registry.load(out / "state" / "registry.json").extmap[key]
+        return workspace.ledger_of(out, workspace.read_current(out), "o3e-default").fid_of(key)   # M0-fix API
 
     def test_skip_unchanged_rebuild_affected(self):
         spec = load_spec("stacked_crossing")

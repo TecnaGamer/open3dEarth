@@ -64,6 +64,9 @@
    ],
    "retrieved": "synthetic",
    "source_version": "1",
+   "terms": [
+    "o3e.synthetic-fixture@1"
+   ],
    "vintage": "2026-12-01"
   },
   "syn-roads": {
@@ -74,6 +77,9 @@
    ],
    "retrieved": "synthetic",
    "source_version": "1",
+   "terms": [
+    "o3e.synthetic-fixture@1"
+   ],
    "vintage": "2026-12-01"
   }
  }

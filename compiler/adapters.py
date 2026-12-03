@@ -111,7 +111,8 @@ class SyntheticAdapter:
                 self._prov[sid] = Provenance(source_id=sid, source_version=s.get("source_version", ""),
                                              vintage=s.get("vintage", ""), retrieved=s.get("retrieved", ""),
                                              licence_id=s.get("licence_id", ""), attribution=s.get("attribution", ""),
-                                             processing=tuple(s.get("processing", [])) + (self.adapter_version,))
+                                             processing=tuple(s.get("processing", [])) + (self.adapter_version,),
+                                             terms=tuple(s.get("terms", [])))
             except ProvenanceError as e:
                 raise ProvenanceError(f"source {sid}: {e}") from None
 

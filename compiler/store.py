@@ -15,16 +15,28 @@ from . import canon
 
 
 def _fsync_dir(d: Path):
-    try:
-        fd = os.open(d, os.O_RDONLY)
-    except OSError:
-        return  # platforms without directory fds (Windows): best effort, documented residual
+    """fsync a directory entry table. Errors propagate (supported scope: local POSIX filesystems; power-loss
+    durability is NOT qualified by tests, only process crashes are)."""
+    fd = os.open(d, os.O_RDONLY)
     try:
         os.fsync(fd)
-    except OSError:
-        pass
     finally:
         os.close(fd)
+
+
+def mkdirs(d: Path):
+    """mkdir -p that fsyncs the parent of every directory it creates, so new entries are durable."""
+    d = Path(d)
+    missing = []
+    while not d.exists():
+        missing.append(d)
+        d = d.parent
+    for m in reversed(missing):
+        try:
+            m.mkdir()
+        except FileExistsError:
+            continue
+        _fsync_dir(m.parent)
 
 
 def _write_tmp(tmp: Path, data: bytes):
@@ -36,7 +48,7 @@ def _write_tmp(tmp: Path, data: bytes):
 
 def atomic_write_bytes(path: Path, data: bytes):
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    mkdirs(path.parent)
     tmp = path.parent / f".{path.name}.tmp-{uuid.uuid4().hex}"
     try:
         _write_tmp(tmp, data)
@@ -66,8 +78,8 @@ class CAS:
         p = self.path(d)
         if p.exists() and self.verify(d):
             return d
-        p.parent.mkdir(parents=True, exist_ok=True)
-        self.tmp.mkdir(parents=True, exist_ok=True)
+        mkdirs(p.parent)
+        mkdirs(self.tmp)
         tmp = self.tmp / f"blob-{uuid.uuid4().hex}"
         try:
             _write_tmp(tmp, data)
@@ -119,7 +131,9 @@ class OutputLock:
                 os.close(self.fd)
                 raise StoreError(f"output directory {self.path.parent} is locked by another compile") from None
         except ImportError:
-            pass  # non-POSIX: no lock (documented residual)
+            os.close(self.fd)
+            raise StoreError("writer exclusion unavailable (no fcntl.flock): refusing to write; supported scope is "
+                             "local POSIX filesystems") from None
         return self
 
     def __exit__(self, *exc):
@@ -130,7 +144,7 @@ class OutputLock:
 def publish_dir(staging: Path, final: Path):
     """Atomically move a fully written staging directory into place. If `final` exists it must be identical
     content (same name = same manifest digest), so the staging copy is discarded."""
-    final.parent.mkdir(parents=True, exist_ok=True)
+    mkdirs(final.parent)
     if final.exists():
         shutil.rmtree(staging)
         return
@@ -140,3 +154,4 @@ def publish_dir(staging: Path, final: Path):
     _fsync_dir(staging)
     os.rename(staging, final)
     _fsync_dir(final.parent)
+    _fsync_dir(staging.parent)          # the source directory entry is gone too
