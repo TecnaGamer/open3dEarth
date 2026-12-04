@@ -352,7 +352,8 @@ class SceneBuilder:
 
     def continuous_clamp(self) -> bool:
         """M3-T3 (DESIGN_M3T3.md): with the TIN ground the deck clamp reference is continuous (TIN mode only)."""
-        return self.P.get("terrain_mode", "grid") == "adaptive" and self.P.get("terrain_mesh", "quadtree") == "tin"
+        return self.P.get("terrain_mode", "grid") == "adaptive" and self.P.get("terrain_mesh", "quadtree") == "tin" \
+            and self.P.get("deck_clamp_ref", "continuous") == "continuous"
 
     def level0_cell_bound_bilinear(self, x, y, ci, cj):
         """Continuous clearance reference (M3-T3): bilinear interpolation, inside cell (ci, cj), of corner values K =
