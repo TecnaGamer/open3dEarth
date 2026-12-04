@@ -392,3 +392,44 @@ The key now covers:
 - for source_fidelity and landing_crosscheck, the sha256 of every raw file and PROJ grid.
 
 The warm-vs-cold test is in compiler/tests/test_validate.py.
+
+## After REF-2 (2026-12-03, TASK REF-2; compiler/validate and compiler/ownership_exact.py unchanged)
+Design: compiler/real/DESIGN_REF2.md. Detail: handoffs/REF-2-3.md. Region switch params.refline_decks in
+compiler/real/regions/{rotterdam,bergen}_slice1_refline.json (hook: compiler/real/pipeline_real.py; wrapper
+compiler/real/scene_refline.py; mechanism compiler/real/refline/{integrate,scene_sites}.py).
+Columns: "before" = the same code with the switch off (Bergen: out/ref2/bergen_base, validator verdicts identical to
+the EDGE-1 "after" report out/edge1/reports/bergen_build.json; Rotterdam: the EDGE-1 "after" report). "after REF-2" =
+out/ref2/bergen/build (dea34006b2b2...) and out/ref2/rotterdam/build (28a232547b3b...). Reports:
+out/ref2/reports/{bergen_base,bergen,rotterdam}.json; per-group joints: out/ref2/reports/bergen_landing_compare.json.
+Gate OK in both regions (stacked Bergen 1221, Rotterdam 1373). All numbers LOCAL-MEASURED.
+
+Accepted refline groups: Bergen 1 of 11 (Nonnekloppen); Rotterdam 0. Every other group is declared in the manifest
+(scene.report.refline.rejected / skipped) and keeps its M2-c/EDGE-1 geometry: Bergen 6 DECK_DECK_OVERLAP, 3
+CONTACT_OVER_LEVEL0_PRISM, 2 FREE_END_AT_FOREIGN_STRUCTURE; Rotterdam Erasmusbrug GATE_WINDOW (M2-c banded building
+parts under the south ramp, R2-05), deckgrp-dcd5 skipped (no NWB reference line configured).
+
+| check (subcheck) | Bergen before | Bergen after REF-2 | Rotterdam |
+|---|---|---|---|
+| landing: Nonnekloppen end, collision max / p90 (n) | 24.8 / 0.4 mm (53) | 0.0 / 0.0 mm (17) | no accepted group |
+| landing: expected / unresolved / failing ends | 11 / 1 / 6 | 11 / 1 / 6 | identical to EDGE-1 after |
+| refline deck/approach joint samples, delivered release (landing.deck_road_samples) | - | 32 samples, max 0.0 mm | - |
+| refline deck edge vs remnant of the replaced road beside the abutment (lateral, diagnostic) | - | 14 samples, max 1179 mm (3 m of edge) | - |
+| elevated_edge: missing_structure_solid | 411.6 m | 397.0 m | identical |
+| void edges / overhang unclosed / step-edge unclosed | 0.46 / 37.6 / 9.9 m | 0.12 / 41.6 / 10.7 m | identical |
+| coverage: no-surface holes / under-elevated | 6.34 / 24.0 m2 | 6.38 / 24.0 m2 | identical |
+| continuity: bridge_end joints over 50 mm / road_road over 50 mm | 10 of 15 / 0 | 10 of 16 / 0 | identical |
+| road_road max grade break / drivable max grade | 16.1 / 16.2 | 21.0 / 20.9 (conformed ground at the abutments) | identical |
+| drivable_graph components / headroom below limit | 20 / 23 of 48 | 20 / 22 of 47 | identical |
+| pier_tops / declared_crossings | PASS / PASS (179) | PASS / PASS (176) | identical |
+
+Trial (not delivered): with Nygardstangen V and III also accepted, their approaches ended at foreign decks and the
+validator measured landing ends of 823 and 1435 mm (before: 134 and 531 mm), plus 2 road_road joints of 1.13 m and
+41 m2 more ground under elevated surfaces. The FREE_END_AT_FOREIGN_STRUCTURE rule was added because of this.
+
+Compile (nice 19, 3 threads, load from other agents): Bergen 65.7 s / 1,417,260 KiB / 52,863,650 B (repeat 79.6 s);
+Rotterdam 272.2 s / 2,541,748 KiB / 88,053,494 B (repeat 269.6 s).
+Double compile: Bergen byte-identical (dea34006b2b2... == dea34006b2b2...). Rotterdam: all five products and the
+scene digest are identical. The manifests differ only in adapter.version.code (9e635dad... vs 1d9866a3...), because
+another agent edited compiler/real/scene.py (22:53) and terrain_adaptive.py (22:59) between the two compiles
+(out/ref2/mtimes_{before,after}.txt). A clean repeat needs a quiet tree.
+Renders: out/ref2/render_bergen_bru703759791_{oblique,low}.png (copied to docs/screens/ref2/).

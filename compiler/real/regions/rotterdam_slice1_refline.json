@@ -1,0 +1,146 @@
+{
+ "name": "rotterdam_slice1",
+ "bbox_rd_mm": [
+  92300000,
+  435400000,
+  93300000,
+  436400000
+ ],
+ "inputs": {
+  "ahn4_dtm": {
+   "path": "raw/ahn4-dtm/rotterdam_slice1/dtm_05m.tif",
+   "source_id": "nl.ahn4.dtm05",
+   "kind": "raster"
+  },
+  "bgt_wegdeel": {
+   "path": "raw/bgt/rotterdam_slice1/wegdeel.geojson",
+   "source_id": "nl.bgt.wegdeel",
+   "kind": "bgt"
+  },
+  "bgt_ondersteunendwegdeel": {
+   "path": "raw/bgt/rotterdam_slice1/ondersteunendwegdeel.geojson",
+   "source_id": "nl.bgt.ondersteunendwegdeel",
+   "kind": "bgt"
+  },
+  "bgt_begroeidterreindeel": {
+   "path": "raw/bgt/rotterdam_slice1/begroeidterreindeel.geojson",
+   "source_id": "nl.bgt.begroeidterreindeel",
+   "kind": "bgt"
+  },
+  "bgt_onbegroeidterreindeel": {
+   "path": "raw/bgt/rotterdam_slice1/onbegroeidterreindeel.geojson",
+   "source_id": "nl.bgt.onbegroeidterreindeel",
+   "kind": "bgt"
+  },
+  "bgt_waterdeel": {
+   "path": "raw/bgt/rotterdam_slice1/waterdeel.geojson",
+   "source_id": "nl.bgt.waterdeel",
+   "kind": "bgt"
+  },
+  "bgt_pand": {
+   "path": "raw/bgt/rotterdam_slice1/pand.geojson",
+   "source_id": "nl.bgt.pand",
+   "kind": "bgt"
+  },
+  "bgt_overbruggingsdeel": {
+   "path": "raw/bgt/rotterdam_slice1/overbruggingsdeel.geojson",
+   "source_id": "nl.bgt.overbruggingsdeel",
+   "kind": "bgt"
+  },
+  "bgt_kunstwerkdeel_vlak": {
+   "path": "raw/bgt/rotterdam_slice1/kunstwerkdeel_vlak.geojson",
+   "source_id": "nl.bgt.kunstwerkdeel_vlak",
+   "kind": "bgt"
+  },
+  "bgt_scheiding_vlak": {
+   "path": "raw/bgt/rotterdam_slice1/scheiding_vlak.geojson",
+   "source_id": "nl.bgt.scheiding_vlak",
+   "kind": "bgt"
+  },
+  "bgt_overigbouwwerk": {
+   "path": "raw/bgt/rotterdam_slice1/overigbouwwerk.geojson",
+   "source_id": "nl.bgt.overigbouwwerk",
+   "kind": "bgt"
+  },
+  "bgt_tunneldeel": {
+   "path": "raw/bgt/rotterdam_slice1/tunneldeel.geojson",
+   "source_id": "nl.bgt.tunneldeel",
+   "kind": "bgt"
+  },
+  "nwb_wegvakken": {
+   "path": "raw/nwb/rotterdam_slice1/wegvakken.geojson",
+   "source_id": "nl.nwb.wegvakken",
+   "kind": "nwb"
+  },
+  "3dbag_pand": {
+   "path": "raw/3dbag/rotterdam_slice1/pand_pages.jsonl",
+   "source_id": "nl.3dbag.pand",
+   "kind": "3dbag"
+  },
+  "deck_fits": {
+   "path": "derived/pointcloud/rotterdam_slice1/deck_fits.json",
+   "source_id": "nl.ahn4.deckfit",
+   "kind": "deck_obs",
+   "sha256": "2812dda457f3d69117cdd8b4a76fe0d44007a1ef9c0d429d27309ab54b560194"
+  }
+ },
+ "params": {
+  "drape_cell_mm": 2000,
+  "road_grading_window_cells": 3,
+  "water_level_nap_mm": 0,
+  "level_rise_mm": 4000,
+  "ramp_slope_permille": 50,
+  "deck_thickness_mm": 800,
+  "min_gap_mm": 300,
+  "pier_top_gap_mm": 51,
+  "default_building_height_mm": 9000,
+  "min_building_height_mm": 2500,
+  "min_area_mm2": 500000,
+  "deck_joint_mm": 5,
+  "deck_station_mm": 500,
+  "deck_blend_min_mm": 10000,
+  "deck_max_landing_step_mm": 1000,
+  "deck_obs_clamp_report_mm": 300,
+  "deck_taper_permille": 60,
+  "deck_taper_max_mm": 5000,
+  "building_deck_band_mm": 1000,
+  "refline_decks": true,
+  "refline_gap_mm": 200,
+  "refline_sites": {
+   "plan_tol_mm": 100,
+   "sites": [
+    {
+     "id": "erasmus",
+     "wvk": "600892247",
+     "others": [],
+     "group": "deckgrp-710e805d5ce2c018",
+     "ext_mm": 80000,
+     "width": "transport",
+     "wmax_mm": 30000
+    },
+    {
+     "id": "dcd5",
+     "wvk": "",
+     "group": "deckgrp-dcd5e7b65e855f8b"
+    }
+   ]
+  }
+ },
+ "param_notes": {
+  "pier_top_gap_mm": "construction (EDGE-1): bearing. Physically the pier head bears on the deck (gap 0), but the exact gate makes two flat surfaces within T = 50 mm one surface (DOUBLE_OWNERSHIP; back-to-back is allowed for steep pairs only; LOCAL-MEASURED: gap 0 failed the Bergen gate, min |dz| 7 mm). 51 = T + 1 mm, the closest admissible flat separation: top = lowest deck-underside vertex over the footprint - 51 mm, floored to the mm, not rounded to the 2T lattice. Values >= 2T keep the M2-a/b lattice rule. Was 200: a void, no bearing (VAL-2 pier_tops 0.21-0.42 m)",
+  "deck_taper_permille": "construction (M2-c): max growth rate of the deck/road step along a deck outline away from a landing run (ramp grade; 0.6 m -> 36 mm); the run end no longer switches hard",
+  "deck_taper_max_mm": "ESTIMATE (M2-c): max length of a landing taper along the outline",
+  "building_deck_band_mm": "construction (M2-c): a pand with no single admissible top under decks is split into prism parts per band of admissible top (floored to this band)",
+  "water_level_nap_mm": "PROCEDURAL/ESTIMATE: Nieuwe Maas is tidal; no gauge data ingested; fixed NAP+0.0 m",
+  "level_rise_mm": "ESTIMATE: metres of rise per BGT relatieveHoogteligging step (BGT has order only, no metric height)",
+  "ramp_slope_permille": "ESTIMATE: deck ramp gradient from landings",
+  "deck_thickness_mm": "ESTIMATE: bridge slab thickness used for the underside",
+  "min_gap_mm": "compiler-guaranteed vertical gap between stacked surfaces (declared as crossing min clearance)",
+  "default_building_height_mm": "PROCEDURAL default for buildings without a 3D BAG match (kind INFERRED)",
+  "deck_station_mm": "construction (M2-b): outline station spacing for landing heights; stations also include every ring vertex, grid crossing and level-0 node on the outline",
+  "deck_joint_mm": "construction clearance (M2-a): deck outline inset along at-grade landing zones, an expansion joint; >> V-up tilt x height (exact gate wedge rule); not a gate tolerance",
+  "deck_blend_min_mm": "ESTIMATE: minimum length of the INFERRED blend between observed deck heights, rule heights and landing roads (PC-1 spec: >= 10 m at ramp_slope)",
+  "deck_max_landing_step_mm": "PC-1 rule: a deck end whose road/deck height difference exceeds this is an elevated end (no landing blend), reported",
+  "deck_obs_clamp_report_mm": "PC-1 spec: a safety clamp moving an observed deck vertex by more than this is reported (datum or ground conflict)"
+ }
+}

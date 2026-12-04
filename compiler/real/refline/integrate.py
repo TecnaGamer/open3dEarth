@@ -1,0 +1,888 @@
+"""REF-2: integrate reference-line groups into a scene's feature list (source CRS: RD+NAP / UTM33+NN2000).
+
+ONE owner per configured deck/approach group (compiler/real/DESIGN_REF2.md): one Road (reference line + z(s, t) +
+cross-section), one station set, one lateral fraction set. Deck top, approach tops, slab, fascias and abutment walls
+are strips over the SAME node grid (landing step 0 by construction). Level-0 surfaces are cut by the group's contact
+region C (top cells without a slab under them); the cut boundary vertices on the refline outer edge / end rows take
+the piecewise-linear refline edge height (road-first conformance). Conflicts that this mechanism cannot own are
+detected BEFORE any edit and the group is rejected (declared; it keeps its M2-c geometry).
+
+Deterministic: no randomness, fixed iteration counts, sorted feature order, exact (non-snapped) overlays of
+polygons whose shared vertices are bit-identical. Reports carry integers / strings only (canonical bytes)."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+import shapely
+
+from ...observations import Kind, Provenance, Relation, meet
+from .build import runs
+from .core import Road
+
+NON_CUTTABLE = ("building", "bridge_pier", "bank_wall", "tunnel_portal", "tunnel_road", "tunnel_bore",
+                "bridge_abutment", "bridge_structure")
+NO_CONFORM = ("water",)               # cut by the contact region, never conformed (the water level stays flat)
+LINE_CLASSES = ("road_centerline",)
+INFERRED3 = (("footprint", Kind.INFERRED), ("height", Kind.INFERRED), ("surface", Kind.INFERRED))
+
+
+def is_banded(f) -> bool:
+    """M2-c building part already planned under a deck (rule building_under_deck_band): re-planned under the refline
+    underside instead of constraining it."""
+    return f.cls == "building" and "building_split_parts" in f.attrs
+
+
+def level_of(f) -> int:
+    v = f.attrs.get("bgt_level", f.attrs.get("level", 0))
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def mm(x) -> int:
+    return int(round(float(x) * 1000.0))
+
+
+def _tri_normals_z(P):
+    return (P[:, 1, 0] - P[:, 0, 0]) * (P[:, 2, 1] - P[:, 0, 1]) - (P[:, 1, 1] - P[:, 0, 1]) * (P[:, 2, 0] - P[:, 0, 0])
+
+
+class SurfaceIndex:
+    """Height lookup over the non-vertical triangles of a feature set inside a plan box (barycentric, exact on each
+    triangle). facing: +1 up-facing only, -1 down-facing only, 0 both."""
+
+    def __init__(self, items, box, facing=1):
+        x0, y0, x1, y1 = box
+        Ps = []
+        for V, T in items:
+            if not len(T):
+                continue
+            P = V[np.asarray(T, np.int64)]
+            nz = _tri_normals_z(P)
+            k = (P[:, :, 0].max(1) >= x0) & (P[:, :, 0].min(1) <= x1) & (P[:, :, 1].max(1) >= y0) & \
+                (P[:, :, 1].min(1) <= y1)
+            k &= (nz > 1e-9) if facing > 0 else ((nz < -1e-9) if facing < 0 else (np.abs(nz) > 1e-9))
+            if k.any():
+                Ps.append(P[k])
+        self.P = np.concatenate(Ps) if Ps else np.zeros((0, 3, 3))
+        self.tree = shapely.STRtree(shapely.polygons(self.P[:, :, :2])) if len(self.P) else None
+
+    def heights(self, xy):
+        """-> (point index, z) pairs of every triangle containing each point."""
+        xy = np.atleast_2d(np.asarray(xy, float))
+        if self.tree is None or not len(xy):
+            return np.zeros(0, np.int64), np.zeros(0)
+        pi, ti = self.tree.query(shapely.points(xy), predicate="intersects")
+        P = self.P[ti]
+        a, b, c = P[:, 0], P[:, 1], P[:, 2]
+        d = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 1] - c[:, 1])
+        q = xy[pi]
+        l1 = ((b[:, 1] - c[:, 1]) * (q[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (q[:, 1] - c[:, 1])) / d
+        l2 = ((c[:, 1] - a[:, 1]) * (q[:, 0] - c[:, 0]) + (a[:, 0] - c[:, 0]) * (q[:, 1] - c[:, 1])) / d
+        return pi, l1 * a[:, 2] + l2 * b[:, 2] + (1 - l1 - l2) * c[:, 2]
+
+    def top(self, xy, zcap=None):
+        """Highest surface at each point (NaN where none); with zcap only surfaces at or below zcap count."""
+        xy = np.atleast_2d(np.asarray(xy, float))
+        out = np.full(len(xy), np.nan)
+        pi, z = self.heights(xy)
+        if zcap is not None:
+            k = z <= np.asarray(zcap, float)[pi]
+            pi, z = pi[k], z[k]
+        np.fmax.at(out, pi, z)
+        return out
+
+    def nearest_z(self, xy):
+        """Height of the plane of the nearest triangle (for points on a triangle's border, up to rounding)."""
+        xy = np.atleast_2d(np.asarray(xy, float))
+        ti = self.tree.nearest(shapely.points(xy))
+        P = self.P[ti]
+        a, b, c = P[:, 0], P[:, 1], P[:, 2]
+        d = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 1] - c[:, 1])
+        l1 = ((b[:, 1] - c[:, 1]) * (xy[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (xy[:, 1] - c[:, 1])) / d
+        l2 = ((c[:, 1] - a[:, 1]) * (xy[:, 0] - c[:, 0]) + (a[:, 0] - c[:, 0]) * (xy[:, 1] - c[:, 1])) / d
+        return l1 * a[:, 2] + l2 * b[:, 2] + (1 - l1 - l2) * c[:, 2]
+
+    def bottom(self, xy):
+        xy = np.atleast_2d(np.asarray(xy, float))
+        out = np.full(len(xy), np.nan)
+        pi, z = self.heights(xy)
+        np.fmin.at(out, pi, z)
+        return out
+
+
+@dataclass
+class Site:
+    """One configured group: the Road, which scene features it replaces, its piers, provenance and lane table."""
+    site_id: str
+    road: Road
+    deck_level: int
+    replace: set                      # (source_id, key) of the group's elevated features (removed, replaced)
+    piers: set                        # (source_id, key) of the group's piers (re-planned to the refline underside)
+    prov: Provenance                  # primary provenance (plan source) + contributors
+    attrs: dict = field(default_factory=dict)
+    lanes: list = field(default_factory=list)       # lane table (semantic): [{s0, s1, lanes: [...]}]
+    stats: dict = field(default_factory=dict)       # integer-only per-property provenance / observation stats
+    source_id: str = ""
+
+
+@dataclass
+class Params:
+    ds_max: float = 2.0
+    max_dt: float = 2.0
+    gap_m: float = 0.20               # slab underside clearance above whatever is below it
+    slab_max_m: float = 1.0
+    slab_min_m: float = 0.05
+    deck_sep_m: float = 1.5           # min vertical separation from a non-group deck overlapping in plan
+    prism_overlap_m2: float = 0.5     # contact region vs level-0 prism / water: larger overlap rejects the group
+    pier_gap_m: float = 0.051
+    conform_tol_m: float = 1e-6
+    joint_m: float = 0.0025           # half-width of the declared joint gap on diverging edges
+    declare_crossings: bool = False
+    reject_free_ends: bool = True     # an approach truncated at a foreign structure leaves an unowned end
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 1. mesh one group on its shared node grid
+# ---------------------------------------------------------------------------------------------------------------------
+def truncate_approaches(site: Site, others, elev: SurfaceIndex, box, P: Params) -> dict:
+    """Shorten each approach (moving outward from the deck) to the last station before its cross-section meets a
+    surface this group cannot own: a non-group elevated surface within deck_sep_m of the refline height, or a level-0
+    prism (building, tunnel, pier). The end row there is a declared free joint (no road link model)."""
+    road = site.road
+    prism = SurfaceIndex([(f.verts, f.tris) for f in others if level_of(f) == 0 and f.cls in NON_CUTTABLE], box)
+    secs = list(road.sections)
+    dk = [i for i, x in enumerate(secs) if x[2] == "deck"]
+    if not dk:
+        return {}
+    s_dk0, s_dk1 = secs[dk[0]][0], secs[dk[-1]][1]
+    out = {}
+
+    def blocked(s):
+        t = np.linspace(-float(road.wr([s])[0]), float(road.wl([s])[0]), 7)
+        S = np.full(len(t), s)
+        xy = road.ref.point(S, t)
+        z = road.z(S, t)
+        pi, ez = elev.heights(xy)
+        if len(pi) and (np.abs(ez - z[pi]) < P.deck_sep_m).any():
+            return "non_group_elevated"
+        pi, _ = prism.heights(xy)
+        return "level0_prism" if len(pi) else ""
+    for side, rng in (("start", np.arange(s_dk0, secs[0][0] - 1e-9, -0.5)), ("end", np.arange(s_dk1, secs[-1][1] + 1e-9, 0.5))):
+        cut = None
+        for s in rng[1:]:
+            why = blocked(float(s))
+            if why:
+                cut = (float(s) + (0.5 if side == "start" else -0.5), why)
+                break
+        if cut is None:
+            continue
+        sc, why = cut
+        if side == "start":
+            secs = [(max(a, sc), b, k, l, n) for a, b, k, l, n in secs if b > sc + 0.5]
+        else:
+            secs = [(a, min(b, sc), k, l, n) for a, b, k, l, n in secs if a < sc - 0.5]
+        out[side] = {"s_mm": mm(sc), "reason": why}
+    road.sections = secs
+    return out
+
+
+def mesh_group(site: Site, ground: SurfaceIndex, elev: SurfaceIndex, P: Params) -> dict:
+    road = site.road
+    must = sorted({x for s in road.sections for x in s[:2]})
+    st = road.stations(road.sections[0][0], road.sections[-1][1], must=must, ds_max=P.ds_max)
+    fr = road.lateral_fracs(max_dt=P.max_dt)
+    G, Tt = road.grid(st, fr)
+    n = len(st)
+    sec_rows = []
+    for (sa, sb, kind, level, name) in road.sections:
+        i0, i1 = int(np.argmin(np.abs(st - sa))), int(np.argmin(np.abs(st - sb)))
+        if i1 > i0:
+            sec_rows.append((i0, i1, kind, level, name))
+    th = np.zeros(n)
+    deck_row = np.zeros(n, bool)
+    for i0, i1, kind, level, name in sec_rows:
+        if kind != "deck":
+            continue
+        deck_row[i0:i1 + 1] = True
+        # clearance over each slab cell (rows + mid-rows, 4x lateral density); each row takes the min of its 2 cells
+        sq = np.unique(np.r_[st[i0:i1 + 1], 0.5 * (st[i0:i1] + st[i0 + 1:i1 + 1])])
+        fq = np.interp(np.linspace(0, len(fr) - 1, 4 * (len(fr) - 1) + 1), np.arange(len(fr)), fr)
+        Gq, _ = road.grid(sq, fq)
+        Q = Gq.reshape(-1, 3)
+        g0 = ground.top(Q[:, :2])
+        g1 = elev.top(Q[:, :2], zcap=Q[:, 2] - P.gap_m)
+        gz = np.fmax(g0, g1).reshape(len(sq), -1)
+        cq = np.nanmin(np.where(np.isfinite(gz), Gq[..., 2] - gz, np.inf), axis=1)
+        ri = np.searchsorted(sq, st[i0:i1 + 1])
+        cell = np.array([cq[ri[k]:ri[k + 1] + 1].min() for k in range(len(ri) - 1)])
+        # every vertex of the surfaces below that lies inside a cell bounds that cell too (the minimum of the
+        # piecewise-linear separation is at a vertex of either mesh or at an edge crossing, sampled densely above)
+        for idx, zcap in ((ground, None), (elev, True)):
+            if not len(idx.P):
+                continue
+            Vg = np.unique(idx.P.reshape(-1, 3), axis=0)
+            box = (G[i0:i1 + 1, :, 0].min(), G[i0:i1 + 1, :, 1].min(), G[i0:i1 + 1, :, 0].max(), G[i0:i1 + 1, :, 1].max())
+            Vg = Vg[(Vg[:, 0] >= box[0]) & (Vg[:, 0] <= box[2]) & (Vg[:, 1] >= box[1]) & (Vg[:, 1] <= box[3])]
+            if not len(Vg):
+                continue
+            sv, tv = road.ref.st(Vg[:, :2])
+            inside = (sv > st[i0]) & (sv < st[i1]) & (tv <= road.wl(sv) + 0.05) & (tv >= -road.wr(sv) - 0.05)
+            sv, tv, zv = sv[inside], tv[inside], Vg[inside, 2]
+            cv = road.z(sv, tv) - zv
+            if zcap:
+                keep = cv >= P.gap_m                              # only elevated surfaces below the deck count
+                sv, cv = sv[keep], cv[keep]
+            ci = np.clip(np.searchsorted(st[i0:i1 + 1], sv) - 1, 0, len(cell) - 1)
+            np.minimum.at(cell, ci, cv)
+        clr = np.minimum(np.r_[cell, np.inf], np.r_[np.inf, cell])
+        th[i0:i1 + 1] = np.clip(clr - P.gap_m, 0.0, P.slab_max_m)
+    th = np.floor(th * 1000.0) / 1000.0                       # mm: the slab is never thicker than the clearance allows
+    slab_ok = deck_row & (th >= P.slab_min_m)
+    slab_runs = [(a, b) for a, b in runs(slab_ok) if b - a >= 1]
+    slab_cell = np.zeros(n - 1, bool)
+    for a, b in slab_runs:
+        slab_cell[a:b] = True
+    # the strip must not fold in plan (an inner-curve offset beyond the radius): reject the group if it does
+    t1 = np.stack([G[:-1, :-1, :2], G[1:, :-1, :2], G[1:, 1:, :2]], axis=2).reshape(-1, 3, 2)
+    t2 = np.stack([G[:-1, :-1, :2], G[1:, 1:, :2], G[:-1, 1:, :2]], axis=2).reshape(-1, 3, 2)
+    a1 = (t1[:, 1, 0] - t1[:, 0, 0]) * (t1[:, 2, 1] - t1[:, 0, 1]) - (t1[:, 1, 1] - t1[:, 0, 1]) * (t1[:, 2, 0] - t1[:, 0, 0])
+    a2 = (t2[:, 1, 0] - t2[:, 0, 0]) * (t2[:, 2, 1] - t2[:, 0, 1]) - (t2[:, 1, 1] - t2[:, 0, 1]) * (t2[:, 2, 0] - t2[:, 0, 0])
+    sg = np.sign(np.median(np.r_[a1, a2]))
+    folds = int(((a1 * sg) <= 0).sum() + ((a2 * sg) <= 0).sum())
+    if folds:
+        return {"folds": folds}
+    # contact region C: every top cell without a slab under it
+    quads = np.stack([G[:-1, :-1, :2], G[:-1, 1:, :2], G[1:, 1:, :2], G[1:, :-1, :2]], axis=2)   # (n-1, m-1, 4, 2)
+    cq = quads[~slab_cell].reshape(-1, 4, 2)
+    C = shapely.union_all(shapely.polygons(cq)) if len(cq) else shapely.Polygon()
+    F = shapely.union_all(shapely.polygons(quads.reshape(-1, 4, 2)))
+    # internal transition rows (contact <-> slab): abutment walls from the deck top down to the kept ground
+    trans = []
+    for a, b in slab_runs:
+        if a > 0:
+            trans.append(a)
+        if b < n - 1:
+            trans.append(b)
+    # conform segments: outer edges of contact cells + the two end rows when their cell is contact
+    segs = []
+    for k in np.flatnonzero(~slab_cell):
+        segs.append(G[k:k + 2, 0])
+        segs.append(G[k:k + 2, -1])
+    if not slab_cell[0]:
+        segs += [G[0, j:j + 2] for j in range(G.shape[1] - 1)]
+    if not slab_cell[-1]:
+        segs += [G[-1, j:j + 2] for j in range(G.shape[1] - 1)]
+    # diverging edges: the outer edge of a contact cell next to a transition row ends at a node whose ground is NOT
+    # conformed (it stays below the deck). Ground and top would share that plan edge with different heights at one
+    # end, which the gate's exact projection (up axis within 2^-12 rad of ENU up) turns into a sliver overlap. Such
+    # an edge gets a declared joint gap instead (as the M2-b 5 mm joint): the ground is cut joint_m beyond it.
+    tset = set(trans)
+    div = []
+    for k in np.flatnonzero(~slab_cell):
+        if k in tset or (k + 1) in tset:
+            div += [G[k:k + 2, 0], G[k:k + 2, -1]]
+    if div:
+        divset = {tuple(np.round(d[:, :2].ravel(), 9)) for d in div}
+        segs = [g for g in segs if tuple(np.round(g[:, :2].ravel(), 9)) not in divset]
+        joint = shapely.union_all(shapely.buffer(shapely.linestrings(np.array(div)[:, :, :2]), P.joint_m,
+                                                 cap_style="flat"))
+        Cg = shapely.union_all([C, joint])
+    else:
+        Cg = C
+    return {"st": st, "fr": fr, "G": G, "T": Tt, "th": th, "sec_rows": sec_rows, "slab_runs": slab_runs, "Ccut": Cg,
+            "joint_segments": len(div),
+            "slab_cell": slab_cell, "C": C, "F": F, "conform_segs": np.array(segs) if segs else np.zeros((0, 2, 3)),
+            "transition_rows": sorted(set(trans))}
+
+
+class Conformer:
+    """z on the refline outer edge (piecewise linear along the emitted edge segments) for points ON it. Exact refline
+    nodes return their own z; nodes in `exclude` (contact/slab transition corners) are not conformed."""
+
+    def __init__(self, segs, tol, exclude=()):
+        self.segs = segs
+        self.tol = tol
+        self.tree = shapely.STRtree(shapely.linestrings(segs[:, :, :2])) if len(segs) else None
+        self.node = {}
+        for A, B in segs:
+            self.node[(float(A[0]), float(A[1]))] = float(A[2])
+            self.node[(float(B[0]), float(B[1]))] = float(B[2])
+        self.exclude = {(float(x), float(y)) for x, y in exclude}
+
+    def z(self, xy):
+        xy = np.atleast_2d(np.asarray(xy, float))
+        out = np.full(len(xy), np.nan)
+        if self.tree is None:
+            return out
+        pi, si = self.tree.query(shapely.points(xy), predicate="dwithin", distance=self.tol)
+        if len(pi):
+            A, B = self.segs[si, 0], self.segs[si, 1]
+            d = B[:, :2] - A[:, :2]
+            L2 = np.maximum((d * d).sum(1), 1e-30)
+            u = np.clip(((xy[pi] - A[:, :2]) * d).sum(1) / L2, 0.0, 1.0)
+            z = A[:, 2] + u * (B[:, 2] - A[:, 2])
+            order = np.lexsort((si, pi))                            # deterministic: lowest segment index wins
+            pi, z = pi[order], z[order]
+            first = np.r_[True, pi[1:] != pi[:-1]]
+            out[pi[first]] = z[first]
+        for k, (x, y) in enumerate(xy):
+            key = (float(x), float(y))
+            if key in self.exclude:
+                out[k] = np.nan
+            elif key in self.node:
+                out[k] = self.node[key]
+        return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 2. cut level-0 surfaces by C: pass 1 differences + corner points, pass 2 triangulation on canonical corners
+# ---------------------------------------------------------------------------------------------------------------------
+def cut_pass1(V, T, C, box):
+    """-> None or (hit mask, D = union(hit triangles) - C, removed m2)."""
+    T = np.asarray(T, np.int64)
+    if not len(T):
+        return None
+    P = V[T]
+    x0, y0, x1, y1 = box
+    near = (P[:, :, 0].max(1) >= x0) & (P[:, :, 0].min(1) <= x1) & (P[:, :, 1].max(1) >= y0) & (P[:, :, 1].min(1) <= y1)
+    if not near.any():
+        return None
+    hit = np.zeros(len(T), bool)
+    hit[near] = shapely.intersects(shapely.polygons(P[near][:, :, :2]), C)
+    if not hit.any():
+        return None
+    U = shapely.union_all(shapely.polygons(P[hit][:, :, :2]))
+    D = shapely.difference(U, C)
+    return hit, D, float(shapely.area(U) - shapely.area(D))
+
+
+def corner_points(D, Cb, nodes, tol):
+    """Vertices of D on C's boundary that are not refline nodes (feature borders crossing the refline edge)."""
+    c = shapely.get_coordinates(D)
+    if not len(c):
+        return np.zeros((0, 2))
+    on = shapely.dwithin(shapely.points(c), Cb, tol)
+    out = [q for q in c[on] if (float(q[0]), float(q[1])) not in nodes]
+    return np.array(out) if out else np.zeros((0, 2))
+
+
+class Canon:
+    """Canonical coordinates of corner points shared by several features (first in sorted order wins)."""
+
+    def __init__(self, pts, tol, nodes=()):
+        self.tol = tol
+        self.z = {}                                        # canonical point -> height (first feature computing it)
+        nodes = np.unique(np.asarray(list(nodes), float).reshape(-1, 2), axis=0) if len(nodes) else np.zeros((0, 2))
+        pts = np.unique(np.asarray(pts, float).reshape(-1, 2), axis=0) if len(pts) else np.zeros((0, 2))
+        keep = list(nodes)                                 # refline nodes are canonical; corners near them merge in
+        ntree = shapely.STRtree(shapely.points(nodes)) if len(nodes) else None
+        extra = []
+        for q in pts:                                      # sorted (np.unique): deterministic clustering
+            if ntree is not None and len(ntree.query(shapely.points(q), predicate="dwithin", distance=tol)):
+                continue
+            if not extra or np.min(np.hypot(*(np.array(extra) - q).T)) > tol:
+                extra.append(q)
+        keep += extra
+        self.pts = np.array(keep) if keep else np.zeros((0, 2))
+        self.tree = shapely.STRtree(shapely.points(self.pts)) if len(self.pts) else None
+
+    def snap(self, xy):
+        xy = np.array(xy, float)
+        if self.tree is None or not len(xy):
+            return xy
+        pi, ci = self.tree.query(shapely.points(xy), predicate="dwithin", distance=self.tol)
+        order = np.lexsort((ci, pi))
+        pi, ci = pi[order], ci[order]
+        first = np.r_[True, pi[1:] != pi[:-1]] if len(pi) else np.zeros(0, bool)
+        xy[pi[first]] = self.pts[ci[first]]
+        return xy
+
+
+def cut_pass2(V, T, hit, D, conform: Conformer, canon: Canon):
+    """-> (V2, T2, conform_edit_max_m, n_conformed, conformed points (k,3))."""
+    T = np.asarray(T, np.int64)
+    bx = shapely.bounds(D) if not D.is_empty else (0, 0, 0, 0)
+    sub = SurfaceIndex([(V, T[hit])], (bx[0] - 1, bx[1] - 1, bx[2] + 1, bx[3] + 1), facing=0)
+    up = _tri_normals_z(V[T[hit]]).mean() >= 0
+    new_tri = []
+    for part in shapely.get_parts(D):
+        if part.geom_type != "Polygon" or part.area <= 0:
+            continue
+        tri = shapely.get_parts(shapely.constrained_delaunay_triangles(part))
+        if len(tri):
+            new_tri.append(np.stack([shapely.get_coordinates(t)[:3] for t in tri]))
+    keepT = T[~hit]
+    used = np.unique(keepT) if len(keepT) else np.zeros(0, np.int64)
+    Vk = V[used]
+    remap = np.full(len(V), -1, np.int64)
+    remap[used] = np.arange(len(used))
+    T2 = remap[keepT] if len(keepT) else np.zeros((0, 3), np.int64)
+    edit_max, n_conf, cpts = 0.0, 0, np.zeros((0, 3))
+    if new_tri:
+        X = np.concatenate(new_tri)
+        flat = X.reshape(-1, 2)
+        uniq, inv = np.unique(flat, axis=0, return_inverse=True)
+        inv = inv.reshape(-1)
+        lut = {(float(a), float(b)): float(c) for a, b, c in V[np.unique(T[hit])]}
+        z0 = np.array([lut.get((float(a), float(b)), np.nan) for a, b in uniq])
+        orig = np.isfinite(z0)
+        miss = ~orig
+        if miss.any():
+            zt = sub.top(uniq[miss])
+            bad = np.isnan(zt)
+            if bad.any():
+                zt[bad] = sub.nearest_z(uniq[miss][bad])
+            z0[miss] = zt
+        uc = canon.snap(uniq)
+        zc = conform.z(uc)
+        on = np.isfinite(zc)
+        z = np.where(on, zc, z0)
+        for k in np.flatnonzero(~orig & ~on):              # shared new vertices: ONE height for every feature
+            key = (float(uc[k, 0]), float(uc[k, 1]))
+            if key in canon.z:
+                z[k] = canon.z[key]
+            else:
+                canon.z[key] = float(z[k])
+        if on.any():
+            edit_max = float(np.abs(zc[on] - z0[on]).max())
+            n_conf = int(on.sum())
+            cpts = np.c_[uc[on], zc[on]]
+        Vn = np.c_[uc, z]
+        Tn = inv.reshape(-1, 3)
+        nz = _tri_normals_z(Vn[Tn])
+        flip = (nz < 0) if up else (nz > 0)
+        Tn = np.where(flip[:, None], Tn[:, [0, 2, 1]], Tn)[np.abs(nz) > 0] + len(Vk)
+        Vk = np.r_[Vk, Vn]
+        T2 = np.r_[T2, Tn]
+    return Vk, T2, edit_max, n_conf, cpts
+
+
+def insert_on_boundary(V, T, pts, tol):
+    """Split every boundary triangle whose boundary edge carries one of `pts` (k, 3) (exact T-junction removal: the
+    refline mesh gets the level-0 corner vertices, so both sides share the identical vertex)."""
+    if not len(pts) or not len(T):
+        return V, T
+    T = np.asarray(T, np.int64)
+    E = np.r_[T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]
+    key = np.sort(E, axis=1)
+    _, inv, cnt = np.unique(key, axis=0, return_inverse=True, return_counts=True)
+    bnd = np.flatnonzero(cnt[inv.reshape(-1)] == 1)
+    segs = shapely.linestrings(V[E[bnd]][:, :, :2])
+    tree = shapely.STRtree(segs)
+    pi, si = tree.query(shapely.points(pts[:, :2]), predicate="dwithin", distance=tol)
+    if not len(pi):
+        return V, T
+    add = {}
+    nv = len(V)
+    newV = []
+    for p_, s_ in sorted(zip(pi.tolist(), si.tolist())):
+        e = bnd[s_]
+        a, b = V[E[e, 0], :2], V[E[e, 1], :2]
+        q = pts[p_, :2]
+        if np.hypot(*(q - a)) < tol or np.hypot(*(q - b)) < tol:
+            continue
+        u = float(np.dot(q - a, b - a) / max(np.dot(b - a, b - a), 1e-30))
+        add.setdefault(e % len(T), []).append((u, e // len(T), nv + len(newV)))
+        newV.append(pts[p_])
+    if not add:
+        return V, T
+    V = np.r_[V, np.array(newV)]
+    out = [T[i] for i in range(len(T)) if i not in add]
+    for i in sorted(add):
+        tris = [tuple(T[i])]
+        for k in sorted({kk for _, kk, _ in add[i]}):   # edge k of the ORIGINAL triangle: (t[k], t[k+1])
+            a0, b0 = T[i][k], T[i][(k + 1) % 3]
+            ins = [vid for u_, kk, vid in sorted(add[i]) if kk == k]
+            nxt = []
+            for t in tris:
+                pos = [j for j in range(3) if t[j] == a0 and t[(j + 1) % 3] == b0]
+                if not pos:
+                    nxt.append(t)
+                    continue
+                j = pos[0]
+                c = t[(j + 2) % 3]
+                chain = [a0] + ins + [b0]
+                nxt += [(chain[q], chain[q + 1], c) for q in range(len(chain) - 1)]
+            tris = nxt
+        out += [np.array(t) for t in tris]
+    return V, np.array(out, np.int64)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 3. conflict register (before any edit)
+# ---------------------------------------------------------------------------------------------------------------------
+def conflicts(site: Site, M: dict, feats, top_idx: SurfaceIndex, P: Params) -> list:
+    out = []
+    F, C = M["F"], M["C"]
+    shapely.prepare(F)
+    shapely.prepare(C)
+    fb = shapely.bounds(F)
+    for f in feats:
+        if f.lines or not len(f.tris) or (f.source_id, f.key) in site.replace or (f.source_id, f.key) in site.piers:
+            continue
+        Pt = f.verts[np.asarray(f.tris, np.int64)]
+        if Pt[:, :, 0].max() < fb[0] or Pt[:, :, 0].min() > fb[2] or Pt[:, :, 1].max() < fb[1] or \
+                Pt[:, :, 1].min() > fb[3]:
+            continue
+        lv = level_of(f)
+        nz = _tri_normals_z(Pt)
+        flat = np.abs(nz) > 1e-9
+        polys = shapely.polygons(Pt[:, :, :2])
+        if lv >= 1:
+            k = flat & shapely.intersects(polys, F)
+            if not k.any():
+                continue
+            ov = shapely.intersection(polys[k], F)
+            ok = shapely.area(ov) > 1e-4
+            if not ok.any():
+                continue
+            # vertical separation at the overlap points (representative points + vertices of the overlaps)
+            pts = np.r_[shapely.get_coordinates(shapely.point_on_surface(ov[ok])),
+                        shapely.get_coordinates(ov[ok])]
+            fz = SurfaceIndex([(f.verts, f.tris)], fb, facing=0).heights(pts)
+            tz = top_idx.top(pts)
+            sep = np.abs(tz[fz[0]] - fz[1])
+            sep = sep[np.isfinite(sep)]
+            if len(sep) and sep.min() < P.deck_sep_m:
+                out.append({"code": "DECK_DECK_OVERLAP", "with": f"{f.source_id}:{f.key}", "class": f.cls,
+                            "overlap_mm2": int(round(float(shapely.area(ov[ok]).sum()) * 1e6)),
+                            "min_separation_mm": mm(sep.min())})
+        elif f.cls in NON_CUTTABLE and not is_banded(f):
+            k = flat & shapely.intersects(polys, C)
+            if not k.any():
+                continue
+            a = float(shapely.area(shapely.intersection(polys[k & (nz > 0)], C)).sum()) if (k & (nz > 0)).any() else 0.0
+            if a > P.prism_overlap_m2:
+                out.append({"code": "CONTACT_OVER_LEVEL0_PRISM", "with": f"{f.source_id}:{f.key}", "class": f.cls,
+                            "overlap_mm2": int(round(a * 1e6))})
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 4. emit
+# ---------------------------------------------------------------------------------------------------------------------
+def _feature(SF, site: Site, key, cls, V, T, attrs, steps, kind=Kind.INFERRED):
+    prov = site.prov
+    for s in steps:
+        prov = prov.with_step(s)
+    clean = {k: (int(v) if isinstance(v, bool) else v) for k, v in attrs.items()}
+    for k, v in clean.items():
+        if isinstance(v, float):
+            raise TypeError(f"float attribute {k}")
+    return SF(prov.source_id, key, cls, kind, np.asarray(V, np.float64), np.asarray(T, np.int64), clean, prov,
+              False, None, INFERRED3)
+
+
+def group_features(SF, site: Site, M: dict, ground: SurfaceIndex):
+    road, G, st, th = site.road, M["G"], M["st"], M["th"]
+    out = []
+    base = dict(site.attrs, refline_site=site.site_id, refline_plan_dev_mm=mm(road.ref.max_dev_m))
+    slabs = []
+    for a_, b_ in M["slab_runs"]:
+        Vs, Ts, vo = [], [], 0
+        for V, T in road.slab(G, a_, b_, th[a_:b_ + 1]):
+            Vs.append(V)
+            Ts.append(T + vo)
+            vo += len(V)
+        slabs.append((a_, b_, np.concatenate(Vs), np.concatenate(Ts)))
+    for i0, i1, kind, level, name in M["sec_rows"]:
+        V, T = Road.strip(G, i0, i1)
+        rk = "approach" if kind == "road" else kind
+        a = dict(base, bgt_level=int(level), level=int(level), refline_kind=rk, material="asphalt",
+                 z_rule="refline_profile", s_range_mm=f"{mm(st[i0])}-{mm(st[i1])}", stations=int(i1 - i0 + 1),
+                 lateral_nodes=int(G.shape[1]))
+        cls, steps = "road", ("refline-plan@1", "refline-profile@1", "refline-mesh@1")
+        if kind == "deck":
+            # the deck is ONE structure feature (as the other Bergen/Rotterdam decks): top + slab underside + fascias
+            # on the same nodes; the slab is not a separate drivable component
+            mine = [x for x in slabs if x[0] >= i0 and x[1] <= i1]
+            if mine:
+                Vs, Ts, vo = [V], [T], len(V)
+                for a_, b_, Vx, Tx in mine:
+                    Vs.append(Vx)
+                    Ts.append(Tx + vo)
+                    vo += len(Vx)
+                V, T = np.concatenate(Vs), np.concatenate(Ts)
+                tmin = min(th[x[0]:x[1] + 1].min() for x in mine)
+                tmax = max(th[x[0]:x[1] + 1].max() for x in mine)
+                a.update(slab_runs=len(mine), thickness_min_mm=mm(tmin), thickness_max_mm=mm(tmax),
+                         slab_s_ranges_mm=",".join(f"{mm(st[x[0]])}-{mm(st[x[1]])}" for x in mine),
+                         surface_model="solid", material="concrete")
+                steps = steps + ("refline-slab@1",)
+            cls = "bridge_structure"
+        out.append(_feature(SF, site, f"{site.site_id}#refline-{rk}-{mm(st[i0])}", cls, V, T, a, steps))
+    for r in M["transition_rows"]:
+        top = G[r]
+        gz = ground.top(top[:, :2])
+        bot = top.copy()
+        bot[:, 2] = np.where(np.isfinite(gz) & (gz < top[:, 2]), gz, top[:, 2] - th[r])
+        if np.all(top[:, 2] - bot[:, 2] < 1e-3):
+            continue
+        m = len(top)
+        V = np.r_[top, bot]
+        j = np.arange(m - 1)
+        T = np.r_[np.c_[j, j + 1, m + j + 1], np.c_[j, m + j + 1, m + j]]
+        a = dict(base, bgt_level=int(site.deck_level), level=int(site.deck_level), refline_kind="abutment",
+                 material="concrete", z_rule="refline_top_to_kept_ground", s_mm=mm(st[r]))
+        out.append(_feature(SF, site, f"{site.site_id}#refline-abutment-{mm(st[r])}", "bridge_abutment", V, T, a,
+                            ("refline-plan@1", "refline-profile@1", "abutment-wall@1")))
+    return out
+
+
+def replan_band(f, ceilings, gap, lattice=0.1):
+    """Building part under the refline group: every vertex above (min ceiling over the part - gap), floored to the
+    lattice, is lowered to it (walls collapse onto the new top; collapsed triangles are exactly degenerate and dropped
+    by the scene encoder). ceilings: [(SurfaceIndex, offset)], the part must stay below index.bottom - offset.
+    The part keeps its key/lineage. -> (V2 or None, info)."""
+    V = f.verts
+    fp = shapely.union_all(shapely.polygons(V[f.tris][:, :, :2]))
+    pts = np.r_[V[:, :2], shapely.get_coordinates(shapely.point_on_surface(fp))]
+    Q = [pts]
+    for idx, off in ceilings:
+        if len(idx.P):
+            uv = idx.P.reshape(-1, 3)
+            Q.append(uv[shapely.contains_xy(fp, uv[:, 0], uv[:, 1])][:, :2])
+    Q = np.concatenate(Q)
+    zc = np.full(len(Q), np.nan)
+    for idx, off in ceilings:
+        zc = np.fmin(zc, idx.bottom(Q) - off)
+    if np.isnan(zc).all():
+        return V, 0.0                                        # not under the refline group: unchanged
+    zmax = float(np.nanmin(zc)) - gap
+    ztop = V[:, 2].max()
+    if ztop <= zmax:
+        return V, 0.0
+    new = math.floor(zmax / lattice) * lattice
+    if new - V[:, 2].min() < 0.5:
+        return None, "building_part_no_admissible_top_under_refline"
+    V2 = V.copy()
+    V2[:, 2] = np.minimum(V2[:, 2], new)
+    return V2, new - ztop
+
+
+def replan_pier(f, under: SurfaceIndex, gap):
+    """EDGE-1 bearing policy on the refline underside: head = floor_mm(min underside over the pier top) - gap."""
+    V = f.verts
+    ztop = V[:, 2].max()
+    top = np.abs(V[:, 2] - ztop) < 1e-9
+    q = V[top, :2]
+    pts = np.r_[q, q.mean(0, keepdims=True)]
+    u = under.bottom(pts)
+    if np.isnan(u).any():
+        return None, "pier_no_refline_underside"
+    head = math.floor(float(u.min()) * 1000.0) / 1000.0 - gap
+    zbase = V[:, 2].min()
+    if head - zbase < 0.5:
+        return None, "pier_too_short_under_refline"
+    V2 = V.copy()
+    V2[top, 2] = head
+    return V2, head - ztop
+
+
+def window_gate(before, after, gate) -> dict:
+    """Exact ownership gate on the features this site changed or added plus every feature overlapping their bounds.
+    gate(list of features) -> report dict (the shipped-quanta gate, compiler/ownership_exact.py)."""
+    changed = [f for f in after if not f.lines and (id(f) not in before)]
+    if not changed:
+        return {"status": "OK", "errors": []}
+    allV = np.concatenate([f.verts for f in changed])
+    lo, hi = allV[:, :2].min(0) - 5.0, allV[:, :2].max(0) + 5.0
+    win = []
+    for f in after:
+        if f.lines or not len(f.tris):
+            continue
+        v = f.verts
+        if v[:, 0].max() < lo[0] or v[:, 0].min() > hi[0] or v[:, 1].max() < lo[1] or v[:, 1].min() > hi[1]:
+            continue
+        win.append(f)
+    return gate(win)
+
+
+def integrate(feats, rels, report, sites, SF, P: Params = Params(), crossing_prov=None, gate=None):
+    """Replace each accepted site's group by its refline features. Returns (feats, rels, report)."""
+    feats = list(feats)
+    rep = {"groups": [], "rejected": []}
+    for site in sorted(sites, key=lambda s: s.site_id):
+        road = site.road
+        bx = shapely.bounds(shapely.buffer(shapely.linestrings(road.ref.xy(np.linspace(0, road.ref.length, 200))),
+                                           60.0))
+        others = [f for f in feats if not f.lines and (f.source_id, f.key) not in site.replace
+                  and (f.source_id, f.key) not in site.piers]
+        ground = SurfaceIndex([(f.verts, f.tris) for f in others if level_of(f) == 0 and not is_banded(f)], bx)
+        elev = SurfaceIndex([(f.verts, f.tris) for f in others if level_of(f) >= 1], bx)
+        trunc = truncate_approaches(site, others, elev, bx, P)
+        if P.reject_free_ends and trunc:
+            # the truncated end abuts a structure this group cannot own (deck-deck junction, tunnel, building): the
+            # end step is NOT zero by construction, so the group keeps its M2-c geometry (declared, REF-2 rule)
+            rep["rejected"].append({"site": site.site_id, "n_conflicts": len(trunc), "properties": site.stats,
+                                    "conflicts": [{"code": "FREE_END_AT_FOREIGN_STRUCTURE", "side": k,
+                                                   "s_mm": v["s_mm"], "reason": v["reason"]}
+                                                  for k, v in sorted(trunc.items())]})
+            continue
+        M = mesh_group(site, ground, elev, P)
+        if "folds" in M:
+            rep["rejected"].append({"site": site.site_id, "n_conflicts": 1, "properties": site.stats,
+                                    "conflicts": [{"code": "STRIP_FOLDS_IN_PLAN", "cells": M["folds"]}]})
+            continue
+        tops = [Road.strip(M["G"], i0, i1) for i0, i1, *_r in M["sec_rows"]]
+        top_idx = SurfaceIndex(tops, bx)
+        cf = conflicts(site, M, feats, top_idx, P)
+        g = {"site": site.site_id, "length_mm": mm(road.ref.length), "stations": int(len(M["st"])),
+             "lateral_nodes": int(len(M["fr"])), "slab_runs": len(M["slab_runs"]),
+             "contact_mm2": int(round(M["C"].area * 1e6)), "top_mm2": int(round(M["F"].area * 1e6)),
+             "plan_max_dev_mm": mm(road.ref.max_dev_m), "properties": site.stats, "lanes": site.lanes,
+             "approach_truncation": trunc}
+        if cf:
+            g["conflicts"] = cf[:20]
+            g["n_conflicts"] = len(cf)
+            rep["rejected"].append(g)
+            continue
+        new = group_features(SF, site, M, ground)
+        # piers of the group: bearing on the refline underside
+        und = SurfaceIndex([(f.verts, f.tris) for f in new if f.cls == "bridge_structure"], bx, facing=-1)
+        pier_rep = {"replanned": 0, "dropped": {}}
+        band_rep = {}
+        kept = []
+        removed_keys = set()
+        old_fp = []
+        G_ = M["G"]
+        excl = [G_[r, j, :2] for r in M["transition_rows"] for j in (0, G_.shape[1] - 1)]
+        conf = Conformer(M["conform_segs"], P.conform_tol_m, exclude=excl)
+        pending = []
+        cbox = shapely.bounds(M["Ccut"]) if not M["Ccut"].is_empty else (0, 0, -1, -1)
+        cut_n, cut_m2, edit_max, conf_n, conf_big = 0, 0.0, 0.0, 0, 0
+        for f in feats:
+            k = (f.source_id, f.key)
+            if k in site.replace:
+                removed_keys.add(k)
+                if len(f.tris):
+                    Pt = f.verts[f.tris]
+                    up = _tri_normals_z(Pt) > 1e-9
+                    if up.any():
+                        old_fp.append(shapely.union_all(shapely.polygons(Pt[up][:, :, :2])))
+                continue
+            if k in site.piers:
+                V2, info = replan_pier(f, und, P.pier_gap_m)
+                if V2 is None:
+                    pier_rep["dropped"][info] = pier_rep["dropped"].get(info, 0) + 1
+                    removed_keys.add(k)
+                    continue
+                a = dict(f.attrs, top_mm=mm(V2[:, 2].max()), refline_bearing_shift_mm=mm(info),
+                         z_rule="refline_bearing")
+                kept.append(SF(f.source_id, f.key, f.cls, f.kind, V2, f.tris, a, f.prov.with_step("pier-bearing@1"),
+                               f.lines, f.fp, f.assertions))
+                pier_rep["replanned"] += 1
+                continue
+            if is_banded(f):
+                V2, info = replan_band(f, [(und, 0.0), (top_idx, P.gap_m + P.slab_min_m)], P.pier_gap_m)
+                if V2 is None:
+                    band_rep[info] = band_rep.get(info, 0) + 1
+                    removed_keys.add(k)
+                    continue
+                if info:
+                    band_rep["lowered"] = band_rep.get("lowered", 0) + 1
+                    band_rep["lowered_max_mm"] = max(band_rep.get("lowered_max_mm", 0), -mm(info))
+                    a = dict(f.attrs, top_mm=mm(V2[:, 2].max()), refline_band_shift_mm=mm(info))
+                    asr = tuple((n_, Kind.INFERRED if n_ == "height" else k_) for n_, k_ in f.assertions)
+                    f = SF(f.source_id, f.key, f.cls, meet(k_ for _, k_ in asr) if asr else Kind.INFERRED, V2, f.tris,
+                           a, f.prov.with_step("building-under-deck-band@1"), f.lines, f.fp, asr)
+                kept.append(f)
+                continue
+            if f.lines or level_of(f) != 0 or f.cls in NON_CUTTABLE or M["C"].is_empty:
+                kept.append(f)
+                continue
+            r1 = cut_pass1(f.verts, f.tris, M["Ccut"], cbox)
+            if r1 is None:
+                kept.append(f)
+                continue
+            pending.append((len(kept), f, r1))
+            kept.append(None)
+        # canonical corner points (feature borders crossing the refline edge), then pass 2 for every cut feature
+        Cb = shapely.boundary(M["Ccut"]) if not M["Ccut"].is_empty else shapely.LineString()
+        corners = [corner_points(r1[1], Cb, conf.node, 1e-6) for _, _, r1 in pending]
+        bnodes = [G_[r, j, :2] for r in range(G_.shape[0]) for j in (0, G_.shape[1] - 1)] + \
+            [G_[r, j, :2] for r in (0, G_.shape[0] - 1) for j in range(G_.shape[1])]
+        canon = Canon(np.concatenate(corners) if corners else np.zeros((0, 2)), 1e-6, nodes=bnodes)
+        noconf = Conformer(np.zeros((0, 2, 3)), P.conform_tol_m)
+        conf_pts = []
+        for slot, f, (hit, D, rem) in pending:
+            V2, T2, em, nc, cp = cut_pass2(f.verts, f.tris, hit, D, conf if f.cls not in NO_CONFORM else noconf, canon)
+            conf_pts.append(cp)
+            cut_n += 1
+            cut_m2 += rem
+            edit_max = max(edit_max, em)
+            conf_n += nc
+            conf_big += int((np.abs(cp[:, 2] - SurfaceIndex([(f.verts, f.tris)], cbox, 0).top(cp[:, :2])) > 0.5).sum()) \
+                if len(cp) else 0
+            a = dict(f.attrs, refline_cut_mm2=int(round(rem * 1e6)), refline_conform_max_mm=mm(em),
+                     refline_owner=site.site_id)
+            asr = tuple((n_, Kind.INFERRED if n_ == "height" and em > 5e-4 else k_) for n_, k_ in f.assertions)
+            kind = meet(k_ for _, k_ in asr) if asr else (Kind.INFERRED if em > 5e-4 and f.kind == Kind.OBSERVED
+                                                           else f.kind)
+            prov = f.prov.with_step("refline-conform@1") if nc else f.prov.with_step("refline-cut@1")
+            if len(T2):
+                kept[slot] = SF(f.source_id, f.key, f.cls, kind, V2, T2, a, prov, False, None, asr)
+            else:
+                removed_keys.add((f.source_id, f.key))
+        kept = [f for f in kept if f is not None]
+        before_ids = {id(f) for f in feats}
+        # exact T-junction removal: the conformed corner vertices become vertices of the refline top boundary
+        cp_all = np.concatenate(conf_pts) if conf_pts else np.zeros((0, 3))
+        if len(cp_all):
+            cp_all = np.unique(cp_all, axis=0)
+            for i, nf in enumerate(new):
+                if nf.attrs.get("refline_kind") in ("deck", "approach"):
+                    V2, T2 = insert_on_boundary(nf.verts, nf.tris, cp_all, 1e-6)
+                    if len(V2) != len(nf.verts):
+                        nf.attrs["refline_inserted_corners"] = int(len(V2) - len(nf.verts))
+                        new[i] = SF(nf.source_id, nf.key, nf.cls, nf.kind, V2, T2, nf.attrs, nf.prov, False, None,
+                                    nf.assertions)
+        if gate is not None:
+            wg = window_gate(before_ids, kept + new, gate)
+            if wg["status"] != "OK":
+                g["conflicts"] = [{"code": "GATE_WINDOW", "errors": [
+                    {"code": e["code"], "owners": [str(o) for o in (e.get("owners") or [])][:2],
+                     "geometry": str(e.get("geometry", ""))} for e in wg["errors"][:10]]}]
+                g["n_conflicts"] = len(wg["errors"])
+                rep["rejected"].append(g)
+                continue
+            g["window_gate"] = "OK"
+        feats = kept + new
+        # relations: drop the ones that reference removed features, derive crossings for the refline slab
+        rels = [r for r in rels if r.over not in removed_keys and r.under not in removed_keys]
+        if crossing_prov is not None and P.declare_crossings:
+            lower = [f for f in feats if not f.lines and level_of(f) == 0 and f.cls not in NON_CUTTABLE + ("road_centerline",)]
+            for s in [f for f in new if f.cls == "bridge_structure"]:
+                Ps = s.verts[s.tris]
+                dn = _tri_normals_z(Ps) < -1e-9
+                sfp = shapely.union_all(shapely.polygons(Ps[dn][:, :, :2])) if dn.any() else shapely.Polygon()
+                shapely.prepare(sfp)
+                for u in sorted(lower, key=lambda x: (x.source_id, x.key)):
+                    Pu = u.verts[u.tris]
+                    if Pu[:, :, 0].max() < sfp.bounds[0] or Pu[:, :, 0].min() > sfp.bounds[2] or \
+                            Pu[:, :, 1].max() < sfp.bounds[1] or Pu[:, :, 1].min() > sfp.bounds[3]:
+                        continue
+                    pu = shapely.polygons(Pu[:, :, :2])
+                    hit = shapely.intersects(pu, sfp)
+                    if hit.any() and float(shapely.area(shapely.intersection(pu[hit], sfp)).sum()) > 1.0:
+                        rels.append(crossing_prov(s, u))
+        old = shapely.union_all(old_fp) if old_fp else shapely.Polygon()
+        newfp = shapely.union_all([M["F"]])
+        g.update({"replaced_features": len([k for k in removed_keys if k in site.replace]),
+                  "old_elevated_mm2": int(round(old.area * 1e6)),
+                  "old_not_covered_mm2": int(round(shapely.difference(old, newfp).area * 1e6)) if not old.is_empty else 0,
+                  "new_not_old_mm2": int(round(shapely.difference(newfp, old).area * 1e6)) if not old.is_empty else 0,
+                  "level0_features_cut": cut_n, "level0_cut_mm2": int(round(cut_m2 * 1e6)),
+                  "conformed_vertices": conf_n, "conform_edit_max_mm": mm(edit_max),
+                  "conform_edits_over_500mm": conf_big,
+                  "piers": pier_rep, "building_parts": band_rep, "features": [f.key for f in new], "joint_gap_segments": M["joint_segments"],
+                  "slab_thickness_mm": [mm(M["th"][M["th"] > 0].min()) if (M["th"] > 0).any() else 0,
+                                        mm(M["th"].max())]})
+        rep["groups"].append(g)
+    report = dict(report)
+    report["refline"] = rep
+    return feats, rels, report
