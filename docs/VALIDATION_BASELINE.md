@@ -201,3 +201,40 @@ because sources.py refuses any raw file whose sha256 differs from manifest.input
 Still NOT_CHECKED: watertight solids, non-2.5D self-intersection, navigational clearance, Bergen road polygons (no
 source polygons), Bergen pier positions (no source), Rotterdam centreline vs source (judged by wegdeel polygons),
 lane-level drivability; wall_closure is sampled every 0.5 m (gaps shorter than that can be missed).
+
+## After M2-c (2026-12-03, TASK M2-c; compiler/validate unchanged, compiler/ownership_exact.py unchanged)
+Root-cause reassessment and ONE mechanism: compiler/real/DESIGN_M2c.md. Detail: handoffs/M2-c-3.md. "before" = the
+current validator on the VAL-2 releases (318bcf..., c2cadbe...; byte-identical to M2-b; HEAD compiles of the same
+geometry: out/m2c/{rot,ber}_head). "after" = out/m2c/rot_a5 (524546cd6629...) and out/m2c/ber_a5 (6eba7533cd1c...). Every verdict is identical to
+the pre-rename runs rot_a3 / ber_a4 (one edit-rule name changed: deck_band -> deck_clamp). Reports:
+out/m2c/reports/{before_rot,rot_a5,before_ber,ber_a5}.json. All numbers LOCAL-MEASURED. The ownership gate is
+OK in both regions (Rotterdam 1373 stacked, Bergen 1221 stacked).
+
+| check (subcheck) | Rotterdam before | Rotterdam after M2-c | Bergen before | Bergen after M2-c |
+|---|---|---|---|---|
+| landing_crosscheck: landing_steps (every declared end) | FAIL 106.7 mm max, 3/14 ends > 50 mm, run-end 242 mm | 14/14 ends <= 50 mm, max 40.8 mm, run-end 33.8 mm; status FAIL only on claim_consistent (40.8 > M2-b claim 37 + 1) | FAIL full-landing cap 62.6 mm (Nonnekloppen) | PASS: full caps 24.8 / 0.1 / 0.1 mm; partial centreline -0.4..+0.5 mm |
+| coverage: ground_holes (no surface) | 1223 m2, largest 1214 m2 | 11.6 m2, largest 1.7 m2 | 6.3 m2 | 6.3 m2 |
+| coverage: ground_under_elevated | 4112 m2, 10 rings | 35 m2, 17 rings | 24 m2 | 24 m2 |
+| source_fidelity: building_vs_source | FAIL 4 missing, 5597 m2, IoU 0.959 | FAIL 1 missing, 29 m2 (a BGT pand at relatieveHoogteligging 2: declared out of scope, bgt_pand(level!=0)), IoU 0.995 | PASS | PASS |
+| wall_closure: overhang unclosed | 283 m | 12.6 m | 36.8 m | 37.6 m |
+| wall_closure: void edges | 385 m | 0.01 m | 0.46 m | 0.46 m |
+| wall_closure: elevated_edge unclosed | 4162 m | 4268 m (not addressed: thin level-1 BGT structures, taper sides) | 412 m | 412 m |
+| continuity: bridge_end_steps (joints over 50 mm) | 17 / 90 | 16 / 90 | 10 / 15 | 10 / 15 |
+| geometry: manifold / down-facing roofs / 2.5D overlap | 1 / 29 / 1 | 1 / 29 / 1 (unchanged) | 0 / 0 / 0 | 0 / 0 / 0 |
+| ground_contact: pier_tops | FAIL 5/9 | FAIL 5/9 (policy question, handoff) | FAIL 33/33 | FAIL 33/33 |
+| clearance: bridge_support | PASS | PASS | FAIL 8/11 | FAIL 8/11 (no source for positions) |
+| connectivity: drivable_graph | 29 comps | 29 comps | 20 comps | 20 comps |
+
+Every Rotterdam landing end (validator, max |dz| within 0.6 m of a declared station / at <= 0.25 m), ENU m:
+(13.5, 481.6) 40.8/4.8; (498.8, -39.2) 40.5/7.4; (500.4, -25.2) 25.7/10.7; (494.1, -28.0) 25.2/14.2 (run-end 33.8);
+(492.8, -44.3) 23.7/9.0; (-81.1, 434.7) 21.6/10.8; (-87.2, 433.7) 18.9/9.0; (-62.4, 438.6) 17.2/5.8;
+(-38.9, 402.9) 16.8/15.3 (run-end 30.2); (478.7, -56.1) 15.5/7.7; (-91.1, 432.6) 13.3/6.6; (149.0, -496.1) 11.2/4.7;
+(-7.5, 478.4) 3.0/3.0; (459.1, -65.3) 2.4/2.4 (run-end 30.5). Bergen full landings: Nonnekloppen cap 24.8 mm
+(centre 0.3), II Venstre 0.1, II Hoyre 0.1. Partial landings: centreline -0.4..+0.5 mm. Their cap-wide maxima
+(29-3779 mm) include stations the scene classifies as elevated (validator note: reported, not failed).
+
+Clean compile (nice 19, <= 6 threads, load 1-4): Rotterdam HEAD 213.6 s / 2,158,576 KiB / release 87,470,030 B;
+after 194.1 s (repeat 190.9 s) / 2,135,624 KiB / 87,946,441 B. Bergen HEAD 43.2 s / 1,409,340 KiB / 52,835,727 B;
+after 41.1 s (repeat 42.4 s) / 1,380,504 KiB / 52,835,222 B. Double compile is byte-identical: Rotterdam
+524546cd6629... == 524546cd6629...; Bergen 6eba7533cd1c... == 6eba7533cd1c....
+Renders: out/m2c/render_{rot,ber}_{head,a3,a4}/, with 4 copied to docs/screens/m2c/.

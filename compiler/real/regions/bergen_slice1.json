@@ -38,11 +38,15 @@
   "deck_blend_min_mm": 10000,
   "ramp_slope_permille": 50,
   "deck_max_landing_step_mm": 1000,
+  "deck_taper_permille": 60,
+  "deck_taper_max_mm": 5000,
   "pier_top_gap_mm": 200,
   "pier_len_mm": 1000,
   "pier_width_permille": 500
  },
  "param_notes": {
+  "deck_taper_permille": "construction (M2-c, as Rotterdam): max growth rate of the deck/road step along a deck outline away from a landing run",
+  "deck_taper_max_mm": "ESTIMATE (M2-c): max length of a landing taper along the outline",
   "sea_level_mm": "ESTIMATE: NN2000 0.0 m; tidal range in Bergen about 1-2 m (not modelled, no gauge data ingested)",
   "deck_thickness_mm": "ESTIMATE: box-girder deck depth used for the underside (NVDB gives no deck depth)",
   "min_gap_mm": "compiler-guaranteed vertical gap between stacked surfaces (declared crossing clearance = half of it)",

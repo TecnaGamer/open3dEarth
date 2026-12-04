@@ -35,9 +35,15 @@
   "deck_station_mm": 500,
   "deck_blend_min_mm": 10000,
   "deck_max_landing_step_mm": 1000,
-  "deck_obs_clamp_report_mm": 300
+  "deck_obs_clamp_report_mm": 300,
+  "deck_taper_permille": 60,
+  "deck_taper_max_mm": 5000,
+  "building_deck_band_mm": 1000
  },
  "param_notes": {
+  "deck_taper_permille": "construction (M2-c): max growth rate of the deck/road step along a deck outline away from a landing run (ramp grade; 0.6 m -> 36 mm); the run end no longer switches hard",
+  "deck_taper_max_mm": "ESTIMATE (M2-c): max length of a landing taper along the outline",
+  "building_deck_band_mm": "construction (M2-c): a pand with no single admissible top under decks is split into prism parts per band of admissible top (floored to this band)",
   "water_level_nap_mm": "PROCEDURAL/ESTIMATE: Nieuwe Maas is tidal; no gauge data ingested; fixed NAP+0.0 m",
   "level_rise_mm": "ESTIMATE: metres of rise per BGT relatieveHoogteligging step (BGT has order only, no metric height)",
   "ramp_slope_permille": "ESTIMATE: deck ramp gradient from landings",

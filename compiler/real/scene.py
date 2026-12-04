@@ -45,6 +45,7 @@ STEP_EVIDENCE = {
     "deck-underside": "INFERS", "bbox-minus-bgt-level0": "INFERS",
     "deck-z-observed": "PRESERVES",        # M2-a: deck vertex z = PC-1 AHN4 fit (seg_code 1/4), unedited
     "deck-fit-sidecar": "PRESERVES", "abutment-wall": "INFERS",
+    "building-under-deck-band": "INFERS",  # M2-c: pand split into prism parts below the emitted decks
     "step-lattice": "INFERS", "shore-rule": "PRESERVES",   # shore raise downgrades the height assertion per vertex              # flat tops on the 2T lattice, > T above their ring ground (exact gate rule)
 }
 DERIVED_SOURCE = "o3e.derived"
@@ -622,6 +623,29 @@ class SceneBuilder:
         else:
             gp, dz_l, elevated_ends = np.zeros((0, 2)), np.zeros(0), 0
         L_corr = max(blend_min, float(np.abs(dz_l).max()) / slope) if len(dz_l) else blend_min
+        taper = self.P.get("deck_taper_permille", 0) / 1000.0
+        if runs and taper > 0:
+            # M2-c (DESIGN_M2c.md): the run ends no longer switch hard from "follow the road" to "follow the fit"; the
+            # deck/road step grows from 0 at no more than `taper` per metre of outline (exact at the shared stations)
+            c_pts = np.zeros(len(pts), bool)
+            if land_tree is not None:            # transport surface just across the joint (0.1 m outward)
+                q_out = np.where(a_out[:, None], pts + 0.1 * nrm, pts - 0.1 * nrm)
+                c_pts[land_tree.query(shapely.points(q_out), predicate="intersects")[0]] = True
+            zf_all = zfree(pts[:, 0], pts[:, 1])[0]
+            z0_all = zf_all + run_correction(runs, L_corr, pts[:, 0], pts[:, 1])
+            ring_len = np.array([shapely.length(r) for r in [g.exterior, *g.interiors]])
+            groups = [[int(gi[k]) for k in r] for r in landing_run_indices(gi, st_ring)]
+            groups, dz_ext, n_ext = taper_groups(groups, st_ring, st_pos, ring_len, st_z, zf_all, z0_all, c_pts, taper,
+                                                 self.P.get("deck_taper_max_mm", 5000) / 1000.0)
+            dz_of = {int(i): float(d) for i, d in zip(gi.tolist(), dz_l.tolist())}
+            dz_of.update(dz_ext)
+            runs = build_runs(groups, {int(i): pts[i] for g_ in groups for i in g_}, dz_of)
+            if n_ext:
+                ext_i = np.array(sorted(dz_ext), np.int64)
+                step_mm = np.abs(st_z[ext_i] - zf_all[ext_i] - np.array([dz_ext[i] for i in ext_i.tolist()])) * 1000
+                self.report.setdefault("landing_taper", []).append(
+                    [L, int(round(g.centroid.x * 1000)), int(round(g.centroid.y * 1000)), int(n_ext),
+                     int(round(float(step_mm.max())))])
 
         def corr_fn(x, y):
             return run_correction(runs, L_corr, x, y)
@@ -1073,13 +1097,19 @@ class SceneBuilder:
         for p in L0:
             if p.inp in ("bgt_pand", "bgt_overbruggingsdeel"):
                 plan = self._plan_building(p) if p.inp == "bgt_pand" else self._plan_pier(p)
+                if plan is None and p.inp == "bgt_pand":
+                    plan = self._plan_building_bands(p)          # M2-c: never silently dropped
+                    if plan is None:
+                        self.report["dropped"]["building_no_admissible_top"] = \
+                            self.report["dropped"].get("building_no_admissible_top", 0) + 1
                 if plan is None:
                     continue
                 plans[id(p)] = plan
-                ring = np.concatenate(meshing.rings_of(p.geom))
-                kx, ky = meshing.lattice_key(ring[:, 0], ring[:, 1])
-                for k in zip(kx.tolist(), ky.tolist()):
-                    self._wall_levels.setdefault(k, set()).update((plan["base"], plan["top"]))
+                for part in plan.get("parts", [plan]):
+                    ring = np.concatenate(meshing.rings_of(part.get("geom", p.geom)))
+                    kx, ky = meshing.lattice_key(ring[:, 0], ring[:, 1])
+                    for k in zip(kx.tolist(), ky.tolist()):
+                        self._wall_levels.setdefault(k, set()).update((part["base"], part["top"]))
         self._wall_levels = {k: sorted(v) for k, v in self._wall_levels.items()}
         # level 0 draped / flat surfaces
         for p in L0:
@@ -1088,7 +1118,14 @@ class SceneBuilder:
             base_attrs.update({f"src_{k}": v for k, v in r.props.items() if v})
             if p.inp == "bgt_pand":
                 if id(p) in plans:
-                    self._building(p, base_attrs, dtm_prov, plans[id(p)])
+                    pl = plans[id(p)]
+                    if "parts" in pl:
+                        for n, part in enumerate(pl["parts"]):
+                            a = dict(base_attrs, trimmed_mm2=pl["trimmed_mm2"] if n == 0 else 0,
+                                     building_split_parts=len(pl["parts"]), building_faces_to_ground_mm2=pl["ground_mm2"])
+                            self._building(p, a, dtm_prov, part, suffix="" if n == 0 else f"#part{n}")
+                    else:
+                        self._building(p, base_attrs, dtm_prov, pl)
                 continue
             if p.inp == "bgt_overbruggingsdeel":
                 if id(p) in plans:
@@ -1177,33 +1214,96 @@ class SceneBuilder:
             roof, kind, rule = self.record_edit(ed, "deck_clamp", lim), Kind.INFERRED, rule + "+roof_clamped_below_deck"
         res = self.step_level_rule(roof, gmax, cap=lim)
         if res is None:
-            self.report["dropped"]["building_no_admissible_top"] = \
-                self.report["dropped"].get("building_no_admissible_top", 0) + 1
-            return None
+            return None            # M2-c: compose splits it by band (_plan_building_bands); never silently dropped
         top = self.record_edit(ed, res[1], res[0])
         if top != roof:
             kind = Kind.INFERRED if abs(top - roof) > 0 else kind
             rule += "+step_lattice"
         return {"base": base, "top": top, "kind": kind, "rule": rule, "h": h, "edit": self.edit_attrs(src, ed)}
 
-    def _building(self, p, attrs, dtm_prov, plan):
+    def _plan_building_bands(self, p):
+        """M2-c (DESIGN_M2c.md rule 3): a pand with no single admissible top under the emitted decks is split along its
+        own level-0 faces (deck outlines and the field grid are noded into them). Faces under no deck keep the
+        observed roof; faces under decks are grouped by min(roof, deck_ceiling(face)) floored to a band; each group is
+        one prism part on the step lattice. Faces with no admissible top become draped ground (released to the level-0
+        remainder, declared per key). None only if the pand has no faces."""
+        if p.faces is None or not len(p.faces):
+            return None
+        r = p.rec
+        bag = r.props.get("bag_pnd", "")
+        h = self.heights.get(bag) if bag else None
+        ring_pts = np.concatenate(meshing.rings_of(p.geom))
+        base0 = float(self.field.sample(ring_pts[:, 0], ring_pts[:, 1]).min())
+        if h is not None:
+            roof, kind, rule = h.h_roof70_mm / 1000.0, Kind.OBSERVED, "3dbag_b3_h_dak_70p"
+        else:
+            roof, kind, rule = base0 + self.P["default_building_height_mm"] / 1000.0, Kind.INFERRED, \
+                "default_height_no_3dbag_match"
+        band = self.P.get("building_deck_band_mm", 1000) / 1000.0
+        lims = [self.deck_ceiling(fc) for fc in p.faces]
+        tops = np.array([roof if lm is None else np.floor(min(roof, lm) / band) * band for lm in lims])
+        keys = np.rint(tops * 1000).astype(np.int64)
+        parts, ground = [], []
+        for kv in sorted(set(keys.tolist()), reverse=True):
+            fi = np.flatnonzero(keys == kv)
+            geom = shapely.coverage_union_all(p.faces[fi])
+            cap = min((lims[i] for i in fi if lims[i] is not None), default=None)
+            base = base0           # one base for every part: per-part bases differ by mm and split walls into slivers
+            src, ed = roof, {"z": roof, "edits": []}
+            z = float(tops[fi[0]])
+            prule = rule
+            if cap is not None and z < roof:
+                z = self.record_edit(ed, "deck_clamp", z)        # min(roof, ceiling) floored to the band: a deck clamp
+                prule += "+building_under_deck_band"
+            elif cap is None and z - base < self.P["min_building_height_mm"] / 1000.0:
+                z = self.record_edit(ed, "min_height_clamp", base + self.P["min_building_height_mm"] / 1000.0)
+                prule += "+min_height_clamp"
+            res = self.step_level_rule(z, self.ring_ground_max(geom), cap=cap)
+            if res is None:
+                ground.append(fi)
+                continue
+            top = self.record_edit(ed, res[1], res[0])
+            pk = kind if (cap is None and top == roof) else Kind.INFERRED
+            if top != z:
+                prule += "+step_lattice"
+            parts.append({"geom": geom, "base": base, "top": top, "kind": pk, "rule": prule, "h": h,
+                          "edit": self.edit_attrs(src, ed)})
+        gi = np.concatenate(ground) if ground else np.zeros(0, np.int64)
+        g_m2 = float(shapely.area(p.faces[gi]).sum()) if len(gi) else 0.0
+        if len(gi):
+            self.unowned[0] = np.concatenate([self.unowned.get(0, np.zeros(0, dtype=object)), p.faces[gi]])
+        delivered = sum(float(pt["geom"].area) for pt in parts)
+        self.report.setdefault("building_split_under_deck", []).append(
+            [r.key, len(parts), int(round(delivered * 1e6)), int(round(g_m2 * 1e6))])
+        if not parts:
+            self.report["dropped"]["building_faces_all_to_ground"] = \
+                self.report["dropped"].get("building_faces_all_to_ground", 0) + 1
+            return None
+        return {"parts": parts, "base": min(pt["base"] for pt in parts), "top": max(pt["top"] for pt in parts),
+                "ground_mm2": int(round(g_m2 * 1e6)),
+                "trimmed_mm2": int(round(max(0.0, float(shapely.area(p.src)) - delivered) * 1e6))}
+
+    def _building(self, p, attrs, dtm_prov, plan, suffix=""):
         r = p.rec
         base, roof, kind, rule, h = plan["base"], plan["top"], plan["kind"], plan["rule"], plan["h"]
+        geom = plan.get("geom", p.geom)
         extra = [dtm_prov]
         if h is not None:
             extra.append(self.inputs["3dbag_pand"].provenance(steps=("b3_h_dak_70p@1",)))
             attrs.update(bag3d_h_maaiveld_mm=h.h_ground_mm, bag3d_h_dak_70p_mm=h.h_roof70_mm,
                          bag3d_h_dak_max_mm=h.h_roofmax_mm)
-        rv, rt = meshing.flat(p.geom, roof)
-        wv, wt = meshing.walls(p.geom, lambda x, y: np.full(np.shape(x), roof), lambda x, y: np.full(np.shape(x), base),
+        rv, rt = meshing.flat(geom, roof)
+        wv, wt = meshing.walls(geom, lambda x, y: np.full(np.shape(x), roof), lambda x, y: np.full(np.shape(x), base),
                                levels=self._wall_levels)
         v, t = meshing.merge((rv, rt), (wv, wt))
         attrs.update(material="building", z_rule=rule, base_mm=int(round(base * 1000)), roof_mm=int(round(roof * 1000)),
                      lod="LoD1-like extrusion of BGT footprint", **plan["edit"])
         # flat roof + vertical walls + DTM base are constructed (extrude-lod1 INFERS): surface INFERRED
-        asr = (("footprint", self.footprint_kind(p)), ("height", kind), ("surface", Kind.INFERRED))
-        steps = ("extrude-lod1@1",) + (("step-lattice@1",) if "step_lattice" in rule else ())
-        self._add(self.inputs[p.inp].source_id, r.key, "building", meet(k for _, k in asr), v, t, attrs,
+        fpk = self.footprint_kind(p) if "geom" not in plan else Kind.INFERRED      # M2-c split part: not the source
+        asr = (("footprint", fpk), ("height", kind), ("surface", Kind.INFERRED))
+        steps = ("extrude-lod1@1",) + (("step-lattice@1",) if "step_lattice" in rule else ()) + \
+            (("building-under-deck-band@1",) if "geom" in plan else ())
+        self._add(self.inputs[p.inp].source_id, r.key + suffix, "building", meet(k for _, k in asr), v, t, attrs,
                   combine_prov(self.prov(p.inp, r), extra, steps), assertions=asr)
 
     def _plan_pier(self, p):
@@ -1460,6 +1560,31 @@ def landing_runs(gi, st_ring, gp, dz):
     -> runs of consecutive stations of one ring: [(LineString | Point, cumulative arc length, dz per station)]. A run
     crossing the ring start is closed. Along a run the landing correction is the arc-length linear interpolation of the
     station dz, exact at every station (run_correction)."""
+    runs = landing_run_indices(gi, st_ring)
+    return build_runs([[gi[k] for k in r] for r in runs], gp_by_station(gi, gp), {int(gi[k]): dz[k] for k in range(len(gi))})
+
+
+def gp_by_station(gi, gp):
+    return {int(i): gp[k] for k, i in enumerate(np.asarray(gi).tolist())}
+
+
+def build_runs(groups, xy_of, dz_of):
+    """groups: lists of station indices in ring order -> [(LineString | Point, cumulative arc length, dz per station)]."""
+    built = []
+    for r in groups:
+        q = np.array([xy_of[int(i)] for i in r], np.float64)
+        dz = np.array([dz_of[int(i)] for i in r], np.float64)
+        if len(r) == 1:
+            built.append((shapely.Point(q[0]), np.zeros(1), dz))
+        else:
+            cs = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(q, axis=0).T))])
+            built.append((shapely.LineString(q), cs, dz))
+    return built
+
+
+def landing_run_indices(gi, st_ring):
+    """Positions k into gi grouped into runs of consecutive stations of one ring (a run crossing the ring start is
+    closed)."""
     runs, cur = [], []
     for k, i in enumerate(np.asarray(gi).tolist()):
         if cur and not (st_ring[i] == st_ring[gi[cur[-1]]] and i == gi[cur[-1]] + 1):
@@ -1474,15 +1599,44 @@ def landing_runs(gi, st_ring, gp, dz):
         ring_idx = np.flatnonzero(st_ring == rid)
         if st_ring[z1] == rid and a0 == ring_idx[0] and z1 == ring_idx[-1]:
             runs[0] = runs.pop() + runs[0]
-    built = []
-    for r in runs:
-        q = gp[r]
-        if len(r) == 1:
-            built.append((shapely.Point(q[0]), np.zeros(1), dz[r]))
-        else:
-            cs = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(q, axis=0).T))])
-            built.append((shapely.LineString(q), cs, dz[r]))
-    return built
+    return runs
+
+
+def taper_groups(groups, st_ring, st_pos, ring_len, road_z, z_free, z0, contact, r, L_max):
+    """M2-c landing taper (DESIGN_M2c.md, ONE mechanism). groups: landing runs as station-index lists in ring order.
+    From both ends of every run the run continues station by station along its ring (u = arc distance from the run
+    end) with deck target road + clip(z0 - road, -r u, +r u), where z0 is the deck without the extension (inside the
+    cone the target IS z0: no edit). It stops at a station of another run or extension, at a station without
+    transport contact, or beyond L_max (not at the first station inside the cone: the free deck may leave it again). Returns (groups with extensions, dz per station index for the
+    extension stations, extension station count). The deck/road step along the outline is then continuous: 0 on the
+    run, <= r u on the extension (exact at stations, linear between them)."""
+    used = {int(i) for g in groups for i in g}
+    dz_ext, out, n_ext = {}, [], 0
+    for grp in groups:
+        rid = int(st_ring[grp[0]])
+        ridx = np.flatnonzero(st_ring == rid)
+        n = len(ridx)
+        pos = {int(i): k for k, i in enumerate(ridx.tolist())}
+        Lr = float(ring_len[rid])
+        ext = {}
+        for direction, start in ((+1, int(grp[-1])), (-1, int(grp[0]))):
+            ext[direction] = []
+            k0, prev, u = pos[start], start, 0.0
+            for step in range(1, n):
+                i = int(ridx[(k0 + direction * step) % n])
+                if i in used or not contact[i]:
+                    break
+                u += float(np.mod(direction * (st_pos[i] - st_pos[prev]), Lr))
+                prev = i
+                if u > L_max:
+                    break
+                d0 = z0[i] - road_z[i]
+                dz_ext[i] = road_z[i] + float(np.clip(d0, -r * u, r * u)) - z_free[i]
+                ext[direction].append(i)
+                used.add(i)
+                n_ext += 1
+        out.append(ext[-1][::-1] + [int(i) for i in grp] + ext[+1])
+    return out, dz_ext, n_ext
 
 
 def run_correction(runs, L_corr, x, y):

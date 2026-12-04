@@ -407,6 +407,52 @@ class NorwaySceneBuilder(SceneBuilder):
             d["runs"] = landing_runs(gi, st_ring, gp, dz)
             d["L_corr"] = max(blend_min, float(np.abs(dz).max()) / slope)
             d["landing_pts"] = gp
+            taper = self.P.get("deck_taper_permille", 0) / 1000.0
+            if taper > 0:
+                # M2-c (DESIGN_M2c.md): bounded-rate taper beyond the run ends along the outline (same rule as scene.py)
+                from .scene import build_runs, landing_run_indices, run_correction, taper_groups
+                polys = [p for p in shapely.get_parts(fp) if p.geom_type == "Polygon"]
+                S_, ring_len = [], []
+                for poly in polys:
+                    _, nrm_, rr_, ss_, _ = self._outline_stations(poly, self.P.get("deck_station_mm", 500) / 1000.0)
+                    S_.append(ss_)
+                    ring_len.extend(shapely.length(r) for r in [poly.exterior, *poly.interiors])
+                st_pos = np.concatenate(S_)
+                _, nrm_all, _, _, _ = zip(*[self._outline_stations(poly, self.P.get("deck_station_mm", 500) / 1000.0)
+                                            for poly in polys])
+                nrm_all = np.concatenate(nrm_all)
+                pa, pb = pts + 0.1 * nrm_all, pts - 0.1 * nrm_all      # just across the joint
+                p_out = np.where((~shapely.contains_xy(fp, pa[:, 0], pa[:, 1]))[:, None], pa, pb)
+                roads = [p.geom for p in self.L0 if p.inp.startswith("road_")]
+                contact = np.zeros(len(pts), bool)
+                if roads:
+                    contact[shapely.STRtree(roads).query(shapely.points(p_out), predicate="intersects")[0]] = True
+                # only inside the at-grade zone: there the deck IS the surface (no clamp, no abutment). Outside it the
+                # slab, its clearance clamp and the abutment walls were sized in phase 1; a taper there gave
+                # DOUBLE_OWNERSHIP (steep) deck/abutment pairs in the gate (first Bergen run, 2 errors)
+                a_arr = d.get("a_arr", np.zeros(0, np.int64))
+                non_a = np.setdiff1d(d.get("foot", np.zeros(0, np.int64)), a_arr)
+                f = self.field
+                ci0 = np.floor((pts[:, 0] - f.x0) / f.cell).astype(np.int64)
+                cj0 = np.floor((pts[:, 1] - f.y0) / f.cell).astype(np.int64)
+                for dx in (-1, 0, 1):          # keep one field cell away from any non-at-grade deck cell (abutment)
+                    for dy in (-1, 0, 1):
+                        contact &= ~np.isin((ci0 + dx) * (1 << 32) + cj0 + dy, non_a)
+                for dx in (-1e-6, 1e-6):
+                    for dy in (-1e-6, 1e-6):
+                        ci = np.floor((pts[:, 0] + dx - f.x0) / f.cell).astype(np.int64)
+                        cj = np.floor((pts[:, 1] + dy - f.y0) / f.cell).astype(np.int64)
+                        contact &= np.isin(ci * (1 << 32) + cj, a_arr)
+                zf_all = d["zf_obs"](pts[:, 0], pts[:, 1])
+                z0_all = zf_all + run_correction(d["runs"], d["L_corr"], pts[:, 0], pts[:, 1])
+                groups = [[int(gi[k]) for k in r] for r in landing_run_indices(gi, st_ring)]
+                groups, dz_ext, n_ext = taper_groups(groups, st_ring, st_pos, np.array(ring_len), st_z, zf_all, z0_all,
+                                                     contact, taper, self.P.get("deck_taper_max_mm", 5000) / 1000.0)
+                if n_ext:
+                    dz_of = {int(i): float(v) for i, v in zip(gi.tolist(), dz.tolist())}
+                    dz_of.update(dz_ext)
+                    d["runs"] = build_runs(groups, {int(i): pts[i] for g_ in groups for i in g_}, dz_of)
+                    self.report.setdefault("landing_taper", []).append([d["rec"].key, int(n_ext)])
 
     # ---- bridge supports (M2-b) ------------------------------------------------------------------------------------
     def build_piers(self):
