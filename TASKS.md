@@ -247,3 +247,9 @@ Do not finalize any major architecture decision during wave 1.
 - User supplied 7 external Deep Research reports (stored research/external/EXT-01..07.md), accepted invariants, authorised local compiler implementation (M0..M5), autonomy and escalation policy.
 - Dispatched: M0 implementer (opus), EXTSYN-A (EXT-01..04), EXTSYN-B (EXT-05..07, Rotterdam/Bergen data check). Merge into research/external/SYNTHESIS.md afterwards.
 - Pending user: RESOURCE_REQUEST.md.
+
+## 2026-12-04 status (coordinator; appended at task completion)
+- DONE+committed: M2-c landing, VAL-2/EDGE-1 validators, BIN-1 formats, REF-1/2 (Nonnekloppen only), M3-T/T2/T3 (TIN default, footway class), M3-B/B2 (310/345 LoD2.2), M3-V/V2 (instances), BRG-1 (taxonomy+fixtures), MARK-1 (prototype, hooks not applied), VERIFY-1, DR round 2 stored (research/external/dr2).
+- RUNNING: M3-K kerbs re-triangulation; M3-B3 sliver-free roof ramps (coverage must not cost accuracy); MARK-2 conventions from lane topology/junction connectivity; BRG-2 supports solver/gates.
+- QUEUED: independent Codex review of M3 stack; integration build (all products, baseline camera set incl. ground-level views, exact release/code digests on every size/perf number); REF-3 generalisation beyond Nonnekloppen; MARK topology hooks; REG-1 (BNE GitHub report NOT yet received 2026-12-04; combine with requirements/source/worldgen-hard-list-1202.md; treat historical statuses as stale); licensing in parallel (ODbL, AHN5 CC BY, Hoydedata conflict, per VERIFY-1); no publication.
+- User priorities 2026-12-04: localized terrain error + triangle density + storage efficiency; vegetation precision with recall; exact artifact revisions in all comparisons.

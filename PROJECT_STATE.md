@@ -1,4 +1,4 @@
-# PROJECT_STATE (updated 2026-12-03)
+# PROJECT_STATE (updated 2026-12-04; see TASKS.md '2026-12-04 status' for live detail)
 
 - Phase: 2 (from 2026-12-03): active development of the local offline compiler (M0..M5); research supports development. [Phase 1 text follows, historical:] 1 (independent research). Wave 1 ACCEPTED as completed exploratory research (not an architecture). Wave 2 APPROVED 2026-12-03. Implementation of the local compiler foundation IS authorized (user 2026-12-03); publication/downloads/installs/spending/remote still gated. Local git only (no remote/push/publish). Name provisional.
 - Accepted decisions: none (foundational choices deliberately open; see DECISIONS.md "Undecided").
