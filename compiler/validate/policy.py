@@ -15,12 +15,14 @@ UP_FACING = ("road", "road_verge", "deck_surface", "terrain", "structure", "grou
 PRISMS = ("building", "bridge_pier")        # extruded solids, open at the base by construction
 ELEVATED_CLASSES = ("bridge_structure", "deck_surface")
 KERB_CLASSES = ("kerb",)                    # M3-T3: vertical physical kerb faces between a drivable and a walkable side
-LINE_CLASSES = ("road_centerline",)
+LINE_CLASSES = ("road_centerline",)        # centreline profile population: by semantic class, never by geometry shape
+INSTANCE_CLASSES = ("tree", "pole", "streetlight", "sign", "bench")    # M3-V2 PHYSICAL instance proxies (open prism +
+                                            # cap) or VISUAL-ONLY lines: obstacles judged like prisms, never floors
 
 
 @dataclass(frozen=True)
 class Policy:
-    version: str = "val-policy@4"
+    version: str = "val-policy@5"
     # geometry
     vertical_sin: float = 0.0174524                 # |n_z| / |n| below sin(1 deg): vertical (wall) triangle
     tiny_area_m2: float = 1e-6                      # reported count only (exact-zero area is the FAIL criterion)
@@ -99,7 +101,7 @@ class Policy:
         r["open_surface_classes"] = list(self.open_surface_classes)
         r["classes"] = {"walkable": list(WALKABLE), "drivable": list(DRIVABLE), "travel": list(TRAVEL), "up_facing": list(UP_FACING),
                         "prisms": list(PRISMS), "elevated": list(ELEVATED_CLASSES) + ["level>=1"],
-                        "lines": list(LINE_CLASSES)}
+                        "lines": list(LINE_CLASSES), "instances": list(INSTANCE_CLASSES)}
         return r
 
     def subset(self, *names) -> dict:

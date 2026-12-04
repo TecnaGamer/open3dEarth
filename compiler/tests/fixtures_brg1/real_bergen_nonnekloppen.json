@@ -1,0 +1,181 @@
+{
+ "schema": "brg1-fixture@1",
+ "id": "real_bergen_nonnekloppen",
+ "title": "Nonnekloppen G/S-bru (NVDB 703759791), steel box, 79.5 m; REF-2 accepted group",
+ "kind": "real-derived",
+ "frame": {
+  "crs": "EPSG:25833 (NVDB srid 5973 = UTM33 + NN2000)",
+  "origin": [
+   -31300.0,
+   6733500.0
+  ],
+  "z": "NN2000 metres"
+ },
+ "licence": {
+  "licence_id": "NLOD-2.0",
+  "attribution": "Contains data from NVDB, Statens vegvesen (NLOD 2.0)",
+  "file": "raw/nvdb/bergen_slice1/vegobjekter_60_bru.json (DATA-3, sha256 in its provenance.json)"
+ },
+ "nvdb": {
+  "id": 703759791,
+  "attrs": {
+   "Navn": "Nonnekloppen",
+   "Byggverkstype": "Kassebru (435)",
+   "Brukategori": "G/S-bru",
+   "Materialtype": "Stål",
+   "Lengde": 79.5,
+   "Bredde": 6.93,
+   "Byggeår": 2018,
+   "Lengste spenn": 60.0
+  },
+  "centreline_xyz": [
+   [
+    6.178,
+    -177.708,
+    2.77
+   ],
+   [
+    0.056,
+    -189.777,
+    3.63
+   ],
+   [
+    -4.055,
+    -198.042,
+    4.05
+   ],
+   [
+    -7.94,
+    -205.934,
+    4.37
+   ],
+   [
+    -11.779,
+    -213.529,
+    4.76
+   ],
+   [
+    -16.47,
+    -223.07,
+    5.19
+   ],
+   [
+    -19.738,
+    -229.61,
+    5.44
+   ],
+   [
+    -19.748,
+    -229.629,
+    5.441
+   ]
+  ]
+ },
+ "evidence": {
+  "dom_minus_nvdb_median_mm": 47,
+  "dom_minus_nvdb_robust_sd_mm": 27,
+  "nvdb_minus_dtm_median_mm": 4277,
+  "nvdb_z_range_mm": [
+   2770,
+   5441
+  ],
+  "n_samples": 31
+ },
+ "capability": {
+  "status": "solved",
+  "reason": "REF-2 release: landing 24.8 -> 0.0 mm (handoffs/REF-2-3.md)"
+ },
+ "record": {
+  "structure_id": "brg1:real_bergen_nonnekloppen",
+  "structure_type": "box_girder",
+  "movable": "none",
+  "form": "single_span",
+  "carries": "footway",
+  "quality_level": "L1",
+  "properties": {
+   "deck_width_m": {
+    "value": 6.93,
+    "basis": "measured",
+    "source": "no.nvdb.bru:703759791 Bredde"
+   },
+   "span_lengths_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "support_positions_s_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "clearance_min_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "material": {
+    "value": "Stål",
+    "basis": "measured",
+    "source": "no.nvdb.bru:703759791 Materialtype"
+   },
+   "built_year": {
+    "value": 2018,
+    "basis": "measured",
+    "source": "no.nvdb.bru:703759791 Byggeår"
+   },
+   "pedestrian_facilities": {
+    "value": "footway_cycleway",
+    "basis": "measured",
+    "source": "no.nvdb.bru:703759791 Brukategori G/S-bru"
+   },
+   "railing_type": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "expansion_joints_s_m": {
+    "value": null,
+    "basis": "unknown"
+   }
+  },
+  "elements": [
+   {
+    "element_id": "top",
+    "role": "deck_top",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "slab",
+    "role": "slab",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "surf",
+    "role": "surface_material",
+    "content_class": "MATERIAL_LEVEL",
+    "collision": false,
+    "basis": "procedural"
+   },
+   {
+    "element_id": "abut",
+    "role": "abutment",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   }
+  ],
+  "carried": [
+   {
+    "road_id": "nvdb:703759791",
+    "s_range": [
+     0,
+     79.5
+    ],
+    "level": 1
+   }
+  ],
+  "crossed": [],
+  "conflicts": [],
+  "structure_type_source": "no.nvdb.bru:703759791 Byggverkstype Kassebru (435)"
+ }
+}

@@ -102,6 +102,39 @@ def _components(uk, ka, kb):
     return np.unique(roots, return_inverse=True)[1] if len(roots) else roots
 
 
+class _Blend:
+    """Lowering field: at a point p, the value interpolated along the nearest shared edge (per-vertex values delta,
+    linear along the edge) times max(0, 1 - dist / L). Exactly delta(v) at shared vertices; 0 beyond L."""
+
+    def __init__(self, ea, eb, uk, ka, kb, delta, L):
+        self.A, self.B, self.L = ea, eb, L
+        self.da = delta[np.searchsorted(uk, ka)]
+        self.db = delta[np.searchsorted(uk, kb)]
+        live = (self.da < 0) | (self.db < 0)
+        self.A, self.B, self.da, self.db = self.A[live], self.B[live], self.da[live], self.db[live]
+        self.tree = shapely.STRtree(shapely.linestrings(np.stack([self.A, self.B], axis=1)))
+
+    def __call__(self, x, y):
+        x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
+        shp = x.shape
+        x, y = x.ravel(), y.ravel()
+        out = np.zeros(len(x))
+        if not len(x):
+            return out.reshape(shp)
+        pi, ei = self.tree.query_nearest(shapely.points(np.column_stack([x, y])), max_distance=self.L,
+                                         all_matches=False)
+        if len(pi):
+            A, B = self.A[ei], self.B[ei]
+            d = B - A
+            l2 = np.maximum((d * d).sum(axis=1), 1e-18)
+            P = np.column_stack([x[pi], y[pi]])
+            t = np.clip(((P - A) * d).sum(axis=1) / l2, 0.0, 1.0)
+            dist = np.hypot(*(P - (A + t[:, None] * d)).T)
+            val = (self.da[ei] + t * (self.db[ei] - self.da[ei])) * np.maximum(0.0, 1.0 - dist / self.L)
+            out[pi] = val
+        return out.reshape(shp)
+
+
 def _shore(sb, x, y, z):
     sh = getattr(sb, "_shore", None)
     if sh is not None and len(sh):
@@ -181,11 +214,19 @@ class Kerbs:
         exact = kerb_v & vote_k & (d >= self.gate_min)        # observed height used as is
         raised = kerb_v & vote_k & (d < self.gate_min)        # observed 40-50 mm: raised to the gate minimum
         h = np.where(exact, d, np.where(raised, self.gate_min, np.maximum(med[comp], self.gate_min)))
-        zr_eff = np.where(kerb_v, zc + h, zc)
         self.kind = np.where(exact, 2, np.where(kerb_v, 1, 0))     # 2 observed kerb height, 1 inferred/raised, 0 flush
-        ov = ~exact
-        self.ov_keys, self.ov_z = uk[ov], zr_eff[ov]                # sorted (np.unique): rest-side overrides
-        self.override = len(self.ov_keys) > 0
+        # target step s per vertex (h on kerb components, 0 flush) realised by LOWERING ONLY (never raising: the
+        # per-cell clearance upper bounds used by the deck clamp stay valid): the higher side comes down. A blend
+        # field tapers each side's correction to 0 over kerb_blend_mm from the shared boundary (no steep slivers).
+        s_t = np.where(kerb_v, h, 0.0)
+        dC = np.minimum(0.0, (zr - s_t) - zc)                   # carriageway too high for the target step
+        dR = np.minimum(0.0, (zc + s_t) - zr)                   # rest too high (flush, or step above the target)
+        L = P.get("kerb_blend_mm", 1000) / 1000.0
+        f.c_offset = _Blend(self.ea, self.eb, uk, cka[sel], ckb[sel], dC, L) if (dC < 0).any() else None
+        f.r_offset = _Blend(self.ea, self.eb, uk, cka[sel], ckb[sel], dR, L) if (dR < 0).any() else None
+        lo = float(min(dC.min(initial=0.0), dR.min(initial=0.0)))
+        f._tmin = f._tmin + lo                                  # lower bounds stay rigorous (upper unchanged)
+        self.blocked = self._blocked(L0, P)
         self.vkind = dict(zip(uk.tolist(), self.kind.tolist()))
         self.stats = {"version": KERBS_VERSION, "shared_vertices": int(len(uk)), "shared_edges": int(len(sel)),
                       "components": nc, "components_kerb_observed": int(ckerb.sum()),
@@ -207,14 +248,20 @@ class Kerbs:
 
     def z_r(self, x, y):
         x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
-        z = self.sb.field.sample_r(x, y)
-        if self.override and z.size:
-            k = _keys(x, y)
-            i = np.clip(np.searchsorted(self.ov_keys, k), 0, len(self.ov_keys) - 1)
-            ok = self.ov_keys[i] == k
-            if ok.any():
-                z = np.where(ok, self.ov_z[i], z)
-        return _shore(self.sb, x, y, z)
+        return _shore(self.sb, x, y, self.sb.field.sample_r(x, y))
+
+    def _blocked(self, L0, P):
+        """Shared edges whose midpoint lies within kerb_wall_clear_mm of a building / pier outline: no kerb face there
+        (the exact gate makes same-facing steep faces closer than T one surface; the facade closes the step)."""
+        if not len(self.ea):
+            return np.zeros(0, bool)
+        walls = [shapely.boundary(p.geom) for p in L0 if p.inp in ("bgt_pand", "bgt_overbruggingsdeel")]
+        if not walls:
+            return np.zeros(len(self.ea), bool)
+        u = shapely.union_all(np.array(walls, dtype=object))
+        shapely.prepare(u)
+        mid = 0.5 * (self.ea + self.eb)
+        return shapely.dwithin(u, shapely.points(mid), P.get("kerb_wall_clear_mm", 60) / 1000.0)
 
     def drape_fn(self, p):
         return self.z_c if (p is not None and is_carriage_piece(p)) else self.z_r
@@ -232,7 +279,7 @@ class Kerbs:
         kva = np.array([self.vkind.get(k, 0) for k in ka.tolist()])
         kvb = np.array([self.vkind.get(k, 0) for k in kb.tolist()])
         ha, hb = za_r - za_c, zb_r - zb_c
-        keep = (np.maximum(ha, hb) > 1e-3) & (np.minimum(ha, hb) > -1e-6)
+        keep = (np.maximum(ha, hb) > 1e-3) & (np.minimum(ha, hb) > -1e-6) & ~self.blocked
         for pi in np.unique(self.epiece[keep]).tolist():
             m = np.flatnonzero(keep & (self.epiece == pi))
             V, T = [], []

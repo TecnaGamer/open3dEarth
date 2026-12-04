@@ -214,9 +214,11 @@ class Continuity(unittest.TestCase):
 
     def test_centreline_offset(self):
         a = F("a", "road", grid(0, 10, 0, 4))
-        s = scene_from_features([a], lines={"c": np.array([[0.5, 2, 0.0], [9.5, 2, 0.0]])})
+        c = F("c", "road_centerline", (np.zeros((0, 3)), np.zeros((0, 3), np.int64)))   # M3-T3: class-selected lines
+        a = [a, c]
+        s = scene_from_features(a, lines={"c": np.array([[0.5, 2, 0.0], [9.5, 2, 0.0]])})
         self.assertEqual(subs(continuity.run(s, POL))["centreline_profile"]["status"], "PASS")
-        s = scene_from_features([a], lines={"c": np.array([[0.5, 2, 1.0], [9.5, 2, 1.0]])})
+        s = scene_from_features(a, lines={"c": np.array([[0.5, 2, 1.0], [9.5, 2, 1.0]])})
         self.assertEqual(subs(continuity.run(s, POL))["centreline_profile"]["status"], "FAIL")
 
 

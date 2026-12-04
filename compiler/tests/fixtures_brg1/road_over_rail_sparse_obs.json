@@ -1,0 +1,482 @@
+{
+ "schema": "brg1-fixture@1",
+ "id": "road_over_rail_sparse_obs",
+ "title": "road deck over a 2-track railway; deck observations missing over the middle 60 m",
+ "roads": [
+  {
+   "road_id": "main",
+   "class": "road",
+   "plan": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     25.0,
+     0.0
+    ],
+    [
+     50.0,
+     0.0
+    ],
+    [
+     75.0,
+     0.0
+    ],
+    [
+     100.0,
+     0.0
+    ],
+    [
+     125.0,
+     0.0
+    ],
+    [
+     150.0,
+     0.0
+    ],
+    [
+     175.0,
+     0.0
+    ],
+    [
+     200.0,
+     0.0
+    ]
+   ],
+   "profile": {
+    "s": [
+     0.0,
+     2.0,
+     4.0,
+     6.0,
+     8.0,
+     10.0,
+     12.0,
+     14.0,
+     16.0,
+     18.0,
+     20.0,
+     22.0,
+     24.0,
+     26.0,
+     28.0,
+     30.0,
+     32.0,
+     34.0,
+     36.0,
+     38.0,
+     40.0,
+     42.0,
+     44.0,
+     46.0,
+     48.0,
+     50.0,
+     52.0,
+     54.0,
+     56.0,
+     58.0,
+     60.0,
+     62.0,
+     64.0,
+     66.0,
+     68.0,
+     70.0,
+     72.0,
+     74.0,
+     76.0,
+     78.0,
+     80.0,
+     82.0,
+     84.0,
+     86.0,
+     88.0,
+     90.0,
+     92.0,
+     94.0,
+     96.0,
+     98.0,
+     100.0,
+     102.0,
+     104.0,
+     106.0,
+     108.0,
+     110.0,
+     112.0,
+     114.0,
+     116.0,
+     118.0,
+     120.0,
+     122.0,
+     124.0,
+     126.0,
+     128.0,
+     130.0,
+     132.0,
+     134.0,
+     136.0,
+     138.0,
+     140.0,
+     142.0,
+     144.0,
+     146.0,
+     148.0,
+     150.0,
+     152.0,
+     154.0,
+     156.0,
+     158.0,
+     160.0,
+     162.0,
+     164.0,
+     166.0,
+     168.0,
+     170.0,
+     172.0,
+     174.0,
+     176.0,
+     178.0,
+     180.0,
+     182.0,
+     184.0,
+     186.0,
+     188.0,
+     190.0,
+     192.0,
+     194.0,
+     196.0,
+     198.0,
+     200.0
+    ],
+    "v": [
+     0.507,
+     0.51,
+     0.513,
+     0.516,
+     0.521,
+     0.527,
+     0.535,
+     0.544,
+     0.556,
+     0.57,
+     0.588,
+     0.61,
+     0.636,
+     0.667,
+     0.704,
+     0.749,
+     0.801,
+     0.862,
+     0.934,
+     1.017,
+     1.112,
+     1.22,
+     1.343,
+     1.482,
+     1.638,
+     1.81,
+     2.001,
+     2.209,
+     2.436,
+     2.681,
+     2.944,
+     3.222,
+     3.516,
+     3.823,
+     4.141,
+     4.468,
+     4.8,
+     5.134,
+     5.466,
+     5.793,
+     6.11,
+     6.413,
+     6.698,
+     6.961,
+     7.198,
+     7.405,
+     7.579,
+     7.718,
+     7.818,
+     7.88,
+     7.9,
+     7.88,
+     7.818,
+     7.718,
+     7.579,
+     7.405,
+     7.198,
+     6.961,
+     6.698,
+     6.413,
+     6.11,
+     5.793,
+     5.466,
+     5.134,
+     4.8,
+     4.468,
+     4.141,
+     3.823,
+     3.516,
+     3.222,
+     2.944,
+     2.681,
+     2.436,
+     2.209,
+     2.001,
+     1.81,
+     1.638,
+     1.482,
+     1.343,
+     1.22,
+     1.112,
+     1.017,
+     0.934,
+     0.862,
+     0.801,
+     0.749,
+     0.704,
+     0.667,
+     0.636,
+     0.61,
+     0.588,
+     0.57,
+     0.556,
+     0.544,
+     0.535,
+     0.527,
+     0.521,
+     0.516,
+     0.513,
+     0.51,
+     0.507
+    ]
+   },
+   "crossfall": {
+    "s": [
+     0.0,
+     50.0,
+     100.0,
+     150.0,
+     200.0
+    ],
+    "v": [
+     -0.025,
+     -0.025,
+     -0.025,
+     -0.025,
+     -0.025
+    ]
+   },
+   "wl": {
+    "s": [
+     0.0,
+     50.0,
+     100.0,
+     150.0,
+     200.0
+    ],
+    "v": [
+     3.5,
+     3.5,
+     3.5,
+     3.5,
+     3.5
+    ]
+   },
+   "wr": {
+    "s": [
+     0.0,
+     50.0,
+     100.0,
+     150.0,
+     200.0
+    ],
+    "v": [
+     3.5,
+     3.5,
+     3.5,
+     3.5,
+     3.5
+    ]
+   },
+   "sections": [
+    [
+     0,
+     55,
+     "approach",
+     0
+    ],
+    [
+     55,
+     145,
+     "deck",
+     1
+    ],
+    [
+     145,
+     200.0,
+     "approach",
+     0
+    ]
+   ],
+   "slab_max_m": 1.0,
+   "obs": {
+    "ds": 1.5,
+    "noise_m": 0.01,
+    "t": [
+     -3.0,
+     0.0,
+     3.0
+    ],
+    "gap": [
+     70,
+     130
+    ]
+   }
+  }
+ ],
+ "under": [
+  {
+   "id": "rail",
+   "class": "rail",
+   "poly": [
+    [
+     92,
+     -20
+    ],
+    [
+     108,
+     -20
+    ],
+    [
+     108,
+     20
+    ],
+    [
+     92,
+     20
+    ]
+   ],
+   "z": 0.5,
+   "required_clearance": {
+    "value": 5.5,
+    "basis": "procedural",
+    "source": "fixture policy value (ESTIMATE, not a standard)"
+   }
+  }
+ ],
+ "elements": [],
+ "expect": {
+  "clearance_rel": "rail",
+  "slab_from_record": true
+ },
+ "capability": {
+  "status": "unsolved",
+  "reason": "profile fit has no hard clearance constraint; unobserved span is penalty-interpolated (QP with bounds = BNE profile_qp.rs, solver install gated)"
+ },
+ "bne_ref": [
+  "docs/BRIDGE_CLEARANCE.md (6 m target, logs instead of forcing)",
+  "CHANGELOG #324 Vitebsk: road bridge lying on the tracks it crosses",
+  "CHANGELOG #311/#345/#364: railway across the road under a rail bridge"
+ ],
+ "record": {
+  "structure_id": "brg1:road_over_rail_sparse_obs",
+  "structure_type": "girder",
+  "movable": "none",
+  "form": "single_span",
+  "carries": "road",
+  "quality_level": "L1",
+  "properties": {
+   "deck_width_m": {
+    "value": 7.0,
+    "basis": "inferred",
+    "source": "fixture design"
+   },
+   "clearance_min_m": {
+    "value": 5.5,
+    "basis": "procedural",
+    "source": "fixture policy value"
+   },
+   "span_lengths_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "support_positions_s_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "railing_type": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "expansion_joints_s_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "pedestrian_facilities": {
+    "value": null,
+    "basis": "unknown"
+   }
+  },
+  "elements": [
+   {
+    "element_id": "top",
+    "role": "deck_top",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "slab",
+    "role": "slab",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "surf",
+    "role": "surface_material",
+    "content_class": "MATERIAL_LEVEL",
+    "collision": false,
+    "basis": "procedural"
+   }
+  ],
+  "carried": [
+   {
+    "road_id": "main",
+    "s_range": [
+     55,
+     145
+    ],
+    "level": 1
+   }
+  ],
+  "crossed": [
+   {
+    "id": "rail",
+    "class": "rail",
+    "required_clearance_m": {
+     "value": 5.5,
+     "basis": "procedural",
+     "source": "fixture policy value"
+    }
+   }
+  ],
+  "conflicts": []
+ },
+ "invalid": [
+  {
+   "id": "deck_sags_onto_rail_envelope",
+   "op": "road_dz_window",
+   "args": {
+    "road": "main",
+    "s0": 85,
+    "s1": 115,
+    "dz": -2.5
+   },
+   "detected_by": "clearance.declared_crossings"
+  }
+ ],
+ "kind": "synthetic"
+}

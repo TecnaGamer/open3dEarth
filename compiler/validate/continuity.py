@@ -11,11 +11,11 @@ import numpy as np
 import shapely
 
 from . import mesh
-from .policy import DRIVABLE, TRAVEL, WALKABLE
+from .policy import DRIVABLE, LINE_CLASSES, TRAVEL, WALKABLE
 from .report import FAIL, NOT_CHECKED, PASS, finding, loc, sub
 
 CHECK_ID = "continuity"
-CHECK_VERSION = "continuity@2"            # @2 (M3-T3): same-level occlusion; kerb joint kind
+CHECK_VERSION = "continuity@3"            # @2 (M3-T3): same-level occlusion; kerb joint kind
 POLICY_FIELDS = ("vertical_sin", "passage_clearance_m", "joint_eps_m", "joint_occlusion_m", "gap_radius_m", "gap_dz_m", "step_max_m", "walk_step_max_m",
                  "grade_break_max", "centreline_offset_max_m", "drivable_grade_max")
 
@@ -312,12 +312,16 @@ def _bridge_ends(scene, policy, J, kinds):
 
 
 def _centrelines(scene, policy):
-    if not scene.lines:
+    # M3-T3 (continuity@3): centrelines are selected by semantic class (policy LINE_CLASSES), not by "zero triangles"
+    # (M3-V2 ships benches / signs as VISUAL-ONLY 2-vertex line features)
+    cls_of = dict(zip(scene.fids, scene.cls))
+    cl_lines = {k: v for k, v in scene.lines.items() if cls_of.get(k) in LINE_CLASSES}
+    if not cl_lines:
         return sub("centreline_profile", NOT_CHECKED, reason="no centreline geometry in the release (Bergen ships "
-                   "NVDB-derived road polygons only)")
+                   "NVDB-derived road polygons only)", measured={"line_features_other_classes": len(scene.lines)})
     walk = np.isin(scene.tri_class(), list(WALKABLE)) & scene.up_mask(policy)
     rows, n_off, n_none, worst_g, worst_b = [], 0, 0, 0.0, 0.0
-    for fid, L in sorted(scene.lines.items()):
+    for fid, L in sorted(cl_lines.items()):
         if len(L) < 2:
             continue
         P = np.concatenate([L, 0.5 * (L[1:] + L[:-1])])
@@ -340,6 +344,7 @@ def _centrelines(scene, policy):
             rows.append(finding(fid, max_offset_m=mo, samples_without_surface=int(none.sum()), samples=int(len(P)),
                                 max_grade=float(np.abs(g).max()), max_grade_break=float(br.max()) if len(br) else 0.0,
                                 at=loc(*P[j])))
-    meas = {"centrelines": len(scene.lines), "lines_failing": len(rows), "lines_offset_over_limit": n_off,
+    meas = {"centrelines": len(cl_lines), "line_features_other_classes": len(scene.lines) - len(cl_lines),
+            "lines_failing": len(rows), "lines_offset_over_limit": n_off,
             "lines_with_samples_off_surface": n_none, "max_grade": worst_g, "max_grade_break": worst_b}
     return sub("centreline_profile", FAIL if rows else PASS, meas, sorted(rows, key=lambda r: -(r["max_offset_m"] or 1e9)))

@@ -1,0 +1,335 @@
+{
+ "schema": "brg1-fixture@1",
+ "id": "rail_over_road",
+ "title": "railway viaduct (rail grade <= 1.25 %) over an at-grade road",
+ "roads": [
+  {
+   "road_id": "rail",
+   "class": "rail",
+   "plan": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     50.0,
+     0.0
+    ],
+    [
+     100.0,
+     0.0
+    ],
+    [
+     150.0,
+     0.0
+    ],
+    [
+     200.0,
+     0.0
+    ],
+    [
+     250.0,
+     0.0
+    ],
+    [
+     300.0,
+     0.0
+    ],
+    [
+     350.0,
+     0.0
+    ],
+    [
+     400.0,
+     0.0
+    ]
+   ],
+   "profile": {
+    "s": [
+     0.0,
+     10.0,
+     20.0,
+     30.0,
+     40.0,
+     50.0,
+     60.0,
+     70.0,
+     80.0,
+     90.0,
+     100.0,
+     110.0,
+     120.0,
+     130.0,
+     140.0,
+     150.0,
+     160.0,
+     170.0,
+     180.0,
+     190.0,
+     200.0,
+     210.0,
+     220.0,
+     230.0,
+     240.0,
+     250.0,
+     260.0,
+     270.0,
+     280.0,
+     290.0,
+     300.0,
+     310.0,
+     320.0,
+     330.0,
+     340.0,
+     350.0,
+     360.0,
+     370.0,
+     380.0,
+     390.0,
+     400.0
+    ],
+    "v": [
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0,
+     7.0
+    ]
+   },
+   "crossfall": {
+    "s": [
+     0.0,
+     100.0,
+     200.0,
+     300.0,
+     400.0
+    ],
+    "v": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "wl": {
+    "s": [
+     0.0,
+     100.0,
+     200.0,
+     300.0,
+     400.0
+    ],
+    "v": [
+     2.5,
+     2.5,
+     2.5,
+     2.5,
+     2.5
+    ]
+   },
+   "wr": {
+    "s": [
+     0.0,
+     100.0,
+     200.0,
+     300.0,
+     400.0
+    ],
+    "v": [
+     2.5,
+     2.5,
+     2.5,
+     2.5,
+     2.5
+    ]
+   },
+   "sections": [
+    [
+     0,
+     400,
+     "deck",
+     1
+    ]
+   ],
+   "slab_max_m": 1.0
+  }
+ ],
+ "under": [
+  {
+   "id": "road_below",
+   "class": "road",
+   "poly": [
+    [
+     190,
+     -30
+    ],
+    [
+     210,
+     -30
+    ],
+    [
+     210,
+     30
+    ],
+    [
+     190,
+     30
+    ]
+   ],
+   "z": 0.0,
+   "required_clearance": {
+    "value": 4.0,
+    "basis": "procedural",
+    "source": "validate.policy road_headroom_min_m (provisional)"
+   }
+  }
+ ],
+ "elements": [],
+ "expect": {
+  "clearance_rel": "road_below",
+  "rail_grade_max": 0.0125
+ },
+ "capability": {
+  "status": "unsolved",
+  "reason": "no rail reference-line owner in the compiler (BGT spoor are polygons; OSM railway lines unused for decks) and no rail grade policy in validate.policy"
+ },
+ "bne_ref": [
+  "CHANGELOG #949: rail viaduct decks spike up",
+  "CHANGELOG #1024: road under a rail bridge keeps the track's level",
+  "CHANGELOG #370: roads dip under rail bridges"
+ ],
+ "record": {
+  "structure_id": "brg1:rail_over_road",
+  "structure_type": "box_girder",
+  "movable": "none",
+  "form": "multi_span_viaduct",
+  "carries": "rail",
+  "quality_level": "L1",
+  "properties": {
+   "deck_width_m": {
+    "value": 5.0,
+    "basis": "inferred",
+    "source": "fixture design"
+   },
+   "clearance_min_m": {
+    "value": 4.0,
+    "basis": "procedural",
+    "source": "validate.policy road_headroom_min_m"
+   },
+   "span_lengths_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "support_positions_s_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "railing_type": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "expansion_joints_s_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "pedestrian_facilities": {
+    "value": null,
+    "basis": "unknown"
+   }
+  },
+  "elements": [
+   {
+    "element_id": "top",
+    "role": "deck_top",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "slab",
+    "role": "slab",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "surf",
+    "role": "surface_material",
+    "content_class": "MATERIAL_LEVEL",
+    "collision": false,
+    "basis": "procedural"
+   }
+  ],
+  "carried": [
+   {
+    "road_id": "rail",
+    "s_range": [
+     0,
+     400
+    ],
+    "level": 1
+   }
+  ],
+  "crossed": [
+   {
+    "id": "road_below",
+    "class": "road",
+    "required_clearance_m": {
+     "value": 4.0,
+     "basis": "procedural",
+     "source": "validate.policy"
+    }
+   }
+  ],
+  "conflicts": []
+ },
+ "invalid": [
+  {
+   "id": "rail_deck_on_road",
+   "op": "road_dz",
+   "args": {
+    "road": "rail",
+    "dz": -6.0
+   },
+   "detected_by": "clearance.declared_crossings"
+  }
+ ],
+ "kind": "synthetic"
+}

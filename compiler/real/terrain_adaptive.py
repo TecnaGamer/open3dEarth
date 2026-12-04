@@ -459,6 +459,8 @@ class KerbTinField(TinField):
     cdom: object = None
     obs_c: np.ndarray = None           # observed carriageway node within kerb_obs_reach of the node (dilated mask)
     obs_r: np.ndarray = None
+    c_offset: object = None            # kerbs.py lowering-only blend fields (set after the kerb decisions), <= 0
+    r_offset: object = None
 
     @classmethod
     def build(cls, base: AdaptiveField, P: dict, carriage_union, road_union):
@@ -519,14 +521,16 @@ class KerbTinField(TinField):
         return shapely.intersects_xy(self.cdom, np.asarray(x, np.float64), np.asarray(y, np.float64))
 
     def sample_c(self, x, y):
-        return self.tin_c.sample(x, y)
+        z = self.tin_c.sample(x, y)
+        return z if self.c_offset is None else z + self.c_offset(x, y)
 
     def sample_r(self, x, y):
-        return self.tin_r.sample(x, y)
+        z = self.tin_r.sample(x, y)
+        return z if self.r_offset is None else z + self.r_offset(x, y)
 
     def sample(self, x, y):
         x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
-        return np.where(self.in_c(x, y), self.tin_c.sample(x, y), self.tin_r.sample(x, y))
+        return np.where(self.in_c(x, y), self.sample_c(x, y), self.sample_r(x, y))
 
     def _flag(self, name, x, y):
         x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)

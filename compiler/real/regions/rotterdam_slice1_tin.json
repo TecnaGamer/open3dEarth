@@ -116,7 +116,9 @@
   "kerb_max_mm": 250,
   "kerb_default_mm": 83,
   "kerb_obs_reach_mm": 1000,
-  "kerb_gate_min_mm": 51
+  "kerb_gate_min_mm": 51,
+  "kerb_blend_mm": 1000,
+  "kerb_wall_clear_mm": 60
  },
  "param_notes": {
   "pier_top_gap_mm": "construction (EDGE-1): bearing. Physically the pier head bears on the deck (gap 0), but the exact gate makes two flat surfaces within T = 50 mm one surface (DOUBLE_OWNERSHIP; back-to-back is allowed for steep pairs only; LOCAL-MEASURED: gap 0 failed the Bergen gate, min |dz| 7 mm). 51 = T + 1 mm, the closest admissible flat separation: top = lowest deck-underside vertex over the footprint - 51 mm, floored to the mm, not rounded to the 2T lattice. Values >= 2T keep the M2-a/b lattice rule. Was 200: a void, no bearing (VAL-2 pier_tops 0.21-0.42 m)",
@@ -146,6 +148,8 @@
   "kerb_max_mm": "M3-T3 declared kerb range upper bound (= validator walk_step_max_m 0.25; above: not a kerb, welded and reported)",
   "kerb_default_mm": "M3-T3: INFERRED kerb height at footway edges without DTM support on both sides (LOCAL-MEASURED median of observed Rotterdam kerbs, M3-T2 kerb_evidence)",
   "kerb_obs_reach_mm": "M3-T3: kerb height is OBSERVED only with an observed node of each domain within this distance",
-  "kerb_gate_min_mm": "M3-T3 representation limit of the exact gate (T + 1 mm, as pier_top_gap_mm): a kerb is >= this or absent; each connected carriageway|rest boundary is all-kerb or all-flush (no taper), decided by the observed majority"
+  "kerb_gate_min_mm": "M3-T3 representation limit of the exact gate (T + 1 mm, as pier_top_gap_mm): a kerb is >= this or absent; each connected carriageway|rest boundary is all-kerb or all-flush (no taper), decided by the observed majority",
+  "kerb_blend_mm": "M3-T3: kerb/flush heights are realised by LOWERING the higher side (deck clearance bounds stay valid), tapered to 0 over this distance from the boundary (INFERRED edit near kerbs)",
+  "kerb_wall_clear_mm": "M3-T3: no kerb face within this of a building / pier outline (gate: same-facing steep faces closer than T are one surface; the facade closes the step)"
  }
 }

@@ -1,0 +1,246 @@
+{
+ "schema": "brg1-fixture@1",
+ "id": "dem_filled_underpass",
+ "title": "at-grade road under a 14 m bridge; 25 % of the under-road observations are deck heights (DEM fill)",
+ "roads": [
+  {
+   "road_id": "under",
+   "class": "road",
+   "plan": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     20.0,
+     0.0
+    ],
+    [
+     40.0,
+     0.0
+    ],
+    [
+     60.0,
+     0.0
+    ],
+    [
+     80.0,
+     0.0
+    ],
+    [
+     100.0,
+     0.0
+    ],
+    [
+     120.0,
+     0.0
+    ]
+   ],
+   "profile": {
+    "s": [
+     0.0,
+     20.0,
+     40.0,
+     60.0,
+     80.0,
+     100.0,
+     120.0
+    ],
+    "v": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
+   "crossfall": {
+    "s": [
+     0.0,
+     60.0,
+     120.0
+    ],
+    "v": [
+     -0.025,
+     -0.025,
+     -0.025
+    ]
+   },
+   "wl": {
+    "s": [
+     0.0,
+     60.0,
+     120.0
+    ],
+    "v": [
+     3.0,
+     3.0,
+     3.0
+    ]
+   },
+   "wr": {
+    "s": [
+     0.0,
+     60.0,
+     120.0
+    ],
+    "v": [
+     3.0,
+     3.0,
+     3.0
+    ]
+   },
+   "sections": [
+    [
+     0,
+     120,
+     "approach",
+     0
+    ]
+   ],
+   "slab_max_m": 1.0,
+   "obs": {
+    "ds": 1.0,
+    "noise_m": 0.02,
+    "t": [
+     -2.5,
+     0.0,
+     2.5
+    ],
+    "contaminate": [
+     53,
+     67,
+     7.2
+    ]
+   }
+  }
+ ],
+ "under": [],
+ "elements": [
+  {
+   "id": "overpass",
+   "role": "deck_top",
+   "poly": [
+    [
+     53,
+     -12
+    ],
+    [
+     67,
+     -12
+    ],
+    [
+     67,
+     12
+    ],
+    [
+     53,
+     12
+    ]
+   ],
+   "z0": 6.0,
+   "z1": 7.2
+  }
+ ],
+ "expect": {
+  "under_truth_residual_max_m": 0.1,
+  "headroom_min_m": 4.0
+ },
+ "capability": {
+  "status": "assess",
+  "reason": "robust (Tukey IRLS) fit of a contiguous 14 m contaminated block"
+ },
+ "bne_ref": [
+  "CHANGELOG #138/#142: short bridge filled in at deck height, road under it dips",
+  "CHANGELOG #271: humps in roads that pass under a bridge"
+ ],
+ "record": {
+  "structure_id": "brg1:dem_filled_underpass",
+  "structure_type": "slab",
+  "movable": "none",
+  "form": "single_span",
+  "carries": "road",
+  "quality_level": "L1",
+  "properties": {
+   "deck_width_m": {
+    "value": 24.0,
+    "basis": "inferred",
+    "source": "fixture design"
+   },
+   "clearance_min_m": {
+    "value": 4.0,
+    "basis": "procedural",
+    "source": "validate.policy road_headroom_min_m"
+   },
+   "span_lengths_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "support_positions_s_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "railing_type": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "expansion_joints_s_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "pedestrian_facilities": {
+    "value": null,
+    "basis": "unknown"
+   }
+  },
+  "elements": [
+   {
+    "element_id": "top",
+    "role": "deck_top",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "slab",
+    "role": "slab",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "surf",
+    "role": "surface_material",
+    "content_class": "MATERIAL_LEVEL",
+    "collision": false,
+    "basis": "procedural"
+   }
+  ],
+  "carried": [],
+  "crossed": [
+   {
+    "id": "under",
+    "class": "road",
+    "required_clearance_m": {
+     "value": 4.0,
+     "basis": "procedural",
+     "source": "validate.policy"
+    }
+   }
+  ],
+  "conflicts": []
+ },
+ "invalid": [
+  {
+   "id": "fit_follows_contamination",
+   "op": "use_raw_obs",
+   "args": {
+    "road": "under"
+   },
+   "detected_by": "truth residual / clearance.min_separation"
+  }
+ ],
+ "kind": "synthetic"
+}

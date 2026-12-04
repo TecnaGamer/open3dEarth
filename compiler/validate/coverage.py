@@ -4,11 +4,11 @@ from __future__ import annotations
 import numpy as np
 import shapely
 
-from .policy import PRISMS
+from .policy import INSTANCE_CLASSES, PRISMS
 from .report import FAIL, NOT_CHECKED, PASS, finding, loc, sub
 
 CHECK_ID = "coverage"
-CHECK_VERSION = "coverage@3"
+CHECK_VERSION = "coverage@4"
 POLICY_FIELDS = ("vertical_sin", "hole_floor_m2", "probe_eps_m", "probe_spacing_m", "passage_clearance_m")
 ROADLIKE = ("road", "road_verge", "tunnel_road", "bridge_structure", "deck_surface", "footway")
 
@@ -93,7 +93,8 @@ def _hole_cover(scene, policy, h, A, atree, a_idx, gmask):
 def run(scene, policy) -> list:
     subs = []
     fu = feature_unions(scene, policy)
-    lines = np.isin(scene.cls, ["road_centerline"])
+    # M3-T3 (coverage@4): instance proxies (M3-V2) are obstacles standing on the ground, not ground surfaces
+    lines = np.isin(scene.cls, ["road_centerline"] + list(INSTANCE_CLASSES))
     ground = np.flatnonzero((scene.level == 0) & ~lines)
     elevated = np.flatnonzero(scene.level >= 1)
     if not len(ground):
@@ -108,7 +109,8 @@ def run(scene, policy) -> list:
     a_idx = np.flatnonzero(up & np.isin(scene.S, other))
     polys, _ = scene.tri_polys()
     atree = shapely.STRtree(polys[a_idx]) if len(a_idx) else None
-    gmask = up & (scene.tri_level() == 0) & ~np.isin(scene.tri_class(), ["road_centerline"] + list(PRISMS))
+    gmask = up & (scene.tri_level() == 0) & ~np.isin(scene.tri_class(), ["road_centerline"] + list(PRISMS) +
+                                                      list(INSTANCE_CLASSES))
     holes = _interiors(G)
     big, small, under = [], [], []
     for h in holes:

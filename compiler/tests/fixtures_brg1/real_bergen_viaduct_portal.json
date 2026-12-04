@@ -1,0 +1,224 @@
+{
+ "schema": "brg1-fixture@1",
+ "id": "real_bergen_viaduct_portal",
+ "title": "Nygardstangen viad V (box, 486 m) ending ~50 m from the Floyfjell sor portal lid over the Floyfjellstunnelen N mouth",
+ "kind": "real-derived",
+ "frame": {
+  "crs": "EPSG:25833 (NVDB srid 5973 = UTM33 + NN2000)",
+  "origin": [
+   -31300.0,
+   6733500.0
+  ],
+  "z": "NN2000 metres"
+ },
+ "licence": {
+  "licence_id": "NLOD-2.0",
+  "attribution": "Contains data from NVDB, Statens vegvesen (NLOD 2.0)",
+  "file": "raw/nvdb/bergen_slice1/vegobjekter_60_bru.json (DATA-3, sha256 in its provenance.json)"
+ },
+ "nvdb": {
+  "viaduct": {
+   "id": 272321376,
+   "type": "Kassebru (415)",
+   "length": 486.0,
+   "width": 10.5,
+   "xyz_first8": [
+    [
+     72.269,
+     278.579,
+     10.302
+    ],
+    [
+     72.2,
+     278.5,
+     10.307
+    ],
+    [
+     66.09,
+     271.0,
+     10.607
+    ],
+    [
+     58.7,
+     261.4,
+     11.207
+    ],
+    [
+     51.59,
+     251.6,
+     11.907
+    ],
+    [
+     44.59,
+     241.4,
+     12.307
+    ],
+    [
+     38.09,
+     231.0,
+     12.807
+    ],
+    [
+     32.09,
+     220.5,
+     13.307
+    ]
+   ]
+  },
+  "portal_lid": {
+   "id": 272321285,
+   "type": "Tunnelportal (952)",
+   "width": 28.4,
+   "xyz": [
+    [
+     131.507,
+     306.499,
+     15.72
+    ],
+    [
+     130.0,
+     308.1,
+     15.607
+    ],
+    [
+     123.7,
+     314.5,
+     15.107
+    ],
+    [
+     116.91,
+     321.4,
+     14.707
+    ],
+    [
+     111.283,
+     327.186,
+     14.252
+    ]
+   ]
+  },
+  "tunnel": {
+   "id": 82299002,
+   "name": "Fløyfjellstunnelen N",
+   "xyz_first6": [
+    [
+     120.489,
+     302.227,
+     7.426
+    ],
+    [
+     132.66,
+     314.64,
+     6.717
+    ],
+    [
+     149.68,
+     331.57,
+     5.967
+    ],
+    [
+     156.48,
+     338.29,
+     5.767
+    ],
+    [
+     175.65,
+     357.45,
+     5.597
+    ],
+    [
+     184.3,
+     366.22,
+     5.647
+    ]
+   ]
+  }
+ },
+ "evidence": {
+  "viaduct": {
+   "dom_minus_nvdb_median_mm": 145,
+   "nvdb_minus_dtm_median_mm": 11347,
+   "nvdb_z_end_mm": [
+    10302,
+    9224
+   ]
+  },
+  "portal_lid": {
+   "dom_minus_nvdb_median_mm": -337,
+   "nvdb_minus_dtm_median_mm": 353,
+   "nvdb_z_end_mm": [
+    15720,
+    14252
+   ]
+  }
+ },
+ "expect": {
+  "lid_over_bore_cover_min_m": 0.5
+ },
+ "capability": {
+  "status": "unsolved",
+  "reason": "REF-2 rejects approaches into tunnels / at foreign structures (CONTACT_OVER_LEVEL0_PRISM, FREE_END_AT_FOREIGN_STRUCTURE; handoffs/REF-2-3.md); no bridge/tunnel boundary owner"
+ },
+ "record": {
+  "structure_id": "brg1:real_bergen_viaduct_portal",
+  "structure_type": "box_girder",
+  "movable": "none",
+  "form": "multi_span_viaduct",
+  "carries": "road",
+  "quality_level": "L1",
+  "properties": {
+   "deck_width_m": {
+    "value": 10.5,
+    "basis": "measured",
+    "source": "no.nvdb.bru:272321376 Bredde"
+   },
+   "span_lengths_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "support_positions_s_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "clearance_min_m": {
+    "value": null,
+    "basis": "unknown"
+   }
+  },
+  "elements": [
+   {
+    "element_id": "top",
+    "role": "deck_top",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "slab",
+    "role": "slab",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "surf",
+    "role": "surface_material",
+    "content_class": "MATERIAL_LEVEL",
+    "collision": false,
+    "basis": "procedural"
+   }
+  ],
+  "carried": [
+   {
+    "road_id": "nvdb:272321376",
+    "s_range": [
+     0,
+     486.0
+    ],
+    "level": 1
+   }
+  ],
+  "crossed": [],
+  "conflicts": []
+ }
+}

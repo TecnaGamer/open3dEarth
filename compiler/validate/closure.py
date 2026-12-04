@@ -30,11 +30,14 @@ import numpy as np
 import shapely
 
 from . import mesh
-from .policy import PRISMS
+from .policy import INSTANCE_CLASSES, PRISMS
+
+SOLIDS = tuple(PRISMS) + tuple(INSTANCE_CLASSES)   # M3-T3 (wall_closure@4): instance proxies are obstacles (open prism +
+                                                   # cap) like buildings: their caps are not floors needing closure
 from .report import FAIL, NOT_CHECKED, PASS, finding, loc, sub
 
 CHECK_ID = "wall_closure"
-CHECK_VERSION = "wall_closure@3"
+CHECK_VERSION = "wall_closure@4"
 POLICY_FIELDS = ("vertical_sin", "step_max_m", "edge_adjacent_m", "closure_probe_m", "closure_spacing_m", "wall_eps_m", "closure_tol_m",
                  "boundary_m", "tunnel_mouth_reach_m", "walk_step_max_m", "passage_clearance_m", "open_surface_classes")
 # EDGE-1 semantic classes of unclosed elevated-edge samples (sample-weighted length per class is reported)
@@ -47,7 +50,7 @@ TUNNEL = ("tunnel_bore", "tunnel_road", "tunnel_portal")
 
 def edge_samples(scene, policy):
     up = scene.up_mask(policy)
-    feat_ok = ~np.isin(scene.cls, list(PRISMS) + ["road_centerline"])
+    feat_ok = ~np.isin(scene.cls, list(SOLIDS) + ["road_centerline"])
     sel = np.flatnonzero(up & feat_ok[scene.S])
     f, tri, A, B = mesh.boundary_segments(scene, sel)
     L = np.hypot(*(B[:, :2] - A[:, :2]).T)
@@ -189,7 +192,7 @@ def classify(scene, policy, es):
     zmin = np.full(len(scene.fids), np.inf)
     np.minimum.at(zmin, scene.S, scene.P[:, :, 2].min(axis=1))
     fo = scene.S[ti]
-    prism = np.isin(scene.cls[fo], list(PRISMS))
+    prism = np.isin(scene.cls[fo], list(SOLIDS))
     solid = np.zeros(m, bool)
     s1 = prism & up_t & (dz > tol) & (zmin[fo] <= ztop[pi] + tol)
     solid[pi[s1]] = True

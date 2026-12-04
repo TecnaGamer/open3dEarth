@@ -212,6 +212,16 @@ class KerbComponents(unittest.TestCase):
         self.assertNotEqual(c[0], c[3])
 
 
+class KerbBlend(unittest.TestCase):
+    def test_blend_exact_at_vertices_zero_beyond_reach(self):
+        from compiler.real.kerbs import _Blend
+        ea, eb = np.array([[0.0, 0.0], [1.0, 0.0]]), np.array([[1.0, 0.0], [2.0, 0.0]])
+        uk = np.array([10, 11, 12]); ka, kb = np.array([10, 11]), np.array([11, 12])
+        b = _Blend(ea, eb, uk, ka, kb, np.array([-0.2, -0.1, 0.0]), 1.0)
+        v = b(np.array([0.0, 1.0, 2.0, 0.5, 0.0, 0.0]), np.array([0.0, 0.0, 0.0, 0.0, 0.5, 1.5]))
+        np.testing.assert_allclose(v, [-0.2, -0.1, 0.0, -0.15, -0.1, 0.0], atol=1e-12)
+
+
 class ContinuousClamp(unittest.TestCase):
     """M3-T3: the TIN-mode deck clamp reference is >= the cell bound everywhere in the cell and continuous."""
     def test_majorant_and_continuity(self):

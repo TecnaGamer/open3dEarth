@@ -1,0 +1,355 @@
+{
+ "schema": "brg1-fixture@1",
+ "id": "through_truss",
+ "title": "truss: structural members beside the carriageway envelope (5.0 m each side)",
+ "roads": [
+  {
+   "road_id": "main",
+   "class": "road",
+   "plan": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     37.5,
+     0.0
+    ],
+    [
+     75.0,
+     0.0
+    ],
+    [
+     112.5,
+     0.0
+    ],
+    [
+     150.0,
+     0.0
+    ],
+    [
+     187.5,
+     0.0
+    ],
+    [
+     225.0,
+     0.0
+    ],
+    [
+     262.5,
+     0.0
+    ],
+    [
+     300.0,
+     0.0
+    ]
+   ],
+   "profile": {
+    "s": [
+     0.0,
+     50.0,
+     100.0,
+     150.0,
+     200.0,
+     250.0,
+     300.0
+    ],
+    "v": [
+     9.0,
+     9.0,
+     9.0,
+     9.0,
+     9.0,
+     9.0,
+     9.0
+    ]
+   },
+   "crossfall": {
+    "s": [
+     0.0,
+     75.0,
+     150.0,
+     225.0,
+     300.0
+    ],
+    "v": [
+     -0.02,
+     -0.02,
+     -0.02,
+     -0.02,
+     -0.02
+    ]
+   },
+   "wl": {
+    "s": [
+     0.0,
+     75.0,
+     150.0,
+     225.0,
+     300.0
+    ],
+    "v": [
+     5.0,
+     5.0,
+     5.0,
+     5.0,
+     5.0
+    ]
+   },
+   "wr": {
+    "s": [
+     0.0,
+     75.0,
+     150.0,
+     225.0,
+     300.0
+    ],
+    "v": [
+     5.0,
+     5.0,
+     5.0,
+     5.0,
+     5.0
+    ]
+   },
+   "sections": [
+    [
+     0,
+     60,
+     "approach_elevated",
+     1
+    ],
+    [
+     60,
+     240,
+     "deck",
+     1
+    ],
+    [
+     240,
+     300.0,
+     "approach_elevated",
+     1
+    ]
+   ],
+   "slab_max_m": 1.0
+  }
+ ],
+ "under": [],
+ "elements": [
+  {
+   "id": "chord_l",
+   "role": "truss_chord",
+   "poly": [
+    [
+     60,
+     5.6
+    ],
+    [
+     240,
+     5.6
+    ],
+    [
+     240,
+     6.2
+    ],
+    [
+     60,
+     6.2
+    ]
+   ],
+   "z0": 8.0,
+   "z1": 16.0
+  },
+  {
+   "id": "chord_r",
+   "role": "truss_chord",
+   "poly": [
+    [
+     60,
+     -6.2
+    ],
+    [
+     240,
+     -6.2
+    ],
+    [
+     240,
+     -5.6
+    ],
+    [
+     60,
+     -5.6
+    ]
+   ],
+   "z0": 8.0,
+   "z1": 16.0
+  }
+ ],
+ "expect": {
+  "envelope_free": true,
+  "envelope_height_m": 4.5
+ },
+ "capability": {
+  "status": "unsolved",
+  "reason": "no type-specific structure generator (BRG-2) and validate.clearance bridge_support counts only bearing piers + abutments (no load path through truss_chord/truss_diagonal)"
+ },
+ "bne_ref": [
+  "CHANGELOG: tower leg standing in the lanes of the other direction",
+  "CHANGELOG #65: Port Mann drawn as the arch bridge it replaced (source currency)",
+  "CHANGELOG 1.5.0: real bridge types from FHWA NBI + Wikidata"
+ ],
+ "record": {
+  "structure_id": "brg1:through_truss",
+  "structure_type": "truss",
+  "movable": "none",
+  "form": "single_span",
+  "carries": "road",
+  "quality_level": "L3",
+  "properties": {
+   "deck_width_m": {
+    "value": 10.0,
+    "basis": "inferred",
+    "source": "fixture design"
+   },
+   "clearance_min_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "span_lengths_m": {
+    "value": [
+     60,
+     180,
+     60
+    ],
+    "basis": "inferred",
+    "source": "fixture design"
+   },
+   "support_positions_s_m": {
+    "value": [
+     60,
+     240
+    ],
+    "basis": "inferred",
+    "source": "fixture design"
+   },
+   "railing_type": {
+    "value": "steel_parapet",
+    "basis": "procedural",
+    "source": "country default (procedural)"
+   },
+   "expansion_joints_s_m": {
+    "value": [
+     0,
+     300
+    ],
+    "basis": "procedural",
+    "source": "rule: deck ends"
+   },
+   "pedestrian_facilities": {
+    "value": null,
+    "basis": "unknown"
+   }
+  },
+  "elements": [
+   {
+    "element_id": "top",
+    "role": "deck_top",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "slab",
+    "role": "slab",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "surf",
+    "role": "surface_material",
+    "content_class": "MATERIAL_LEVEL",
+    "collision": false,
+    "basis": "procedural"
+   },
+   {
+    "element_id": "abut",
+    "role": "abutment",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "pier",
+    "role": "pier",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "par",
+    "role": "parapet",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "procedural"
+   },
+   {
+    "element_id": "jt",
+    "role": "expansion_joint",
+    "content_class": "MATERIAL_LEVEL",
+    "collision": false,
+    "basis": "procedural"
+   },
+   {
+    "element_id": "truss_chord",
+    "role": "truss_chord",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "procedural"
+   },
+   {
+    "element_id": "truss_diagonal",
+    "role": "truss_diagonal",
+    "content_class": "VISUAL_ONLY",
+    "collision": false,
+    "basis": "procedural"
+   }
+  ],
+  "carried": [
+   {
+    "road_id": "main",
+    "s_range": [
+     60,
+     240
+    ],
+    "level": 1
+   }
+  ],
+  "crossed": [],
+  "conflicts": []
+ },
+ "invalid": [
+  {
+   "id": "member_in_lanes",
+   "op": "move_element",
+   "args": {
+    "element": "chord_l",
+    "dy": -4.0
+   },
+   "detected_by": "clearance.min_separation (member above deck inside the envelope)"
+  },
+  {
+   "id": "record_type_without_members",
+   "op": "record_drop_roles",
+   "args": {
+    "roles": [
+     "truss_chord",
+     "truss_diagonal"
+    ]
+   },
+   "detected_by": "contract R5"
+  }
+ ],
+ "kind": "synthetic"
+}

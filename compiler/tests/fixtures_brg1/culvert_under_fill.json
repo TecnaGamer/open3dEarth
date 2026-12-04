@@ -1,0 +1,179 @@
+{
+ "schema": "brg1-fixture@1",
+ "id": "culvert_under_fill",
+ "title": "4.6 m culvert under a road on fill: the road stays one at-grade surface (no deck, no slab)",
+ "roads": [
+  {
+   "road_id": "main",
+   "class": "road",
+   "plan": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     20.0,
+     0.0
+    ],
+    [
+     40.0,
+     0.0
+    ],
+    [
+     60.0,
+     0.0
+    ],
+    [
+     80.0,
+     0.0
+    ]
+   ],
+   "profile": {
+    "s": [
+     0.0,
+     20.0,
+     40.0,
+     60.0,
+     80.0
+    ],
+    "v": [
+     2.7,
+     2.7,
+     2.7,
+     2.7,
+     2.7
+    ]
+   },
+   "crossfall": {
+    "s": [
+     0.0,
+     40.0,
+     80.0
+    ],
+    "v": [
+     -0.025,
+     -0.025,
+     -0.025
+    ]
+   },
+   "wl": {
+    "s": [
+     0.0,
+     40.0,
+     80.0
+    ],
+    "v": [
+     3.0,
+     3.0,
+     3.0
+    ]
+   },
+   "wr": {
+    "s": [
+     0.0,
+     40.0,
+     80.0
+    ],
+    "v": [
+     3.0,
+     3.0,
+     3.0
+    ]
+   },
+   "sections": [
+    [
+     0,
+     80,
+     "approach",
+     0
+    ]
+   ],
+   "slab_max_m": 1.0
+  }
+ ],
+ "under": [
+  {
+   "id": "barrel",
+   "class": "culvert",
+   "poly": [
+    [
+     37.7,
+     -8
+    ],
+    [
+     42.3,
+     -8
+    ],
+    [
+     42.3,
+     8
+    ],
+    [
+     37.7,
+     8
+    ]
+   ],
+   "z": 0.4,
+   "crown_z": 1.9
+  }
+ ],
+ "elements": [],
+ "expect": {
+  "no_elevated_surface": true,
+  "cover_min_m": 0.3
+ },
+ "capability": {
+  "status": "partial",
+  "reason": "Bergen release keeps the road at grade (report bridges_not_emitted 'never_clears_ground (Bru i fylling)'), but no culvert feature or passage is represented (L0 only)"
+ },
+ "bne_ref": [
+  "CHANGELOG #138/#142: bridges sitting on the road they cross (short bridge filled in the DEM)"
+ ],
+ "record": {
+  "structure_id": "brg1:culvert_under_fill",
+  "structure_type": "culvert",
+  "movable": "none",
+  "form": "single_span",
+  "carries": "road",
+  "quality_level": "L0",
+  "properties": {
+   "deck_width_m": {
+    "value": 4.3,
+    "basis": "measured",
+    "source": "NVDB-like Bredde (fixture)"
+   },
+   "span_lengths_m": {
+    "value": [
+     4.6
+    ],
+    "basis": "measured",
+    "source": "NVDB-like Lengde (fixture)"
+   }
+  },
+  "elements": [
+   {
+    "element_id": "barrel",
+    "role": "culvert_barrel",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   }
+  ],
+  "carried": [],
+  "crossed": [],
+  "conflicts": []
+ },
+ "invalid": [
+  {
+   "id": "culvert_as_deck",
+   "op": "make_deck",
+   "args": {
+    "road": "main",
+    "s0": 37.7,
+    "s1": 42.3
+   },
+   "detected_by": "BRG-1 rule: culvert carries no elevated surface"
+  }
+ ],
+ "kind": "synthetic"
+}

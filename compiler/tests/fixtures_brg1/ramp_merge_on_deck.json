@@ -1,0 +1,434 @@
+{
+ "schema": "brg1-fixture@1",
+ "id": "ramp_merge_on_deck",
+ "title": "on-ramp deck merging into a mainline deck (gore on the structure); both elevated",
+ "roads": [
+  {
+   "road_id": "main",
+   "class": "road",
+   "plan": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     25.0,
+     0.0
+    ],
+    [
+     50.0,
+     0.0
+    ],
+    [
+     75.0,
+     0.0
+    ],
+    [
+     100.0,
+     0.0
+    ],
+    [
+     125.0,
+     0.0
+    ],
+    [
+     150.0,
+     0.0
+    ],
+    [
+     175.0,
+     0.0
+    ],
+    [
+     200.0,
+     0.0
+    ]
+   ],
+   "profile": {
+    "s": [
+     0.0,
+     10.0,
+     20.0,
+     30.0,
+     40.0,
+     50.0,
+     60.0,
+     70.0,
+     80.0,
+     90.0,
+     100.0,
+     110.0,
+     120.0,
+     130.0,
+     140.0,
+     150.0,
+     160.0,
+     170.0,
+     180.0,
+     190.0,
+     200.0
+    ],
+    "v": [
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0
+    ]
+   },
+   "crossfall": {
+    "s": [
+     0.0,
+     50.0,
+     100.0,
+     150.0,
+     200.0
+    ],
+    "v": [
+     -0.02,
+     -0.02,
+     -0.02,
+     -0.02,
+     -0.02
+    ]
+   },
+   "wl": {
+    "s": [
+     0.0,
+     50.0,
+     100.0,
+     150.0,
+     200.0
+    ],
+    "v": [
+     3.5,
+     3.5,
+     3.5,
+     3.5,
+     3.5
+    ]
+   },
+   "wr": {
+    "s": [
+     0.0,
+     50.0,
+     100.0,
+     150.0,
+     200.0
+    ],
+    "v": [
+     3.5,
+     3.5,
+     3.5,
+     3.5,
+     3.5
+    ]
+   },
+   "sections": [
+    [
+     0,
+     200,
+     "deck",
+     1
+    ]
+   ],
+   "slab_max_m": 1.0
+  },
+  {
+   "road_id": "ramp",
+   "class": "road",
+   "plan": [
+    [
+     0.0,
+     -11.0
+    ],
+    [
+     10.0,
+     -10.924
+    ],
+    [
+     20.0,
+     -10.694
+    ],
+    [
+     30.0,
+     -10.312
+    ],
+    [
+     40.0,
+     -9.778
+    ],
+    [
+     50.0,
+     -9.09
+    ],
+    [
+     60.0,
+     -8.25
+    ],
+    [
+     70.0,
+     -7.257
+    ],
+    [
+     80.0,
+     -6.111
+    ],
+    [
+     90.0,
+     -4.812
+    ],
+    [
+     100.0,
+     -3.361
+    ],
+    [
+     110.0,
+     -1.757
+    ],
+    [
+     120.0,
+     0.0
+    ],
+    [
+     130.0,
+     0.0
+    ],
+    [
+     140.0,
+     0.0
+    ],
+    [
+     150.0,
+     0.0
+    ],
+    [
+     160.0,
+     0.0
+    ]
+   ],
+   "profile": {
+    "s": [
+     0.0,
+     10.0,
+     20.0,
+     30.0,
+     40.0,
+     50.0,
+     60.0,
+     70.0,
+     80.0,
+     90.0,
+     100.0,
+     110.0,
+     120.0,
+     130.0,
+     140.0,
+     150.0,
+     160.0
+    ],
+    "v": [
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0,
+     8.0
+    ]
+   },
+   "crossfall": {
+    "s": [
+     0.0,
+     40.0,
+     80.0,
+     120.0,
+     160.0
+    ],
+    "v": [
+     -0.02,
+     -0.02,
+     -0.02,
+     -0.02,
+     -0.02
+    ]
+   },
+   "wl": {
+    "s": [
+     0.0,
+     40.0,
+     80.0,
+     120.0,
+     160.0
+    ],
+    "v": [
+     3.5,
+     3.5,
+     3.5,
+     3.5,
+     3.5
+    ]
+   },
+   "wr": {
+    "s": [
+     0.0,
+     40.0,
+     80.0,
+     120.0,
+     160.0
+    ],
+    "v": [
+     3.5,
+     3.5,
+     3.5,
+     3.5,
+     3.5
+    ]
+   },
+   "sections": [
+    [
+     0,
+     161.9,
+     "deck",
+     1
+    ]
+   ],
+   "slab_max_m": 1.0
+  }
+ ],
+ "under": [],
+ "elements": [],
+ "expect": {
+  "same_level_plan_overlap_max_m2": 0.0,
+  "gore_joint_step_max_m": 0.05
+ },
+ "capability": {
+  "status": "unsolved",
+  "reason": "no road-link / junction model: two references overlap at the same level (REF-2 DECK_DECK_OVERLAP, 6 Nygardstangen groups rejected)"
+ },
+ "bne_ref": [
+  "docs/BRIDGE_JUNCTION_VALIDATION.md (Swiss fork, overlap spread 0.36 m)",
+  "CHANGELOG: overlapping road surfaces where a short bridge branch forks off another (PR #720)",
+  "earthfast/roadshape/sheet.rs, forks.rs (BNE_REUSE: algorithmic reference)"
+ ],
+ "record": {
+  "structure_id": "brg1:ramp_merge_on_deck",
+  "structure_type": "box_girder",
+  "movable": "none",
+  "form": "ramp",
+  "carries": "road",
+  "quality_level": "L1",
+  "properties": {
+   "deck_width_m": {
+    "value": null,
+    "basis": "inferred",
+    "source": "fixture design"
+   },
+   "clearance_min_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "span_lengths_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "support_positions_s_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "railing_type": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "expansion_joints_s_m": {
+    "value": null,
+    "basis": "unknown"
+   },
+   "pedestrian_facilities": {
+    "value": null,
+    "basis": "unknown"
+   }
+  },
+  "elements": [
+   {
+    "element_id": "top",
+    "role": "deck_top",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "slab",
+    "role": "slab",
+    "content_class": "PHYSICAL",
+    "collision": true,
+    "basis": "inferred"
+   },
+   {
+    "element_id": "surf",
+    "role": "surface_material",
+    "content_class": "MATERIAL_LEVEL",
+    "collision": false,
+    "basis": "procedural"
+   }
+  ],
+  "carried": [
+   {
+    "road_id": "main",
+    "s_range": [
+     0,
+     200
+    ],
+    "level": 1
+   },
+   {
+    "road_id": "ramp",
+    "s_range": [
+     0,
+     161.9
+    ],
+    "level": 1
+   }
+  ],
+  "crossed": [],
+  "conflicts": []
+ },
+ "invalid": [
+  {
+   "id": "ramp_deck_offset_at_gore",
+   "op": "road_dz",
+   "args": {
+    "road": "ramp",
+    "dz": 0.3
+   },
+   "detected_by": "continuity elevated_internal / road_road steps"
+  }
+ ],
+ "kind": "synthetic"
+}
