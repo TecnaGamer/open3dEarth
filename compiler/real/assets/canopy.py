@@ -27,7 +27,9 @@ import numpy as np
 
 from ... import canon
 
-CANOPY_VERSION = "canopy@1"
+CANOPY_VERSION = "canopy@2"     # @2 (M3-V2): + chm_grid (1 m max CHM) for height sampling at registry objects
+CHM_GRID_MM = 1000
+CHM_NODATA = 65535
 TIE_BITS = 23
 
 
@@ -297,6 +299,21 @@ def ahn_class1_max(tiles: list, grid: Grid, workdir: Path):
     return zmax.reshape(grid.ny, grid.nx), cover, recs
 
 
+def chm_grid(chm_mm: np.ndarray, valid: np.ndarray, grid: Grid) -> dict:
+    """1 m MAX-aggregated CHM (uint16 cm; 65535 = no data; negative -> 0), zlib + base64, row 0 = north. The max
+    keeps 1-cell pole tops. Consumed by assets/instances.py to give registry objects an OBSERVED height."""
+    import base64
+    import zlib
+    f = CHM_GRID_MM // grid.res_mm
+    ny, nx = grid.ny // f, grid.nx // f
+    a = np.where(valid, np.clip(chm_mm, 0, None), -1).astype(np.int64)[:ny * f, :nx * f]
+    a = a.reshape(ny, f, nx, f).max(axis=(1, 3))
+    cm = np.where(a < 0, CHM_NODATA, np.minimum((a + 5) // 10, CHM_NODATA - 1)).astype("<u2")
+    return {"res_mm": CHM_GRID_MM, "x0_mm": grid.x0_mm, "y1_mm": grid.y1_mm, "nx": nx, "ny": ny,
+            "encoding": "zlib(base64) little-endian uint16 cm, row-major from north-west; 65535 = no data",
+            "data": base64.b64encode(zlib.compress(cm.tobytes(), 9)).decode("ascii")}
+
+
 def build(region: dict, data_root: Path, out_dir: Path, workdir: Path, P: DetectParams = DetectParams()) -> dict:
     prof = region.get("profile", "nl")
     if prof == "nl":
@@ -312,6 +329,7 @@ def build(region: dict, data_root: Path, out_dir: Path, workdir: Path, P: Detect
         valid = cover & dvalid
         chm = np.where(has & valid, zmax - dtm, 0)
         det = detect(chm, valid, grid, P, poles=True, flat_filter=False)
+        cg = chm_grid(chm, valid, grid)
         inputs = {"tiles": tile_recs, "dtm": {"path": dtm_spec["path"], "sha256": _sha(data_root / dtm_spec["path"])}}
         licence_id = "CC0-1.0 AND CC-BY-4.0"
         attribution = "AHN (Rijkswaterstaat/Het Waterschapshuis); sub-tiling GeoTiles.nl (TU Delft)"
@@ -327,16 +345,17 @@ def build(region: dict, data_root: Path, out_dir: Path, workdir: Path, P: Detect
         dom, ov = read_raster_mm(dom_p, grid)
         valid = dv & ov
         det = detect(np.where(valid, dom - dtm, 0), valid, grid, P, poles=False, flat_filter=True)
+        cg = chm_grid(np.where(valid, dom - dtm, 0), valid, grid)
         inputs = {"dtm": {"path": str(dtm_p.relative_to(data_root)), "sha256": _sha(dtm_p)},
                   "dom": {"path": str(dom_p.relative_to(data_root)), "sha256": _sha(dom_p)}}
         licence_id = "CC-BY-4.0"
         attribution = "Kartverket, Nasjonal hoydemodell (Hoydedata), CC BY 4.0"
         source = "Hoydedata DOM 1 m minus DTM 1 m (no classes)"
         nodata = {"invalid_cells": int((~valid).sum())}
-    doc = {"schema": "o3e.vegetation_obs", "schema_version": 1, "producer": CANOPY_VERSION, "region": region["name"],
+    doc = {"schema": "o3e.vegetation_obs", "schema_version": 2, "producer": CANOPY_VERSION, "region": region["name"],
            "source": source, "grid": asdict(grid), "params": asdict(P), "nodata": nodata, "stats": det["stats"],
            "height_datum": "CHM = surface - DTM (relative, mm); absolute z is taken from the scene ground at compile",
-           "trees": det["trees"]}
+           "trees": det["trees"], "chm_grid": cg}
     payload = canon.canonical_bytes(doc)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "vegetation.json").write_bytes(payload)

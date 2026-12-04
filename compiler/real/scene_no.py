@@ -32,7 +32,7 @@ from .terrain import TERRAIN_VERSION, build_field
 from . import terrain_adaptive
 
 SCENE_VERSION = "scene-no@1"
-LINE_CLASSES = ("road_centerline",)
+LINE_CLASSES = ("road_centerline", "bench", "sign")   # bench, sign: M3-V2 VISUAL-ONLY instance lines (no surface claim)
 
 STEP_EVIDENCE = dict(NL_STEP_EVIDENCE, **{
     "hoydedata-wcs": "PRESERVES", "nvdb-vegobjekt": "PRESERVES", "nvdb-vegnett": "PRESERVES", "osm-overpass": "PRESERVES",
@@ -52,7 +52,8 @@ CAR = {"Enkel bilveg", "Kanalisert veg", "Rampe"}
 WALK = {"Gangveg": ("road_walk", "pavement"), "Gågate": ("road_walk", "pavement"),
         "Fortau": ("road_sidewalk", "pavement"), "Trapp": ("road_stairs", "pavement"),
         "Gang- og sykkelveg": ("road_cycle", "bike_path"), "Sykkelveg": ("road_cycle", "bike_path")}
-LOWER_CLASSES = ("road", "terrain", "water")
+LOWER_CLASSES = ("road", "terrain", "water", "footway")
+WALK_ROLES = ("road_walk", "road_sidewalk", "road_cycle", "road_stairs")     # M3-T3: walkable-only (decision P)
 
 
 @dataclass
@@ -852,7 +853,8 @@ class NorwaySceneBuilder(SceneBuilder):
         attrs.update(material=d["mat"], z_rule="dtm_field", width_rule=d["wrule"], width_mm=int(round(d["w"] * 1000)),
                      z_inferred_permille=pm, removed_on_structures=",".join(d["removed"]),
                      z_shore_lift_max_mm=self.shore_lift_mm(v))
-        self._add(None, sg.key, "road", Kind.INFERRED, v, t, attrs,
+        cls = "footway" if self.P.get("walkable_class") and p.inp in WALK_ROLES else "road"     # M3-T3 hook (decision P)
+        self._add(None, sg.key, cls, Kind.INFERRED, v, t, attrs,
                   combine_prov(self.prov("nvdb_vegnett", sg), [self.dtm_prov], ("road-buffer-width@1", cell_step)),
                   fp=p.geom, assertions=(("footprint", Kind.INFERRED), ("height", kind), ("surface", Kind.OBSERVED)))
 

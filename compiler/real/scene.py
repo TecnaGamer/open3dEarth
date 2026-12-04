@@ -27,13 +27,14 @@ import shapely
 from ..observations import Kind, Provenance, Relation, meet
 from . import meshing
 from . import buildings_detail
+from . import kerbs                                         # M3-T3 walkable-only class + kerbs (hook)
 from ..ownership_exact import DEFAULT_POLICY
 from .sources import VectorRecord, load_3dbag, load_bgt, load_dtm, load_nwb, open_input
 from .terrain import TERRAIN_VERSION, build_field
 from . import terrain_adaptive
 
 SCENE_VERSION = "scene@1"
-LINE_CLASSES = ("road_centerline",)       # polyline features: not surface claims
+LINE_CLASSES = ("road_centerline", "bench", "sign")   # polyline features: not surface claims (bench, sign: M3-V2 VISUAL-ONLY instances)
 
 # Evidence effect of every processing step used by the real path (terms.py gate; a floor, never an upgrade).
 STEP_EVIDENCE = {
@@ -53,6 +54,7 @@ STEP_EVIDENCE = {
     "step-lattice": "INFERS", "shore-rule": "PRESERVES",   # shore raise downgrades the height assertion per vertex              # flat tops on the 2T lattice, > T above their ring ground (exact gate rule)
 }
 STEP_EVIDENCE.update(buildings_detail.STEP_EVIDENCE)      # M3-B roof steps
+STEP_EVIDENCE.update(kerbs.STEP_EVIDENCE)                 # M3-T3 kerb steps
 DERIVED_SOURCE = "o3e.derived"
 
 # precedence: lower number wins inside one level
@@ -212,7 +214,7 @@ class SceneBuilder:
                 self.report["inputs"][n] = {"decks": len(self.deck_fits),
                                             "fitted": sum(f.status == "fitted" for f in self.deck_fits)}
                 continue
-            elif inp.kind == "veg_obs":          # M3-V: consumed by the assets/instances.py wrapper, not the scene
+            elif inp.kind in ("veg_obs", "furn_obs"):   # M3-V/V2: consumed by the assets/instances.py wrapper only
                 continue
             else:
                 raise ValueError(inp.kind)
@@ -304,7 +306,8 @@ class SceneBuilder:
         roads = [r.geom for r in self.vec.get("bgt_wegdeel", []) if r.level == 0 and r.geom.area > 0]
         water = [r.geom for r in self.vec.get("bgt_waterdeel", []) if r.level == 0 and r.geom.area > 0]
         self.field, lines, self.report["terrain_adaptive"] = terrain_adaptive.prepare(self.dtm, self.bbox, self.P,
-                                                                                       roads, water, deck_outlines)
+                                                                                       roads, water, deck_outlines,
+                                                                                       kerbs.carriage_sources(self.P, self.vec))
         return lines
 
     def build_ground(self):
@@ -346,6 +349,31 @@ class SceneBuilder:
         if shc is not None and len(shc):
             cmax = np.where(np.isin(ii * (1 << 32) + jj, shc), np.maximum(cmax, self._shore_z), cmax)
         return cmax
+
+    def continuous_clamp(self) -> bool:
+        """M3-T3 (DESIGN_M3T3.md): with the TIN ground the deck clamp reference is continuous (TIN mode only)."""
+        return self.P.get("terrain_mode", "grid") == "adaptive" and self.P.get("terrain_mesh", "quadtree") == "tin"
+
+    def level0_cell_bound_bilinear(self, x, y, ci, cj):
+        """Continuous clearance reference (M3-T3): bilinear interpolation, inside cell (ci, cj), of corner values K =
+        max of level0_cell_max over the (up to 4) cells sharing the corner. Every corner of a cell is >= that cell's
+        bound, so the value is >= level0_cell_max(ci, cj) everywhere in the closed cell (rigour unchanged: every deck
+        triangle lies in one cell and is planar between vertices that are each >= the bound), and it is continuous
+        across cell edges. Replaces the per-cell constant whose jumps at cell edges (larger with the TIN's exact cell
+        extrema than with the node-ring maxima) left 0.8 m near-vertical deck slivers (Rotterdam 0499, M3-T2)."""
+        f = self.field
+        if getattr(self, "_corner_bound", None) is None:
+            nyc, nxc = f.z.shape[0] - 1, f.z.shape[1] - 1
+            jj, ii = np.meshgrid(np.arange(nyc), np.arange(nxc), indexing="ij")
+            cm = self.level0_cell_max(ii.ravel(), jj.ravel()).reshape(nyc, nxc)
+            p = np.pad(cm, 1, mode="edge")
+            self._corner_bound = np.maximum(np.maximum(p[:-1, :-1], p[:-1, 1:]), np.maximum(p[1:, :-1], p[1:, 1:]))
+        K = self._corner_bound
+        ci = np.clip(np.asarray(ci, np.int64), 0, K.shape[1] - 2)
+        cj = np.clip(np.asarray(cj, np.int64), 0, K.shape[0] - 2)
+        tx = np.clip((np.asarray(x, np.float64) - f.x0) / f.cell - ci, 0.0, 1.0)
+        ty = np.clip((np.asarray(y, np.float64) - f.y0) / f.cell - cj, 0.0, 1.0)
+        return ((K[cj, ci] * (1 - tx) + K[cj, ci + 1] * tx) * (1 - ty) + (K[cj + 1, ci] * (1 - tx) + K[cj + 1, ci + 1] * tx) * ty)
 
     def level0_z(self, x, y):
         z = self.field.sample(x, y)
@@ -762,7 +790,10 @@ class SceneBuilder:
                     k = ci * (1 << 32) + cj
                     use = np.isin(k, foot_arr) & ~np.isin(k, a_arr)
                     if use.any():
-                        cm = self.level0_cell_max(np.clip(ci[use], 0, nx_c - 1), np.clip(cj[use], 0, ny_c - 1))
+                        if self.continuous_clamp():           # M3-T3 (TIN): continuous majorant of the cell bounds
+                            cm = self.level0_cell_bound_bilinear(x[use], y[use], ci[use], cj[use])
+                        else:
+                            cm = self.level0_cell_max(np.clip(ci[use], 0, nx_c - 1), np.clip(cj[use], 0, ny_c - 1))
                         ref[use] = np.maximum(ref[use], cm)
             return ref
 
@@ -1166,6 +1197,7 @@ class SceneBuilder:
         self._wall_levels = {k: sorted(v) for k, v in self._wall_levels.items()}
         # M3-B: LoD2.2 roofs for eligible building blocks (region param building_detail; compiler/real/buildings_detail.py)
         self._detail = buildings_detail.plan_scene_nl(self, L0, plans) if self.P.get("building_detail") == "lod22" else {}
+        kerbs.setup(self)                                           # M3-T3 hook: kerb decisions (KerbTinField only)
         # level 0 draped / flat surfaces
         for p in L0:
             r = p.rec
@@ -1189,6 +1221,7 @@ class SceneBuilder:
                     self._pier(p, base_attrs, dtm_prov, plans[id(p)])
                 continue
             cls, mat = material_of(p.inp, r.props)
+            cls = kerbs.surface_class(self.P, p.inp, r.props, cls)        # M3-T3 hook (decision P)
             if p.inp == "bgt_waterdeel":
                 v, t = meshing.drape_faces(p.faces, lambda x, y: np.full(np.shape(x), self.wl))
                 attrs = dict(base_attrs, material=mat, z_rule="water_level_config", water_level_mm=self.P["water_level_nap_mm"])
@@ -1205,7 +1238,7 @@ class SceneBuilder:
                               {"material": "quay", "z_rule": "water_level_to_ground_field", "bgt_level": 0},
                               combine_prov(self.prov(p.inp, r), [dtm_prov], ("bank-wall@1",)))
                 continue
-            v, t = meshing.drape_faces(p.faces, self.ground_z)
+            v, t = meshing.drape_faces(p.faces, kerbs.drape_fn(self, p))   # M3-T3 hook: ground_z unless kerbs
             kind, pm = self.z_kind(v, shore=True)
             attrs = dict(base_attrs, material=mat, z_rule="dtm_field" + ("_graded" if p.inp == "bgt_wegdeel" else ""),
                          z_inferred_permille=pm, z_shore_lift_max_mm=self.shore_lift_mm(v))
@@ -1216,7 +1249,7 @@ class SceneBuilder:
         rest_faces = self.unowned.get(0, np.zeros(0, dtype=object))       # faces of the SAME arrangement
         rest_polys = list(shapely.get_parts(shapely.coverage_union_all(rest_faces))) if len(rest_faces) else []
         if rest_polys:
-            v, t = meshing.drape_faces(rest_faces, self.ground_z)
+            v, t = meshing.drape_faces(rest_faces, kerbs.drape_fn(self, None))   # M3-T3 hook
             kind, pm = self.z_kind(v, shore=True)
             # pinned: the remainder is determined by every level-0 input and the DTM (digest over their digests)
             pin = "sha256:" + hashlib.sha256("|".join(sorted(i.digest for i in self.inputs.values())).encode()).hexdigest()
@@ -1229,6 +1262,7 @@ class SceneBuilder:
                       {"material": "ground", "z_rule": "dtm_field", "z_inferred_permille": pm, "parts": len(rest_polys),
                        "z_shore_lift_max_mm": self.shore_lift_mm(v),
                        "class_note": "no current BGT level-0 polygon covers this area"}, prov)
+        kerbs.emit(self, dtm_prov)                                  # M3-T3 hook: kerb walls (None unless kerbs)
         self._nwb(dtm_prov)
         self._relations()
 
@@ -1524,6 +1558,7 @@ class SceneBuilder:
             self._abutment(p, c, dtm_prov)
             return
         cls, mat = material_of(p.inp, r.props)
+        cls = kerbs.surface_class(self.P, p.inp, r.props, cls)            # M3-T3 hook (decision P)
         attrs["material"] = mat
         # EDGE-1: what the free edges of this surface mean (wall_closure@2). A BGT kunstwerkdeel / overig bouwwerk above
         # level 0 (steiger, ponton) is emitted as a thin top-only deck: BGT and the PC-1 fit give its top only (no
@@ -1604,7 +1639,7 @@ class SceneBuilder:
         (meet)."""
         by_key = {(f.source_id, f.key): f for f in self.features}
         lower = [f for f in self.features if not f.lines and f.attrs.get("bgt_level", 0) == 0 and
-                 f.cls in ("road", "road_verge", "terrain", "water", "structure", "ground_unclassified")]
+                 f.cls in ("road", "road_verge", "terrain", "water", "structure", "ground_unclassified", "footway")]
         lower_fp = np.array([_footprint(f) for f in lower], dtype=object)
         tree = shapely.STRtree(lower_fp)
         clr = self.P["min_gap_mm"] // 2

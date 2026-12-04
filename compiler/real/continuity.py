@@ -18,7 +18,7 @@ import numpy as np
 import shapely
 
 DECK_CLASSES = ("bridge_structure", "deck_surface")
-WALK_LEVEL_CLASSES = ("road", "road_verge")
+WALK_LEVEL_CLASSES = ("road", "road_verge", "footway")      # M3-T3: walkable-only class
 
 
 class TopSurface:
@@ -70,7 +70,7 @@ def _is_deck(f) -> bool:
 
 
 def _is_road(f) -> bool:
-    return (not f.lines) and f.cls == "road" and int(f.attrs.get("bgt_level", 0)) == 0
+    return (not f.lines) and f.cls in ("road", "footway") and int(f.attrs.get("bgt_level", 0)) == 0
 
 
 def _fp(f):
@@ -204,7 +204,7 @@ def centreline_end_steps(features, decks, max_gap_m: float = 3.0, off_m: float =
     first walkable level-0 road surface along the outward centreline within max_gap_m: gap_m = distance to it, step =
     z_deck - z_road. No road within max_gap_m -> the end is reported as 'no_road' (a gap or an elevated end)."""
     dk = [f for f in features if (not f.lines) and f.cls == "bridge_structure"]
-    rd = [f for f in features if (not f.lines) and f.cls == "road" and not int(f.attrs.get("level", 0))]
+    rd = [f for f in features if (not f.lines) and f.cls in ("road", "footway") and not int(f.attrs.get("level", 0))]
     deck_top, road_top = TopSurface(dk), TopSurface(rd)
     ends = []
     for key, line, geom in decks:

@@ -26,7 +26,7 @@ from .terrain import Field, _box, _pull_push
 from .terrain_tin import TinSurface, build_tin
 
 ADAPTIVE_VERSION = "terrain-adaptive@2"         # @2: pixel-centre nodes (raw observations), node lines at the finest level
-DRAPED_CLASSES = ("terrain", "road", "road_verge", "ground_unclassified")
+DRAPED_CLASSES = ("terrain", "road", "road_verge", "ground_unclassified", "footway")
 
 
 def _pad_linear(a: np.ndarray) -> np.ndarray:
@@ -251,21 +251,31 @@ def segments_to_lines(segs: np.ndarray, field: AdaptiveField):
     return list(shapely.linestrings(np.stack([p0, p1], 1)))
 
 
-def prepare(dtm, bbox, P: dict, road_geoms=(), skip_geoms=(), deck_outlines=()):
+def prepare(dtm, bbox, P: dict, road_geoms=(), skip_geoms=(), deck_outlines=(), carriage_geoms=()):
     """Region params -> (AdaptiveField, refinement lines, report). road_geoms: raw level-0 road source polygons
     (grading mask, decided before the partition so the field is final); skip_geoms: water polygons (constant level,
     never draped: cells they cover are not refined); deck_outlines: elevated-structure outlines. Cells within
     terrain_deck_margin_mm of them keep the M2 2 m tessellation (declared exception, reported): deck landings and
     at-grade deck cells are built from the level-0 nodes there (M2-b/c), and a source-resolution ground under a
     landing produced a steep road/deck coincidence in Rotterdam (gate DOUBLE_OWNERSHIP, LOCAL-MEASURED)."""
-    f = prepare_field(dtm, bbox, P, road_geoms)
+    f = prepare_field(dtm, bbox, P, road_geoms, carriage_geoms)
     lines, rep = refine_lines(f, P, skip_geoms, deck_outlines)
     return f, lines, rep
 
 
-def prepare_field(dtm, bbox, P: dict, road_geoms=()) -> AdaptiveField:
+def kerbs_enabled(P: dict) -> bool:
+    """M3-T3: two-domain kerb ground (KerbTinField) only with the TIN ground and params.kerbs == 'dtm'."""
+    return P.get("kerbs") == "dtm" and P.get("terrain_mode", "grid") == "adaptive" and \
+        P.get("terrain_mesh", "quadtree") == "tin"
+
+
+def prepare_field(dtm, bbox, P: dict, road_geoms=(), carriage_geoms=()) -> AdaptiveField:
     roads = [shapely.make_valid(g) for g in road_geoms if g is not None and not g.is_empty]
     road_union = shapely.union_all(np.array(roads, dtype=object)) if roads else None
+    car = [shapely.make_valid(g) for g in carriage_geoms if g is not None and not g.is_empty]
+    if kerbs_enabled(P) and car:
+        base = build_adaptive_field(dtm, bbox, P["drape_cell_mm"] / 1000.0, P["terrain_fine_cell_mm"] / 1000.0, None, 1)
+        return KerbTinField.build(base, P, shapely.union_all(np.array(car, dtype=object)), road_union)
     f = build_adaptive_field(dtm, bbox, P["drape_cell_mm"] / 1000.0, P["terrain_fine_cell_mm"] / 1000.0, road_union,
                              int(P.get("road_grading_window_cells", 1)))
     if P.get("terrain_mesh", "quadtree") == "tin":          # M3-T2: the greedy TIN of the nodes IS the ground surface
@@ -410,3 +420,150 @@ class TinField(AdaptiveField):
                "tin_triangles_inferred": int(self.tin.tri_inferred.sum()),
                "tin_triangles_graded": int(self.tin.tri_graded.sum()), **{"tin_" + k_: v for k_, v in self.tin_stats.items()}}
         return tin_lines + grid, rep
+
+
+# ---- M3-T3: two-domain ground for kerbs (DESIGN_M3T3.md) ---------------------------------------------------------------
+KERB_VERSION = "kerb-domains@1"
+
+
+def _masked_box(z, m, r):
+    """Box mean of z over the nodes where m is True (normalised convolution, window 2r+1); NaN where no m node."""
+    from .terrain import _box
+    num = _box(np.where(m, z, 0.0), r)
+    den = _box(m.astype(np.float64), r)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(den > 0, num / np.where(den > 0, den, 1.0), np.nan)
+
+
+def _dilate(m, r):
+    """Square binary dilation by r nodes (edge-padded)."""
+    p = np.pad(m, r, mode="constant")
+    out = np.zeros_like(m)
+    for dj in range(2 * r + 1):
+        for di in range(2 * r + 1):
+            out |= p[dj: dj + m.shape[0], di: di + m.shape[1]]
+    return out
+
+
+@dataclass
+class KerbTinField(TinField):
+    """M3-T3: the ground is TWO error-bounded TINs, one per domain: the CARRIAGEWAY domain (union of level-0 drivable
+    road source polygons) and the REST. Each domain's nodes are graded over their own domain only (masked box mean,
+    same metric window as M2), void outside the domain and pull-push extended (INFERRED, never bound); each TIN bounds
+    |G - z| <= eps at its own observed nodes. Carriageway faces drape on G_C, every other draped face on G_R, so a kerb
+    observed in the DTM survives as a height difference at the shared boundary (scene-level kerb decision: kerbs.py).
+    sample() = G_C on the closed carriageway domain, else G_R (walls, buildings, clamps). Clearance cell bounds: max of
+    G_C extrema over cells meeting the domain and G_R extrema over cells meeting its complement (exact per surface)."""
+    tin_c: TinField = None
+    tin_r: TinField = None
+    cdom: object = None
+    obs_c: np.ndarray = None           # observed carriageway node within kerb_obs_reach of the node (dilated mask)
+    obs_r: np.ndarray = None
+
+    @classmethod
+    def build(cls, base: AdaptiveField, P: dict, carriage_union, road_union):
+        eps = P["terrain_max_error_mm"] / 1000.0
+        step = int(P.get("terrain_tin_step_mm", 64000))
+        fc = base.fcell
+        ny, nx = base.zf.shape
+        X, Y = np.meshgrid(base.x0 + (np.arange(nx) + 0.5) * fc, base.y0 + (np.arange(ny) + 0.5) * fc)
+        shapely.prepare(carriage_union)
+        C = shapely.contains_xy(carriage_union, X, Y)
+        Rd = np.zeros_like(C)
+        if road_union is not None and not road_union.is_empty:
+            shapely.prepare(road_union)
+            Rd = shapely.contains_xy(road_union, X, Y) & ~C
+        raw_inf = base.inferred_f
+        z = base.zf                                     # raw observations, voids pull-push filled (INFERRED)
+        r = (int(P.get("road_grading_window_cells", 1)) // 2) * base.k
+        zg = z.copy()
+        if r > 0:
+            obs = ~raw_inf
+            for m in (C, Rd):                           # grade each road domain over its own observed nodes only
+                g = _masked_box(z, m & obs, r)
+                zg = np.where(m & np.isfinite(g), g, zg)
+        graded = (C | Rd) if r > 0 else np.zeros_like(C)
+
+        def domain_field(dom):
+            vals = np.where(dom & ~raw_inf, zg, np.nan)
+            ext = _pull_push(vals)                      # extension beyond the domain: INFERRED, never bound
+            f = AdaptiveField(None, None, None, base.x0, base.y0, base.cell, zf=ext, inferred_f=~(dom & ~raw_inf),
+                              graded_f=graded & dom, fcell=fc)
+            f.z = base.z
+            return TinField.from_nodes(f, eps, step)
+        tc, tr = domain_field(C), domain_field(~C)
+        reach = max(1, int(round(P.get("kerb_obs_reach_mm", 1000) / 1000.0 / fc)))
+        t = cls(None, None, None, base.x0, base.y0, base.cell, zf=np.where(C, tc.zf, tr.zf), inferred_f=raw_inf,
+                graded_f=graded, fcell=fc, tin=tr.tin, tin_stats={"version": tr.tin_stats["version"] + "+" + KERB_VERSION,
+                                                                  "carriageway": tc.tin_stats, "rest": tr.tin_stats},
+                eps=eps, tin_c=tc, tin_r=tr, cdom=carriage_union,
+                obs_c=_dilate(C & ~raw_inf, reach), obs_r=_dilate(~C & ~raw_inf, reach))
+        nyc, nxc = base.z.shape[0] - 1, base.z.shape[1] - 1
+        jc, ic = np.meshgrid(np.arange(nyc), np.arange(nxc), indexing="ij")
+        boxes = shapely.box(base.x0 + ic * base.cell, base.y0 + jc * base.cell, base.x0 + (ic + 1) * base.cell,
+                            base.y0 + (jc + 1) * base.cell)
+        meet_c = shapely.intersects(carriage_union, boxes)
+        meet_r = ~shapely.covers(carriage_union, boxes)
+        t._tmax = np.maximum(np.where(meet_c, tc._tmax, -np.inf), np.where(meet_r, tr._tmax, -np.inf))
+        t._tmin = np.minimum(np.where(meet_c, tc._tmin, np.inf), np.where(meet_r, tr._tmin, np.inf))
+        t.z = t.sample(*np.meshgrid(base.x0 + np.arange(nxc + 1) * base.cell, base.y0 + np.arange(nyc + 1) * base.cell))
+        t.inferred = t.inferred_weight(*np.meshgrid(base.x0 + np.arange(nxc + 1) * base.cell,
+                                                    base.y0 + np.arange(nyc + 1) * base.cell)) > 0
+        t.graded = np.zeros_like(t.inferred)
+        t.domain_stats = {"version": KERB_VERSION, "carriageway_nodes": int(C.sum()), "road_rest_nodes": int(Rd.sum()),
+                          "grading_radius_nodes": int(r), "obs_reach_nodes": int(reach),
+                          "tin_c_vertices": int(tc.tin_stats.get("vertices", 0)), "tin_r_vertices": int(tr.tin_stats.get("vertices", 0))}
+        return t
+
+    def in_c(self, x, y):
+        return shapely.intersects_xy(self.cdom, np.asarray(x, np.float64), np.asarray(y, np.float64))
+
+    def sample_c(self, x, y):
+        return self.tin_c.sample(x, y)
+
+    def sample_r(self, x, y):
+        return self.tin_r.sample(x, y)
+
+    def sample(self, x, y):
+        x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
+        return np.where(self.in_c(x, y), self.tin_c.sample(x, y), self.tin_r.sample(x, y))
+
+    def _flag(self, name, x, y):
+        x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
+        a = getattr(self.tin_c, name)(x, y)
+        b = getattr(self.tin_r, name)(x, y)
+        return np.where(self.in_c(x, y), a, b)
+
+    def inferred_weight(self, x, y):
+        return self._flag("inferred_weight", x, y)
+
+    def graded_weight(self, x, y):
+        return self._flag("graded_weight", x, y)
+
+    def observed_both(self, x, y):
+        """Kerb height support: an observed carriageway node AND an observed rest node within kerb_obs_reach."""
+        i = np.clip(np.floor((np.asarray(x, np.float64) - self.x0) / self.fcell).astype(np.int64), 0, self.zf.shape[1] - 1)
+        j = np.clip(np.floor((np.asarray(y, np.float64) - self.y0) / self.fcell).astype(np.int64), 0, self.zf.shape[0] - 1)
+        return self.obs_c[j, i] & self.obs_r[j, i]
+
+    def lines(self, P: dict, skip_geoms=(), deck_outlines=()):
+        """G_C edges inside the closed carriageway domain + G_R edges outside its interior (+ guard cells): every face
+        of a carriageway piece lies inside one G_C triangle and every other draped face (outside the domain) inside
+        one G_R triangle, so the delivered mesh IS the domain's TIN (invariant 1 of DESIGN_M3T2, per domain)."""
+        grid_and_r, rep = TinField.lines(self.tin_r, P, skip_geoms, deck_outlines)
+        n_r = len(self.tin_r.tin.world_edges())
+        r_lines = np.array(grid_and_r[:n_r], dtype=object)
+        guard = grid_and_r[n_r:]
+        cdom = self.cdom
+        shapely.prepare(cdom)
+        c_lines = np.array(list(shapely.linestrings(self.tin_c.tin.world_edges())), dtype=object)
+        keep_c = shapely.intersects(cdom, c_lines)
+        c_in = shapely.intersection(c_lines[keep_c], cdom)
+        inner = shapely.buffer(cdom, -1e-4)
+        shapely.prepare(inner)
+        cov = shapely.covered_by(r_lines, inner)
+        cross = shapely.intersects(inner, r_lines) & ~cov
+        r_out = list(r_lines[~cov & ~cross]) + list(shapely.difference(r_lines[cross], inner))
+        out = [g for g in list(c_in) + r_out if g is not None and not g.is_empty]
+        rep = dict(rep, kerb_domains=self.domain_stats, tin_edges_c=int(keep_c.sum()), tin_edges_r=int((~cov).sum()))
+        return out + list(guard), rep

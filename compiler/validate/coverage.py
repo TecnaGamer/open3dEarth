@@ -8,9 +8,9 @@ from .policy import PRISMS
 from .report import FAIL, NOT_CHECKED, PASS, finding, loc, sub
 
 CHECK_ID = "coverage"
-CHECK_VERSION = "coverage@2"
+CHECK_VERSION = "coverage@3"
 POLICY_FIELDS = ("vertical_sin", "hole_floor_m2", "probe_eps_m", "probe_spacing_m", "passage_clearance_m")
-ROADLIKE = ("road", "road_verge", "tunnel_road", "bridge_structure", "deck_surface")
+ROADLIKE = ("road", "road_verge", "tunnel_road", "bridge_structure", "deck_surface", "footway")
 
 
 def feature_unions(scene, policy):

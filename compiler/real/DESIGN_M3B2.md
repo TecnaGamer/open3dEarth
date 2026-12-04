@@ -1,0 +1,67 @@
+# DESIGN M3-B2: building parts, roof steps, part lineage (root-cause round, TASK M3-B2, 2026-12-03)
+
+Labels: LOCAL-MEASURED (LM), DEDUCED (D). ownership_exact.py and compiler/validate/ are not edited.
+
+## Root cause (second repair round on the same gate interplay -> reassessed, not patched)
+Three validator facts fix the design space (D, from the code):
+1. The exact gate's owner is the FEATURE id; between owners a shared-xy step is legal only as a stacked piece with
+   |dz| > T and one sign per owner pair. A step that fades to 0 along a shared edge is always a conflict.
+2. validate.geometry `self_overlap_2p5d` and `prism_open_above_base` are PER FEATURE. Up-facing triangles are
+   projected along the frame's up axis, which differs from the local plumb line by up to ~3.5e-4 rad (M3-B LM). A
+   plumb (vertical) step of rise dz and length L inside ONE feature leans by ~tilt x dz and overlaps the lower roof by
+   ~tilt x dz x L (1 m x 3 mm already exceeds the 1e-6 m2 floor) on half of all step orientations.
+3. A closed prism per feature is required (open edges above the base FAIL).
+Consequences: (a) inside one feature no vertical step of any length may exist; (b) between features no fading step;
+(c) parts as SEPARATE FEATURES need a closed shell each, i.e. both parts carry the interface wall below the lower
+roof: coincident opposite-facing walls inside one source volume (R2-05), or an open shell (FAIL). So "one owner per
+part" cannot satisfy fact 3 and the no-coincident-wall rule at the same time. M3-B's demotions came from its
+mechanism leaving vertical steps inside a feature (two height clusters at a vertex at band ends), i.e. fact 2.
+
+## ONE mechanism (replaces M3-B's per-vertex height clusters + raw-plane bands + step demotion)
+**One height per (building, vertex)** in the delivered roof ("continuous"): every vertex of a building carries one
+value (the max of its faces there, then the monotone ground / owner-pair rules of M3-B unchanged). A vertical step
+inside a feature is therefore impossible by construction; every step is ONE steep ramp surface on shared nodes,
+owned by the pand (no wall pair, nothing coincident). Ramp width only affects accuracy, never validity:
+- probe passes (M3-B clusters, after the construction rules) find step edges, step vertices and raises > T; their
+  band curves are noded in raw, crossing existing edges transversally (offset line of the step chain into the lower
+  face, width max(0.20 m, 0.09 x rise), with end caps; a strip along every party ring edge raised > T by the pair /
+  ground rules; a disk of the same width at every step vertex and raised interior vertex); band vertices take the
+  max non-band value there (top on the step line, the lower face on the band boundary).
+- slope rule (raise-only, inside the same monotone fixed point as the ground / owner-pair rules, so convergence is
+  kept): on the plan CDT of every roof face (computed before heights), z_j - z_k <= 12 x altitude_k for every
+  triangle vertex k. It puts band-interior vertices on the ramp and flattens CDT slivers; evidence planes
+  (|n_z| >= 0.17, gradient <= 5.8) never trigger it. (An inverse-distance band interpolation was tried first and
+  dropped: steep slivers next to the band's low boundary, LM on the synthetic fixtures.)
+- slope rule, exact form (the edge-only and max-rise forms were tried and dropped: plan slivers, LM it7/it8): for
+  each vertex k with plan altitude alt_k to the opposite edge and foot height z_foot (interpolated on that edge),
+  |z_k - z_foot| <= 12 x alt_k; a low vertex is raised, else both ends of the opposite edge are raised. Slivers
+  become flat; the gradient stays <= ~17 (>= 3.4 deg from vertical).
+- fail-closed per building (demoted to its flat LoD1 top, block re-meshed): a roof triangle (rise > T) with
+  alt_k < TILT_MAX (1e-3 rad, 3x the measured tilt) x |z_k - z_foot| (could cross its edge in the shipped quanta) or
+  closer than 2.5 deg to vertical (gate near-parallel alpha 1.79 deg vs a party wall). With the slope rule satisfied
+  this is a guard only (0 trips on Rotterdam, LM it9).
+- per block ladder: continuous -> M3-B rung (raw-plane bands + demotion) -> LoD1 path (reported).
+
+## Parts and lineage (R2-05)
+The pand (BGT key) stays the ONE authoritative feature. Parts = the 3D BAG evidence faces (stable external ids
+`<BuildingPart id>:<face index>`) that own each roof region: `roof_part_ids` + `roof_part_areas_dm2`. Every
+replacement is named in `part_lineage` (ramp band, uncovered extension, construction edit, or demotion to the flat
+LoD1 top with its reason) and the band area in `roof_band_mm2`; steps add provenance step `roof-step-band@1`
+(INFERS). Identity does not depend on part order or count (feature key = pand key; part ids are external).
+Bergen: no OSM `building:part` exists in the local Overpass extract (LM: 0 elements) -> unchanged (M3-B rung).
+
+## Semantics (property level)
+`roof_content_class`, `wall_content_class` = PHYSICAL (shell, collision); facade grid = VISUAL-ONLY
+(`facade_channel` MATERIAL-LEVEL, no geometry). `roof_shape_prov`, `height_prov`, `material_prov` in
+{observed, inferred, procedural, unknown}: observed = evidence faces without edit/band/extension; inferred = edited,
+banded, template from a tag, or demoted flat top; unknown = flat default without evidence; material unknown in NL.
+
+## Failure cases covered
+Band end at the ring / at a fading vertex / at a lower-face switch (disk caps); curves crossing other bands
+(band-interior blend); party edge raised to a taller neighbour (raise disk); thin CDT slivers (tilt test, demote);
+float noding mismatch (block ladder); non-convergence (cap 50 rounds -> ladder); demoted flat neighbour.
+
+## Acceptance
+>= 90 % of Rotterdam candidate buildings with LoD2.2 roofs (per-building reasons for the rest); exact gate OK on
+the shipped integers; geometry / ground / coverage / fidelity not worse than M3-B (rot_f1, ber_f2); Bergen
+unchanged; roof error vs AHN4 class 6 (not independent of 3D BAG), triangles, size, compile cost reported.

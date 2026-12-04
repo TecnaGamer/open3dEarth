@@ -168,7 +168,7 @@ class TestBlockMesher(unittest.TestCase):
             for k in t:
                 tops.setdefault((V[k, 0], V[k, 1]), set()).add(V[k, 2])
         self.assertTrue(all(len(z) == 1 for z in tops.values()), "a roof vertex has two heights (vertical step)")
-        bandw = 0.20
+        bandw = max(bd.BLEND_W_M, bd.BLEND_SLOPE * 3.0)     # M3-B2: width follows the module constants (3 m step)
         self.assertTrue(any(abs(x - (5 + bandw)) < 1e-9 for x, _ in tops), "no band line at 5.2 m")
 
     def test_untagged_osm_is_not_fabricated(self):

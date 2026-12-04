@@ -29,17 +29,18 @@ import shapely
 from . import meshing
 from ..ownership_exact import DEFAULT_POLICY
 
-BD_VERSION = "buildings-detail@1"
+BD_VERSION = "buildings-detail@2"
 _DBG = []                                # diagnosis only (O3E_BD_DEBUG)
 STEP_EVIDENCE = {
     "roof-lod22-faces": "INFERS",       # 3D BAG LoD2.2 roof planes re-meshed on the BGT footprint (walls constructed)
     "roof-osm-shape": "INFERS",         # OSM roof:shape template on the oriented box (geometry inferred from a tag)
     "roof-construction-edit": "INFERS", # ground / crossing / owner-pair rules raised a roof vertex
+    "roof-step-band": "INFERS",         # M3-B2: a roof step / large raise replaced by one steep ramp on shared nodes
 }
 T_MM = DEFAULT_POLICY.coincide_mm
 VERTICAL_NZ = 0.17                       # |n_z| below this: a wall-like 3D BAG face (not a roof plane)
 EXTEND_M = 3.0                           # interior roof lines ending on the 3D BAG outline are extended this far
-MAX_ROUNDS = 50
+MAX_ROUNDS = 200                         # M3-B2: monotone raise-only rules always converge; more vertices need more rounds
 FACADE_BAY_MM = 2400                     # ESTIMATE: window bay spacing of the procedural facade grid (MATERIAL-LEVEL)
 
 
@@ -99,7 +100,9 @@ def _extend_ends(line, outline, d):
 def load_3dbag_lod22(path) -> dict:
     """3D BAG CityJSON pages -> {bag_id: RoofModel} from the LoD2.2 BuildingPart solid (RoofSurface faces only)."""
     out = {}
-    for line in open(path, encoding="utf-8").read().splitlines():
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    for line in text.splitlines():
         if not line.strip():
             continue
         page = json.loads(line)
@@ -249,13 +252,13 @@ def _face_plane(model: RoofModel, rep):
     best, bd = None, None
     for f in model.faces:
         if f.poly is None:
-            return f.plane, True
+            return f.plane, True, f.fid
         if shapely.contains_xy(f.poly, rep[0], rep[1]):
-            return f.plane, True
+            return f.plane, True, f.fid
         d = f.poly.distance(shapely.Point(rep))
         if bd is None or d < bd:
-            best, bd = f.plane, d
-    return best, False
+            best, bd = f, d
+    return best.plane, False, best.fid
 
 
 def _cluster(vals, T):
@@ -312,7 +315,11 @@ class BlockFail(ValueError):
 
 
 BLEND_W_M = 0.20                         # transition band width beside an internal roof step (min)
-BLEND_SLOPE = 0.05                       # band width >= this x step height (keeps band triangles off "vertical")
+BLEND_SLOPE = 0.09                       # band width >= this x step height (>= 1 / SLOPE_MAX: the ramp fits the band)
+BLEND_PASSES = 2                         # M3-B2: probe passes that add band curves (accuracy of the ramps only)
+TILT_MAX = 1.0e-3                        # rad, bound on validation-up vs plumb (M3-B LM <= ~3.5e-4; x3 margin)
+SLOPE_MAX = 12.0                         # continuous pass: roof edge rise / run cap (85.2 deg; evidence planes <= 5.8)
+ALPHA_GUARD = 0.0436                     # sin(2.5 deg): ramps stay this far from vertical (gate alpha = 1.79 deg)
 
 
 def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) -> dict:
@@ -325,9 +332,23 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
     (<= ~3.5e-4 rad) and rounding moves them apart, so their projections overlap by um-mm slivers, which
     validate.geometry self_overlap_2p5d reports (floor 1e-6 m2)."""
     T = T_MM
-    if steps == "blend" and _strips is None and not _probe:
-        st = mesh_block(items, steps, _probe=True)
+    if steps == "blend_m3b" and _strips is None and not _probe:      # M3-B single raw-plane probe (fallback rung)
+        st = mesh_block(items, steps, _probe="m3b")
         return mesh_block(items, "demote", _strips=st)
+    if steps == "blend" and _strips is None and not _probe:
+        # M3-B2 (DESIGN_M3B2.md): ONE height per (building, vertex) in the final pass ("continuous"), so no vertex of a
+        # building can carry a vertical step by construction. A probe pass with the per-vertex height CLUSTERS of
+        # M3-B finds the step lines / step vertices / large raises after the construction rules; their band curves
+        # (offset lines, disk caps) are noded in so the ramp that replaces each step stays narrow (accuracy only:
+        # validity does not depend on the bands). One refinement probe adds bands for steps created by the curves.
+        strips = {}
+        for _ in range(BLEND_PASSES):
+            st = mesh_block(items, steps, _strips=strips, _probe=True)
+            if not st:
+                break
+            for i, polys in st.items():
+                strips.setdefault(i, []).extend(polys)
+        return mesh_block(items, "continuous", _strips=strips)
     # 1. one exact float arrangement of every ring + every interior roof line clipped to its own footprint
     lines = []
     for i, it in enumerate(items):
@@ -338,8 +359,8 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
             for ln in it.model.lines:
                 lines.extend(q for q in shapely.get_parts(shapely.intersection(ln, it.geom))
                              if q.geom_type in ("LineString", "MultiLineString") and q.length > 1e-6)
-        for sp in (_strips or {}).get(i, []):
-            lines.extend(q for q in shapely.get_parts(shapely.boundary(sp)) if not q.is_empty)
+        for _reg, sl in (_strips or {}).get(i, []):     # raw band curves (noded transversally, never re-traced)
+            lines.extend(sl)
     noded = shapely.union_all(np.array(lines, dtype=object))
     faces = shapely.get_parts(shapely.polygonize(shapely.get_parts(noded)))
     faces = faces[shapely.area(faces) > 0]
@@ -369,14 +390,18 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
             xy.append(k)
         return j
     F = []                                       # (item, rings [[vids]], plane, covered)
+    part_area = {}                               # item -> {evidence face id (stable part key): plan area m2}
     uncovered = np.zeros(len(items))
     blend = []
-    strip_u = {i: shapely.union_all(np.array(v, dtype=object)) for i, v in (_strips or {}).items() if v}
+    strip_u = {i: shapely.union_all(np.array([r for r, _ in v], dtype=object)) for i, v in (_strips or {}).items() if v}
     for fi in np.flatnonzero(owner >= 0):
         it = items[owner[fi]]
         su = strip_u.get(int(owner[fi]))
         blend.append(su is not None and bool(shapely.contains_xy(su, reps[fi][0], reps[fi][1])))
-        pl, cov = _face_plane(it.model, reps[fi])
+        pl, cov, pfid = _face_plane(it.model, reps[fi])
+        part_area.setdefault(int(owner[fi]), {})
+        pa = part_area[int(owner[fi])]
+        pa[pfid] = pa.get(pfid, 0.0) + float(faces[fi].area)
         if not cov:
             uncovered[owner[fi]] += faces[fi].area
         rings = [[vix(p) for p in np.asarray(r.coords)[:-1]] for r in [faces[fi].exterior, *faces[fi].interiors]]
@@ -391,6 +416,7 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
                 if clamp is not None:
                     z = min(max(z, clamp[0]), clamp[1])
                 z0[(f, v)] = int(round(z * 1000.0))
+    XY_ = XY
     if any(blend):                                # band faces: each vertex takes the highest non-band plane there
         nb = {}
         for f, (i, rings, *_r) in enumerate(F):
@@ -398,12 +424,19 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
                 for r in rings:
                     for v in r:
                         nb[(i, v)] = max(nb.get((i, v), -10 ** 12), z0[(f, v)])
+        bb = {}                                    # band-only vertices: one value (max of the band planes there)
         for f, (i, rings, *_r) in enumerate(F):
             if blend[f]:
                 for r in rings:
                     for v in r:
-                        if (i, v) in nb:
-                            z0[(f, v)] = nb[(i, v)]
+                        bb[(i, v)] = max(bb.get((i, v), -10 ** 12), z0[(f, v)])
+        # band-only vertices (e.g. where a curve of another band crosses it): the max of the band planes there; the
+        # slope rule of the continuous pass then raises them onto the ramp (no near-vertical triangle)
+        for f, (i, rings, *_r) in enumerate(F):
+            if blend[f]:
+                for r in rings:
+                    for v in r:
+                        z0[(f, v)] = nb.get((i, v), bb[(i, v)])
     # directed edges -> face; item of each vertex
     dedge = {}
     vitems = {}
@@ -415,8 +448,28 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
                     raise BlockFail("duplicate directed edge")
                 dedge[(a, b)] = f
                 vitems.setdefault(a, set()).add(i)
-    if _probe:
-        return _strips_from(items, F, z0, dedge, XY, T)
+    if _probe == "m3b":
+        return {i: [(r, [q for q in shapely.get_parts(shapely.boundary(r)) if not q.is_empty]) for r in rs]
+                for i, rs in _strips_from(items, F, z0, dedge, XY, T).items()}
+    # roof triangulation (plan only, before heights): CDT per face, no Steiner points
+    cdtf = {f: [] for f in range(len(F))}
+    if F:
+        cdt = shapely.constrained_delaunay_triangles(shapely.normalize(np.array([x[4] for x in F], dtype=object)))
+        for f, tri in enumerate(cdt):      # normalized rings: the CDT of co-circular points does not depend on the ring start
+            for tg in shapely.get_parts(tri):
+                c = np.asarray(tg.exterior.coords)[:3]
+                ids = []
+                for p in c:
+                    v = vid.get((float(p[0]), float(p[1])))
+                    if v is None:
+                        raise BlockFail("CDT moved a vertex")
+                    ids.append(v)
+                cr = (c[1, 0] - c[0, 0]) * (c[2, 1] - c[0, 1]) - (c[1, 1] - c[0, 1]) * (c[2, 0] - c[0, 0])
+                if cr == 0:
+                    continue
+                if cr < 0:
+                    ids, cr = [ids[0], ids[2], ids[1]], -cr
+                cdtf[f].append((ids, cr))
     # 3. clusters: per (item, v) a list of cluster values; face -> cluster index
     fv = {}                                       # (item, v) -> list of faces
     for (f, v) in z0:
@@ -425,7 +478,7 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
     for (i, v), fs in sorted(fv.items()):
         fs = sorted(fs)
         vals = sorted(z0[(f, v)] for f in fs)
-        if len(vitems[v]) > 1:
+        if len(vitems[v]) > 1 or steps == "continuous":
             cs = [(vals, max(vals))]
         else:
             cs = _cluster(vals, T)
@@ -477,9 +530,53 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
         for x in range(len(its)):
             for y in range(x + 1, len(its)):
                 shared.setdefault((its[x], its[y]), []).append(v)
-    counts = {"ground": 0, "crossing": 0, "pair": 0}
+    counts = {"ground": 0, "crossing": 0, "pair": 0, "slope": 0}
+    talt = []
+    if steps == "continuous":                     # per roof triangle and vertex k: plan altitude (mm) to the opposite
+        for f, tl in cdtf.items():                # edge and the foot parameter t on it (gradient across that edge)
+            for ids, cr in tl:
+                alt, tt = [], []
+                for k in range(3):
+                    p0, p1, p2 = XY[ids[k]], XY[ids[(k + 1) % 3]], XY[ids[(k + 2) % 3]]
+                    e = p2 - p1
+                    L2 = float(e @ e)
+                    alt.append(cr / max(math.sqrt(L2), 1e-12) * 1000.0)
+                    tt.append(min(1.0, max(0.0, float((p0 - p1) @ e) / max(L2, 1e-24))))
+                talt.append((F[f][0], ids, alt, tt))
+    if talt:                                      # vectorized slope rule over (building, vertex) keys
+        skeys = sorted({(i, v) for i, ids, _a, _t in talt for v in ids})
+        sidx = {k: n for n, k in enumerate(skeys)}
+        TI = np.array([[sidx[(i, v)] for v in ids] for i, ids, _a, _t in talt], np.int64)
+        TA = SLOPE_MAX * np.array([a for _, _, a, _t in talt], np.float64)
+        TT = np.array([t for _, _, _a, t in talt], np.float64)
+        J1, J2 = TI[:, [1, 2, 0]], TI[:, [2, 0, 1]]
+
+    def slope_relax():
+        """|z_k - z_foot_k| <= SLOPE_MAX x altitude_k for every roof triangle vertex k (z_foot on the opposite edge):
+        a low vertex is raised, or both ends of the opposite edge are raised (raise-only Jacobi to a fixed point)."""
+        z = np.array([cl_val[k][0] for k in skeys], np.float64)
+        zs0 = z.copy()
+        for _ in range(100000):
+            zk, z1, z2 = z[TI], z[J1], z[J2]
+            zfoot = (1.0 - TT) * z1 + TT * z2
+            nz = z.copy()
+            np.maximum.at(nz, TI.ravel(), np.ceil(zfoot - TA - 1e-9).ravel())
+            up = np.ceil(zk - TA - 1e-9)
+            np.maximum.at(nz, J1.ravel(), up.ravel())
+            np.maximum.at(nz, J2.ravel(), up.ravel())
+            if np.array_equal(nz, z):
+                break
+            z = nz
+        ch = np.flatnonzero(z > zs0)
+        for n in ch:
+            raise_to(skeys[n][0], skeys[n][1], 0, int(z[n]))
+        return len(ch)
     for rnd in range(MAX_ROUNDS):
         changed = False
+        if talt:                                  # slope rule (continuous)
+            nch = slope_relax()
+            counts["slope"] += nch
+            changed = nch > 0
         for (i, v), need in sorted(gmin.items()):
             for k in range(len(cl_val[(i, v)])):
                 if k < len(cl_val[(i, v)]) and cl_val[(i, v)][k] < need:
@@ -524,6 +621,8 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
             break
     else:
         raise BlockFail("construction rules did not converge")
+    if _probe:
+        return _strips_post(items, F, zf, cl_val, fv, dedge, XY, T, z0, blend)
     if steps == "demote":
         for (i, v), vals in sorted(cl_val.items()):
             if len(vals) > 1 and items[i].model.source != "flat_demoted":
@@ -560,30 +659,41 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
                 V.append((XY[v, 0], XY[v, 1], z_mm / 1000.0))
             return j
         fl = tri_faces.get(i, [])
-        cdt = shapely.constrained_delaunay_triangles(shapely.normalize(np.array([F[f][4] for f in fl], dtype=object))) \
-            if fl else []      # normalized rings: the CDT of co-circular points does not depend on the ring start
-        for f, tri in zip(fl, cdt):
-            parts = shapely.get_parts(tri)
-            for tg in parts:
-                c = np.asarray(tg.exterior.coords)[:3]
-                ids = []
-                for p in c:
-                    v = vid.get((float(p[0]), float(p[1])))
-                    if v is None:
-                        raise BlockFail("CDT moved a vertex")
-                    ids.append(v)
-                cr = (c[1, 0] - c[0, 0]) * (c[2, 1] - c[0, 1]) - (c[1, 1] - c[0, 1]) * (c[2, 0] - c[0, 0])
-                if cr == 0:
-                    continue
-                if cr < 0:
-                    ids = [ids[0], ids[2], ids[1]]
+        for f in fl:
+            for ids, cr in cdtf[f]:
                 tz = [zf(f, v) for v in ids]
                 P3 = np.column_stack([XY[ids], np.asarray(tz, np.float64) / 1000.0])
                 n3 = np.cross(P3[1] - P3[0], P3[2] - P3[0])
-                if abs(n3[2]) < VERTICAL_NZ * np.linalg.norm(n3) and not blend[f]:
+                zr = max(tz) - min(tz)
+                if steps == "continuous" and zr > T:
+                    # tilt safety (DESIGN_M3B2): the validation up axis differs from the plumb line by <= TILT_MAX;
+                    # a vertex closer to its opposite edge (plan) than TILT_MAX x its height offset from that edge
+                    # could cross it in the shipped quanta (self-overlap); a triangle closer than ALPHA_GUARD to
+                    # vertical could be near-parallel to a party wall. Height-independent quantization of plan slivers
+                    # is not judged here (pre-existing, as in M3-B).
+                    # vertex k must stay on its side of the opposite edge: altitude_k > TILT_MAX x max rise to it
+                    alt, need = np.inf, 0.0
+                    for k3 in range(3):
+                        p0, p1, p2 = XY[ids[k3]], XY[ids[(k3 + 1) % 3]], XY[ids[(k3 + 2) % 3]]
+                        e = p2 - p1
+                        L2 = max(float(e @ e), 1e-24)
+                        t3 = min(1.0, max(0.0, float((p0 - p1) @ e) / L2))
+                        dzf = abs(tz[k3] - ((1.0 - t3) * tz[(k3 + 1) % 3] + t3 * tz[(k3 + 2) % 3])) / 1000.0
+                        hk = abs(cr) / math.sqrt(L2)
+                        nk = TILT_MAX * dzf      # the slope rule keeps dzf <= 12 alt: only a rule failure trips this
+                        if hk - nk < alt - need:
+                            alt, need = hk, nk
+                    if alt < need or abs(n3[2]) < ALPHA_GUARD * np.linalg.norm(n3):
+                        raise BlockFail(f"{it.key}: ramp triangle too steep / too thin for the tilt"
+                                        f" [z {tz} alt {alt:.4f} m xy {XY[ids[0]].round(2)}"
+                                        f" ring {[v in ring_v.get(i, ()) for v in ids]} shared {[len(vitems[v]) for v in ids]}]", i)
+                elif steps != "continuous" and abs(n3[2]) < VERTICAL_NZ * np.linalg.norm(n3) and not blend[f] and \
+                        any(zf(f, v) != z0[(f, v)] for v in ids):
                     # no evidence plane is this steep (planes need |n_z| >= 0.17): an edit made it; LOCAL-MEASURED
                     # (rot_d2): such near-vertical roof slivers lie within T of the neighbour's party wall, same-facing
-                    raise BlockFail(f"{it.key}: construction edit made a near-vertical roof triangle", i)
+                    raise BlockFail(f"{it.key}: construction edit made a near-vertical roof triangle"
+                                    f" [{it.model.source} z {tz} src {[z0[(f, v)] for v in ids]} xy {XY[ids[0]].round(2)}"
+                                    f" ring {[v in ring_v.get(i, ()) for v in ids]} shared {[len(vitems[v]) for v in ids]}]", i)
                 Tt.append([vi(v, z) for v, z in zip(ids, tz)])
         for f in fl:
             for r in F[f][1]:
@@ -610,9 +720,181 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
         e_max = max([abs(zf(f, v) - z0[(f, v)]) for f in fl for r in F[f][1] for v in r] or [0])
         out[i] = BuildingMesh(Va, Ta, {
             "roof_pieces": len(fl), "roof_uncovered_mm2": int(round(uncovered[i] * 1e6)),
+            "roof_band_mm2": int(round(sum(F[f][4].area for f in fl if blend[f]) * 1e6)),
+            "roof_part_ids": ";".join(sorted(part_area.get(i, {}))),
+            "roof_part_areas_dm2": ";".join(str(int(round(part_area[i][k] * 100))) for k in sorted(part_area.get(i, {}))),
             "roof_edit_max_mm": int(e_max), "roof_edit_vertices": n_e,
-            "roof_rule_counts": f"ground:{counts['ground']};crossing:{counts['crossing']};pair:{counts['pair']}",
+            "roof_rule_counts": f"ground:{counts['ground']};crossing:{counts['crossing']};pair:{counts['pair']};slope:{counts['slope']}",
             "roof_mm": int(max(z for (_, z) in vmap)) if vmap else base_mm, "rounds": rnd + 1})
+    bad = steep_conflicts(items, out)
+    if bad:
+        # fail closed: demote the detailed building of the first conflicting owner pair (deterministic order)
+        i, j, why = bad[0]
+        k = next((x for x in (j, i) if items[x].model.source not in ("flat", "flat_demoted")), None)
+        raise BlockFail(f"{items[k if k is not None else i].key}: steep roof surface within T of a neighbour's, same-"
+                        f"facing ({why})", k)
+    return out
+
+
+STEEP_MARGIN_MM = 10                      # float self-check margin over the gate's T (the gate itself is exact)
+
+
+def steep_conflicts(items, out) -> list:
+    """Float self-check of the exact gate's steep rule between the buildings of one block: S-class triangles
+    (more than 60 deg from up, cos^2 = 1/4 as the gate) of two owners, same-facing and near-parallel (sin^2 <=
+    1/1024 + margin), whose projections along the dominant horizontal axis of the normal sum overlap with a gap
+    <= T + STEEP_MARGIN_MM anywhere on the overlap (or a sign change). LOCAL-MEASURED (rot n1): two owners' steep
+    roof planes split by a party edge and stacked by the pair rule (dz = T + 1) are within T along the horizontal
+    axis, i.e. DOUBLE_OWNERSHIP steep. Returns [(i, j, description)]."""
+    S = {}
+    for i, bm in out.items():
+        V, T = bm.verts, bm.tris
+        a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]
+        n = np.cross(b - a, c - a)
+        nn = np.linalg.norm(n, axis=1)
+        m = (n[:, 2] ** 2 < 0.30 * nn ** 2) & (nn > 0)     # S class plus F triangles near the 60 deg boundary (S x F)
+        S[i] = (np.stack([a[m], b[m], c[m]], 1), n[m] / nn[m, None])
+    keys = sorted(out)
+    lim = (T_MM + STEEP_MARGIN_MM) / 1000.0
+    res = []
+    for x, i in enumerate(keys):
+        for j in keys[x + 1:]:
+            if shapely.distance(items[i].geom, items[j].geom) > 0.1:
+                continue
+            Pa, Ua = S[i]
+            Pb, Ub = S[j]
+            if not len(Pa) or not len(Pb):
+                continue
+            ba = shapely.box(Pa[:, :, 0].min(1) - lim, Pa[:, :, 1].min(1) - lim, Pa[:, :, 0].max(1) + lim, Pa[:, :, 1].max(1) + lim)
+            bb = shapely.box(Pb[:, :, 0].min(1), Pb[:, :, 1].min(1), Pb[:, :, 0].max(1), Pb[:, :, 1].max(1))
+            qa, qb = shapely.STRtree(bb).query(ba, predicate="intersects")
+            for ia, ib in zip(qa.tolist(), qb.tolist()):
+                u, w = Ua[ia], Ub[ib]
+                if u @ w <= 0 or float(np.sum(np.cross(u, w) ** 2)) > 1.0 / 1024 * 1.2 or \
+                        (u[2] ** 2 >= 0.25 and w[2] ** 2 >= 0.25):
+                    continue                    # F x F is the vertical stacked rule (pair rule), not this one
+                zl = (min(Pa[ia, :, 2].min(), Pb[ib, :, 2].min()), max(Pa[ia, :, 2].max(), Pb[ib, :, 2].max()))
+                if Pa[ia, :, 2].max() < Pb[ib, :, 2].min() - lim or Pb[ib, :, 2].max() < Pa[ia, :, 2].min() - lim:
+                    continue
+                sm = u + w
+                ax = 0 if abs(sm[0]) >= abs(sm[1]) else 1
+                keep = [1 - ax, 2]
+                A2, B2 = shapely.Polygon(Pa[ia][:, keep]), shapely.Polygon(Pb[ib][:, keep])
+                if A2.area <= 0 or B2.area <= 0:
+                    continue
+                ov = shapely.intersection(A2, B2)
+                if ov.is_empty or ov.area <= 1e-10:
+                    continue
+                pts = shapely.get_coordinates(ov)
+
+                def coord(P, nrm):              # the axis coordinate of the triangle's plane at (other, z)
+                    return P[0, ax] - (nrm[1 - ax] * (pts[:, 0] - P[0, 1 - ax]) + nrm[2] * (pts[:, 1] - P[0, 2])) / nrm[ax]
+                if abs(u[ax]) < 1e-9 or abs(w[ax]) < 1e-9:
+                    continue
+                d = coord(Pa[ia], u) - coord(Pb[ib], w)
+                if np.any(np.abs(d) <= lim) or (d.min() < 0 < d.max()):
+                    res.append((i, j, f"overlap {ov.area:.2e} m2 gap {np.abs(d).min() * 1000:.0f} mm at "
+                                      f"{np.round(Pa[ia].mean(0), 2).tolist()} zl {zl[0]:.2f}"))
+                    break
+            if res:
+                return res
+    return res
+
+
+def _strips_post(items, F, zf, cl_val, fv, dedge, XY, T, z0, blend):
+    """Transition bands from the CONSTRUCTED heights (M3-B2). Per building:
+      * every internal step edge (two faces of this building, the same one >= at both ends, > T at one end), in the
+        LOWER face's ring direction: band region = single-sided buffer into the lower face, width
+        max(BLEND_W_M, BLEND_SLOPE x step); curve = the offset line + its two end caps;
+      * every step vertex (two height clusters at one vertex): region = a disk of the same width rule intersected
+        with every face of this building that is below the top cluster there; curve = the disk boundary. The disk is
+        the cap: after re-noding no lower face touches the step vertex, so band vertices take the top value there
+        and the lower face's value on the band's outer boundary (one height per vertex; the step becomes ONE steep
+        surface on shared nodes, owned by this building: no wall pair, no vertical step);
+      * every vertex where a construction rule raised a NON-band face by more than T (ground / owner-pair rules at a
+        party edge, e.g. equalized to a taller neighbour): the same disk on every face of this building there, so the
+        raise is absorbed by a steep band instead of a near-vertical sliver of an evidence face.
+    Curves are fed raw (clipped to the footprint) to the next arrangement and cross existing edges transversally;
+    regions only classify faces (representative point). Returns {item: [(region, [curves])]} ({} when nothing to do)."""
+    out = {}
+
+    def add(i, region, curves):
+        region = shapely.intersection(region, items[i].geom)
+        if region.is_empty or region.area <= 1e-4:
+            return
+        cs = []
+        for c in curves:
+            c = shapely.intersection(c, items[i].geom)
+            cs.extend(q for q in shapely.get_parts(c) if q.geom_type in ("LineString", "LinearRing") and q.length > 1e-6)
+        out.setdefault(i, []).append((region, cs))
+    segs = {}
+    for (a, b), g in dedge.items():
+        f = dedge.get((b, a))
+        if f is None or F[f][0] != F[g][0] or items[F[g][0]].model.source == "flat_demoted":
+            continue
+        da, db = zf(f, a) - zf(g, a), zf(f, b) - zf(g, b)
+        if da >= 0 and db >= 0 and max(da, db) > T:
+            segs.setdefault((F[g][0], g), []).append((shapely.LineString([XY[a], XY[b]]), max(da, db)))
+    for (i, g), sl in sorted(segs.items()):
+        w = max(BLEND_W_M, BLEND_SLOPE * max(d for _, d in sl) / 1000.0)
+        merged = shapely.line_merge(shapely.union_all([l for l, _ in sl]), directed=True)
+        for m in shapely.get_parts(merged):
+            band = shapely.buffer(m, w, single_sided=True, cap_style="flat", join_style="mitre")
+            off = shapely.offset_curve(m, w, join_style="mitre")
+            c = np.asarray(m.coords)
+            curves = [off]
+            if not m.is_ring and not off.is_empty and off.geom_type == "LineString":
+                oc = np.asarray(off.coords)
+                curves += [shapely.LineString([c[0], oc[0]]), shapely.LineString([c[-1], oc[-1]])]
+            add(i, shapely.intersection(band, F[g][4]), curves)
+    disks = {}
+    for (i, v), vals in cl_val.items():
+        if len(vals) < 2 or items[i].model.source == "flat_demoted":
+            continue
+        top = max(vals)
+        w = max(BLEND_W_M, BLEND_SLOPE * (top - min(vals)) / 1000.0)
+        low = [f for f in fv[(i, v)] if zf(f, v) < top]
+        disks.setdefault((i, v), [0.0, set()])
+        disks[(i, v)][0] = max(disks[(i, v)][0], w)
+        disks[(i, v)][1].update(low)
+    raised = {}
+    for (f, v), z in sorted(z0.items()):
+        e = zf(f, v) - z
+        if not blend[f] and e > T:
+            raised[(f, v)] = e
+    rsegs = {}                                  # raised ring edges: a strip along the ring (no sliver at the ring)
+    on_ring = set()
+    for (a, b), f in dedge.items():
+        g = dedge.get((b, a))
+        if g is not None and F[g][0] == F[f][0]:
+            continue
+        e = max(raised.get((f, a), 0), raised.get((f, b), 0))
+        if e > T:
+            rsegs.setdefault((F[f][0], f), []).append((shapely.LineString([XY[a], XY[b]]), e))
+            on_ring.update(((f, a), (f, b)))
+    for (i, f), sl in sorted(rsegs.items()):
+        w = max(BLEND_W_M, BLEND_SLOPE * max(d for _, d in sl) / 1000.0)
+        merged = shapely.line_merge(shapely.union_all([l for l, _ in sl]), directed=True)
+        for m in shapely.get_parts(merged):
+            band = shapely.buffer(m, w, single_sided=True, cap_style="flat", join_style="mitre")
+            off = shapely.offset_curve(m, w, join_style="mitre")
+            c = np.asarray(m.coords)
+            curves = [off]
+            if not m.is_ring and not off.is_empty and off.geom_type == "LineString":
+                oc = np.asarray(off.coords)
+                curves += [shapely.LineString([c[0], oc[0]]), shapely.LineString([c[-1], oc[-1]])]
+            add(i, shapely.intersection(band, F[f][4]), curves)
+    for (f, v), e in sorted(raised.items()):
+        if (f, v) in on_ring:
+            continue
+        i = F[f][0]
+        disks.setdefault((i, v), [0.0, set()])
+        disks[(i, v)][0] = max(disks[(i, v)][0], BLEND_W_M, BLEND_SLOPE * e / 1000.0)
+        disks[(i, v)][1].update(fv[(i, v)])
+    for (i, v), (w, fs) in sorted(disks.items()):
+        disk = shapely.Point(XY[v]).buffer(w, quad_segs=2)
+        reg = shapely.union_all([shapely.intersection(disk, F[f][4]) for f in sorted(fs)])
+        add(i, reg, [shapely.boundary(disk)])
     return out
 
 
@@ -723,14 +1005,19 @@ def _ring_keys(geoms):
     return out
 
 
-def semantics_nl(model: RoofModel | None, base: float, roof_mm: int) -> dict:
-    """Living-world semantics with one kind per property (OBSERVED / INFERRED / PROCEDURAL / UNKNOWN)."""
+def semantics_nl(model: RoofModel | None, base: float, roof_mm: int, st: dict | None = None, height_kind="OBSERVED",
+                 replaced: str | None = None) -> dict:
+    """Living-world semantics with one kind per property (OBSERVED / INFERRED / PROCEDURAL / UNKNOWN) and, per
+    M3-B2, a lower-case property-level provenance for roof_shape / height / material and a content class per
+    component (roof, walls: PHYSICAL = carried by the shell and collision; facade detail: VISUAL-ONLY)."""
     a = model.attrs if model is not None and model.source == "3dbag_lod22" else {}
+    st = st or {}
     floors = a.get("floors")
     out = {"usage": "unknown", "usage_kind": "UNKNOWN",                       # BAG gebruiksdoel not ingested
            "roof_type": a.get("roof_type", "unknown"), "roof_type_kind": "OBSERVED" if a else "UNKNOWN",
            "roof_material_class": "unknown", "roof_material_kind": "UNKNOWN",
-           "content_class": "PHYSICAL"}
+           "content_class": "PHYSICAL", "roof_content_class": "PHYSICAL", "wall_content_class": "PHYSICAL"}
+    out.update(_shape_prov(model, st, replaced), height_prov=height_kind.lower(), material_prov="unknown")
     if isinstance(floors, int) and floors > 0:
         out.update(floors=floors, floors_kind="INFERRED")                    # 3D BAG estimate from height
     out.update(_facade(base, roof_mm, floors if isinstance(floors, int) and floors > 0 else None))
@@ -740,21 +1027,43 @@ def semantics_nl(model: RoofModel | None, base: float, roof_mm: int) -> dict:
     return out
 
 
+def _shape_prov(model, st, replaced):
+    """roof_shape_prov: observed (evidence faces, no construction edit, no band, covered), inferred (evidence or a
+    tag with constructed parts: bands, edits, extension, template), unknown (flat default without evidence).
+    part_lineage: the pand (feature key) stays the authoritative object; its parts are the evidence faces (stable
+    external keys in roof_part_ids) and every replaced part names its replacement and reason."""
+    if model is None:
+        if replaced:
+            return {"roof_shape_prov": "inferred", "part_lineage": f"replaced:flat_lod1_top;reason:{replaced}"}
+        return {"roof_shape_prov": "unknown", "part_lineage": "none:no_roof_evidence;flat_default"}
+    edits = st.get("roof_edit_vertices", 0) or st.get("roof_band_mm2", 0) or st.get("roof_uncovered_mm2", 0)
+    kind = "inferred" if (edits or model.source != "3dbag_lod22") else "observed"
+    rs = []
+    if st.get("roof_band_mm2", 0):
+        rs.append("step_or_raise_ramp_band")
+    if st.get("roof_uncovered_mm2", 0):
+        rs.append("uncovered_extension")
+    if st.get("roof_edit_vertices", 0):
+        rs.append("construction_edit")
+    return {"roof_shape_prov": kind,
+            "part_lineage": f"parts:{model.source};replacements:{','.join(rs) if rs else 'none'}"}
+
+
 def _facade(base, roof_mm, floors):
     h = roof_mm - int(round(base * 1000.0))
     n = floors if floors else max(1, int(h // 3000))
-    return {"facade_model": "window_grid@1", "facade_kind": "PROCEDURAL", "facade_content_class": "MATERIAL-LEVEL",
-            "facade_storey_mm": int(h // n) if n else h, "facade_bay_mm": FACADE_BAY_MM,
+    return {"facade_model": "window_grid@1", "facade_kind": "PROCEDURAL", "facade_content_class": "VISUAL-ONLY",
+            "facade_channel": "MATERIAL-LEVEL", "facade_storey_mm": int(h // n) if n else h, "facade_bay_mm": FACADE_BAY_MM,
             "emissive_regions": "window_grid_placeholder", "emissive_kind": "PROCEDURAL"}
 
 
-def mesh_block_demoting(items, mods, flat_top):
+def mesh_block_demoting(items, mods, flat_top, steps="blend"):
     """mesh_block; a building whose edited roof became near-vertical is demoted to its flat LoD1 top (on the 2T
     lattice, admissible against every flat neighbour) and the block is re-meshed. Returns (result, demoted keys)."""
     demoted = []
     while True:
         try:
-            return mesh_block(items), demoted
+            return mesh_block(items, steps), demoted
         except BlockFail as e:
             i = e.idx
             if i is None or mods[i] is None:
@@ -762,9 +1071,26 @@ def mesh_block_demoting(items, mods, flat_top):
             items[i] = Item(items[i].key, items[i].geom, items[i].base, flat_model(flat_top[i], "flat_demoted"),
                             items[i].ground)
             mods[i] = None
-            demoted.append((items[i].key, str(e).split(": ", 1)[-1].split(" (")[0]))
+            demoted.append((items[i].key, str(e).split(": ", 1)[-1].split(" (")[0].split(" [")[0]))
             if os.environ.get("O3E_BD_DEBUG"):
                 _DBG.append(str(e)[:400])
+
+
+def mesh_block_ladder(items, mods, flat_top):
+    """Fail-closed ladder per block: M3-B2 constructed-height bands -> M3-B raw-plane bands -> None (LoD1 path).
+    items / mods are updated in place with the demotions of the rung that succeeded."""
+    it0, md0, why = list(items), list(mods), ""
+    for rung in ("blend", "blend_m3b"):
+        items[:], mods[:] = list(it0), list(md0)
+        try:
+            res, dem = mesh_block_demoting(items, mods, flat_top, rung)
+            return res, dem, rung, why
+        except BlockFail as e:
+            why = (why + " | " if why else "") + f"{rung}: {e}"
+            if os.environ.get("O3E_BD_DEBUG"):
+                _DBG.append("BLOCK " + why[:300])
+    items[:], mods[:] = it0, md0
+    return None, [], None, why
 
 
 def plan_scene_nl(scene, L0, plans) -> dict:
@@ -794,18 +1120,19 @@ def plan_scene_nl(scene, L0, plans) -> dict:
             mods.append(m)
             items.append(Item(p.rec.key, p.geom, pl["base"], m if m is not None else flat_model(pl["top"]),
                               _ground_fn(scene, p.geom)))
-        try:
-            orig = list(mods)
-            res, dem = mesh_block_demoting(items, mods, [plans[id(cand[j])]["top"] for j in g])
-        except BlockFail as e:
-            rep["failed_blocks"].append({"keys": [it.key for it in items][:5], "n": len(items), "why": str(e)[:160]})
+        orig = list(mods)
+        res, dem, rung, why = mesh_block_ladder(items, mods, [plans[id(cand[j])]["top"] for j in g])
+        if res is None:
+            rep["failed_blocks"].append({"keys": [it.key for it in items][:5], "n": len(items), "why": why[:160]})
             continue
+        rep.setdefault("rungs", {})[rung] = rep.setdefault("rungs", {}).get(rung, 0) + 1
         rep["blocks"] += 1
         rep["demoted_to_flat"] = rep.get("demoted_to_flat", 0) + len(dem)
         for _k, why in dem:
             rep.setdefault("demote_reasons", {})[why] = rep.setdefault("demote_reasons", {}).get(why, 0) + 1
+        whys = dict(dem)
         for k, j in enumerate(g):
-            out[id(cand[j])] = (res[k], mods[k], orig[k])
+            out[id(cand[j])] = (res[k], mods[k], orig[k], whys.get(items[k].key))
             rep["buildings"] += 1
             rep["lod22" if mods[k] is not None else "flat"] += 1
     scene.report["building_detail"] = rep
@@ -835,7 +1162,7 @@ def emit_nl(scene, p, attrs, dtm_prov, plan, detail):
     """Emit one detailed Rotterdam building (feature key = BGT key, as the LoD1 path)."""
     from .scene import combine_prov
     from ..observations import Kind, meet
-    bm, model, orig = detail
+    bm, model, orig, why = detail
     r = p.rec
     st = dict(bm.stats)
     roof_mm = st.pop("roof_mm")
@@ -853,14 +1180,21 @@ def emit_nl(scene, p, attrs, dtm_prov, plan, detail):
         rule = plan["rule"] + ("+detail_flat_demoted" if orig is not None else "+detail_block_flat")
     if st["roof_edit_vertices"]:
         steps += ("roof-construction-edit@1",)
+    if st["roof_band_mm2"]:
+        steps += ("roof-step-band@1",)
     attrs.update(material="building", z_rule=rule, base_mm=int(round(plan["base"] * 1000)), roof_mm=roof_mm,
                  lod="LoD2.2 roof from 3D BAG faces on the BGT footprint" if model is not None else
-                 ("LoD1-like flat top (demoted: its LoD2.2 roof needed a near-vertical edit)" if orig is not None
+                 (f"LoD1-like flat top (demoted: {why})" if orig is not None
                   else "LoD1-like flat top (no 3D BAG LoD2.2 match) in a detailed block"),
                  detail_version=BD_VERSION, **st)
-    attrs.update(semantics_nl(orig, plan["base"], roof_mm))
     covered = model is not None and st["roof_uncovered_mm2"] <= 0.05 * p.geom.area * 1e6
-    hk = Kind.OBSERVED if (covered and st["roof_edit_vertices"] == 0) else Kind.INFERRED
+    hk = Kind.OBSERVED if (covered and st["roof_edit_vertices"] == 0 and st["roof_band_mm2"] == 0) else Kind.INFERRED
+    replaced = None if (model is not None or orig is None) else (why or "demoted")
+    attrs.update(semantics_nl(orig if model is not None else None, plan["base"], roof_mm, st,
+                              hk.name, replaced))
+    if model is None and orig is not None:
+        attrs.update({k: v for k, v in semantics_nl(orig, plan["base"], roof_mm).items()
+                      if k.startswith("bag3d_") or k in ("roof_type", "roof_type_kind", "floors", "floors_kind")})
     fpk = scene.footprint_kind(p)
     asr = (("footprint", fpk), ("height", hk), ("surface", Kind.INFERRED))
     scene._add(scene.inputs[p.inp].source_id, r.key, "building", meet(k for _, k in asr), bm.verts, bm.tris, attrs,
@@ -947,11 +1281,11 @@ def plan_scene_no(scene, L0, plans) -> dict:
                               _ground_fn(scene, p.geom)))
         if all(m is None for m in mods):
             continue
-        try:
-            res, dem = mesh_block_demoting(items, mods, [plans[id(cand[j])]["roof"] for j in g])
-        except BlockFail as e:
-            rep["failed_blocks"].append({"keys": [it.key for it in items][:5], "n": len(items), "why": str(e)[:160]})
+        res, dem, rung, why = mesh_block_ladder(items, mods, [plans[id(cand[j])]["roof"] for j in g])
+        if res is None:
+            rep["failed_blocks"].append({"keys": [it.key for it in items][:5], "n": len(items), "why": why[:160]})
             continue
+        rep.setdefault("rungs", {})[rung] = rep.setdefault("rungs", {}).get(rung, 0) + 1
         rep["blocks"] += 1
         rep["demoted_to_flat"] = rep.get("demoted_to_flat", 0) + len(dem)
         for _k, why in dem:
@@ -978,6 +1312,8 @@ def emit_no(scene, p, attrs, plan, detail):
         steps.append("roof-osm-shape@1")
     if st["roof_edit_vertices"]:
         steps.append("roof-construction-edit@1")
+    if st.get("roof_band_mm2"):
+        steps.append("roof-step-band@1")
     attrs.update({f"osm_{k.replace(':', '_')}": val for k, val in sorted(tg.items())
                   if k in ("building", "height", "building:levels", "name", "ref:bygningsnr", "roof:shape",
                            "roof:height", "roof:levels", "roof:material", "building:material")})
@@ -991,7 +1327,15 @@ def emit_no(scene, p, attrs, plan, detail):
     sem = {"usage": str(tg.get("building", "yes")), "usage_kind": "OBSERVED",
            "roof_type": str(tg.get("roof:shape", "unknown")), "roof_type_kind": "OBSERVED" if "roof:shape" in tg else "UNKNOWN",
            "roof_material_class": str(tg.get("roof:material", "unknown")),
-           "roof_material_kind": "OBSERVED" if "roof:material" in tg else "UNKNOWN", "content_class": "PHYSICAL"}
+           "roof_material_kind": "OBSERVED" if "roof:material" in tg else "UNKNOWN", "content_class": "PHYSICAL",
+           "roof_content_class": "PHYSICAL", "wall_content_class": "PHYSICAL",
+           # property-level provenance (M3-B2): the template SHAPE is inferred from an observed tag; flat untagged
+           # roofs have no shape evidence; height follows the height assertion; material only from roof:material
+           "roof_shape_prov": "inferred" if model is not None else ("observed" if tg.get("roof:shape") == "flat"
+                                                                    else "unknown"),
+           "height_prov": (Kind.INFERRED if model is not None else plan["kind"]).name.lower(),
+           "material_prov": "observed" if "roof:material" in tg else "unknown",
+           "part_lineage": "parts:none_in_source(osm building:part absent locally)"}
     if lv:
         sem.update(floors=int(lv), floors_kind="OBSERVED")
     sem.update(_facade(plan["base"], roof_mm, int(lv) if lv else None))

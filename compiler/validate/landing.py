@@ -39,7 +39,7 @@ from .report import FAIL, NOT_CHECKED, PASS, finding, loc, sub
 from . import sources as S
 
 CHECK_ID = "landing_crosscheck"
-CHECK_VERSION = "landing_crosscheck@2"
+CHECK_VERSION = "landing_crosscheck@3"
 POLICY_FIELDS = ("vertical_sin", "joint_eps_m", "landing_step_interim_m", "landing_step_status", "landing_station_r_m",
                  "passage_clearance_m", "landing_crossing_r_m", "discontinuity_r_m")
 HISTORICAL_CLAIMS = {   # handoffs/M2-b-4.md, made for these manifests (diagnostic only, M2-R2-04)
@@ -49,7 +49,7 @@ HISTORICAL_CLAIMS = {   # handoffs/M2-b-4.md, made for these manifests (diagnost
                       "full_landing_centreline_abs_step_mm": {"Nygårdstangen II Venstre": 1, "Nonnekloppen": 5},
                       "full_landing_cap_max_abs_step_mm": 50, "partial_landing_step_range_mm": [-40, 49]},
 }
-DECK = ("bridge_structure", "deck_surface", "road", "road_verge")
+DECK = ("bridge_structure", "deck_surface", "road", "road_verge", "footway")
 DISCONTINUITY_KINDS = ("expansion_joint", "physical_discontinuity")
 
 
@@ -64,7 +64,7 @@ def deck_road_samples(scene, policy, with_pairs=False):
         return (lv[i] >= 1) & np.isin(cl[i], list(DECK))
 
     def road(i):
-        return (lv[i] == 0) & (cl[i] == "road")
+        return (lv[i] == 0) & np.isin(cl[i], ["road", "footway"])     # M3-T3: footway landings judged as before
     k = (deck(fa) & road(fb)) | (road(fa) & deck(fb))
     P = s["P"][si[k]]
     isd = deck(fa[k])

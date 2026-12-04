@@ -7,7 +7,8 @@ closure_spacing_m (sample weight = edge length / samples); z_top is the edge hei
 edge). Probes: Po = P + closure_probe_m * outward, Pi = P - closure_probe_m * outward (outward = right of the CCW edge).
 
 Per sample (all z from triangle planes at the probe, collision product):
-  joined      an up-facing surface at Po within step_max_m of z_top (adjacent surface; steps are continuity's job)
+  joined      an up-facing surface at Po within step_max_m of z_top (adjacent surface; steps are continuity's job),
+              or (wall_closure@3) a coincident opposite-side boundary edge of another up-facing surface within step_max_m
   solid       a solid occupies z_top at Po: a prism whose base <= z_top + step_max_m under a roof above, or a feature
               with an up-facing surface above and a down-facing surface below z_top at Po (closed slab/bore)
   high edge   the highest up-facing surface at Po below z_top - step_max_m sets z_below; the required closure is
@@ -33,8 +34,8 @@ from .policy import PRISMS
 from .report import FAIL, NOT_CHECKED, PASS, finding, loc, sub
 
 CHECK_ID = "wall_closure"
-CHECK_VERSION = "wall_closure@2"
-POLICY_FIELDS = ("vertical_sin", "step_max_m", "closure_probe_m", "closure_spacing_m", "wall_eps_m", "closure_tol_m",
+CHECK_VERSION = "wall_closure@3"
+POLICY_FIELDS = ("vertical_sin", "step_max_m", "edge_adjacent_m", "closure_probe_m", "closure_spacing_m", "wall_eps_m", "closure_tol_m",
                  "boundary_m", "tunnel_mouth_reach_m", "walk_step_max_m", "passage_clearance_m", "open_surface_classes")
 # EDGE-1 semantic classes of unclosed elevated-edge samples (sample-weighted length per class is reported)
 SEMANTIC_OK = ("declared_open_over_water", "declared_open_high_clearance")      # physical free edges, reported
@@ -60,7 +61,32 @@ def edge_samples(scene, policy):
     d = (B - A)[:, :2] / L[:, None]
     out = np.column_stack([d[:, 1], -d[:, 0]])[seg]
     return {"f": f[seg], "seg": seg, "P": P, "w": (L / n)[seg], "out": out, "n_segments": int(len(L)),
-            "length_m": float(L.sum())}
+            "length_m": float(L.sum()), "A": A, "B": B, "fseg": f}
+
+
+def _adjacent_joined(es, policy):
+    """M3-T3 (wall_closure@3): sample joined to a coincident boundary edge of ANOTHER up-facing surface (plan distance
+    <= edge_adjacent_m, opposite side) whose height at the projection is within step_max_m. Exact adjacency: the 5 cm
+    probe alone overshoots a neighbour narrower than the probe (a 2.3 cm road wedge beside a portal cut read as an
+    uncovered 3.46 m tunnel mouth, Bergen TIN, LOCAL-MEASURED). The neighbour's own far edge is sampled and judged."""
+    P, f, out, A, B, fs = es["P"], es["f"], es["out"], es["A"], es["B"], es["fseg"]
+    m = len(P)
+    joined = np.zeros(m, bool)
+    if not m or not len(A):
+        return joined
+    tree = shapely.STRtree(shapely.linestrings(np.stack([A[:, :2], B[:, :2]], axis=1)))
+    a, b = tree.query(shapely.points(P[:, :2]), predicate="dwithin", distance=policy.edge_adjacent_m)
+    k = fs[b] != f[a]
+    a, b = a[k], b[k]
+    d = B[b, :2] - A[b, :2]
+    L = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-12)
+    ob = np.column_stack([d[:, 1], -d[:, 0]]) / L[:, None]
+    k = (out[a] * ob).sum(axis=1) < -0.5
+    a, b, d, L = a[k], b[k], d[k], L[k]
+    t = np.clip(((P[a, :2] - A[b, :2]) * d).sum(axis=1) / (L * L), 0.0, 1.0)
+    zq = A[b, 2] + t * (B[b, 2] - A[b, 2])
+    joined[a[np.abs(zq - P[a, 2]) <= policy.step_max_m]] = True
+    return joined
 
 
 def _vertical_intervals(scene, P, tri):
@@ -135,7 +161,7 @@ def classify(scene, policy, es):
     up_t, dn_t = upm[ti], dnm[ti]                   # would otherwise read as a step on steep ground)
     tol = policy.step_max_m
     dz = z - ztop[pi]
-    joined = np.zeros(m, bool)
+    joined = _adjacent_joined(es, policy)
     joined[pi[up_t & (np.abs(dz) <= tol)]] = True
     anything = np.zeros(m, bool)
     anything[pi] = True

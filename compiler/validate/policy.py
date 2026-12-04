@@ -7,19 +7,20 @@ from dataclasses import asdict, dataclass, field
 
 # Class semantics (DEDUCED from compiler/real/scene*.py emission rules; recorded in every result).
 WALKABLE = ("road", "road_verge", "deck_surface", "terrain", "structure", "ground_unclassified", "tunnel_road",
-            "bridge_structure")
+            "bridge_structure", "footway")         # M3-T3 / decision P: footway = walkable-only (not drivable)
 DRIVABLE = ("road", "tunnel_road", "bridge_structure")
-TRAVEL = ("road", "road_verge", "deck_surface", "bridge_structure", "tunnel_road")   # surfaces a bridge/ramp carries
+TRAVEL = ("road", "road_verge", "deck_surface", "bridge_structure", "tunnel_road", "footway")   # surfaces a bridge/ramp carries
 UP_FACING = ("road", "road_verge", "deck_surface", "terrain", "structure", "ground_unclassified", "tunnel_road",
-             "water")                       # open surfaces that must face up (bridge/bore/prisms have undersides)
+             "water", "footway")                       # open surfaces that must face up (bridge/bore/prisms have undersides)
 PRISMS = ("building", "bridge_pier")        # extruded solids, open at the base by construction
 ELEVATED_CLASSES = ("bridge_structure", "deck_surface")
+KERB_CLASSES = ("kerb",)                    # M3-T3: vertical physical kerb faces between a drivable and a walkable side
 LINE_CLASSES = ("road_centerline",)
 
 
 @dataclass(frozen=True)
 class Policy:
-    version: str = "val-policy@3"
+    version: str = "val-policy@4"
     # geometry
     vertical_sin: float = 0.0174524                 # |n_z| / |n| below sin(1 deg): vertical (wall) triangle
     tiny_area_m2: float = 1e-6                      # reported count only (exact-zero area is the FAIL criterion)
@@ -32,6 +33,9 @@ class Policy:
     hole_floor_m2: float = 1e-4                     # holes below are COUNTED separately (never dropped)
     # continuity
     joint_eps_m: float = 0.02                       # plan distance for "coincident boundary" (adjacency search)
+    joint_occlusion_m: float = 0.001                # M3-T3: a partner boundary more than this beyond the nearest
+                                                    # same-level partner boundary is separated by that feature's face
+                                                    # (= the 1 mm partition snap rounding), not adjacent
     gap_radius_m: float = 1.0                       # free-edge gap search radius in plan
     gap_dz_m: float = 1.0                           # ... with |dz| below this
     step_max_m: float = 0.05                        # drivable joint step (provisional)
@@ -51,6 +55,8 @@ class Policy:
     sunk_max_m: float = 0.50                        # base below the lowest adjacent ground (sunk all around)
     pier_top_gap_max_m: float = 0.10                # pier top below the deck underside
     # wall closure (VAL-2)
+    edge_adjacent_m: float = 0.001                  # M3-T3: boundary edges this close in plan (opposite sides) are
+                                                    # adjacent (1 mm partition snap rounding); closure joins them exactly
     closure_probe_m: float = 0.05                   # plan offset of the outward/inward probes (> joint_eps, > deck joint)
     closure_spacing_m: float = 0.5                  # edge sample spacing (sampled: a gap shorter than this can be missed)
     wall_eps_m: float = 0.02                        # a vertical face closes an edge if its plan trace is within this

@@ -44,6 +44,8 @@ _T = {
     "foliage":          ("vegetation_part", (58, 104, 50), 900, 0, None, None, None, None, 1000),
     "steel_galvanized": ("street_furniture", (150, 154, 158), 450, 1000, "metal", None, None, None, 1000),
     "lamp_emissive":    ("street_furniture", (255, 236, 190), 300, 0, None, None, None, None, 1000),
+    "timber":           ("street_furniture", (128, 96, 64), 850, 0, "wood", None, None, None, 1000),      # M3-V2 bench
+    "sign_face":        ("street_furniture", (226, 228, 230), 400, 0, "metal", None, None, None, 1000),   # M3-V2 sign
 }
 
 # scene `material` attribute -> material id (rule = DEDUCED from the source class that set the attribute)
@@ -52,13 +54,14 @@ FROM_SCENE = {"asphalt": "asphalt", "bike_path": "asphalt_red", "transit_lane": 
               "verge": "soil", "verge_grass": "grass", "grass": "grass", "vegetation": "shrub_ground", "sand": "sand",
               "yard": "soil", "bare": "soil", "ground": "soil", "water": "water", "quay": "concrete",
               "building": "facade_generic", "concrete": "concrete", "wall": "masonry", "structure": "concrete",
-              "tunnel_lining": "concrete", "centerline": "road_marking", "bark": "bark", "metal": "steel_galvanized"}
+              "tunnel_lining": "concrete", "kerb_stone": "concrete", "centerline": "road_marking", "bark": "bark", "metal": "steel_galvanized"}
 # feature class -> default when the feature has no material attribute (rule = DEFAULT, weaker than DEDUCED)
 CLASS_DEFAULT = {"building": "facade_generic", "road": "asphalt", "terrain": "soil", "water": "water",
                  "road_centerline": "road_marking", "bridge_structure": "concrete", "bridge_pier": "concrete",
                  "bridge_abutment": "concrete", "bank_wall": "masonry", "structure": "concrete",
                  "tunnel_bore": "concrete", "tunnel_portal": "concrete", "tunnel_road": "asphalt",
-                 "deck_surface": "asphalt", "road_verge": "soil", "ground_unclassified": "soil"}
+                 "deck_surface": "asphalt", "road_verge": "soil", "ground_unclassified": "soil",
+                 "footway": "paving_block", "kerb": "concrete"}        # M3-T3 classes
 
 
 def _lin(c):

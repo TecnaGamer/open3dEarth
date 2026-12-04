@@ -56,7 +56,7 @@ if(M.views) Object.keys(M.views).forEach(function(k){ views[k]=[M.views[k].cam,M
 const vname=q.get('view')||'oblique', v=views[vname]||views.oblique; camera.position.set(...v[0]); controls.target.set(...v[1]); controls.update();
 camera.near=Math.max(0.2,camera.position.distanceTo(controls.target)/2000); camera.updateProjectionMatrix();
 const xray=q.has('xray')||!!(M.views&&M.views[vname]&&M.views[vname].xray);
-const XRAY_CLASSES={terrain:1,road:1,water:1,bank_wall:1,building:1,road_verge:1,ground_unclassified:1};
+const XRAY_CLASSES={terrain:1,road:1,water:1,bank_wall:1,building:1,road_verge:1,ground_unclassified:1,footway:1,kerb:1};
 const bin=atob(window.O3E_GLB_B64), buf=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) buf[i]=bin.charCodeAt(i);
 const byMat={}, nodes=[]; const tint=new THREE.MeshBasicMaterial({color:0xff7a1a,side:THREE.DoubleSide});
 new THREE.GLTFLoader().parse(buf.buffer,'',function(g){

@@ -15,8 +15,8 @@ from .policy import DRIVABLE, TRAVEL, WALKABLE
 from .report import FAIL, NOT_CHECKED, PASS, finding, loc, sub
 
 CHECK_ID = "continuity"
-CHECK_VERSION = "continuity@1"
-POLICY_FIELDS = ("vertical_sin", "passage_clearance_m", "joint_eps_m", "gap_radius_m", "gap_dz_m", "step_max_m", "walk_step_max_m",
+CHECK_VERSION = "continuity@2"            # @2 (M3-T3): same-level occlusion; kerb joint kind
+POLICY_FIELDS = ("vertical_sin", "passage_clearance_m", "joint_eps_m", "joint_occlusion_m", "gap_radius_m", "gap_dz_m", "step_max_m", "walk_step_max_m",
                  "grade_break_max", "centreline_offset_max_m", "drivable_grade_max")
 
 
@@ -86,6 +86,23 @@ def samples(scene, policy):
     first = np.r_[True, key[order][1:] != key[order][:-1]] if len(order) else np.zeros(0, bool)
     o = order[first]
     si, sj, Q, d = si[o], sj[o], Q[o], d[o]
+    # M3-T3 adjacency (continuity@2): a partner boundary lying more than joint_occlusion_m beyond the NEAREST partner
+    # boundary of the SAME level is not adjacent: the nearer same-level feature's face lies between them (one level is
+    # a planar partition, so the nearer feature cannot overlap the farther one in plan). Without this, two boundaries
+    # 1-20 mm apart across a conforming sliver were paired and dz = slope x plan offset read as a step (M3-T2 suspicion,
+    # LOCAL-MEASURED 0.104 m Rotterdam walkable / 0.071 m Bergen road_road; true seams were <= 0.015 m). The sliver's
+    # own joints with both sides (d ~ 0) are kept and judged; stacked features of other levels never occlude.
+    if len(si):
+        lvp = scene.level[f[sj]]
+        _, li = np.unique(lvp, return_inverse=True)
+        lk = si.astype(np.int64) * (int(li.max()) + 1) + li
+        dmin = np.full(int(lk.max()) + 1, np.inf)
+        np.minimum.at(dmin, lk, d)
+        vis = d <= dmin[lk] + policy.joint_occlusion_m
+        excluded["occluded_same_level"] = int((~vis).sum())
+        si, sj, Q, d = si[vis], sj[vis], Q[vis], d[vis]
+    else:
+        excluded["occluded_same_level"] = 0
     res = {"P": P, "seg": seg, "is_mid": is_mid, "f": f, "tri": tri, "A": A, "B": B, "tree": tree,
            "si": si, "sj": sj, "dz": P[si, 2] - Q[:, 2], "d": d, "Q": Q, "excluded": excluded}
     scene._cache["joint_samples"] = res
@@ -149,6 +166,8 @@ def joint_kind(scene, a, b):
         return "elevated_internal" if travel else "elevated_edge"
     if ca in DRIVABLE and cb in DRIVABLE:
         return "road_road"
+    if (ca in DRIVABLE) != (cb in DRIVABLE):
+        return "kerb"           # M3-T3 / decision P: drivable | walkable-only at grade: flush or an explicit kerb
     return "walkable"
 
 
@@ -173,15 +192,17 @@ def run(scene, policy) -> list:
     subs = []
     J = joints(scene, policy)
     kinds = {k: joint_kind(scene, *k) for k in J}
-    cat = {"bridge_end": [], "portal": [], "road_road": [], "walkable": [], "elevated_internal": [],
+    cat = {"bridge_end": [], "portal": [], "road_road": [], "walkable": [], "kerb": [], "elevated_internal": [],
            "portal_cut_edge": [], "elevated_edge": []}
     for k, j in J.items():
         a, b = k
         cat[kinds[k]].append(finding([scene.fids[a], scene.fids[b]], classes=[scene.cls[a], scene.cls[b]],
                                      levels=[int(scene.level[a]), int(scene.level[b])], **j))
     limits = {"bridge_end": policy.step_max_m, "portal": policy.step_max_m, "road_road": policy.step_max_m,
-              "elevated_internal": policy.step_max_m, "walkable": policy.walk_step_max_m}
-    for name in ("bridge_end", "portal", "road_road", "elevated_internal", "walkable"):
+              "elevated_internal": policy.step_max_m, "walkable": policy.walk_step_max_m, "kerb": policy.walk_step_max_m}
+    # kerb joints (drivable | walkable): a step <= walk_step_max_m is a kerb; whether it is closed by a vertical face is
+    # wall_closure's job (step_edge); grade breaks are not judged across a kerb (as for walkable joints)
+    for name in ("bridge_end", "portal", "road_road", "elevated_internal", "walkable", "kerb"):
         rows = sorted(cat[name], key=lambda r: -r["max_step_m"])
         passage = []
         if name in ("bridge_end", "elevated_internal"):
@@ -190,7 +211,7 @@ def run(scene, policy) -> list:
             rows = [r for r in rows if r["min_step_m"] < policy.passage_clearance_m]
         bad = [r for r in rows if r["max_step_m"] > limits[name]]
         gb = [r for r in rows if r["max_grade_break"] is not None and r["max_grade_break"] > policy.grade_break_max
-              and name != "walkable"]
+              and name not in ("walkable", "kerb")]
         meas = {"joints": len(rows), "joints_over_step": len(bad), "max_step_m": rows[0]["max_step_m"] if rows else None,
                 "step_limit_m": limits[name], "joints_over_grade_break": len(gb),
                 "max_grade_break": max((r["max_grade_break"] for r in rows if r["max_grade_break"] is not None),

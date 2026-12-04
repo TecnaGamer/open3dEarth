@@ -22,7 +22,7 @@ from .report import FAIL, NOT_CHECKED, PASS, finding, loc, sub
 from . import sources as S
 
 CHECK_ID = "source_fidelity"
-CHECK_VERSION = "source_fidelity@1"
+CHECK_VERSION = "source_fidelity@2"
 POLICY_FIELDS = ("vertical_sin", "src_iou_min", "src_outside_tol_m", "src_outside_max_m2", "src_min_area_m2",
                  "src_centreline_cover_min", "src_road_reach_m", "hole_floor_m2")
 
@@ -153,7 +153,7 @@ def run(scene, policy) -> list:
     if region == "rotterdam_slice1":
         conv = lambda a, h: to.enu(a[:, 0], a[:, 1], h)[:, :2]          # noqa: E731
         for name, classes, inp, sid, pred in (
-                ("road", ["road", "bridge_abutment"], "bgt_wegdeel", "nl.bgt.wegdeel", None),
+                ("road", ["road", "bridge_abutment", "footway"], "bgt_wegdeel", "nl.bgt.wegdeel", None),
                 ("road_verge", ["road_verge"], "bgt_ondersteunendwegdeel", "nl.bgt.ondersteunendwegdeel", None),
                 ("building", ["building"], "bgt_pand", "nl.bgt.pand", None),
                 ("water", ["water"], "bgt_waterdeel", "nl.bgt.waterdeel", None),
@@ -173,7 +173,7 @@ def run(scene, policy) -> list:
                     src[r["key"]] = (gi if prev is None else prev[0].union(gi), {"level": r["level"]})
             D, tr, fids = _delivered(scene, policy, classes, sid)
             if name == "road":                         # abutment features carry the wegdeel key + '#abutment'
-                D2, tr2, f2 = _delivered(scene, policy, ["road"], sid)
+                D2, tr2, f2 = _delivered(scene, policy, ["road", "footway"], sid)
                 D, tr, fids = D2, tr2, f2
             subs.append(compare_class(name, src, superseded, scope_out, D, tr, fids, box, policy))
         subs.append(sub("road_centreline_vs_source", NOT_CHECKED,
@@ -307,7 +307,7 @@ def _bergen_roads(scene, policy, files, to, box):
             rows.append(finding([], source_key=key, type_veg=tv, length_m=ln.length, covered_share=share,
                                 uncovered_m=ln.length - c, at=loc(p.x, p.y)))
     rows.sort(key=lambda r: -r["uncovered_m"])
-    D, tr, fids = _delivered(scene, policy, ["road"], "no.nvdb.vegnett")
+    D, tr, fids = _delivered(scene, policy, ["road", "footway"], "no.nvdb.vegnett")
     keys = {k for k, *_ in exp}
     spurious_keys = [finding(fids[k][:4], source_key=k, area_m2=d.area) for k, d in D.items() if k not in keys]
     reach = shapely.union_all([ln.buffer(policy.src_road_reach_m) for _, ln, *_ in exp]) if exp else shapely.Polygon()

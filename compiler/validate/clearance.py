@@ -15,7 +15,7 @@ from .policy import PRISMS, WALKABLE
 from .report import FAIL, NOT_CHECKED, PASS, finding, loc, sub
 
 CHECK_ID = "clearance"
-CHECK_VERSION = "clearance@2"
+CHECK_VERSION = "clearance@3"
 POLICY_FIELDS = ("vertical_sin", "road_headroom_min_m", "tunnel_cover_min_m", "carried_road_min_share", "joint_eps_m",
                  "step_max_m", "boundary_m", "pier_top_gap_max_m")
 
@@ -81,7 +81,7 @@ def run(scene, policy) -> list:
             rec["problem"] = "declared crossing without plan overlap"
         rec["ok"] = m is not None and m >= decl
         rows.append(rec)
-        if m is not None and scene.cls[u] == "road":
+        if m is not None and scene.cls[u] in ("road", "footway"):    # M3-T3: same population as before
             head.append(dict(rec, ok=m >= policy.road_headroom_min_m))
     if not rows:
         subs.append(sub("declared_crossings", NOT_CHECKED, reason="no declared crossing relations in provenance.json"))
@@ -145,7 +145,8 @@ def _bridges(scene, policy):
     kinds = {k: continuity.joint_kind(scene, *k) for k in J}
     cl = continuity._clusters(scene, J, policy)
     s = continuity.samples(scene, policy)
-    carriers = np.flatnonzero((scene.level >= 1) & np.isin(scene.cls, ["road", "road_verge", "deck_surface", "structure"]))
+    carriers = np.flatnonzero((scene.level >= 1) & np.isin(scene.cls, ["road", "road_verge", "deck_surface", "structure",
+                                                                       "footway"]))
     C = shapely.union_all(fu[carriers]) if len(carriers) else shapely.Polygon()
     rect = scene.extent_rect().exterior
     ground_t = _tris_of(scene, np.flatnonzero((scene.level == 0) & np.isin(scene.cls, list(WALKABLE) + ["water"])))

@@ -90,3 +90,31 @@ redistributed (CREDITS.md:163), so they are not reusable.
 | mod trees.lua:37, 67; cdae.py:532-598 | tree colliders only within 200 m of a car; small separate collision meshes | regression reference (cost) | M3-V ships one 8-sided trunk proxy per tree in the authority (24 tris); foliage VISUAL-ONLY |
 | server/surface.py:55-69 | ground material -> BeamNG groundmodel names | leave behind (engine-specific) | compiler/real/materials.py: engine-independent classes (physics, permeability, drainage, friction class); no coefficients |
 | cdae.py:389-447; roadmesh.py:444 | per-mesh tangents, world-space tiling (11 m) | algorithmic reference | UV0 world-space planar convention recorded in materials.json (consumer computes); tangents MikkTSpace by consumer |
+
+## Subsystem: building parts and roof steps (M3-B2, 2026-12-03; appended with Edit, read-only, no BNE code copied)
+Read by M3-B2 (Claude Opus) in BNE server/buildings.py. Line refs are PUBLISHED (as read); classes are DEDUCED.
+| BNE file:line | mechanism | 9-way class | M3-B2 use |
+|---|---|---|---|
+| server/buildings.py:4855-4885 (PARTS_COVER_MIN 0.5, PARTS_COVER_MIN_H 2.5, PARTS_GROUND_M 0.5) | an OSM building with `building:part`s is drawn as its parts. The outline is also drawn when the parts cover < 50 % of it (grid samples) | algorithmic reference | the coverage test is a useful guard for a future OSM-parts reader. Bergen has 0 `building:part` elements in the local extract (LOCAL-MEASURED), so nothing is built from it |
+| server/buildings.py:5205-5335 (`_parts_drawn`, sky_body, heightless part fills to the building height within PART_FILL_TOL_M 1.0) | every part is its own independent prism; the outline prism can stand under the parts (overlapping volumes) | leave behind (renderer-only) | an exclusive-ownership authority cannot ship overlapping or back-to-back part solids. M3-B2 keeps ONE feature per pand. Parts are lineage (3D BAG face ids in `roof_part_ids`) and steps are one constructed ramp surface (compiler/real/DESIGN_M3B2.md) |
+| server/buildings.py:4723 sky_body, :7264 SKY_PARTS_MIN_M 150 | far-view simplification: low buildings' parts collapsed to one body | performance/quality baseline (far LOD) | not used. A far-LOD product could collapse parts the same way. The authority mesh keeps them |
+| server/buildings.py:1664 _walls (floor bands, bays, plinth on slopes) | facade quads with window sheets | leave behind (engine assets) + algorithmic reference (grid) | unchanged from M3-B: facade stays VISUAL-ONLY / MATERIAL-LEVEL attributes (`facade_content_class`) |
+| SKIRT_M 3.0 (buildings.py:44) | foundation skirt below the lowest ground | leave behind | decision N embedding (base at the lowest ring ground) is kept |
+No BNE mechanism closes a stepped roof inside one exclusive owner. BNE's renderer does not need that invariant.
+
+## Subsystem: kerbs (M3-T3, 2026-12-03; appended with Edit, read-only, no BNE code copied)
+Read by M3-T3 (Claude Opus). Line refs PUBLISHED (as read); classes DEDUCED.
+| BNE file:line | mechanism | 9-way class | M3-T3 use |
+|---|---|---|---|
+| tools/widecorpus/checks.py:199-220 `curb_metrics` | delivered-mesh kerb census: steep faces (abs n_z < 0.45), exposed height above terrain, `kerb_high_faces` (> 0.22 m), `kerb_in_lane_lips` (low steep faces >= 0.75 m inside a lane), `kerb_overhang_faces` (steep and down-facing) | regression reference | M3-T3 kerbs are vertical faces between the carriageway and rest TINs (compiler/real/kerbs.py); the same three counts are measured on the release (handoffs/M3-T3-final.md) as a regression census. Our construction cannot produce in-lane lips (kerb edges are carriageway boundary edges only) |
+| tools/widecorpus/compare.py:14-32 (UNITS / REVIEW_LIMIT for kerb_* metrics) | per-metric review limits for corpus comparisons | algorithmic reference | not adopted: our kerb limits are policy (validate.policy walk_step_max_m 0.25, construction kerb range 0.04-0.25 m) |
+BNE kerb heights are procedural (renderer assets); M3-T3 kerb heights are OBSERVED from AHN4 where both sides are observed (else INFERRED default = LOCAL-MEASURED median 0.083 m).
+
+## Subsystem: registry street furniture and trees (M3-V2, 2026-12-04; appended with Edit, read-only, no BNE code copied)
+Read by M3-V2 (Claude Opus); no new BNE files read beyond the M3-V rows above (server/furniture.py, server/citylamps.py,
+vegetation.py). Classes DEDUCED.
+| BNE file:line | mechanism | 9-way class | M3-V2 use |
+|---|---|---|---|
+| server/furniture.py:29-52 (as M3-V) | procedural lamps / benches along roads by spacing rules | algorithmic reference (fallback only) | M3-V2 prefers OBSERVED registry objects (BGT paal lichtmast, OSM street_lamp / bench / traffic_sign / natural=tree). Spacing-rule lamps remain only in Bergen (no lamp register) and are suppressed within 25 m of any emitted instance |
+| server/citylamps.py:11-26 (as M3-V) | collision on the post only | algorithmic reference | kept: PHYSICAL proxies only for trunks, poles, lamps, sign posts; benches are VISUAL-ONLY line features (no collision, no ownership claim) |
+No BNE mechanism merges several observation sources into one identity; M3-V2 uses the identity ledger (one canonical source key per object, precedence BGT > OSM > AHN detection; supporting keys as attributes).

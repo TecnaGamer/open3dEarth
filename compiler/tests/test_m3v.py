@@ -154,11 +154,11 @@ def _tree_record(fid, x, y, h=12000, crown=6000, kind="INFERRED", ev=None):
     form = I.crown_form(h, crown)
     ev = ev or {"existence": "OBSERVED", "position": "OBSERVED", "height": "OBSERVED", "crown_diameter": "OBSERVED",
                 "crown_form": "INFERRED", "trunk_diameter": "INFERRED", "species_class": "UNKNOWN",
-                "seasonal_trait": "UNKNOWN", "yaw": "PROCEDURAL", "seed": "PROCEDURAL"}
+                "leaf_type": "UNKNOWN", "seasonal_trait": "UNKNOWN", "yaw": "PROCEDURAL", "seed": "PROCEDURAL"}
     attrs = {"asset": "tree_broadleaf_" + form, "asset_id": L.library()["tree_broadleaf_" + form][0],
              "anchor_qx": int(aq[0]), "anchor_qy": int(aq[1]), "anchor_qz": int(aq[2]), "height_mm": h,
              "crown_diameter_mm": crown, "seed": 12345, "yaw_mdeg": 9000, "evidence": I.evidence_str(ev),
-             "material": "bark"}
+             "material": "bark", "content_class": "PHYSICAL"}       # M3-V2 contract: content class is explicit
     return {"schema": "o3e.feature", "schema_version": 1, "feature_id": fid, "class": "tree", "kind": kind,
             "frame": canon.digest_obj(frame.to_record()), "observations": ["obs:" + fid],
             "external_keys": [["test.src", fid]], "attributes": sorted([k, v] for k, v in attrs.items()),
