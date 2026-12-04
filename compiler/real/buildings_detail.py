@@ -319,7 +319,6 @@ BLEND_SLOPE = 0.09                       # band width >= this x step height (>= 
 BLEND_PASSES = 2                         # M3-B2: probe passes that add band curves (accuracy of the ramps only)
 TILT_MAX = 1.0e-3                        # rad, bound on validation-up vs plumb (M3-B LM <= ~3.5e-4; x3 margin)
 SLOPE_MAX = 12.0                         # continuous pass: roof edge rise / run cap (85.2 deg; evidence planes <= 5.8)
-ALPHA_GUARD = 0.0436                     # sin(2.5 deg): ramps stay this far from vertical (gate alpha = 1.79 deg)
 
 
 def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) -> dict:
@@ -369,8 +368,11 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
         ref = shapely.multipoints(np.concatenate([shapely.get_coordinates(base)] +
                                                  [shapely.get_coordinates(c) for c in curves]))
         curves = [q for q in shapely.snap(np.array(curves, dtype=object), ref, SNAP_M) if not q.is_empty]
-        lines.extend(curves)
-    noded = shapely.union_all(np.array(lines, dtype=object))
+        rings = shapely.union_all([shapely.boundary(it.geom) for it in items])
+        noded = _merge_close(shapely.union_all(np.array(lines + curves, dtype=object)), shapely.get_coordinates(base),
+                             rings)
+    else:
+        noded = shapely.union_all(np.array(lines, dtype=object))
     faces = shapely.get_parts(shapely.polygonize(shapely.get_parts(noded)))
     faces = faces[shapely.area(faces) > 0]
     faces = shapely.orient_polygons(faces)
@@ -558,13 +560,48 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
         TI = np.array([[sidx[(i, v)] for v in ids] for i, ids, _a, _t in talt], np.int64)
         TA = SLOPE_MAX * np.array([a for _, _, a, _t in talt], np.float64)
         TT = np.array([t for _, _, _a, t in talt], np.float64)
+        TAR = [0.5 * abs((XY[ids[1], 0] - XY[ids[0], 0]) * (XY[ids[2], 1] - XY[ids[0], 1]) -
+                         (XY[ids[1], 1] - XY[ids[0], 1]) * (XY[ids[2], 0] - XY[ids[0], 0])) for _, ids, _a, _t in talt]
         J1, J2 = TI[:, [1, 2, 0]], TI[:, [2, 0, 1]]
+
+    if talt:                                      # slope envelope pairs (fixed plan positions), once per block
+        SB = np.array([k[0] for k in skeys], np.int64)
+        SXY = XY[np.array([k[1] for k in skeys], np.int64)]
+        zall = np.array([max(cl_val[k]) for k in skeys], np.float64)
+        PA, PB, PD = [], [], []
+        for b in np.unique(SB):
+            m = np.flatnonzero(SB == b)
+            # reach of each source vertex u: (z_u - lowest value of this building) / SLOPE_MAX, + 0.5 m for later
+            # raises (a cap that is too tight only makes the tilt / needle checks fail closed)
+            r = (zall[m] - zall[m].min()) / 1000.0 / SLOPE_MAX + 0.5
+            pts = shapely.points(SXY[m])
+            qa, qb = shapely.STRtree(pts).query(pts, predicate="dwithin", distance=r)   # (source u, target v)
+            o = qa != qb
+            PA.append(m[qa[o]])
+            PB.append(m[qb[o]])
+            PD.append(np.hypot(SXY[m][qa[o], 0] - SXY[m][qb[o], 0], SXY[m][qa[o], 1] - SXY[m][qb[o], 1]) * 1000.0)
+        PA = np.concatenate(PA) if PA else np.zeros(0, np.int64)
+        PB = np.concatenate(PB) if PB else np.zeros(0, np.int64)
+        PD = SLOPE_MAX * (np.concatenate(PD) if PD else np.zeros(0))
+
+    def slope_cap(z):
+        """Euclidean slope envelope max_u (z_u - SLOPE_MAX x |uv|) of the envelope sources (+ 2 mm rounding), never
+        below them: the most a physical ramp needs to raise a vertex. LOCAL-MEASURED (rot n5): CDT slivers chained the
+        triangle slope rule across a whole roof (a 57 m tower raised its low wing by up to 60 m). Capping the rule
+        instead (n9) left slivers steep: 66 demotions. So the envelope is a fail-closed accuracy guard."""
+        e = z.copy()                              # Euclidean envelope: closed under the triangle inequality, one pass
+        np.maximum.at(e, PB, z[PA] - PD)
+        return np.where(e > z, np.ceil(e) + 2.0, z)      # (z here = the envelope sources)
+
+    slope_state = {"src": None, "after": None}
 
     def slope_relax():
         """|z_k - z_foot_k| <= SLOPE_MAX x altitude_k for every roof triangle vertex k (z_foot on the opposite edge):
         a low vertex is raised, or both ends of the opposite edge are raised (raise-only Jacobi to a fixed point)."""
         z = np.array([cl_val[k][0] for k in skeys], np.float64)
         zs0 = z.copy()
+        # envelope sources exclude the slope rule's own raises (else the cap creeps 2 mm per round and hop)
+        src = z if slope_state["src"] is None else np.where(z != slope_state["after"], z, slope_state["src"])
         for _ in range(100000):
             zk, z1, z2 = z[TI], z[J1], z[J2]
             zfoot = (1.0 - TT) * z1 + TT * z2
@@ -579,6 +616,7 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
         ch = np.flatnonzero(z > zs0)
         for n in ch:
             raise_to(skeys[n][0], skeys[n][1], 0, int(z[n]))
+        slope_state["src"], slope_state["after"] = src, np.array([cl_val[k][0] for k in skeys], np.float64)
         return len(ch)
     tri_at = {}                                   # (building, vertex) -> incident roof triangles (face, ids)
     for f, tl in cdtf.items():
@@ -660,6 +698,17 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
             break
     else:
         raise BlockFail("construction rules did not converge")
+    if steps == "continuous" and talt and slope_state["src"] is not None:
+        # flood guard: a detailed building whose slope-rule raise exceeds the physical ramp envelope by > FLOOD_MM
+        zfin = np.array([cl_val[k][0] for k in skeys], np.float64)
+        excess = zfin - np.maximum(slope_cap(slope_state["src"]), slope_state["src"])
+        fl = np.all(excess[TI] > FLOOD_MM, axis=1)                  # triangles raised entirely above the envelope
+        area = np.array([cdt_area for cdt_area in TAR], np.float64)
+        for b in sorted({int(SB[TI[n, 0]]) for n in np.flatnonzero(fl)}):
+            a_fl = float(area[fl & (SB[TI[:, 0]] == b)].sum())
+            if items[b].model.source not in ("flat", "flat_demoted") and \
+                    a_fl > max(FLOOD_AREA_M2, FLOOD_SHARE * items[b].geom.area):
+                raise BlockFail(f"{items[b].key}: slope rule flooded {a_fl:.1f} m2 beyond the ramp envelope", b)
     if _probe:
         return _strips_post(items, F, zf, cl_val, fv, dedge, XY, T, z0, blend)
     if steps == "demote":
@@ -704,12 +753,18 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
                 P3 = np.column_stack([XY[ids], np.asarray(tz, np.float64) / 1000.0])
                 n3 = np.cross(P3[1] - P3[0], P3[2] - P3[0])
                 zr = max(tz) - min(tz)
+                if steps == "continuous" and it.model.source not in ("flat", "flat_demoted"):
+                    Lm = max(np.hypot(*(XY[ids[1]] - XY[ids[0]])), np.hypot(*(XY[ids[2]] - XY[ids[1]])),
+                             np.hypot(*(XY[ids[0]] - XY[ids[2]])))
+                    if abs(cr) / Lm < NEEDLE_M:
+                        # a plan needle can flip in the shipped quanta (LOCAL-MEASURED rot n3: 20 down-facing roof
+                        # triangles in bands, n4: 4 more next to band curves, all plan altitude < 7 um): fail closed
+                        raise BlockFail(f"{it.key}: needle roof triangle (plan altitude {abs(cr) / Lm * 1e6:.1f} um)", i)
                 if steps == "continuous" and zr > T:
                     # tilt safety (DESIGN_M3B2): the validation up axis differs from the plumb line by <= TILT_MAX;
                     # a vertex closer to its opposite edge (plan) than TILT_MAX x its height offset from that edge
-                    # could cross it in the shipped quanta (self-overlap); a triangle closer than ALPHA_GUARD to
-                    # vertical could be near-parallel to a party wall. Height-independent quantization of plan slivers
-                    # is not judged here (pre-existing, as in M3-B).
+                    # could cross it in the shipped quanta (self-overlap). Near-parallel steep contact with another
+                    # owner is judged per block by steep_conflicts (float re-implementation of the gate rule).
                     # vertex k must stay on its side of the opposite edge: altitude_k > TILT_MAX x max rise to it
                     alt, need = np.inf, 0.0
                     for k3 in range(3):
@@ -722,7 +777,7 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
                         nk = TILT_MAX * dzf      # the slope rule keeps dzf <= 12 alt: only a rule failure trips this
                         if hk - nk < alt - need:
                             alt, need = hk, nk
-                    if alt < need or abs(n3[2]) < ALPHA_GUARD * np.linalg.norm(n3):
+                    if alt < need:      # near-parallel steep contact with a neighbour: steep_conflicts (block level)
                         raise BlockFail(f"{it.key}: ramp triangle too steep / too thin for the tilt"
                                         f" [z {tz} alt {alt:.4f} m xy {XY[ids[0]].round(2)}"
                                         f" ring {[v in ring_v.get(i, ()) for v in ids]} shared {[len(vitems[v]) for v in ids]}]", i)
@@ -776,6 +831,11 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
 
 
 STEEP_MARGIN_MM = 10                      # float self-check margin over the gate's T (the gate itself is exact)
+FLOOD_MM = 2000                           # a roof triangle raised this far above the ramp envelope is "flooded"
+FLOOD_AREA_M2 = 50.0                      # flooded roof area that demotes a building: > max(50 m2, 10 % of footprint)
+FLOOD_SHARE = 0.10                        # (gross floods only; LM n10: 0.5 m / 5 m2 demoted 88 incl. cascades)
+NEEDLE_M = 2.0e-5                         # detailed roof triangles thinner than this in plan demote the building (~3 quanta)
+MERGE_M = 0.002                           # curve-made vertices merge onto a vertex within this (needle removal)
 SNAP_M = 0.005                            # band curves snap to existing / curve vertices within this (no needles)
 STEEP_GRAD = 1.5                          # plan gradient above which a roof triangle is (near) the gate's S class (1.73)
 
@@ -840,6 +900,74 @@ def steep_conflicts(items, out) -> list:
             if res:
                 return res
     return res
+
+
+def _merge_close(noded, base_xy, rings, d=None):
+    """Needle removal on the noded arrangement (M3-B2): every vertex created by band curves (not a vertex of the base
+    arrangement of rings and roof lines, which stay exact) that lies within MERGE_M of another vertex is moved onto
+    it (a base vertex if one is in reach, else the lexicographically smallest); zero-length segments are dropped
+    and the result is re-noded. Intersections of curves with each other and with base lines are not covered by
+    snapping, and two of them within micrometres make plan needles that flip in the shipped quanta."""
+    d = MERGE_M if d is None else d
+    segs = []
+    for g in shapely.get_parts(noded):
+        c = shapely.get_coordinates(g)
+        segs.extend(zip(map(tuple, c[:-1]), map(tuple, c[1:])))
+    pts = sorted({p for sg in segs for p in sg})
+    base = {(float(x), float(y)) for x, y in base_xy}
+    P = np.array(pts, np.float64)
+    # a curve vertex ON a footprint ring may only move onto a base vertex (along its own ring segment, so the ring that
+    # is shared exactly with ground and neighbours keeps its shape); never onto another curve vertex
+    pinned = {pts[k] for k in np.flatnonzero(shapely.dwithin(rings, shapely.points(P), 1e-9))} - base
+    rsegs = []                                  # ring segments: a pinned vertex may also merge with another pinned
+    for g in shapely.get_parts(rings):          # vertex on the SAME ring segment (both stay on that straight line)
+        c = shapely.get_coordinates(g)
+        rsegs.extend(shapely.LineString([c[k], c[k + 1]]) for k in range(len(c) - 1))
+    seg_of = {}
+    if pinned and rsegs:
+        pl = sorted(pinned)
+        idx = shapely.STRtree(rsegs).nearest(shapely.points(np.array(pl, np.float64)))
+        seg_of = dict(zip(pl, np.asarray(idx).tolist()))
+    tree = shapely.STRtree(shapely.points(P))
+    qa, qb = tree.query(shapely.points(P), predicate="dwithin", distance=d)
+    rep = list(range(len(pts)))
+
+    def find(x):
+        while rep[x] != x:
+            rep[x] = rep[rep[x]]
+            x = rep[x]
+        return x
+    for a, b in zip(qa.tolist(), qb.tolist()):
+        if a >= b or (pts[a] in base and pts[b] in base):
+            continue
+        if pts[a] in pinned and pts[b] in pinned and seg_of[pts[a]] != seg_of[pts[b]]:
+            continue
+        ra, rb = find(a), find(b)
+        if ra == rb:
+            continue
+        ka, kb = (pts[ra] not in base, pts[ra]), (pts[rb] not in base, pts[rb])
+        if ka <= kb:
+            rep[rb] = ra
+        else:
+            rep[ra] = rb
+    groups = {}
+    for k in range(len(pts)):
+        groups.setdefault(find(k), []).append(k)
+    target = {}
+    for r, g in groups.items():
+        bs = [pts[k] for k in g if pts[k] in base]
+        ps = [pts[k] for k in g if pts[k] in pinned]
+        if len(bs) > 1 or (not bs and len({seg_of[q] for q in ps}) > 1):   # invalid group: keep it unmerged
+            for k in g:
+                target[pts[k]] = pts[k]
+            continue
+        t = bs[0] if bs else (min(ps) if ps else min(pts[k] for k in g))
+        for k in g:
+            target[pts[k]] = t
+    if all(target[p] == p for p in pts):
+        return noded
+    out = sorted({tuple(sorted((target[a], target[b]))) for a, b in segs if target[a] != target[b]})
+    return shapely.union_all(shapely.linestrings(np.array(out, np.float64)))
 
 
 def _strips_post(items, F, zf, cl_val, fv, dedge, XY, T, z0, blend):
@@ -1117,11 +1245,11 @@ def mesh_block_demoting(items, mods, flat_top, steps="blend"):
                 _DBG.append(str(e)[:400])
 
 
-def mesh_block_ladder(items, mods, flat_top):
+def mesh_block_ladder(items, mods, flat_top, rungs=("blend", "blend_m3b")):
     """Fail-closed ladder per block: M3-B2 constructed-height bands -> M3-B raw-plane bands -> None (LoD1 path).
     items / mods are updated in place with the demotions of the rung that succeeded."""
     it0, md0, why = list(items), list(mods), ""
-    for rung in ("blend", "blend_m3b"):
+    for rung in rungs:
         items[:], mods[:] = list(it0), list(md0)
         try:
             res, dem = mesh_block_demoting(items, mods, flat_top, rung)
@@ -1322,7 +1450,9 @@ def plan_scene_no(scene, L0, plans) -> dict:
                               _ground_fn(scene, p.geom)))
         if all(m is None for m in mods):
             continue
-        res, dem, rung, why = mesh_block_ladder(items, mods, [plans[id(cand[j])]["roof"] for j in g])
+        # Bergen keeps the M3-B rung: OSM templates have no roof steps and no OSM building:part exists locally
+        # (DESIGN_M3B2), so its delivered roofs stay as M3-B made them
+        res, dem, rung, why = mesh_block_ladder(items, mods, [plans[id(cand[j])]["roof"] for j in g], ("blend_m3b",))
         if res is None:
             rep["failed_blocks"].append({"keys": [it.key for it in items][:5], "n": len(items), "why": why[:160]})
             continue

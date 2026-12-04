@@ -118,6 +118,27 @@ class TestContinuousRoofs(unittest.TestCase):
             self.assertEqual(r1[k].stats["roof_part_ids"], r2[k].stats["roof_part_ids"])
         self.assertEqual(r1["A"].stats["roof_part_ids"], "p:0;p:1")
 
+    def test_merge_close_keeps_rings(self):
+        """Needle removal: curve-made vertices within MERGE_M merge; ring vertices never move and the ring stays the
+        same point set on the same lines (a crossing on the ring may only slide onto a ring vertex)."""
+        ring = shapely.box(0, 0, 10, 8).boundary
+        base = shapely.union_all([ring, shapely.LineString([(5, 0), (5, 8)])])
+        curves = [shapely.LineString([(0.0007, -1), (0.0007, 9)]),            # crosses the ring 0.7 mm from corners
+                  shapely.LineString([(4.9995, 2), (6, 2.0004)])]            # ends 0.5 mm from the roof line
+        noded = shapely.union_all([base] + curves)
+        out = bd._merge_close(noded, shapely.get_coordinates(base), ring)
+        P = shapely.get_coordinates(out)
+        u = np.unique(np.round(P, 12), axis=0)
+        d = np.hypot(u[:, None, 0] - u[None, :, 0], u[:, None, 1] - u[None, :, 1])
+        np.fill_diagonal(d, np.inf)
+        self.assertGreater(d.min(), bd.MERGE_M, "two vertices closer than MERGE_M remain")
+        for x, y in shapely.get_coordinates(ring):
+            self.assertTrue(np.any(np.all(np.abs(u - (x, y)) < 1e-12, axis=1)), "a ring vertex moved")
+        on_ring = shapely.dwithin(ring, shapely.points(u), 1e-9)
+        self.assertTrue(np.all(shapely.dwithin(shapely.box(0, 0, 10, 8).boundary, shapely.points(u[on_ring]), 1e-12)))
+        polys = shapely.get_parts(shapely.polygonize(shapely.get_parts(out)))
+        self.assertAlmostEqual(float(shapely.area(polys).sum()), 80.0, places=6)
+
     def test_semantics_provenance(self):
         """Property-level provenance and content classes take only the declared values."""
         items = [bd.Item("A", A, 0.0, FIXTURES["oblique"], zero_ground)]

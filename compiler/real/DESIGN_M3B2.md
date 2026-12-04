@@ -35,16 +35,25 @@ owned by the pand (no wall pair, nothing coincident). Ramp width only affects ac
 - slope rule, exact form (the edge-only and max-rise forms were tried and dropped: plan slivers, LM it7/it8): for
   each vertex k with plan altitude alt_k to the opposite edge and foot height z_foot (interpolated on that edge),
   |z_k - z_foot| <= 12 x alt_k; a low vertex is raised, else both ends of the opposite edge are raised. Slivers
-  become flat; the gradient stays <= ~17 (>= 3.4 deg from vertical).
+  become flat. KNOWN DEFECT (LM): through CDT slivers and obtuse band triangles the rule chains raises far beyond
+  a physical ramp (rot n5: a 57 m tower raised its low wing by up to 60 m; roof RMSE 12 -> 35 m). Capping the rule
+  at the Euclidean envelope max_u(z_u - 12 |uv|) left slivers steep (n9: 66 demotions), so the envelope is a
+  fail-closed guard instead: a detailed building with > max(50 m2, 10 % of its footprint) of roof raised > 2 m above
+  the envelope is demoted ("slope rule flooded", 14 buildings, n11). Root fix, not built: a sliver-free ramp
+  triangulation (Steiner points across each band) or ramp heights as a distance field from the step line.
 - fail-closed per building (demoted to its flat LoD1 top, block re-meshed): a roof triangle (rise > T) with
-  alt_k < TILT_MAX (1e-3 rad, 3x the measured tilt) x |z_k - z_foot| (could cross its edge in the shipped quanta) or
-  closer than 2.5 deg to vertical (gate near-parallel alpha 1.79 deg vs a party wall). With the slope rule satisfied
+  alt_k < TILT_MAX (1e-3 rad, 3x the measured tilt) x |z_k - z_foot| (could cross its edge in the shipped quanta);
+  steep contact with another owner is judged by `steep_conflicts` below. With the slope rule satisfied
   this is a guard only (0 trips on Rotterdam, LM it9).
 - owner-pair rule, steep clause (LM, rot n1: 4 gate DOUBLE_OWNERSHIP steep pairs): the gate judges S-class (>60 deg)
   triangles along a HORIZONTAL axis, so a vertical stack of dz separates two steep roofs by only dz / gradient. Where
   a roof triangle at the pair's shared vertices has plan gradient > 1.5, stacking is kept only if every shared vertex
   differs by > (T + 10 mm) x that gradient; otherwise the pair is equalized (sticky). A float re-implementation of the
   gate's steep rule (`steep_conflicts`, 10 mm margin) runs on every block result and demotes a building fail-closed.
+- needle removal (LM, rot n2/n3: 20-21 down-facing band needle triangles flipped by quantization). Band curves
+  snap to arrangement vertices within 5 mm. Then curve-made vertices merge within 2 mm (`_merge_close`). Ring and
+  base vertices never move, and a crossing on a ring only slides along its own ring segment. A band roof triangle
+  still thinner than 20 um in plan (band or not, detailed buildings) demotes its building (fail closed).
 - per block ladder: continuous -> M3-B rung (raw-plane bands + demotion) -> LoD1 path (reported).
 
 ## Parts and lineage (R2-05)
