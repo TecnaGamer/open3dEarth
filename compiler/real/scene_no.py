@@ -790,7 +790,8 @@ class NorwaySceneBuilder(SceneBuilder):
             self._terrain_lines, self.report["terrain_adaptive"] = terrain_adaptive.refine_lines(
                 self.field, self.P, [self.sea], outl)
         self.L0 = self._partition(cands, layers=[[r[5] for r in self._bore_runs]],
-                                  extra_lines=outl + list(getattr(self, "_terrain_lines", [])))
+                                  extra_lines=outl + list(getattr(self, "_terrain_lines", [])),
+                                  cell=terrain_adaptive.level0_cell(self.P))          # M3-T2 hook
         self._bore_faces = self._layer_faces[0] if self._layer_faces else []
         self.refine_landings()
         self.L0, self._unowned = self._drop_level0_under_at_grade(self.L0, self._unowned)

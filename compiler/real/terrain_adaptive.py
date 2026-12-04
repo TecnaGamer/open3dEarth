@@ -23,6 +23,7 @@ import shapely
 from numpy.lib.stride_tricks import sliding_window_view
 
 from .terrain import Field, _box, _pull_push
+from .terrain_tin import TinSurface, build_tin
 
 ADAPTIVE_VERSION = "terrain-adaptive@2"         # @2: pixel-centre nodes (raw observations), node lines at the finest level
 DRAPED_CLASSES = ("terrain", "road", "road_verge", "ground_unclassified")
@@ -265,12 +266,17 @@ def prepare(dtm, bbox, P: dict, road_geoms=(), skip_geoms=(), deck_outlines=()):
 def prepare_field(dtm, bbox, P: dict, road_geoms=()) -> AdaptiveField:
     roads = [shapely.make_valid(g) for g in road_geoms if g is not None and not g.is_empty]
     road_union = shapely.union_all(np.array(roads, dtype=object)) if roads else None
-    return build_adaptive_field(dtm, bbox, P["drape_cell_mm"] / 1000.0, P["terrain_fine_cell_mm"] / 1000.0, road_union,
-                                int(P.get("road_grading_window_cells", 1)))
+    f = build_adaptive_field(dtm, bbox, P["drape_cell_mm"] / 1000.0, P["terrain_fine_cell_mm"] / 1000.0, road_union,
+                             int(P.get("road_grading_window_cells", 1)))
+    if P.get("terrain_mesh", "quadtree") == "tin":          # M3-T2: the greedy TIN of the nodes IS the ground surface
+        f = TinField.from_nodes(f, P["terrain_max_error_mm"] / 1000.0, int(P.get("terrain_tin_step_mm", 64000)))
+    return f
 
 
 def refine_lines(f: AdaptiveField, P: dict, skip_geoms=(), deck_outlines=()):
     """(refinement lines, report) for a built field; see prepare for the arguments."""
+    if isinstance(f, TinField):
+        return f.lines(P, skip_geoms, deck_outlines)
     eps = P["terrain_max_error_mm"] / 1000.0
     skip = [shapely.make_valid(g) for g in skip_geoms if g is not None and not g.is_empty]
     skip_union = shapely.union_all(np.array(skip, dtype=object)) if skip else None
@@ -303,3 +309,104 @@ def mark_shading(features, P: dict):
         f.attrs["shading"] = tag
         n += 1
     return n
+
+
+def level0_cell(P: dict) -> float:
+    """Grid cell noded into the LEVEL-0 arrangement: 0 with the M3-T2 TIN (its edges and the 2 m guard cells are
+    supplied as extra lines instead); the drape cell otherwise (elevated levels always keep the drape cell)."""
+    if P.get("terrain_mode", "grid") == "adaptive" and P.get("terrain_mesh", "quadtree") == "tin":
+        return 0.0
+    return P["drape_cell_mm"] / 1000.0
+
+
+@dataclass
+class TinField(AdaptiveField):
+    """M3-T2 ground surface = greedy TIN of the node lattice (terrain_tin.py, DESIGN_M3T2.md). sample() is the PL
+    TIN; inferred/graded weights are per-triangle flags (1 if any node inside the triangle is void-filled / graded);
+    cell_max / upper / lower use the EXACT extrema of the TIN over each closed 2 m cell (dilated 3 x 3 as before)."""
+    tin: TinSurface = None
+    tin_stats: dict = None
+    eps: float = 0.0
+
+    @classmethod
+    def from_nodes(cls, f: AdaptiveField, eps: float, step_mm: int):
+        zp = _pad_linear(f.zf)
+        care = np.pad(~f.inferred_f, 1, mode="edge")           # bound applies to observed (incl. graded) nodes
+        step = max(2, int(round(step_mm / 1000.0 / f.fcell)))
+        T, st = build_tin(zp, care, eps, step)
+        inf_p = np.pad(f.inferred_f, 1, mode="edge")
+        gr_p = np.pad(f.graded_f, 1, mode="edge")
+        from .terrain_tin import _flags
+        s = TinSurface(T, zp, f.x0, f.y0, f.fcell, _flags(T, zp.shape[1], inf_p), _flags(T, zp.shape[1], gr_p))
+        t = cls(None, None, None, f.x0, f.y0, f.cell, zf=f.zf, inferred_f=f.inferred_f, graded_f=f.graded_f,
+                fcell=f.fcell, tin=s, tin_stats=st, eps=eps)
+        nxc, nyc = f.z.shape[1] - 1, f.z.shape[0] - 1
+        t._tmax, t._tmin = s.cell_extrema(f.cell, nxc, nyc)
+        gx, gy = np.meshgrid(f.x0 + np.arange(nxc + 1) * f.cell, f.y0 + np.arange(nyc + 1) * f.cell)
+        t.z = s.sample(gx, gy)
+        t.inferred = s.tri_flag(s.tri_inferred, gx, gy) > 0
+        t.graded = s.tri_flag(s.tri_graded, gx, gy) > 0
+        return t
+
+    def sample(self, x, y):
+        return self.tin.sample(x, y)
+
+    def inferred_weight(self, x, y):
+        return self.tin.tri_flag(self.tin.tri_inferred, x, y)
+
+    def graded_weight(self, x, y):
+        return self.tin.tri_flag(self.tin.tri_graded, x, y)
+
+    def _cells(self, red):
+        return self._tmax if red is np.max else self._tmin
+
+    def guard_cells(self, skip_geoms=(), deck_outlines=(), margin=4.0):
+        """2 m cells that keep their grid lines (faces never leave them): cells meeting a water boundary (shore rule:
+        shore-raised vertices bound only the cells they touch) and cells within `margin` of an elevated outline or
+        inside it (landings / at-grade deck cells are resolved per cell, M2-a/b). Returns bool (nyc, nxc)."""
+        nyc, nxc = self.z.shape[0] - 1, self.z.shape[1] - 1
+        jc, ic = np.meshgrid(np.arange(nyc), np.arange(nxc), indexing="ij")
+        boxes = shapely.box(self.x0 + ic * self.cell, self.y0 + jc * self.cell, self.x0 + (ic + 1) * self.cell,
+                            self.y0 + (jc + 1) * self.cell).ravel()
+        g = np.zeros(boxes.shape, bool)
+        zones = []
+        water = [shapely.make_valid(w) for w in skip_geoms if w is not None and not w.is_empty]
+        if water:
+            zones.append(shapely.boundary(shapely.union_all(np.array(water, dtype=object))))
+        outl = [o for o in deck_outlines if o is not None and not o.is_empty]
+        if outl:
+            u = shapely.union_all(np.array(outl, dtype=object))
+            filled = shapely.union_all(shapely.get_parts(shapely.polygonize(shapely.get_parts(shapely.union_all(
+                shapely.get_parts(u))))))
+            zones.append(shapely.buffer(u, margin))
+            if not filled.is_empty:
+                zones.append(filled)
+        for zn in zones:
+            if zn.is_empty:
+                continue
+            shapely.prepare(zn)
+            g |= shapely.intersects(zn, boxes)
+        return g.reshape(nyc, nxc)
+
+    def lines(self, P: dict, skip_geoms=(), deck_outlines=()):
+        margin = P.get("terrain_deck_margin_mm", 0) / 1000.0       # TIN: no margin needed (both regions pass the gate)
+        g = self.guard_cells(skip_geoms, deck_outlines, margin)
+        k = self.k
+        jj, ii = np.nonzero(g)
+        segs = np.concatenate([                                  # the four sides of every guard cell, half-fine units
+            np.stack([np.zeros(len(ii), np.int64), 2 * k * ii, 2 * k * jj, 2 * k * (jj + 1)], 1),
+            np.stack([np.zeros(len(ii), np.int64), 2 * k * (ii + 1), 2 * k * jj, 2 * k * (jj + 1)], 1),
+            np.stack([np.ones(len(ii), np.int64), 2 * k * jj, 2 * k * ii, 2 * k * (ii + 1)], 1),
+            np.stack([np.ones(len(ii), np.int64), 2 * k * (jj + 1), 2 * k * ii, 2 * k * (ii + 1)], 1)]) \
+            if len(ii) else np.zeros((0, 4), np.int64)
+        grid = segments_to_lines(merge_segments(segs), self)
+        E = self.tin.world_edges()
+        tin_lines = list(shapely.linestrings(E))
+        rep = {"version": ADAPTIVE_VERSION + "+" + self.tin_stats["version"], "mesh": "tin",
+               "max_error_mm": P["terrain_max_error_mm"], "fine_cell_mm": P["terrain_fine_cell_mm"],
+               "deck_margin_mm": int(round(margin * 1000)), "fine_nodes": int(self.zf.size),
+               "fine_inferred_nodes": int(self.inferred_f.sum()), "fine_graded_nodes": int(self.graded_f.sum()),
+               "guard_cells": int(g.sum()), "cells": int(g.size), "guard_lines": len(grid), "tin_edges": len(tin_lines),
+               "tin_triangles_inferred": int(self.tin.tri_inferred.sum()),
+               "tin_triangles_graded": int(self.tin.tri_graded.sum()), **{"tin_" + k_: v for k_, v in self.tin_stats.items()}}
+        return tin_lines + grid, rep

@@ -73,3 +73,20 @@ in numpy + GEOS Delaunay (compiler/real/terrain_tin.py, DESIGN_M3T2.md); no thir
 (installs remain gated; `triangle` is non-free for commercial use, CGAL GPL/LGPL review needed, scipy not in the
 env). Difference from RTIN: arbitrary (Delaunay) triangles, no 2^k+1 tiles, bound checked exactly at every observed
 pixel centre, all TIN edges noded into the feature arrangement so the delivered mesh IS the TIN. Licence: n/a.
+
+## Subsystem: vegetation, street furniture, instancing, materials (M3-V, 2026-12-03; appended with Edit)
+Read-only survey by a sub-agent (TASK M3-V-BNE, Sonnet, Explore). File:line refs are PUBLISHED (as read); the classes
+are DEDUCED. No BNE code was copied. BeamNG stock assets (trees, poles) are referenced at runtime and never
+redistributed (CREDITS.md:163), so they are not reusable.
+| BNE file:line | mechanism | class | M3-V use |
+|---|---|---|---|
+| server/vegetation.py:10-14, 58 | trees = local maxima of the CHMv2 canopy model (1.2 m), >= 3 m (TREE_MIN_M) | algorithmic reference | compiler/real/assets/canopy.py: maxima on an OBSERVED CHM (AHN4 class 1 0.5 m; Hoydedata DOM-DTM 1 m), min 3 m, height-dependent window, crown flooding |
+| vegetation.py:65, 979 | CROWN_SPACING 0.5 crown radii; deterministic hash tie-break | algorithmic reference | integer key = height * 2^23 + raster tie (deterministic) |
+| vegetation.py:68-96 | species groups by climate/leaf-type share | reuse with refinement (deferred) | species_class stays `unknown` (no species source on disk); contract slot kept |
+| vegetation.py:127-135 | road clearance, street trees in sidewalks | extract and adapt | trunk relocated off carriageways within min(crown r, 3 m), else dropped (reported) |
+| vegetation.py:84-110 | far clumps on an 18 m grid | performance baseline (LOD) | LOD note in DESIGN_M3V.md, not implemented |
+| server/furniture.py:29-52 | EU lamp spacing 25-60 m by road class; LAMP_CURB_M 0.5 | algorithmic reference | Bergen PROCEDURAL streetlights at 30 m, 1.0 m offset (labelled PROCEDURAL) |
+| server/citylamps.py:11-26 | lamp catalogue 9.0 m; collision covers the post only | algorithmic reference | streetlight asset 9 m; collision = per-feature pole proxy only |
+| mod trees.lua:37, 67; cdae.py:532-598 | tree colliders only within 200 m of a car; small separate collision meshes | regression reference (cost) | M3-V ships one 8-sided trunk proxy per tree in the authority (24 tris); foliage VISUAL-ONLY |
+| server/surface.py:55-69 | ground material -> BeamNG groundmodel names | leave behind (engine-specific) | compiler/real/materials.py: engine-independent classes (physics, permeability, drainage, friction class); no coefficients |
+| cdae.py:389-447; roadmesh.py:444 | per-mesh tangents, world-space tiling (11 m) | algorithmic reference | UV0 world-space planar convention recorded in materials.json (consumer computes); tangents MikkTSpace by consumer |

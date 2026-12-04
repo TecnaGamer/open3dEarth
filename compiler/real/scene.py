@@ -212,6 +212,8 @@ class SceneBuilder:
                 self.report["inputs"][n] = {"decks": len(self.deck_fits),
                                             "fitted": sum(f.status == "fitted" for f in self.deck_fits)}
                 continue
+            elif inp.kind == "veg_obs":          # M3-V: consumed by the assets/instances.py wrapper, not the scene
+                continue
             else:
                 raise ValueError(inp.kind)
             self.vec[n] = recs
@@ -222,7 +224,7 @@ class SceneBuilder:
                                             steps=steps)
 
     # ---- partition -------------------------------------------------------------------------------------------------
-    def _partition(self, cands, layers=(), extra_lines=()):
+    def _partition(self, cands, layers=(), extra_lines=(), cell=None):
         """cands: [(precedence, inp, rec, geom)] -> [Piece] (one planar partition of conforming faces).
 
         ONE mechanism: meshing.conform_partition nodes all candidate boundaries + the field grid on the 1 mm lattice;
@@ -231,8 +233,8 @@ class SceneBuilder:
         min_area_mm2 (construction policy) release their faces to the level's unowned remainder."""
         cands = sorted(cands, key=lambda c: (c[0], c[1], c[2].key))
         geoms = np.array([shapely.make_valid(c[3]) for c in cands], dtype=object)
-        res = meshing.conform_partition(geoms, self.bbox, self.P["drape_cell_mm"] / 1000.0, layers=layers,
-                                        extra_lines=extra_lines)
+        res = meshing.conform_partition(geoms, self.bbox, self.P["drape_cell_mm"] / 1000.0 if cell is None else cell,
+                                        layers=layers, extra_lines=extra_lines)       # cell: M3-T2 level-0 hook
         owner, faces = res[0], res[1]
         self._layer_faces = [[faces[lo == i] for i in range(len(lay))] for lay, lo in zip(layers, res[2])] \
             if layers else []
@@ -289,7 +291,8 @@ class SceneBuilder:
         for L, c in self.elev_cands.items():
             u = shapely.union_all(np.array([shapely.make_valid(x[3]) for x in c], dtype=object))
             outlines.append(shapely.boundary(u))
-        self.levels[0] = self._partition(by_level.get(0, []), extra_lines=outlines + self._adaptive_terrain(outlines))
+        self.levels[0] = self._partition(by_level.get(0, []), extra_lines=outlines + self._adaptive_terrain(outlines),
+                                         cell=terrain_adaptive.level0_cell(self.P))
         self.unowned[0] = self._unowned
 
     # ---- ground ------------------------------------------------------------------------------------------------------
