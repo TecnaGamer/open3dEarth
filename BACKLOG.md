@@ -64,3 +64,7 @@ BNE-REF: when a major subsystem starts, add a row to research/BNE_REUSE.md (subs
 REG-1: regression corpus from BNE issue history/hard-list (needs the user-supplied BNE report / hard-list; internal docs may already list cases) -> locations + expected properties,
 added incrementally next to Rotterdam/Bergen. FOCUS-assess before: bridge reconstruction (PC-1 running), terrain breaklines/retaining walls, building reconstruction, vegetation.
 Deep-Research prompts to the user only for consequential gaps (none pending). Baselines per subsystem: BNE vs previous compiler vs third-party vs reference data.
+
+## Bridges and markings (user addendum 2026-12-04; see requirements directive)
+- BRG-1: bridge taxonomy + quality-level contract + regression corpus + source survey (LiDAR/NVDB/BGT/OSM/imagery legality). REF-3 (after M3-B2): reference-line deck on Erasmusbrug, Nygardstangen links, foreign-deck endings. BRG-2..: abutments, girders/trusses/arches/cable structures, railings, expansion joints, pedestrian/bike facilities, clearance.
+- MARK-1: lane topology + marking semantics contract (engine-independent), conforming to final road surface; sources: authoritative road DBs (NWB/NVDB/OSM lanes, BGT road parts), aerial imagery extraction (legality check), country conventions (NL/NO). MARK-2: junction/connectivity-aware generation + validators (overlap, direction, floating, outside-road).
