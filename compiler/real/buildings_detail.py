@@ -29,7 +29,8 @@ import shapely
 from . import meshing
 from ..ownership_exact import DEFAULT_POLICY
 
-BD_VERSION = "buildings-detail@2"
+BD_VERSION = "buildings-detail@2"              # Bergen (M3-B rung, unchanged)
+BD_VERSION_NL = "buildings-detail@3"           # Rotterdam continuous pass: M3-B3 ramp field + refinement
 _DBG = []                                # diagnosis only (O3E_BD_DEBUG)
 STEP_EVIDENCE = {
     "roof-lod22-faces": "INFERS",       # 3D BAG LoD2.2 roof planes re-meshed on the BGT footprint (walls constructed)
@@ -261,6 +262,39 @@ def _face_plane(model: RoofModel, rep):
     return best.plane, False, best.fid
 
 
+def _face_planes(model: RoofModel, reps):
+    """Vectorized _face_plane over many representative points (identical results: the first evidence face, in model
+    order, containing the point; else the nearest face, the first one on ties)."""
+    n = len(reps)
+    if any(f.poly is None for f in model.faces):
+        f = next(f for f in model.faces if f.poly is None)
+        k = model.faces.index(f)
+        if k == 0:
+            return [(f.plane, True, f.fid)] * n
+    res = [None] * n
+    todo = np.arange(n)
+    for f in model.faces:
+        if not len(todo):
+            break
+        if f.poly is None:
+            for j in todo.tolist():
+                res[j] = (f.plane, True, f.fid)
+            todo = todo[:0]
+            break
+        m = shapely.contains_xy(f.poly, reps[todo, 0], reps[todo, 1])
+        for j in todo[m].tolist():
+            res[j] = (f.plane, True, f.fid)
+        todo = todo[~m]
+    if len(todo):
+        pts = shapely.points(reps[todo])
+        D = np.stack([shapely.distance(f.poly, pts) for f in model.faces], 1)
+        best = np.argmin(D, axis=1)                   # first minimum, as the strict < of _face_plane
+        for j, k in zip(todo.tolist(), best.tolist()):
+            f = model.faces[k]
+            res[j] = (f.plane, False, f.fid)
+    return res
+
+
 def _cluster(vals, T):
     """Sorted integer mm values -> list of (members, value): gaps <= T join one cluster, value = rounded mean."""
     out, cur = [], [vals[0]]
@@ -316,6 +350,7 @@ class BlockFail(ValueError):
 
 BLEND_W_M = 0.20                         # transition band width beside an internal roof step (min)
 BLEND_SLOPE = 0.09                       # band width >= this x step height (>= 1 / SLOPE_MAX: the ramp fits the band)
+BLEND_SLOPE_NL = 1.001 / 12.0               # M3-B3 continuous-pass bands: width = the ramp field's cone foot (rise / SLOPE_MAX)
 BLEND_PASSES = 2                         # M3-B2: probe passes that add band curves (accuracy of the ramps only)
 TILT_MAX = 1.0e-3                        # rad, bound on validation-up vs plumb (M3-B LM <= ~3.5e-4; x3 margin)
 SLOPE_MAX = 12.0                         # continuous pass: roof edge rise / run cap (85.2 deg; evidence planes <= 5.8)
@@ -405,11 +440,16 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
     uncovered = np.zeros(len(items))
     blend = []
     strip_u = {i: shapely.union_all(np.array([r for r, _ in v], dtype=object)) for i, v in (_strips or {}).items() if v}
+    fplane = {}                                  # M3-B3 (speed only): one vectorized _face_plane per item
+    for i, it in enumerate(items):
+        ix = np.flatnonzero(owner == i)
+        if len(ix):
+            fplane.update(zip(ix.tolist(), _face_planes(it.model, reps[ix])))
     for fi in np.flatnonzero(owner >= 0):
         it = items[owner[fi]]
         su = strip_u.get(int(owner[fi]))
         blend.append(su is not None and bool(shapely.contains_xy(su, reps[fi][0], reps[fi][1])))
-        pl, cov, pfid = _face_plane(it.model, reps[fi])
+        pl, cov, pfid = fplane[int(fi)]
         part_area.setdefault(int(owner[fi]), {})
         pa = part_area[int(owner[fi])]
         pa[pfid] = pa.get(pfid, 0.0) + float(faces[fi].area)
@@ -428,6 +468,7 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
                     z = min(max(z, clamp[0]), clamp[1])
                 z0[(f, v)] = int(round(z * 1000.0))
     XY_ = XY
+    z0raw = dict(z0)                              # evidence values before the band overwrite (M3-B3 step detection)
     if any(blend):                                # band faces: each vertex takes the highest non-band plane there
         nb = {}
         for f, (i, rings, *_r) in enumerate(F):
@@ -542,81 +583,52 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
             for y in range(x + 1, len(its)):
                 shared.setdefault((its[x], its[y]), []).append(v)
     counts = {"ground": 0, "crossing": 0, "pair": 0, "slope": 0}
-    talt = []
-    if steps == "continuous":                     # per roof triangle and vertex k: plan altitude (mm) to the opposite
-        for f, tl in cdtf.items():                # edge and the foot parameter t on it (gradient across that edge)
+    ring_e = {}                                   # locked (ring / party) edges per building, sorted
+    for (a, b), f in sorted(dedge.items()):
+        g = dedge.get((b, a))
+        if g is None or F[g][0] != F[f][0]:
+            ring_e.setdefault(F[f][0], []).append((a, b))
+    env = _RampField(F, z0, XY, sorted(cl_val), {k: max(v) for k, v in cl_val.items()}, ring_e, z0raw) \
+        if steps == "continuous" and F else None
+
+    SL = None
+    if env is not None:
+        # M3-B3 sliver rule: base-CDT triangles thinner than REFINE_DMIN_M (Steiner refinement cannot reach them) must
+        # not be steeper than SLIVER_GRAD (88.6 deg; the validators class > 89 deg as vertical: LM a4 had 95 such
+        # triangles in 41 roofs -> new void edges). Same form as the M3-B2 slope rule, but only on these slivers
+        # and at 40 instead of 12, so it acts on mm-cm slivers only (no chain across a roof: LM spike metric).
+        idx = {k: n for n, k in enumerate(env.keys)}
+        rows = []
+        for f, tl in sorted(cdtf.items()):
+            i = F[f][0]
             for ids, cr in tl:
                 alt, tt = [], []
                 for k in range(3):
                     p0, p1, p2 = XY[ids[k]], XY[ids[(k + 1) % 3]], XY[ids[(k + 2) % 3]]
                     e = p2 - p1
                     L2 = float(e @ e)
-                    alt.append(cr / max(math.sqrt(L2), 1e-12) * 1000.0)
+                    alt.append(cr / max(math.sqrt(L2), 1e-12))
                     tt.append(min(1.0, max(0.0, float((p0 - p1) @ e) / max(L2, 1e-24))))
-                talt.append((F[f][0], ids, alt, tt))
-    if talt:                                      # vectorized slope rule over (building, vertex) keys
-        skeys = sorted({(i, v) for i, ids, _a, _t in talt for v in ids})
-        sidx = {k: n for n, k in enumerate(skeys)}
-        TI = np.array([[sidx[(i, v)] for v in ids] for i, ids, _a, _t in talt], np.int64)
-        TA = SLOPE_MAX * np.array([a for _, _, a, _t in talt], np.float64)
-        TT = np.array([t for _, _, _a, t in talt], np.float64)
-        TAR = [0.5 * abs((XY[ids[1], 0] - XY[ids[0], 0]) * (XY[ids[2], 1] - XY[ids[0], 1]) -
-                         (XY[ids[1], 1] - XY[ids[0], 1]) * (XY[ids[2], 0] - XY[ids[0], 0])) for _, ids, _a, _t in talt]
-        J1, J2 = TI[:, [1, 2, 0]], TI[:, [2, 0, 1]]
-
-    if talt:                                      # slope envelope pairs (fixed plan positions), once per block
-        SB = np.array([k[0] for k in skeys], np.int64)
-        SXY = XY[np.array([k[1] for k in skeys], np.int64)]
-        zall = np.array([max(cl_val[k]) for k in skeys], np.float64)
-        PA, PB, PD = [], [], []
-        for b in np.unique(SB):
-            m = np.flatnonzero(SB == b)
-            # reach of each source vertex u: (z_u - lowest value of this building) / SLOPE_MAX, + 0.5 m for later
-            # raises (a cap that is too tight only makes the tilt / needle checks fail closed)
-            r = (zall[m] - zall[m].min()) / 1000.0 / SLOPE_MAX + 0.5
-            pts = shapely.points(SXY[m])
-            qa, qb = shapely.STRtree(pts).query(pts, predicate="dwithin", distance=r)   # (source u, target v)
-            o = qa != qb
-            PA.append(m[qa[o]])
-            PB.append(m[qb[o]])
-            PD.append(np.hypot(SXY[m][qa[o], 0] - SXY[m][qb[o], 0], SXY[m][qa[o], 1] - SXY[m][qb[o], 1]) * 1000.0)
-        PA = np.concatenate(PA) if PA else np.zeros(0, np.int64)
-        PB = np.concatenate(PB) if PB else np.zeros(0, np.int64)
-        PD = SLOPE_MAX * (np.concatenate(PD) if PD else np.zeros(0))
-
-    def slope_cap(z):
-        """Euclidean slope envelope max_u (z_u - SLOPE_MAX x |uv|) of the envelope sources (+ 2 mm rounding), never
-        below them: the most a physical ramp needs to raise a vertex. LOCAL-MEASURED (rot n5): CDT slivers chained the
-        triangle slope rule across a whole roof (a 57 m tower raised its low wing by up to 60 m). Capping the rule
-        instead (n9) left slivers steep: 66 demotions. So the envelope is a fail-closed accuracy guard."""
-        e = z.copy()                              # Euclidean envelope: closed under the triangle inequality, one pass
-        np.maximum.at(e, PB, z[PA] - PD)
-        return np.where(e > z, np.ceil(e) + 2.0, z)      # (z here = the envelope sources)
-
-    slope_state = {"src": None, "after": None}
+                if min(alt) < REFINE_DMIN_M:
+                    rows.append(([idx[(i, v)] for v in ids], alt, tt))
+        if rows:
+            TI = np.array([r[0] for r in rows], np.int64)
+            SL = (TI, TI[:, [1, 2, 0]], TI[:, [2, 0, 1]], SLIVER_GRAD * 1000.0 * np.array([r[1] for r in rows]),
+                  np.array([r[2] for r in rows]))
 
     def slope_relax():
-        """|z_k - z_foot_k| <= SLOPE_MAX x altitude_k for every roof triangle vertex k (z_foot on the opposite edge):
-        a low vertex is raised, or both ends of the opposite edge are raised (raise-only Jacobi to a fixed point)."""
-        z = np.array([cl_val[k][0] for k in skeys], np.float64)
-        zs0 = z.copy()
-        # envelope sources exclude the slope rule's own raises (else the cap creeps 2 mm per round and hop)
-        src = z if slope_state["src"] is None else np.where(z != slope_state["after"], z, slope_state["src"])
-        for _ in range(100000):
-            zk, z1, z2 = z[TI], z[J1], z[J2]
-            zfoot = (1.0 - TT) * z1 + TT * z2
-            nz = z.copy()
-            np.maximum.at(nz, TI.ravel(), np.ceil(zfoot - TA - 1e-9).ravel())
-            up = np.ceil(zk - TA - 1e-9)
-            np.maximum.at(nz, J1.ravel(), up.ravel())
-            np.maximum.at(nz, J2.ravel(), up.ravel())
-            if np.array_equal(nz, z):
-                break
-            z = nz
-        ch = np.flatnonzero(z > zs0)
+        """M3-B3 ramp rule (DESIGN_M3B2.md, M3-B3): every vertex is raised to the S-Lipschitz upper envelope of its
+        building's evidence surface (segment cones of every face edge with its face values) and of the current vertex
+        heights (point cones of the construction rules' raises). Raise-only, monotone, idempotent per call; a raise
+        is always justified by a source within raise / SLOPE_MAX in plan, so it cannot chain across a roof (it
+        replaces the M3-B2 per-CDT-triangle slope rule, which chained raises through slivers)."""
+        cur = np.array([cl_val[k][0] for k in env.keys], np.float64)
+        new = env.relax(cur)
+        if SL is not None:
+            new = _sliver_relax(new, *SL)
+        ch = np.flatnonzero(new > cur)
         for n in ch:
-            raise_to(skeys[n][0], skeys[n][1], 0, int(z[n]))
-        slope_state["src"], slope_state["after"] = src, np.array([cl_val[k][0] for k in skeys], np.float64)
+            raise_to(env.keys[n][0], env.keys[n][1], 0, int(new[n]))
         return len(ch)
     tri_at = {}                                   # (building, vertex) -> incident roof triangles (face, ids)
     for f, tl in cdtf.items():
@@ -638,7 +650,7 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
         return gm
     for rnd in range(MAX_ROUNDS):
         changed = False
-        if talt:                                  # slope rule (continuous)
+        if env is not None:                       # ramp rule (continuous)
             nch = slope_relax()
             counts["slope"] += nch
             changed = nch > 0
@@ -698,17 +710,6 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
             break
     else:
         raise BlockFail("construction rules did not converge")
-    if steps == "continuous" and talt and slope_state["src"] is not None:
-        # flood guard: a detailed building whose slope-rule raise exceeds the physical ramp envelope by > FLOOD_MM
-        zfin = np.array([cl_val[k][0] for k in skeys], np.float64)
-        excess = zfin - np.maximum(slope_cap(slope_state["src"]), slope_state["src"])
-        fl = np.all(excess[TI] > FLOOD_MM, axis=1)                  # triangles raised entirely above the envelope
-        area = np.array([cdt_area for cdt_area in TAR], np.float64)
-        for b in sorted({int(SB[TI[n, 0]]) for n in np.flatnonzero(fl)}):
-            a_fl = float(area[fl & (SB[TI[:, 0]] == b)].sum())
-            if items[b].model.source not in ("flat", "flat_demoted") and \
-                    a_fl > max(FLOOD_AREA_M2, FLOOD_SHARE * items[b].geom.area):
-                raise BlockFail(f"{items[b].key}: slope rule flooded {a_fl:.1f} m2 beyond the ramp envelope", b)
     if _probe:
         return _strips_post(items, F, zf, cl_val, fv, dedge, XY, T, z0, blend)
     if steps == "demote":
@@ -730,6 +731,16 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
 
     def column(v, lo, hi):
         return [lo] + [z for z in levels[v] if lo < z < hi] + [hi] if hi > lo else [lo]
+    zst = {}
+    nxy = len(XY)
+    if env is not None:
+        # M3-B3: Steiner refinement of roof triangles whose linear surface departs from the ramp field (heights at
+        # arrangement vertices are final and never change here; Steiner points lie strictly inside faces)
+        zv = np.array([cl_val[k][0] for k in env.keys], np.float64)
+        cdtf, XY, zst = _refine_roofs(F, cdtf, XY, zf, env, zv, items)
+
+    def zt(f, v):
+        return zst[v] if v >= nxy else zf(f, v)
     # 5. per item: roof CDT + walls
     out = {}
     tri_faces = {}
@@ -749,7 +760,7 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
         fl = tri_faces.get(i, [])
         for f in fl:
             for ids, cr in cdtf[f]:
-                tz = [zf(f, v) for v in ids]
+                tz = [zt(f, v) for v in ids]
                 P3 = np.column_stack([XY[ids], np.asarray(tz, np.float64) / 1000.0])
                 n3 = np.cross(P3[1] - P3[0], P3[2] - P3[0])
                 zr = max(tz) - min(tz)
@@ -760,6 +771,9 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
                         # a plan needle can flip in the shipped quanta (LOCAL-MEASURED rot n3: 20 down-facing roof
                         # triangles in bands, n4: 4 more next to band curves, all plan altitude < 7 um): fail closed
                         raise BlockFail(f"{it.key}: needle roof triangle (plan altitude {abs(cr) / Lm * 1e6:.1f} um)", i)
+                if steps == "continuous" and it.model.source not in ("flat", "flat_demoted") and \
+                        n3[2] < VERT_SIN * np.linalg.norm(n3):
+                    raise BlockFail(f"{it.key}: near-vertical roof triangle (n_z {n3[2] / np.linalg.norm(n3):.4f})", i)
                 if steps == "continuous" and zr > T:
                     # tilt safety (DESIGN_M3B2): the validation up axis differs from the plumb line by <= TILT_MAX;
                     # a vertex closer to its opposite edge (plan) than TILT_MAX x its height offset from that edge
@@ -780,14 +794,14 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
                     if alt < need:      # near-parallel steep contact with a neighbour: steep_conflicts (block level)
                         raise BlockFail(f"{it.key}: ramp triangle too steep / too thin for the tilt"
                                         f" [z {tz} alt {alt:.4f} m xy {XY[ids[0]].round(2)}"
-                                        f" ring {[v in ring_v.get(i, ()) for v in ids]} shared {[len(vitems[v]) for v in ids]}]", i)
+                                        f" ring {[v in ring_v.get(i, ()) for v in ids]} shared {[len(vitems.get(v, ())) for v in ids]}]", i)
                 elif steps != "continuous" and abs(n3[2]) < VERTICAL_NZ * np.linalg.norm(n3) and not blend[f] and \
                         any(zf(f, v) != z0[(f, v)] for v in ids):
                     # no evidence plane is this steep (planes need |n_z| >= 0.17): an edit made it; LOCAL-MEASURED
                     # (rot_d2): such near-vertical roof slivers lie within T of the neighbour's party wall, same-facing
                     raise BlockFail(f"{it.key}: construction edit made a near-vertical roof triangle"
                                     f" [{it.model.source} z {tz} src {[z0[(f, v)] for v in ids]} xy {XY[ids[0]].round(2)}"
-                                    f" ring {[v in ring_v.get(i, ()) for v in ids]} shared {[len(vitems[v]) for v in ids]}]", i)
+                                    f" ring {[v in ring_v.get(i, ()) for v in ids]} shared {[len(vitems.get(v, ())) for v in ids]}]", i)
                 Tt.append([vi(v, z) for v, z in zip(ids, tz)])
         for f in fl:
             for r in F[f][1]:
@@ -830,10 +844,527 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
     return out
 
 
+def seg_cone(P, A, B, zA, zB, S=None):
+    """max over q on segment AB of (z(q) - S |Pq|), z linear from zA to zB (all metres; vectorized over rows). The
+    maximand is concave in the segment parameter, so its maximum is the clipped stationary point."""
+    S = SLOPE_MAX if S is None else S
+    d = B - A
+    L = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-12)
+    u = d / L[:, None]
+    w = P - A
+    t0 = w[:, 0] * u[:, 0] + w[:, 1] * u[:, 1]
+    h = np.abs(w[:, 0] * u[:, 1] - w[:, 1] * u[:, 0])
+    g = (zB - zA) / L
+    gs = np.clip(g, -S * (1 - 1e-9), S * (1 - 1e-9))
+    t = np.clip(t0 + h * gs / np.sqrt(S * S - gs * gs), 0.0, L)
+    return zA + g * t - S * np.hypot(h, t - t0)
+
+
+def _near(tree_pts, A, B, r):
+    """(source index, point index) candidate pairs: points of the STRtree within the box of segment AB grown by r
+    (a cheap superset of dwithin; cones are evaluated exactly afterwards)."""
+    lo, hi = np.minimum(A, B) - r[:, None], np.maximum(A, B) + r[:, None]
+    return tree_pts.query(shapely.box(lo[:, 0], lo[:, 1], hi[:, 0], hi[:, 1]))
+
+
+def _cones(P, zlb, A, B, zA, zB, qs, qp):
+    """Segment cones (mm) for candidate pairs (segment qs, point qp), skipping pairs whose cone cannot exceed the
+    point's lower bound zlb (mm): an upper bound uses the distance to the segment's bounding box (speed only)."""
+    lo, hi = np.minimum(A[qs], B[qs]), np.maximum(A[qs], B[qs])
+    X = P[qp]
+    dx = np.maximum(0.0, np.maximum(lo[:, 0] - X[:, 0], X[:, 0] - hi[:, 0]))
+    dy = np.maximum(0.0, np.maximum(lo[:, 1] - X[:, 1], X[:, 1] - hi[:, 1]))
+    ub = (np.maximum(zA[qs], zB[qs]) - SLOPE_MAX * np.hypot(dx, dy)) * 1000.0
+    k = ub > zlb[qp]
+    qs, qp = qs[k], qp[k]
+    return qp, seg_cone(P[qp], A[qs], B[qs], zA[qs], zB[qs]) * 1000.0
+
+
+class _RampField:
+    """M3-B3: the ONE ramp-height mechanism of the continuous pass. Per building, the smallest SLOPE_MAX-Lipschitz
+    (plan, Euclidean) function above (a) its evidence surface, given by the segment cones of every face edge with that
+    face's values at its ends (z0), and (b) the current vertex heights (point cones; they carry the ground / owner-pair
+    raises). Sources and targets never cross buildings. Integer mm in and out; rounding to nearest (no 1 mm creep)."""
+
+    def __init__(self, F, z0, XY, keys, zinit, ring=None, z0raw=None):
+        self.keys = keys
+        self.XY = XY
+        n = len(keys)
+        self.B = np.array([k[0] for k in keys], np.int64)
+        self.P = XY[np.array([k[1] for k in keys], np.int64)]
+        idx = {k: j for j, k in enumerate(keys)}
+        self.idx = idx
+        z = np.array([zinit[k] for k in keys], np.float64)
+        self.zmin = {}
+        for b in np.unique(self.B):
+            self.zmin[int(b)] = float(z[self.B == b].min())
+        # evidence sources: only the UPPER side of a step (an edge whose twin face of the same building has an evidence
+        # value lower by > T at an end). Any other face edge cannot raise anything: planes are <= 5.8-Lipschitz < SLOPE_MAX, an edge
+        # at the twin's height adds nothing beyond the twin's own plane, and ring edges have no face of this building
+        # across (cones never reach across the outside).
+        de = {}
+        for f, (i, rings, *_r) in enumerate(F):
+            for r in rings:
+                for k in range(len(r)):
+                    de[(r[k], r[(k + 1) % len(r)])] = f
+        segs = {}
+        for (a, c), f in sorted(de.items()):
+            g = de.get((c, a))
+            if g is None or F[g][0] != F[f][0]:
+                continue
+            # raw evidence (plane) values only: a band face's vertex values are constructions, and their linear
+            # interpolation along an edge is not evidence (LM: tee fixture +0.2 m above the ramp target)
+            zr = z0 if z0raw is None else z0raw
+            if zr[(f, a)] > zr[(g, a)] + T_MM or zr[(f, c)] > zr[(g, c)] + T_MM:
+                segs.setdefault(F[f][0], []).append((a, c, zr[(f, a)], zr[(f, c)]))
+        self.segs = {i: (XY[np.array([s[0] for s in sl])], XY[np.array([s[1] for s in sl])],
+                         np.array([s[2] for s in sl], np.float64) / 1000.0, np.array([s[3] for s in sl], np.float64) / 1000.0)
+                     for i, sl in segs.items()}
+        self.zseg = np.full(n, -np.inf)
+        for i, (A, Bp, zA, zB) in self.segs.items():
+            m = np.flatnonzero(self.B == i)
+            if not len(m):
+                continue
+            reach = (np.maximum(zA, zB) - self.zmin[i] / 1000.0) / SLOPE_MAX
+            ok = reach > 0
+            if not np.any(ok):
+                continue
+            qs, qp = _near(shapely.STRtree(shapely.points(self.P[m])), A[ok], Bp[ok], reach[ok] + 1e-6)
+            if len(qs):
+                so = np.flatnonzero(ok)[qs]
+                qp, val = _cones(self.P[m], z[m], A, Bp, zA, zB, so, qp)
+                np.maximum.at(self.zseg, m[qp], val)
+        self.zev = np.maximum(z, np.rint(self.zseg))       # evidence value of each vertex (incl. its segment cones)
+        self.trees = {int(b): (np.flatnonzero(self.B == b), shapely.STRtree(shapely.points(self.P[self.B == b])))
+                      for b in np.unique(self.B)}
+        # locked edges (footprint ring / party edges: shared with walls, neighbours and the gate, never split): their
+        # CURRENT linear heights are sources too, so the roof next to a ring edge tilted by a rule raise follows it
+        # within SLOPE_MAX instead of leaving a near-vertical sliver along the edge
+        self.ring = {}
+        for i, es in sorted((ring or {}).items()):
+            ia = np.array([idx[(i, a)] for a, _c in es], np.int64)
+            ic = np.array([idx[(i, c)] for _a, c in es], np.int64)
+            self.ring[i] = (ia, ic)
+
+    def _ring_cones(self, b, z, P, out, reach_extra=0.0):
+        """max into out (indexed like P) of the cones of building b's ring edges having a raised endpoint."""
+        if b not in self.ring:
+            return
+        ia, ic = self.ring[b]
+        up = (z[ia] > self.zev[ia]) | (z[ic] > self.zev[ic])
+        if not np.any(up):
+            return
+        ia, ic = ia[up], ic[up]
+        zA, zB = z[ia] / 1000.0, z[ic] / 1000.0
+        reach = (np.maximum(zA, zB) - self.zmin[b] / 1000.0) / SLOPE_MAX + 1e-6 + reach_extra
+        qs, qp = _near(shapely.STRtree(shapely.points(P)), self.P[ia], self.P[ic], reach)
+        if len(qs):
+            qp, val = _cones(P, out, self.P[ia], self.P[ic], zA, zB, qs, qp)
+            np.maximum.at(out, qp, np.rint(val))
+
+    def relax(self, z):
+        """One exact envelope pass. Point cones are needed only from vertices raised ABOVE the evidence field (by the
+        ground / owner-pair rules): a vertex whose value is a cone value of the field adds nothing (the field is
+        SLOPE_MAX-Lipschitz). Returns the raised heights (mm, float holding integers)."""
+        e = np.maximum(z, self.zev)
+        src = np.flatnonzero(z > self.zev)
+        for b in np.unique(self.B[src]):
+            m, tree = self.trees[int(b)]
+            s = src[self.B[src] == b]
+            r = (z[s] - self.zmin[int(b)]) / 1000.0 / SLOPE_MAX + 1e-6
+            qs, qv = _near(tree, self.P[s], self.P[s], r)
+            if len(qs):
+                d = np.hypot(self.P[s][qs, 0] - self.P[m][qv, 0], self.P[s][qs, 1] - self.P[m][qv, 1]) * 1000.0
+                np.maximum.at(e, m[qv], np.rint(z[s][qs] - SLOPE_MAX * d))
+        for b in np.unique(self.B[src]):
+            m = self.trees[int(b)][0]
+            sub = e[m].copy()
+            self._ring_cones(int(b), z, self.P[m], sub)
+            e[m] = sub
+        return np.maximum(e, z)
+
+    def at(self, b, P, zface, zv):
+        """Field value (mm, rounded) at plan points P of building b on a face with values zface (mm): the face value,
+        the segment cones and the point cones of the final vertex heights zv (indexed like keys)."""
+        out = np.asarray(zface, np.float64).copy()
+        m = np.flatnonzero(self.B == b)
+        P = np.asarray(P, np.float64)
+        tree = shapely.STRtree(shapely.points(P))
+        zlo = min(self.zmin[b], float(out.min()) if len(out) else self.zmin[b])
+        if b in self.segs:
+            A, Bp, zA, zB = self.segs[b]
+            r = np.maximum((np.maximum(zA, zB) - zlo / 1000.0) / SLOPE_MAX, 0.0) + 1e-6
+            qs, qp = _near(tree, A, Bp, r)
+            if len(qp):
+                qp, val = _cones(P, out, A, Bp, zA, zB, qs, qp)
+                np.maximum.at(out, qp, val)
+        s = m[zv[m] > self.zev[m]]                        # rule-raised sources only (see relax)
+        if len(s):
+            r = np.maximum((zv[s] - zlo) / 1000.0 / SLOPE_MAX, 0.0) + 1e-6
+            qv, qp = _near(tree, self.P[s], self.P[s], r)
+            if len(qp):
+                d = np.hypot(P[qp, 0] - self.P[s][qv, 0], P[qp, 1] - self.P[s][qv, 1]) * 1000.0
+                np.maximum.at(out, qp, zv[s][qv] - SLOPE_MAX * d)
+        self._ring_cones(b, zv, np.asarray(P, np.float64), out)
+        return np.rint(out)
+
+
+SLIVER_GRAD = 40.0                        # ~88.6 deg: cap on unrefinable slivers (validators: > 89 deg = vertical)
+VERT_SIN = 0.0183252                      # sin 1.05 deg: a delivered roof triangle closer to vertical demotes (fail closed;
+                                          # the validators class n_z <= sin 1 deg as vertical)
+
+
+def _sliver_relax(z, TI, J1, J2, TA, TT):
+    """|z_k - z_foot_k| <= SLIVER_GRAD x altitude_k on the given sliver triangles (raise-only Jacobi to a fixed point;
+    a low vertex is raised, else both ends of the opposite edge)."""
+    for _ in range(100000):
+        zk, z1, z2 = z[TI], z[J1], z[J2]
+        zfoot = (1.0 - TT) * z1 + TT * z2
+        nz = z.copy()
+        np.maximum.at(nz, TI.ravel(), np.ceil(zfoot - TA - 1e-9).ravel())
+        up = np.ceil(zk - TA - 1e-9)
+        np.maximum.at(nz, J1.ravel(), up.ravel())
+        np.maximum.at(nz, J2.ravel(), up.ravel())
+        if np.array_equal(nz, z):
+            return z
+        z = nz
+    return z
+
+
+REFINE_ERR_MM = 250                       # refine a roof triangle whose centroid departs from the ramp field by more
+REFINE_REL = 0.02                         # than max(REFINE_ERR_MM, REFINE_REL x its own rise) (a straight band ramp: ~0)
+REFINE_DMIN_M = 0.05                      # Steiner points keep this plan distance from face edges and vertices
+REFINE_ROUNDS = 8
+REFINE_MAX_PER_FACE = 4000
+
+
+def _incircle(a, b, c, p):
+    """> 0 when p lies inside the circumcircle of the ccw triangle abc (coordinates relative to p)."""
+    ax, ay, bx, by, cx, cy = a[0] - p[0], a[1] - p[1], b[0] - p[0], b[1] - p[1], c[0] - p[0], c[1] - p[1]
+    return ((ax * ax + ay * ay) * (bx * cy - cx * by) - (bx * bx + by * by) * (ax * cy - cx * ay) +
+            (cx * cx + cy * cy) * (ax * by - bx * ay))
+
+
+def _orient(a, b, c):
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+
+def _too_steep(pu, pw, pq, zu, zw, zq):
+    """True when the triangle (u, w, q) (plan points, heights mm) is steeper than SLIVER_GRAD."""
+    e1x, e1y, e2x, e2y = pw[0] - pu[0], pw[1] - pu[1], pq[0] - pu[0], pq[1] - pu[1]
+    h1, h2 = (zw - zu) / 1000.0, (zq - zu) / 1000.0
+    cz = e1x * e2y - e1y * e2x
+    gx, gy = h1 * e2y - h2 * e1y, h2 * e1x - h1 * e2x
+    return math.hypot(gx, gy) > SLIVER_GRAD * abs(cz)
+
+
+class _FaceTin:
+    """Constrained Delaunay triangulation of ONE roof face (its CDT from shapely), refined by Bowyer-Watson insertion
+    of interior Steiner points. Face edges are constraints (no neighbour across them inside this structure), so a
+    cavity never crosses them; arrangement vertices and edges never change."""
+
+    def __init__(self, tris, pts):
+        self.pts = pts                            # shared list: global vertex id -> (x, y)
+        self.T, self.E = {}, {}
+        self.next = 0
+        for ids in tris:
+            self._add(tuple(ids))
+
+    def _add(self, t):
+        tid = self.next
+        self.next += 1
+        self.T[tid] = t
+        for k in range(3):
+            self.E[(t[k], t[(k + 1) % 3])] = tid
+        return tid
+
+    def _drop(self, tid):
+        t = self.T.pop(tid)
+        for k in range(3):
+            del self.E[(t[k], t[(k + 1) % 3])]
+
+    def locate(self, tid, p):
+        P = self.pts
+        for _ in range(4 * len(self.T) + 8):
+            t = self.T[tid]
+            for k in range(3):
+                a, b = t[k], t[(k + 1) % 3]
+                if _orient(P[a], P[b], p) < 0:
+                    nb = self.E.get((b, a))
+                    if nb is None:
+                        return self._brute(p)
+                    tid = nb
+                    break
+            else:
+                return tid
+        return self._brute(p)
+
+    def _brute(self, p):
+        P = self.pts
+        for tid in sorted(self.T):
+            a, b, c = self.T[tid]
+            if _orient(P[a], P[b], p) >= 0 and _orient(P[b], P[c], p) >= 0 and _orient(P[c], P[a], p) >= 0:
+                return tid
+        return None
+
+    def plan_split(self, a, c, q, zq=None, hz=None):
+        """Cavity plan for vertex q on this face's boundary edge a->c (Bowyer-Watson, never crossing face edges):
+        (cavity, new triangles) or None when a new triangle would not be ccw / would come closer than REFINE_DMIN_M."""
+        P = self.pts
+        p = P[q]
+        t0 = self.E.get((a, c))
+        if t0 is None:
+            return None
+        cav, stack = {t0}, [t0]
+        while stack:
+            t = self.T[stack.pop()]
+            for k in range(3):
+                nb = self.E.get((t[(k + 1) % 3], t[k]))
+                if nb is not None and nb not in cav:
+                    x, y, z = self.T[nb]
+                    if _incircle(P[x], P[y], P[z], p) > 0:
+                        cav.add(nb)
+                        stack.append(nb)
+        new = []
+        for tid in sorted(cav):
+            t = self.T[tid]
+            for k in range(3):
+                u, w = t[k], t[(k + 1) % 3]
+                if (u, w) == (a, c) or self.E.get((w, u)) in cav:
+                    continue
+                L = math.sqrt((P[w][0] - P[u][0]) ** 2 + (P[w][1] - P[u][1]) ** 2)
+                if _orient(P[u], P[w], p) < 0.25 * REFINE_DMIN_M * L:
+                    return None
+                if (P[u][0] - p[0]) ** 2 + (P[u][1] - p[1]) ** 2 < REFINE_DMIN_M ** 2:
+                    return None
+                if hz is not None and _too_steep(P[u], P[w], p, hz(u), hz(w), zq):
+                    return None                   # never create a near-vertical triangle (M3-B3, LM a5)
+                new.append((u, w, q))
+        return sorted(cav), new
+
+    def apply(self, plan):
+        cav, new = plan
+        for tid in cav:
+            self._drop(tid)
+        return [self._add(t) for t in new]
+
+    def insert(self, q, seed, zq=None, hz=None):
+        """Insert vertex q (already in pts) starting the walk at triangle seed. Returns the new triangle ids, or None
+        (nothing changed) when q is not strictly inside the face or a new triangle would not be ccw."""
+        P = self.pts
+        p = P[q]
+        t0 = self.locate(seed, p) if seed in self.T else self._brute(p)
+        if t0 is None:
+            return None
+        cav, stack = {t0}, [t0]
+        while stack:
+            t = self.T[stack.pop()]
+            for k in range(3):
+                nb = self.E.get((t[(k + 1) % 3], t[k]))
+                if nb is not None and nb not in cav:
+                    a, b, c = self.T[nb]
+                    if _incircle(P[a], P[b], P[c], p) > 0:
+                        cav.add(nb)
+                        stack.append(nb)
+        bnd = []
+        for tid in sorted(cav):
+            t = self.T[tid]
+            for k in range(3):
+                u, w = t[k], t[(k + 1) % 3]
+                if self.E.get((w, u)) not in cav:
+                    bnd.append((u, w))
+        for u, w in bnd:
+            L2 = (P[w][0] - P[u][0]) ** 2 + (P[w][1] - P[u][1]) ** 2
+            if _orient(P[u], P[w], p) <= 1e-9 * L2:   # p on / behind a cavity edge: refuse (no needle, no flip)
+                return None
+            if (P[u][0] - p[0]) ** 2 + (P[u][1] - p[1]) ** 2 < REFINE_DMIN_M ** 2:
+                return None
+            # every new triangle keeps a plan altitude >= REFINE_DMIN_M / 4 from p to its cavity edge (no needles)
+            if _orient(P[u], P[w], p) < 0.25 * REFINE_DMIN_M * math.sqrt(L2):
+                return None
+            if hz is not None and _too_steep(P[u], P[w], p, hz(u), hz(w), zq):
+                return None                       # never create a near-vertical triangle (M3-B3, LM a5)
+        for tid in sorted(cav):
+            self._drop(tid)
+        return [self._add((u, w, q)) for u, w in bnd]
+
+
+def _refine_roofs(F, cdtf, XY, zf, env, zv, items):
+    """M3-B3 sliver / flood-free roof triangulation: per building, every roof triangle whose centroid departs from the
+    ramp field by more than max(REFINE_ERR_MM, REFINE_REL x its rise) gets a Steiner point (its circumcentre when
+    that lies inside the face, clear of the face edges' diametral circles; else its centroid), Bowyer-Watson in the
+    face's constrained triangulation. Steiner heights = the ramp field at the point (never above the evidence
+    envelope + rule raises). Points keep REFINE_DMIN_M from face edges and vertices (no needles). Returns
+    (cdtf, XY, {steiner vertex id: z mm})."""
+    pts = [tuple(p) for p in XY.tolist()]
+    zst = {}
+    out = {}
+    byb = {}
+    for f in range(len(F)):
+        byb.setdefault(F[f][0], []).append(f)
+    for b in sorted(byb):
+        it = items[b]
+        clamp = it.model.clamp
+        fl = byb[b]
+        tins = {f: _FaceTin([ids for ids, _cr in cdtf[f]], pts) for f in fl}
+        bnd = {}
+        for f in fl:
+            poly = F[f][4]
+            segs = []
+            for r in [poly.exterior, *poly.interiors]:
+                c = np.asarray(r.coords)[:, :2]
+                segs.append(np.column_stack([c[:-1], c[1:]]))
+            bnd[f] = (np.concatenate(segs), shapely.boundary(poly))
+        nins = {f: 0 for f in fl}
+        eface = {}                              # directed face-boundary edge -> face (this building only)
+        fedges = {f: set() for f in fl}
+        for f in fl:
+            for (u, w) in tins[f].E:
+                if (w, u) not in tins[f].E:
+                    eface[(u, w)] = f
+                    fedges[f].add((u, w))
+
+        def hz(f, v):
+            return zst[v] if v in zst else zf(f, v)
+
+        def face_z(f, P):
+            a, bb, c = F[f][2]
+            z = a * P[:, 0] + bb * P[:, 1] + c
+            if clamp is not None:
+                z = np.clip(z, clamp[0], clamp[1])
+            return z * 1000.0
+        todo = {f: sorted(tins[f].T) for f in fl}
+        for _rnd in range(REFINE_ROUNDS):
+            cand = []                               # (f, tid, centroid)
+            for f in fl:
+                T = tins[f].T
+                for tid in todo[f]:
+                    if tid in T:
+                        cand.append((f, tid))
+            if not cand:
+                break
+            tri = [tins[f].T[tid] for f, tid in cand]
+            Pm = np.array([[pts[v] for v in t] for t in tri], np.float64)
+            H = np.array([[hz(f, v) for v in t] for (f, _), t in zip(cand, tri)], np.float64)
+            C = Pm.mean(1)
+            fz = np.concatenate([face_z(f, C[k:k + 1]) for k, (f, _) in enumerate(cand)])
+            Z = env.at(b, C, fz, zv)
+            err = np.abs(H.mean(1) - Z)
+            bad = err > np.maximum(REFINE_ERR_MM, REFINE_REL * (H.max(1) - H.min(1)))
+            # over-steep (beyond the field's slope by 50 %): a sliver interpolating across non-planar heights
+            e1, e2 = Pm[:, 1] - Pm[:, 0], Pm[:, 2] - Pm[:, 0]
+            h1, h2 = (H[:, 1] - H[:, 0]) / 1000.0, (H[:, 2] - H[:, 0]) / 1000.0
+            cz = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+            gx, gy = (h1 * e2[:, 1] - h2 * e1[:, 1]), (h2 * e1[:, 0] - h1 * e2[:, 0])
+            bad |= np.hypot(gx, gy) > 1.5 * SLOPE_MAX * np.abs(cz)
+            if not np.any(bad):
+                break
+            picks, splits = [], []
+            todo = {f: [] for f in fl}
+
+            for k in np.flatnonzero(bad):
+                f, tid = cand[k]
+                if nins[f] >= REFINE_MAX_PER_FACE:
+                    continue
+                a, bq, c = Pm[k]
+                d = 2.0 * _orient(a, bq, c)
+                if d == 0:
+                    continue
+                ba, ca = bq - a, c - a
+                cc = a + np.array([ca[1] * (ba @ ba) - ba[1] * (ca @ ca), ba[0] * (ca @ ca) - ca[0] * (ba @ ba)]) / d
+                _S, bl = bnd[f]
+                Ef = sorted(fedges[f])
+                EU = np.array([pts[u] for u, _w in Ef], np.float64)
+                EW = np.array([pts[w] for _u, w in Ef], np.float64)
+                mid = 0.5 * (EU + EW)
+                rad2 = 0.25 * ((EW - EU) ** 2).sum(1)
+                p = None
+                enc = ((mid - cc) ** 2).sum(1) < rad2
+                if np.any(enc):
+                    # Ruppert: an encroached INTERIOR edge of this building (twin face of the same building) is split
+                    # at its midpoint in both faces; ring / party edges are locked
+                    for j in np.flatnonzero(enc).tolist():
+                        u, w = Ef[j]
+                        if (w, u) in eface and 4 * rad2[j] >= (4 * REFINE_DMIN_M) ** 2:
+                            splits.append((f, (u, w), (float(mid[j, 0]), float(mid[j, 1]))))
+                            break
+                if shapely.contains_xy(F[f][4], cc[0], cc[1]) and not np.any(enc) and \
+                        shapely.distance(bl, shapely.Point(cc)) >= REFINE_DMIN_M:
+                    p = cc
+                elif shapely.distance(bl, shapely.Point(C[k])) >= REFINE_DMIN_M:
+                    p = C[k]
+                if p is not None:
+                    picks.append((f, tid, (float(p[0]), float(p[1]))))
+            # edge splits first (deterministic order), both faces atomically
+            if splits:
+                Ps = np.array([q for _f, _e, q in splits], np.float64)
+                fzs = []
+                for k2, (f, (u, w), q) in enumerate(splits):
+                    g = eface[(w, u)]
+                    fzs.append(max(face_z(f, Ps[k2:k2 + 1])[0], face_z(g, Ps[k2:k2 + 1])[0]))
+                Zs = env.at(b, Ps, np.array(fzs), zv)
+                for (f, (u, w), q), z in zip(splits, Zs):
+                    g = eface.get((w, u))
+                    if g is None or (u, w) not in eface or nins[f] >= REFINE_MAX_PER_FACE:
+                        continue                    # already split this round
+                    pts.append(q)
+                    vq = len(pts) - 1
+                    pf = tins[f].plan_split(u, w, vq, int(z), lambda v, f=f: hz(f, v))
+                    pg = tins[g].plan_split(w, u, vq, int(z), lambda v, g=g: hz(g, v))
+                    if pf is None or pg is None:
+                        pts.pop()
+                        continue
+                    todo[f].extend(tins[f].apply(pf))
+                    todo[g].extend(tins[g].apply(pg))
+                    for (x, y), h in (((u, w), f), ((w, u), g)):
+                        del eface[(x, y)]
+                        fedges[h].discard((x, y))
+                        eface[(x, vq)] = h
+                        eface[(vq, y)] = h
+                        fedges[h].update(((x, vq), (vq, y)))
+                    zst[vq] = int(z)
+                    nins[f] += 1
+                    nins[g] += 1
+            if not picks:
+                if splits:
+                    for f in fl:
+                        todo[f] = sorted(set(todo[f]))
+                    continue
+                break
+            Pp = np.array([q for _f, _t, q in picks], np.float64)
+            fz = np.concatenate([face_z(f, Pp[k:k + 1]) for k, (f, _t, _q) in enumerate(picks)])
+            Zp = env.at(b, Pp, fz, zv)
+            for (f, tid, q), z in zip(picks, Zp):
+                tin = tins[f]
+                if tid not in tin.T:
+                    continue
+                near = [v for t in (tin.T[tid],) for v in t]
+                if min((pts[v][0] - q[0]) ** 2 + (pts[v][1] - q[1]) ** 2 for v in near) < REFINE_DMIN_M ** 2:
+                    continue
+                pts.append(q)
+                vq = len(pts) - 1
+                new = tin.insert(vq, tid, int(z), lambda v, f=f: hz(f, v))
+                if new is None:
+                    pts.pop()
+                    continue
+                zst[vq] = int(z)
+                nins[f] += 1
+                todo[f].extend(new)
+            for f in fl:
+                todo[f] = sorted(set(todo[f]))
+        for f in fl:
+            T = tins[f].T
+            lst = []
+            for tid in sorted(T):
+                t = T[tid]
+                cr = _orient(pts[t[0]], pts[t[1]], pts[t[2]])
+                if cr > 0:
+                    lst.append((list(t), cr))
+            out[f] = lst
+    return out, np.asarray(pts, np.float64), zst
+
+
 STEEP_MARGIN_MM = 10                      # float self-check margin over the gate's T (the gate itself is exact)
-FLOOD_MM = 2000                           # a roof triangle raised this far above the ramp envelope is "flooded"
-FLOOD_AREA_M2 = 50.0                      # flooded roof area that demotes a building: > max(50 m2, 10 % of footprint)
-FLOOD_SHARE = 0.10                        # (gross floods only; LM n10: 0.5 m / 5 m2 demoted 88 incl. cascades)
 NEEDLE_M = 2.0e-5                         # detailed roof triangles thinner than this in plan demote the building (~3 quanta)
 MERGE_M = 0.002                           # curve-made vertices merge onto a vertex within this (needle removal)
 SNAP_M = 0.005                            # band curves snap to existing / curve vertices within this (no needles)
@@ -1005,7 +1536,7 @@ def _strips_post(items, F, zf, cl_val, fv, dedge, XY, T, z0, blend):
         if da >= 0 and db >= 0 and max(da, db) > T:
             segs.setdefault((F[g][0], g), []).append((shapely.LineString([XY[a], XY[b]]), max(da, db)))
     for (i, g), sl in sorted(segs.items()):
-        w = max(BLEND_W_M, BLEND_SLOPE * max(d for _, d in sl) / 1000.0)
+        w = max(BLEND_W_M, BLEND_SLOPE_NL * max(d for _, d in sl) / 1000.0)
         merged = shapely.line_merge(shapely.union_all([l for l, _ in sl]), directed=True)
         for m in shapely.get_parts(merged):
             band = shapely.buffer(m, w, single_sided=True, cap_style="flat", join_style="mitre")
@@ -1021,7 +1552,7 @@ def _strips_post(items, F, zf, cl_val, fv, dedge, XY, T, z0, blend):
         if len(vals) < 2 or items[i].model.source == "flat_demoted":
             continue
         top = max(vals)
-        w = max(BLEND_W_M, BLEND_SLOPE * (top - min(vals)) / 1000.0)
+        w = max(BLEND_W_M, BLEND_SLOPE_NL * (top - min(vals)) / 1000.0)
         low = [f for f in fv[(i, v)] if zf(f, v) < top]
         disks.setdefault((i, v), [0.0, set()])
         disks[(i, v)][0] = max(disks[(i, v)][0], w)
@@ -1042,7 +1573,7 @@ def _strips_post(items, F, zf, cl_val, fv, dedge, XY, T, z0, blend):
             rsegs.setdefault((F[f][0], f), []).append((shapely.LineString([XY[a], XY[b]]), e))
             on_ring.update(((f, a), (f, b)))
     for (i, f), sl in sorted(rsegs.items()):
-        w = max(BLEND_W_M, BLEND_SLOPE * max(d for _, d in sl) / 1000.0)
+        w = max(BLEND_W_M, BLEND_SLOPE_NL * max(d for _, d in sl) / 1000.0)
         merged = shapely.line_merge(shapely.union_all([l for l, _ in sl]), directed=True)
         for m in shapely.get_parts(merged):
             band = shapely.buffer(m, w, single_sided=True, cap_style="flat", join_style="mitre")
@@ -1058,10 +1589,11 @@ def _strips_post(items, F, zf, cl_val, fv, dedge, XY, T, z0, blend):
             continue
         i = F[f][0]
         disks.setdefault((i, v), [0.0, set()])
-        disks[(i, v)][0] = max(disks[(i, v)][0], BLEND_W_M, BLEND_SLOPE * e / 1000.0)
+        disks[(i, v)][0] = max(disks[(i, v)][0], BLEND_W_M, BLEND_SLOPE_NL * e / 1000.0)
         disks[(i, v)][1].update(fv[(i, v)])
     for (i, v), (w, fs) in sorted(disks.items()):
-        disk = shapely.Point(XY[v]).buffer(w, quad_segs=2)
+        # M3-B3: the octagon circumscribes the ramp field's cone foot (its edge midpoints at w, not w cos(pi/8))
+        disk = shapely.Point(XY[v]).buffer(w / math.cos(math.pi / 8), quad_segs=2)
         reg = shapely.union_all([shapely.intersection(disk, F[f][4]) for f in sorted(fs)])
         add(i, reg, [shapely.boundary(disk)])
     return out
@@ -1277,7 +1809,7 @@ def plan_scene_nl(scene, L0, plans) -> dict:
         elif p.inp == "bgt_overbruggingsdeel":
             prot.append(p.geom)
     blocks, excluded = blocks_of([p.geom for p in cand], _ring_keys(prot))
-    out, rep = {}, {"version": BD_VERSION, "blocks": 0, "buildings": 0, "excluded_blocks_touching_protected": len(excluded),
+    out, rep = {}, {"version": BD_VERSION_NL, "blocks": 0, "buildings": 0, "excluded_blocks_touching_protected": len(excluded),
                     "excluded_buildings": sum(len(g) for g in excluded), "failed_blocks": [], "lod22": 0, "flat": 0}
     for g in blocks:
         items, mods = [], []
@@ -1355,7 +1887,7 @@ def emit_nl(scene, p, attrs, dtm_prov, plan, detail):
                  lod="LoD2.2 roof from 3D BAG faces on the BGT footprint" if model is not None else
                  (f"LoD1-like flat top (demoted: {why})" if orig is not None
                   else "LoD1-like flat top (no 3D BAG LoD2.2 match) in a detailed block"),
-                 detail_version=BD_VERSION, **st)
+                 detail_version=BD_VERSION_NL, **st)
     covered = model is not None and st["roof_uncovered_mm2"] <= 0.05 * p.geom.area * 1e6
     hk = Kind.OBSERVED if (covered and st["roof_edit_vertices"] == 0 and st["roof_band_mm2"] == 0) else Kind.INFERRED
     replaced = None if (model is not None or orig is None) else (why or "demoted")

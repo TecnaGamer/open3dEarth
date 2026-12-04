@@ -79,3 +79,49 @@ float noding mismatch (block ladder); non-convergence (cap 50 rounds -> ladder);
 >= 90 % of Rotterdam candidate buildings with LoD2.2 roofs (per-building reasons for the rest); exact gate OK on
 the shipped integers; geometry / ground / coverage / fidelity not worse than M3-B (rot_f1, ber_f2); Bergen
 unchanged; roof error vs AHN4 class 6 (not independent of 3D BAG), triangles, size, compile cost reported.
+
+## M3-B3: ramp heights without chaining, sliver-free ramp triangulation (TASK M3-B3, 2026-12-04)
+Labels as above. Root cause of the M3-B2 KNOWN DEFECT (D, from the code + LM plan views): the slope rule took
+EVERY plan-CDT triangle edge as a ramp source, including unconstrained CDT diagonals and sliver edges, and its
+"high vertex vs low edge" branch raised both ends of the opposite edge. A raise therefore justified further raises
+through any connectivity, not through geometry: floods of 2-60 m over whole faces (n5), spiky fins in the shipped
+n6 (LM offline, tools/eval/m3b3_spike.py: 212 of 310 LoD2.2 roofs deviate > 1 m from the evidence ramp target on
+>= 2 m2). The flood guard (demotion) treated the symptom.
+
+ONE mechanism (replaces the per-triangle slope rule, the envelope cap and the flood guard):
+- Ramp field (`_RampField`): per building, the smallest SLOPE_MAX-Lipschitz (plan, Euclidean) function above
+  (a) the evidence: the vertex evidence values plus the segment cones of every UPPER step edge (an edge whose twin
+  face of the same building has a lower raw plane value by > T), carrying raw plane values (a band face's vertex
+  values are constructions, never sources; LM tee fixture: +0.2 m otherwise); other face edges cannot raise anything
+  (planes <= 5.8-Lipschitz < 12); (b) point cones of vertices raised by the ground / owner-pair rules; (c) the
+  current linear heights of locked ring / party edges with a raised endpoint (LM, test_m3b crossing party:
+  without them low interior points sat 5 cm from a tilted party edge -> near-vertical slivers -> steep_conflicts).
+  Evaluated at vertices inside the same raise-only fixed point as the ground / pair rules (rounding to nearest mm).
+  Invariant: every raise is justified by a real source (step edge, rule raise, locked edge) within raise / 12 in
+  plan; CDT diagonals are never sources, so raises cannot chain across a roof. Floods cannot occur; the flood guard
+  and its demotions are removed.
+- Bands of the continuous pass: width rise / 12 x 1.001 (BLEND_SLOPE_NL = the cone foot, so a straight band ramp is
+  linear and exact); disk octagons circumscribe the cone foot (radius w / cos(pi/8)). The M3-B rung (Bergen) keeps
+  BLEND_SLOPE 0.09: Bergen geometry unchanged.
+- Triangulation after heights (`_refine_roofs`, `_FaceTin`): per face, its plan CDT is refined by Bowyer-Watson
+  Steiner points where |linear surface at the centroid - field| > max(250 mm, 0.02 x triangle rise) or the
+  gradient exceeds 1.5 x 12: circumcentre if inside the face and clear of every face edge's diametral circle; an
+  encroached INTERIOR edge of the same building is split at its midpoint in both faces (Ruppert); else the
+  centroid. Ring / party edges are locked (shared with walls, neighbours, the gate). Points keep >= 5 cm from face
+  edges and vertices and every new triangle a plan altitude >= 1.25 cm from the new point (no needles). Heights of
+  Steiner points = the field there (one height per (building, vertex) holds; arrangement vertices never change).
+- Near-vertical slivers (second repair round, LM n1): 95 roof triangles in 41 roofs were steeper than 89 deg, the
+  validators' vertical class, so ground / void probes found a plan gap next to them (void_edges 0.012 -> 0.889 m,
+  ground holes 493 -> 566). They are arrangement slivers (alt mm-cm) the refinement cannot reach and that a
+  Lipschitz field cannot flatten (linear interpolation along their long edge). ONE rule for them: `_sliver_relax`,
+  the M3-B2 raise rule restricted to base-CDT triangles thinner than 5 cm and capped at gradient 40 (88.6 deg,
+  instead of 12 on every triangle), inside the same fixed point; Steiner insertions / splits that would create a
+  triangle steeper than 40 are refused; a delivered detailed roof triangle within 1.05 deg of vertical demotes its
+  building (fail closed, reason "near-vertical roof triangle").
+- Tilt and needle checks and steep_conflicts stay fail closed. Observed vs inferred unchanged (bands / edits ->
+  roof_shape_prov = inferred; detail_version buildings-detail@3 for Rotterdam, Bergen stays @2).
+Failure cases: concave footprints (Euclidean cones may cross a courtyard narrower than reach = rise / 12: accepted,
+bounded by the reach); a raised ring vertex next to a long locked ring edge (unsplittable: tilt check fails
+closed, demotion reported); needle FACES of the arrangement (no interior room: needle check, demotion); clamp of a
+3D BAG plane (clamped planes stay <= 5.8-Lipschitz); non-convergence (cap -> ladder, unchanged); determinism
+(sorted keys, no set iteration in emitted order).
