@@ -9,6 +9,15 @@ import hashlib
 from dataclasses import dataclass, field
 
 EVIDENCE = ("OBSERVED", "INFERRED", "PROCEDURAL", "UNKNOWN")
+# MARK-2 provenance class of a generated feature (DR3). Ordered by strength.
+#   observed              paint object seen in an observed marking dataset / imagery (geometry AND existence)
+#   source-semantic       the SOURCE states the semantics (lane table, turn:lanes, NVDB code) but not the paint geometry
+#   rule-derived          produced by a country convention rule from source-semantic lane data
+#   geometrically-inferred depends on a geometric guess (width-share lane positions, junction-zone radius, continuation
+#                         across a conflict area, connector)
+# Invariant: ONLY `observed` features may confirm topology; inferred paint never confirms inferred topology.
+PROVENANCE = ("observed", "source-semantic", "rule-derived", "geometrically-inferred")
+MAY_CONFIRM_TOPOLOGY = frozenset({"observed"})
 CONTENT_CLASS = "VISUAL_ONLY"
 
 # type -> (geometry kind, semantic note). Geometry kinds: line (longitudinal centreline polyline + width + pattern),
@@ -128,6 +137,12 @@ def boundary_role(table: LaneTable, k: int):
     if dl == dr and dl in ("forward", "backward"):
         return "turn_lane_line" if "turn" in types else "lane_line"
     return None
+
+
+def may_confirm_topology(provenance: str) -> bool:
+    if provenance not in PROVENANCE:
+        raise ValueError(f"unknown provenance {provenance!r}")
+    return provenance in MAY_CONFIRM_TOPOLOGY
 
 
 def marking_id(road_key: str, mtype: str, slot: str, s0_mm: int) -> str:

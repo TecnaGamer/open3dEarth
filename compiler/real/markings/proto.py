@@ -121,7 +121,7 @@ def tri_surface(feats, frame_record, fids):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-def bergen(build, bru_key="703759791", ext_m=60.0):
+def bergen(build, bru_key="703759791", ext_m=60.0, guide=False):
     from .. import sources_no as SN
     from ..refline.build import Datum
     T = {}
@@ -154,7 +154,8 @@ def bergen(build, bru_key="703759791", ext_m=60.0):
     along = bool(s_a[1] > s_a[0])
     table = LN.from_nvdb(key, ",".join(felt), along)
     speed, sp_ev = _osm_speed(region, datum, ref)
-    marks, rep = G.lines(table, cor, speed, sp_ev)
+    ctx = G.Ctx("NO", speed, structure="bridge")
+    marks, rep = G.lines(table, cor, speed, sp_ev, ctx=ctx, guide_lines=guide)
     t1 = time.perf_counter()
     drape_all(marks, surf, lambda s, t: ref.point(np.asarray(s), np.asarray(t)))
     T["drape_s"] = time.perf_counter() - t1
@@ -171,7 +172,8 @@ def bergen(build, bru_key="703759791", ext_m=60.0):
             "speed_class": speed, "speed_evidence": sp_ev, "ref_length_m": round(ref.length, 3),
             "ref_plan_dev_mm": round(ref.max_dev_m * 1000, 1), "support_features": sorted(fids),
             "corridor_valid_permille": int(1000 * cor.valid.mean()), "reconstruction": recon,
-            "width_p50_mm": int(1000 * float(np.median((cor.tl - cor.tr)[cor.valid]))), "roles": rep["roles"]}
+            "width_p50_mm": int(1000 * float(np.median((cor.tl - cor.tr)[cor.valid]))), "roles": rep["roles"],
+            "boundary_states": {key: rep["boundary_states"]}, "warnings": rep["warnings"], "paved_mm": rep["paved_mm"]}
     return rel, feats, frame_record, marks, [table.to_record()], [], refl, surf, meta, T
 
 
@@ -241,7 +243,7 @@ def _ll_to_enu(frame, lonlat, h=45.0):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-def rotterdam(build, way_id=None):
+def rotterdam(build, way_id=None, guide=False):
     T = {}
     t0 = time.perf_counter()
     rel, feats, frame_record = load_release(build)
@@ -303,13 +305,18 @@ def rotterdam(build, way_id=None):
     speed = "le50" if (not ms.isdigit() or int(ms) <= 50) else ("60_80" if int(ms) <= 80 else "ge90")
     sp_ev = f"OBSERVED (OSM maxspeed={ms})" if ms else "PROCEDURAL (no maxspeed)"
     marks = []
-    rep = {"roles": {}}
+    rep = {"roles": {}, "boundary_states": {}, "warnings": [], "paved_mm": None}
     etw30 = ms.isdigit() and int(ms) <= 30 and w["tags"].get("lane_markings") != "yes"
     if etw30:
         notes.append("maxspeed <= 30: EHK erftoegangsweg has no centre line (SECONDARY): no longitudinal lines")
     if table is not None and not etw30:
-        marks, rep = G.lines(table, cor, speed, sp_ev, edge_lines=False)    # NL urban lokale weg: no edge lines (EHK)
-        marks += G.arrows(table, cor, "high") + G.arrows(table, cor, "low")
+        # MARK-2: category-dependent (NO blanket 'no edge lines'). OSM primary/secondary at <= 50 km/h inside the BGT
+        # built-up carriageway = gebiedsontsluitingsweg, built-up (DEDUCED from highway class + maxspeed, not sourced);
+        # lane/edge values for that cell are UNKNOWN in the registry -> only the one-road MEASURED fallback applies.
+        ctx = G.Ctx("NL", speed, speed_kmh=int(ms) if ms.isdigit() else None,
+                    road_category="gebiedsontsluitingsweg", built_up=True, nl_mode="measured_one_road")
+        marks, rep = G.lines(table, cor, speed, sp_ev, ctx=ctx, guide_lines=guide)
+        marks += G.arrows(table, cor, "high", ctx.speed_kmh) + G.arrows(table, cor, "low", ctx.speed_kmh)
     t1 = time.perf_counter()
     drape_all(marks, surf, lambda s, t: ref.point(np.asarray(s), np.asarray(t)))
     T["drape_s"] = time.perf_counter() - t1
@@ -320,7 +327,8 @@ def rotterdam(build, way_id=None):
             "ref_plan_dev_mm": round(ref.max_dev_m * 1000, 1), "support_features": sorted(fids),
             "corridor_valid_permille": int(1000 * cor.valid.mean()),
             "width_p50_mm": int(1000 * float(np.median((cor.tl - cor.tr)[cor.valid]))) if cor.valid.any() else 0,
-            "roles": rep["roles"], "candidates": [[c[3], round(c[2], 1), bool(c[1]), c[0]] for c in cand[:8]]}
+            "roles": rep["roles"], "boundary_states": {key: rep["boundary_states"]}, "warnings": rep["warnings"],
+            "paved_mm": rep["paved_mm"], "candidates": [[c[3], round(c[2], 1), bool(c[1]), c[0]] for c in cand[:8]]}
     return rel, feats, frame_record, marks, [table.to_record()] if table else [], zones, refl, surf, meta, T
 
 
@@ -330,18 +338,21 @@ def main(argv=None):
     ap.add_argument("--release", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--way", type=int)
+    ap.add_argument("--guide", action="store_true", help="also emit separate junction_guide_line features")
     a = ap.parse_args(argv)
     t0 = time.perf_counter()
     if a.site == "bergen":
-        res = bergen(a.release)
+        res = bergen(a.release, guide=a.guide)
     else:
-        res = rotterdam(a.release, a.way)
+        res = rotterdam(a.release, a.way, a.guide)
     rel, feats, frame_record, marks, tables, zones, refl, surf, meta, T = res
     rep = {"meta": meta, "support_steps_mm": [[int(round(x * 1000)), int(round(y * 1000)), int(round(dz * 1000))]
                                               for x, y, dz in surf.steps],
            "unsupported_mm": int(round(1000 * sum(p.get("unsupported_m", 0) for m in marks for p in m["pieces"])))}
     rep["meta"] = json.loads(json.dumps(meta, default=str))
     rep["meta"]["roles"] = {str(k): v for k, v in meta["roles"].items()}
+    rep["boundary_states"] = {rk: {str(k): v for k, v in st.items()} for rk, st in meta["boundary_states"].items()}
+    rep["meta"].pop("boundary_states", None)
     inputs = {"release": rel.name, "features_file": "features.arrow"}
     t1 = time.perf_counter()
     data = PR.encode(marks, frame_record, tables, zones, inputs, _intify(rep), refl)

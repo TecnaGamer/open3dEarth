@@ -14,7 +14,19 @@ Checks (each returns counts + worst cases; FAIL never tuned):
   continuity      a solid line piece is ONE run unless the break coincides with a declared support step; draped runs
                   cover the authored s-range (gap <= tol_gap_mm); dashed: unclipped dashes start at phase (mod
                   period) and have the pattern length; a clipped dash must touch its marking's interval ends
-  zones           no longitudinal piece inside a junction conflict interval of its road key"""
+  zones           no longitudinal piece inside a junction conflict interval of its road key; a junction_guide_line
+                  (separate feature) lies INSIDE a zone of its road key
+MARK-2 additions (DR3):
+  phase_joins     consecutive unclipped dashes of the same road key + slot + pattern (also across feature / tile /
+                  bridge joints and across separate markings) keep the global-s phase: |jump| < tol_phase_jump_mm
+                  (50 mm; DR3 0.05 m)
+  boundary_state  every lane boundary of every lane table has exactly ONE state: markings on one boundary never
+                  overlap in s; when report.boundary_states exists each boundary 0..n is declared once and the
+                  declared state agrees with the markings (marked <-> >= 1 marking)
+  provenance      every marking carries a provenance class; only `observed` may confirm topology (inferred paint
+                  never confirms inferred topology): confirms_topology true on any other class FAILS
+MEASUREMENTS (res['measurements']): reported, never pass/fail: dash phase jump distribution, painted length by type
+and provenance, boundary state summary, undeclared boundaries (DR3: report, do not gate, measured quantities)."""
 from __future__ import annotations
 
 import collections
@@ -26,7 +38,7 @@ from ...coordinates import LocalFrame
 from . import product as PR
 
 TOL = {"tol_float_mm": 2.0, "close_mm": 5.0, "tol_outside_mm2": 2000.0, "tol_st_mm": 30.0, "tol_overlap_mm2": 100.0,
-       "tol_gap_mm": 50.0, "tol_phase_mm": 2.0}
+       "tol_gap_mm": 50.0, "tol_phase_mm": 2.0, "tol_phase_jump_mm": 50.0}
 
 
 class GridSurface:
@@ -80,11 +92,84 @@ def _footprint(xy, w_m, closed=False):
     return shapely.buffer(shapely.linestrings(xy), w_m / 2.0, cap_style="flat", join_style="mitre", mitre_limit=3.0)
 
 
+def _mark2(doc, res, tol, fail):
+    """phase_joins, boundary_state, provenance + measurements (see module docstring)."""
+    from .model import PROVENANCE, may_confirm_topology
+    ms = doc["markings"]
+    meas = {"painted_length_m_by_type": {}, "markings_by_provenance": {}, "dash_phase_jump_mm": {}}
+    # ---- provenance
+    for m in ms:
+        res["provenance"]["checked"] += 1
+        pv = m.get("provenance")
+        if pv not in PROVENANCE:
+            fail("provenance", m["marking_id"], "provenance missing or unknown", pv)
+            continue
+        meas["markings_by_provenance"][pv] = meas["markings_by_provenance"].get(pv, 0) + 1
+        if m.get("confirms_topology") and not may_confirm_topology(pv):
+            fail("provenance", m["marking_id"], "non-observed paint confirms topology", pv)
+        if m["geometry_kind"] == "line":
+            L = sum(p["s1_mm"] - p["s0_mm"] for p in m["pieces"]) / 1000.0
+            meas["painted_length_m_by_type"][m["type"]] = round(meas["painted_length_m_by_type"].get(m["type"], 0.0) + L, 1)
+    # ---- dash phase across joins (global s)
+    groups = collections.defaultdict(list)
+    for m in ms:
+        pat = m.get("pattern", {})
+        if m["geometry_kind"] == "line" and pat.get("kind") == "dashed":
+            for p in m["pieces"]:
+                if not p["clipped"]:
+                    groups[(m["road_key"], m["slot"].split("@")[0], pat["line_mm"], pat["gap_mm"], pat["phase_mm"])].append(p["s0_mm"])
+    jumps = []
+    for (rk, slot, ln, gp, ph), s0s in groups.items():
+        P_ = ln + gp
+        s0s.sort()
+        for a, b in zip(s0s[:-1], s0s[1:]):
+            res["phase_joins"]["checked"] += 1
+            d = (b - a) % P_
+            j = min(d, P_ - d)
+            jumps.append(j)
+            if j >= tol["tol_phase_jump_mm"]:
+                fail("phase_joins", f"{rk}|{slot}", "dash phase jump mm between consecutive dashes", [a, b, j])
+    if jumps:
+        meas["dash_phase_jump_mm"] = {"n": len(jumps), "max": int(max(jumps)), "p50": int(sorted(jumps)[len(jumps) // 2])}
+    # ---- boundary states
+    per = collections.defaultdict(lambda: collections.defaultdict(list))
+    for m in ms:
+        if m["geometry_kind"] == "line" and m["slot"].startswith("b") and "@" not in m["slot"]:
+            k = int(m["slot"][1:].split(":")[0])
+            per[m["road_key"]][k].append((m["s0_mm"], m["s1_mm"], m["marking_id"]))
+    declared = doc["report"].get("boundary_states", {})
+    summary, undeclared = collections.Counter(), 0
+    for t in doc["lane_tables"]:
+        rk, n = t["road_key"], len(t["lanes"])
+        dk = declared.get(rk)
+        for k in range(n + 1):
+            res["boundary_state"]["checked"] += 1
+            iv = sorted(per[rk].get(k, []))
+            for (a0, a1, ia), (b0, b1, ib) in zip(iv[:-1], iv[1:]):
+                if b0 < a1:
+                    fail("boundary_state", f"{rk}|b{k}", "two markings overlap on one lane boundary", [ia, ib])
+            if dk is None:
+                if not iv:
+                    undeclared += 1
+                continue
+            st = dk.get(str(k))
+            if st is None:
+                fail("boundary_state", f"{rk}|b{k}", "boundary has no declared state", k)
+                continue
+            summary[st.split(":")[0]] += 1
+            if (st == "marked") != bool(iv):
+                fail("boundary_state", f"{rk}|b{k}", "declared state disagrees with markings", [st, len(iv)])
+    meas["boundary_states"] = dict(summary)
+    meas["undeclared_empty_boundaries"] = undeclared
+    res["measurements"] = meas
+
+
 def run(doc: dict, features: list, tol=None) -> dict:
     tol = dict(TOL, **(tol or {}))
     frame_record = doc["frame_record"]
     res = {k: {"checked": 0, "fail": 0, "worst": []} for k in
-           ("on_surface", "inside_road", "direction", "overlap", "continuity", "zones")}
+           ("on_surface", "inside_road", "direction", "overlap", "continuity", "zones", "phase_joins",
+            "boundary_state", "provenance")}
     refl = {}
     for k, q in doc.get("reference_lines", {}).items():
         P = PR.runs_enu(doc, {"runs_q": [q]})[0]
@@ -127,7 +212,11 @@ def run(doc: dict, features: list, tol=None) -> dict:
             st = np.asarray(p["st_mm"], float).reshape(-1, 2) / 1000.0
             runs = PR.runs_enu(doc, p)
             # --- zones
-            if line:
+            if line and m["type"] == "junction_guide_line":
+                res["zones"]["checked"] += 1
+                if not any(a <= p["s0_mm"] and p["s1_mm"] <= b for (a, b, _z) in zones.get(m["road_key"], ())):
+                    fail("zones", mid, "guide line piece outside every conflict zone", p["s0_mm"])
+            elif line:
                 res["zones"]["checked"] += 1
                 for (a, b, zid) in zones.get(m["road_key"], ()):
                     if p["s0_mm"] < b and p["s1_mm"] > a:
@@ -227,6 +316,8 @@ def run(doc: dict, features: list, tol=None) -> dict:
             ar = shapely.intersection(polys[a], polys[b]).area * 1e6
             if ar > tol["tol_overlap_mm2"]:
                 fail("overlap", foot[a][0], f"overlaps {foot[b][0]} mm2", round(ar))
-    res["status"] = "OK" if all(v["fail"] == 0 for k, v in res.items() if isinstance(v, dict)) else "FAIL"
+    _mark2(doc, res, tol, fail)
+    res["status"] = "OK" if all(v["fail"] == 0 for k, v in res.items() if isinstance(v, dict) and "fail" in v) \
+        else "FAIL"
     res["tolerances"] = tol
     return res

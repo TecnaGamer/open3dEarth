@@ -96,3 +96,90 @@ factor) - add o3e.mat.marking_white / marking_yellow when markings ship.
 - Known residuals: a lane addition (turn bay) is approximated by width shares (an end hook is visible); edges come from
   BGT outline + OSM centreline (OSM about 1 m off-centre); NL conventions unverified; no stop/give-way lines
   (no control nodes on disk); markings.json is not yet a release product (hooks not applied).
+
+# MARK-2 (2026-12-04, Claude Sonnet 5.5): conventions rebuilt, provenance, validators, junction rule
+
+Supersedes the MARK-1 conventions text above (basis labels PUBLISHED-DRAFT / SECONDARY are gone). Labels DEDUCED unless
+marked. Inputs: MARK-DR1/DR2/DR3 (user-run Deep Research, same model family, citations unresolvable: INPUTS, not
+authority) and research/notes/VERIFY-1.md (web-verified primary sources). I did no new web access: a value is
+VERIFIED-PRIMARY only where VERIFY-1 records seeing the primary text; everything else from DR1 is REPORTED-UNVERIFIED.
+
+## Conventions registry v2 (conventions.py, o3e-marking-conventions@2)
+Every value = {value, source (document + table/clause), verified, evidence}. verified: VERIFIED-PRIMARY | REPORTED-
+UNVERIFIED | UNKNOWN (value None) | DEDUCED-DEFAULT | MEASURED-ONE-ROAD. evidence: PUBLISHED | MEASURED | ESTIMATE.
+`conventions.unverified_report()` lists the paths per flag; tests assert None => UNKNOWN and VERIFIED => PUBLISHED.
+- NO (N302:2025): Table 3.1-1 three speed bands (<=50, 60-80, >=90); 1000 1/3 and 3/9, 1002 3/1 and 9/3, 1012.2 3/3
+  (+ 2/2 past larger accesses) VERIFIED-PRIMARY (VERIFY-1 saw Table 3.1-1 dash/gap); width 0.10 base / 0.15 where >= 60
+  km/h and lane >= 3.25 m and paved >= 7.5 m, >=90 0.15, 1008/1010/1006.x, centre line only if paved >= 6.0 m, edge-line
+  CENTRE >= 0.25 m from asphalt edge, yellow = opposing flows else white, arrows 5.0 / 7.5 m: REPORTED-UNVERIFIED (DR1
+  only). 2015-draft values removed (stop line 500 mm, min centre width 5500, edge offset 0, left-edge yellow).
+- NL (CROW 2024 + BABW): table by road category (stroomweg, gebiedsontsluitingsweg outside/built_up, erftoegangsweg
+  I/II). BABW minima (line 0.10, stop line 0.20, B7 stop 0.30, zebra >= 4 m, stripes 0.4-0.6 m, continuous line >= 20 m)
+  and "solid outside edges on stroomwegen" VERIFIED-PRIMARY; GOW 0.15 / 3-3 edge / 3-9 lane / solid centre, ETW 0.10,
+  ETW I edge only, ETW II none, shark teeth 0.50 base / 0.50 built-up 0.70 outside, zebra stripes 0.50/0.50, arrows 5.0
+  / 7.5 m, block 1-3 0.30 / 0.45: REPORTED-UNVERIFIED. The blanket "no edge lines on Dutch urban roads" is REMOVED; the
+  Vasteland aerial test (solid edge lines, 1.12 / 2.76 m dash) lives in `measured_one_road` (MEASURED-ONE-ROAD, never a
+  convention) and is only used when the caller passes nl_mode="measured_one_road".
+- UNKNOWN (None, nothing emitted, boundary state `unknown-convention`): N302 Table 3.3-1 stop line / give-way triangle /
+  zebra widths, N302 1012.2 at >= 90, NL edge-line offset, NL centre-line min paved width, NL built-up GOW centre/edge/
+  lane pattern+width, ETW lane/edge details, stroomweg edge width.
+
+## Invariants added
+1. ONE state per lane boundary: report.boundary_states[road_key][k] in marked | none:<why> | suppressed:<why> |
+   unknown-convention:<why>; markings on a boundary never overlap in s (check boundary_state). Replaces the silent drop.
+2. Provenance class on every generated feature: observed | source-semantic | rule-derived | geometrically-inferred
+   (model.PROVENANCE). Edge boundaries on the delivered outline = rule-derived; interior boundaries (width-share guess),
+   guide lines, junction-zone continuations = geometrically-inferred; arrows = rule-derived. `confirms_topology` is
+   false on every generated row and only `observed` may be true (model.may_confirm_topology; check `provenance`): inferred
+   paint never confirms inferred topology (no circular evidence).
+3. Dash phase is global road-key s (generate.dash_intervals anchors at s = 0 of the road key; drape.py never resets a
+   phase, it only clips geometry). Checked, not assumed: check `phase_joins` (consecutive unclipped dashes of one road
+   key + slot keep phase within 50 mm, across tiles / features / bridge joints / separate markings); measured jump = 0 on
+   both prototypes. CONDITION (documented, not fixable here): the road key's s = 0 must be a stable identity origin; if
+   a pipeline re-chains a road (as the prototype does with ext_m) the origin moves and phase moves with it -> the hook
+   must pass the road's own stable origin (see hooks).
+4. Junction rule: longitudinal lane lines stop at the conflict-area boundary (zones; unchanged). Optional SEPARATE
+   `junction_guide_line` feature through each zone (generate.lines(guide_lines=True)): NO 1010 1/1 (width by the same
+   width rule), NL 1-1 (width placeholder = BABW 0.10 minimum, flagged ESTIMATE); provenance geometrically-inferred;
+   position = boundary interpolated from the valid flanks; check `zones` requires a guide line to lie inside a zone and
+   lane lines outside. Real connectors need lane connectivity (NVDB 616 / OSM turn:lanes / SUMO-style), still MARK-3.
+5. Structures: paint continues across bridges/tunnels (registry structure_rules.default = continue, DEDUCED-DEFAULT, no
+   NL generic rule found). NO exceptions are flagged, not applied: two-way tunnel (1000 not allowed as centre line,
+   replacement code unresolved) -> rep.warnings + row.structure_exception; narrow bridge N302 s5.4 -> UNRESOLVED.
+
+## Checker (check.py) additions
+New pass/fail: phase_joins, boundary_state, provenance, and zones extended to guide lines. New REPORT-ONLY
+`measurements` (never gates): dash phase jump p50/max, painted length by type, markings by provenance, boundary state
+counts, undeclared empty boundaries. DR3's 0.10 / 0.25 / 0.50 m buffer precision/recall needs reference paint
+(NVDB 99 / imagery): not implemented, no reference on disk. Fail-first: compiler/tests/test_mark2.py (28 tests, each
+validator FAILS a deliberately invalid fixture; the retired defaults are asserted gone); test_mark1 18/18 still OK.
+
+## Results (LOCAL-MEASURED 2026-12-04; /home/tecnagamer/open3dearth-data/out/mark2/*/summary.json)
+| prototype | MARK-1 | MARK-2 | note |
+|---|---|---|---|
+| Bergen Nonnekloppen (cycle track, NO) | 1 centre_line, 45 pieces, 44.5 m, 19 826 B | identical geometry, 20 000 B (+174 B: provenance, code, label fields) | checks incl. phase_joins 43/0, boundary_state 3/0, provenance 1/0 OK |
+| Rotterdam Vasteland (NL GOW built-up, measured_one_road) | 3 lane_line + 2 arrow, 32 pieces, 29.5 m, 20 852 B | 3 lane_line + 6 edge_line + 2 arrow, 38 pieces, 264.5 m, 66 224 B | edge lines now emitted (category rule, placeholders flagged); all checks OK |
+| Rotterdam with --guide | - | + 3 junction_guide_line (12.1 m), 14 markings, 276.6 m, 72 084 B | zones check OK |
+Findings from running: (a) the NL edge lines first FAILED inside_road (up to 68 cm2 over a 79 m line: zero clearance at
+the delivered outline) -> unknown-offset edge lines now carry a flagged 10 mm clearance (EDGE_CLEAR_MM, ESTIMATE, not a
+rule); (b) guide-line pieces were 1 mm outside the product zone (round vs int truncation) -> guide uses the zone's
+integer-mm truncation. The Rotterdam category (GOW, built-up) is DEDUCED from OSM highway class + maxspeed, not sourced;
+its lane/edge cell is UNKNOWN in the registry, so those lines exist only through the one-road MEASURED fallback with a
+0.10 m width placeholder (BABW minimum, ESTIMATE; aerial width is not measurable).
+
+## MARK-2 hooks (proposed, NOT applied; build.py / pipeline_real.py are being edited by others and need a full compile)
+1. build.py: OPTIONAL_RELEASE_FILES += "markings.json" (derived product, outside features/collision: gate-neutral).
+2. pipeline_real.py, after the scene builder, per road key with a lane table: build `G.Ctx(country, speed_class,
+   speed_kmh, road_category, built_up, structure)` from SOURCE data: NO speed from NVDB 105 fartsgrense (fallback OSM
+   maxspeed, flagged), structure from the refline Road kind (bridge/tunnel); NL category from NWB wegtype/ WEGGEG
+   (category must be sourced, never defaulted: missing category => `unknown-convention`, nothing painted) and built_up
+   from BGT/CBS bebouwde kom. Call `G.lines(table, cor, ..., ctx=ctx, guide_lines=cfg.markings_guide_lines)` then
+   `drape_all`, `PR.encode` with report["boundary_states"] = {road_key: {str(k): state}}. Keep nl_mode="crow" in the
+   pipeline; "measured_one_road" is a prototype switch, not a release default.
+3. Phase origin: pass the road key's STABLE identity origin as s = 0 (the refline origin of the whole road key, not a
+   tile/feature start or a prototype ext_m chain); add a phase_joins check to the release validator run.
+4. Validator hand-over (M3-T3 owner): register check.run as a release check; treat provenance, boundary_state,
+   phase_joins, zones, on_surface, inside_road as gates; keep `measurements` informational. Failing release on a
+   REPORTED-UNVERIFIED convention is NOT proposed; instead export conventions.unverified_report() into the release
+   report so consumers see which values rest on unread primary text.
+5. Terms registry: markings derived from OSM tags inherit ODbL (unchanged from MARK-1); NVDB 99/519/616 are NLOD.

@@ -59,3 +59,8 @@ load and approval allow.
   the left edge on one-way ramps. In-force N302:2025 is a web viewer: NOT read; values labelled PUBLISHED-DRAFT.
 - NL: RVV 1990 Bijlage 1 not readable (bot check); CROW RBBV/ASVV paid; 1991 Rijkswaterstaat Richtlijnen PDF exists
   (open.rijkswaterstaat.nl) but unread. All NL dimensions are SECONDARY (BNE research doc) or ESTIMATE.
+
+## 5. MARK-2 update (2026-12-04)
+Section 4 above is SUPERSEDED: conventions.py v2 was rebuilt from MARK-DR1/DR3 + VERIFY-1 (N302:2025 Table 3.1-1,
+BABW ch. IV, CROW 2024 sections). Per-value source / verified flag / evidence label live in the registry itself;
+`conventions.unverified_report()` enumerates what is still REPORTED-UNVERIFIED or UNKNOWN. See DESIGN_MARK1.md "MARK-2".
