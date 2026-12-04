@@ -17,7 +17,7 @@ import numpy as np
 from .. import COMPILER_VERSION, canon, products
 from .. import terms as terms_mod
 from .. import workspace
-from ..build import Builder, RELEASE_FILES, check_stale, commit_generation, verify_release
+from ..build import Builder, RELEASE_FILES, admissible_product_sets, check_stale, commit_generation, verify_release
 from ..identity import IdentityError
 from ..observations import Kind, Observation, Provenance, Relation
 from .. import ownership_exact
@@ -26,6 +26,8 @@ from ..pipeline import identity_section
 from ..store import OutputLock, StoreError, atomic_write_bytes, purge_tmp
 from . import REAL_VERSION, meshing, products_real, rd, scene, sources, terrain
 from . import geodesy, scene_no, utm
+from . import scene_refline
+from .assets import instances as m3v_instances          # M3-V: region switch params.instances (DESIGN_M3V.md)
 
 SCENE_MAGIC = b"O3ESCN\x00\x01"
 DEFAULT_DATA_ROOT = Path("/home/tecnagamer/open3dearth-data")
@@ -41,6 +43,11 @@ def code_digest() -> str:
         p = Path(__file__).resolve().parent.parent / name
         h.append([name, canon.digest_bytes(p.read_bytes())])
     return canon.digest_obj(h)
+
+
+def _m3v_digest() -> str:
+    from . import assets
+    return assets.code_digest()
 
 
 def runtime_libraries() -> dict:
@@ -85,7 +92,12 @@ def make_converter(region: dict):
 def step_effects(region: dict) -> dict:
     """Evidence-effect table of every processing step a region's observations may carry: the scene module's steps plus
     the geodesy transform step that encode_scene appends to every feature."""
-    return dict(scene_module(region).STEP_EVIDENCE, **geodesy.STEP_EVIDENCE)
+    eff = dict(scene_module(region).STEP_EVIDENCE, **geodesy.STEP_EVIDENCE)
+    if scene_refline.enabled(region):                     # REF-2: region switch params.refline_decks
+        eff.update(scene_refline.STEP_EVIDENCE)
+    if m3v_instances.enabled(region):
+        eff.update(m3v_instances.STEP_EVIDENCE)
+    return eff
 
 
 def region_bbox_mm(region: dict) -> list:
@@ -210,6 +222,10 @@ def dependency_identity(region, inputs, builder, namespace, frame, conv) -> dict
            "step_effects": canon.digest_obj(sorted(step_effects(region).items())),
            "params": region["params"], "frame": frame.digest, "coordinate_conversion": conv.record}
     cfg.update(_bbox_config(region))
+    if scene_refline.enabled(region):
+        cfg["refline"] = scene_refline.refline_code_digest()
+    if m3v_instances.enabled(region):
+        cfg["instances"] = _m3v_digest()
     return {"compiler": COMPILER_VERSION, "tools": builder.tools,
             "adapter": {"id": "real-region", "version": _versions()}, "inputs": inputs,
             "builders": _builders(), "config": cfg}
@@ -224,6 +240,10 @@ def scene_key_inputs(region, inputs, frame, conv) -> dict:
          "step_effects": canon.digest_obj(sorted(step_effects(region).items()))}
     if profile(region) != "nl":
         k["profile"] = profile(region)
+    if scene_refline.enabled(region):
+        k["refline"] = scene_refline.refline_code_digest()
+    if m3v_instances.enabled(region):
+        k["instances"] = _m3v_digest()
     return k
 
 
@@ -241,6 +261,10 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
 
         def run_scene():
             builder = scene_no.NorwaySceneBuilder if profile(region) == "no" else scene.SceneBuilder
+            if scene_refline.enabled(region):
+                builder = scene_refline.wrap(builder, data_root)
+            if m3v_instances.enabled(region):
+                builder = m3v_instances.wrap(builder, data_root)
             feats, rels, report = builder(region, data_root).run()
             return encode_scene(feats, rels, report, conv)
         scene_d, _ = b.run("scene", sm.SCENE_VERSION, scene_inputs, run_scene)
@@ -309,6 +333,19 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         prod["collision.o3col"] = b.run("collision", products_real.COLLISION_BUILDER_VERSION,
                                         {"features": col_in, "frame": frame.digest, "physics": products_real.PHYSICS},
                                         lambda: products_real.collision_o3col(load_features(), frame))
+        if m3v_instances.enabled(region):                     # M3-V derived products (all-or-none group)
+            from .assets import library as m3v_library
+            from . import materials as m3v_materials
+            from .. import product_formats as pf
+            m3v_in = {"features": [[f, feat_d[f]] for f in sorted(feat_d)], "frame": frame.digest,
+                      "code": _m3v_digest()}
+            prod["instances.arrow"] = b.run("instances", m3v_instances.INSTANCES_VERSION, m3v_in,
+                                            lambda: pf.instances_arrow(m3v_instances.instance_rows(load_features()),
+                                                                       frame.to_record(), m3v_library.asset_index()))
+            prod["assets.glb"] = b.run("assets", m3v_library.LIBRARY_VERSION, {"code": _m3v_digest()},
+                                       m3v_library.assets_glb)
+            prod["materials.json"] = b.run("materials", m3v_materials.MATERIALS_VERSION, m3v_in,
+                                           lambda: m3v_materials.materials_doc(load_features()))
         prov_in = {"features": [[f, by_fid[f].observation_id, [x.observation_id for x in rec.supporting.get(f, [])],
                                  rec.selection.get(f)] for f in sorted(by_fid)],
                    "relations": [[r.relation_id, of, uf] for r, of, uf in resolved]}
@@ -328,7 +365,7 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
             "products": {n: {"digest": d, "size": b.cas.path(d).stat().st_size, "action_key": k}
                          for n, (d, k) in sorted(prod.items())},
         })
-        assert set(manifest["products"]) == set(RELEASE_FILES)
+        assert frozenset(manifest["products"]) in admissible_product_sets()
         mhex = commit_generation(b, manifest, ledger)            # ONE commit: release + ledger snapshot
         purge_tmp(out)
         cur = workspace.read_current(out)

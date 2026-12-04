@@ -65,3 +65,11 @@ DESIGN_REF2.md). DEDUCED unless marked.
 - Vertical profile QP / deck-end Hermite rules: not used. The joint robust fit z(s, t) (REF-1) already makes the
   landing continuous; deck ends are section bounds on the same rows.
 - Licence: unchanged (BNE MIT, notice above). Nothing copied.
+
+## M3-T2 (2026-12-03, appended by TASK M3-T2; no BNE code read or copied in this task)
+Terrain mesh: greedy error-bounded TIN (Garland-Heckbert insertion, public algorithm; the same family as
+delatin/pydelatin (MIT); RTIN/martini (ISC) is the BNE-side reference recorded by M3-T above). Implemented
+in numpy + GEOS Delaunay (compiler/real/terrain_tin.py, DESIGN_M3T2.md); no third-party TIN library installed
+(installs remain gated; `triangle` is non-free for commercial use, CGAL GPL/LGPL review needed, scipy not in the
+env). Difference from RTIN: arbitrary (Delaunay) triangles, no 2^k+1 tiles, bound checked exactly at every observed
+pixel centre, all TIN edges noded into the feature arrangement so the delivered mesh IS the TIN. Licence: n/a.
