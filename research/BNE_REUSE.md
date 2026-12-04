@@ -150,3 +150,14 @@ Licence: BNE MIT (notice above); nothing copied. BNE CHANGELOG issue numbers ref
 | tools/build_lane_tags.py | OSM lane-level tags (turn:lanes, change:lanes, placement, lanes:forward/backward) as shards | leave behind (planet sharding/runtime) | MARK-1 reads the regional OSM extract directly |
 | docs/research/2026-10-28-road-markings-standards.md | standards summary (MUTCD, TSM, RMS, ...; NL brief, secondary) | algorithmic reference | used only to list candidate NL patterns (3-9, 9-3, 1-3, 1-1, 3-3) pending research/prompts/MARK-1-DR1 |
 No BNE mechanism ties a marking to lane identity with a stable ID or to an exact (non-lifted) drape on the delivered surface; both are new in MARK-1.
+
+## BRG-2 bridge type / supports / clearance pieces (appended 2026-12-04, TASK BRG-2; design compiler/real/DESIGN_BRG2.md)
+No BNE file was read again and nothing was copied. The rows refer to the BRG-1 entries above, as read there. Classes
+are DEDUCED.
+| BNE item (from BRG-1 rows) | BRG-2 decision | 9-way class |
+|---|---|---|
+| CHANGELOG 1.5.0 "Real bridge types" (NBI + Wikidata drive type generation) | Types come only from an inventory or tag, by exact code-list match, with per-fact licence metadata. A LiDAR above-deck signature may give a coarse exposed-system type only at >= 8 pts/m2. A flat deck never yields slab/girder/box (bridges/structure_type.py) | algorithmic reference; the type-from-geometry route is left behind |
+| CHANGELOG #65 (stale type drawn) | Every disagreement between inventories, tags and signatures is a conflicts[] entry with its precedence. Equal-rank disagreement -> unknown | regression reference |
+| docs/BRIDGE_CLEARANCE.md (fixed slab + girder depth, 6 m target) | A clearance VALUE needs a kind (structural / signed / navigation_reference / dynamic), a reference level and a datum. A requirement (policy) is never a clearance value (bridges/clearance.py) | algorithmic reference; fixed depths left behind |
+| CHANGELOG PR #409 (river clearance; lift/bascule towers) | movable comes only from an inventory, and part-polygon flags are promoted only at >= 95 % coverage of the carried s-range. Towers alone never imply movable | regression reference |
+| (no BNE counterpart found in the BRG-1 reading) | Deterministic support-station DP with near-optimal intervals; supports are measured only with a stable vertical return; evenly spaced piers are never claimed | new in BRG-2 |
