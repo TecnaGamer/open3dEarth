@@ -61,7 +61,7 @@ cross-region agreement needs shared ledger or authority registry (OPEN since M0-
 
 ## BNE reference policy (user 2026-12-03; see directive addendum)
 BNE-REF: when a major subsystem starts, add a row to research/BNE_REUSE.md (subsystem | BNE implementation | classification from the 9-way list | evidence | licence/notice note).
-REG-1: regression corpus from BNE issue history/hard-list (needs the user-supplied BNE report / hard-list; internal docs may already list cases) -> locations + expected properties,
+REG-1 [SEEDED 2026-12-04: requirements/regression/REG-1_cases.md; BNE report stored research/external/dr2/REG-DR1_*.md; resolve bboxes from open data, add cases gradually]: regression corpus from BNE issue history/hard-list (needs the user-supplied BNE report / hard-list; internal docs may already list cases) -> locations + expected properties,
 added incrementally next to Rotterdam/Bergen. FOCUS-assess before: bridge reconstruction (PC-1 running), terrain breaklines/retaining walls, building reconstruction, vegetation.
 Deep-Research prompts to the user only for consequential gaps (none pending). Baselines per subsystem: BNE vs previous compiler vs third-party vs reference data.
 
