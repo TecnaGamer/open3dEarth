@@ -312,7 +312,8 @@ def _synthetic_release(rel, feats, frame, legacy):
     for n, b in files.items():
         (rel / n).write_bytes(b)
     man = {"region": "synthetic", "frame": {"digest": frame.digest, "record": frame.to_record()},
-           "products": {n: {"digest": "sha256:" + hashlib.sha256(b).hexdigest()} for n, b in files.items()}}
+           "products": {n: {"digest": "sha256:" + hashlib.sha256(b).hexdigest(), "size": len(b)}
+                                  for n, b in files.items()}}
     (rel / "manifest.json").write_text(json.dumps(man))
     return rel
 

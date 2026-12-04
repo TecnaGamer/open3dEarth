@@ -24,6 +24,6 @@ jobs:
         env:
           O3E_TEST_TMP: ${{ runner.temp }}
         run: |
-          for p in test_compile test_crash test_coordinates test_edge1 test_identity_obs test_m0_fix test_m0_s1 test_m1_fix test_ownership test_ownership_exact test_planetary test_product_formats test_validate test_validate2 test_rev1 test_geodesy test_ref1 test_ref2 test_mark1 test_mark2 test_m3k test_m3t test_m3t2 test_m3t3 test_m3v test_m3v2 test_m3b2 test_m3b3 test_brg1 test_brg2 test_m2a test_m2c test_real; do
+          for p in test_compile test_crash test_coordinates test_edge1 test_identity_obs test_m0_fix test_m0_s1 test_m1_fix test_ownership test_ownership_exact test_planetary test_product_formats test_validate test_validate2 test_rev1 test_rev2 test_geodesy test_ref1 test_ref2 test_mark1 test_mark2 test_m3k test_m3t test_m3t2 test_m3t3 test_m3v test_m3v2 test_m3b2 test_m3b3 test_brg1 test_brg2 test_m2a test_m2c test_real; do
             python -I -B -m unittest discover -s compiler/tests -t . -p "$p.py" || exit 1
           done

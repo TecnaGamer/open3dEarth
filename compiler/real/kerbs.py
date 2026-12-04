@@ -13,7 +13,12 @@ ONE decision per group (the exact gate makes flat surfaces sharing an edge at 0 
 kerb can be neither lower than kerb_gate_min = T + 1 mm nor taper along a shared edge):
   kerb      observed kerb votes (both domains observed within kerb_obs_reach, d = G_R - G_C in [kerb_min, kerb_max],
             kerb-eligible rest pieces) outnumber observed flush votes (|d| < kerb_min): h_g = median observed d, raised
-            to kerb_gate_min (OBSERVED height);
+            to kerb_gate_min. The assigned height is INFERRED (REV-2 / M3-R-04): a group median of fitted TIN
+            evaluations, possibly floored, applied to every edge of the group including edges with no local observed
+            step. What was measured is recorded separately, per kerb feature: kerb_observed_length_mm (edge length
+            whose two end vertices are both observed kerb votes), kerb_observed_support_permille (that share of the
+            length), kerb_group_has_observed_steps and kerb_height_floored (median < kerb_gate_min, so the exported
+            height is the gate floor, not the fitted value);
   kerb (INFERRED) no observed vertex in the group and it touches a footway: h_g = kerb_default;
   flush     otherwise: h_g = 0.
 Surfaces (ONE rule, every draped face stays affine within kerb_band of a kerb line): carriageway = G_C (unchanged); rest
@@ -433,8 +438,11 @@ class Kerbs:
         self.groups_deck_flush = int((gdeck & (gkerb | ginf)).sum())
         gkerb, ginf = gkerb & ~gdeck, ginf & ~gdeck
         h = np.zeros(ng)
+        self.gfloored = np.zeros(ng, bool)
         for g in np.flatnonzero(gkerb):
-            h[g] = max(self.gate_min, float(np.median(d[(group == g) & vote_k])))
+            med = float(np.median(d[(group == g) & vote_k]))
+            self.gfloored[g] = med < self.gate_min
+            h[g] = max(self.gate_min, med)
         h[ginf] = max(self.gate_min, self.hdef)
         self.h, self.gkerb, self.ginf = h, gkerb, ginf
         self.vgroup = dict(zip(uk.tolist(), group.tolist()))
@@ -554,13 +562,16 @@ class Kerbs:
                 continue
             Lm = np.hypot(*(b[m] - a[m]).T)
             gm = ga[m]
-            gobs = np.where(gm >= 0, self.gkerb[np.maximum(gm, 0)], False)       # height from observed DTM steps
+            gobs = np.where(gm >= 0, self.gkerb[np.maximum(gm, 0)], False)       # group had observed DTM steps
+            gfl = np.where(gm >= 0, self.gfloored[np.maximum(gm, 0)], False)    # exported height = gate floor
             ko = oa[m] & ob[m]                                                     # both ends observed kerb steps
             hh = np.maximum(ha[m], hb[m])
             st = {"kerb_length_mm": int(round(Lm.sum() * 1000)), "kerb_observed_length_mm": int(round(Lm[ko].sum() * 1000)),
                   "kerb_inferred_length_mm": int(round(Lm[~ko].sum() * 1000)),
                   "kerb_h_p50_mm": int(round(float(np.median(hh)) * 1000)), "kerb_h_max_mm": int(round(float(hh.max()) * 1000)),
-                  "kerb_height_observed": int(bool(gobs.all()))}
+                  "kerb_observed_support_permille": int(round(1000.0 * Lm[ko].sum() / max(Lm.sum(), 1e-9))),
+                  "kerb_group_has_observed_steps": int(bool(gobs.all())),
+                  "kerb_height_floored": int(bool(gfl.any()))}
             out.append((cpieces[pi], V, T, st))
         return out
 
@@ -582,17 +593,18 @@ def emit(sb, dtm_prov):
     if k is None:
         return None
     total = {"features": 0, "length_mm": 0, "observed_length_mm": 0, "inferred_length_mm": 0,
-             "features_height_observed": 0}     # canonical: ints
+             "features_group_observed_steps": 0}     # canonical: ints
     for p, v, t, st in k.walls():
-        hk = Kind.OBSERVED if st["kerb_height_observed"] else Kind.INFERRED
-        asr = (("footprint", Kind.INFERRED), ("height", hk), ("surface", Kind.INFERRED))
-        steps = ("kerb-dtm@1", "kerb-band@1") + (() if st["kerb_height_observed"] else ("kerb-default-height@1",))
+        # The ASSIGNED height is never OBSERVED: group median of fitted TIN evaluations, maybe gate-floored, applied to
+        # edges without local support. Observed support is the separate attrs kerb_observed_*.
+        asr = (("footprint", Kind.INFERRED), ("height", Kind.INFERRED), ("surface", Kind.INFERRED))
+        steps = ("kerb-dtm@1", "kerb-band@1") + (() if st["kerb_group_has_observed_steps"] else ("kerb-default-height@1",))
         attrs = {"level": 0, "bgt_level": 0, "material": "kerb_stone", "collision": "physical", "z_rule": "kerb_domains",
                  "kerb_rule": KERBS_VERSION, **st}
         sb._add(p.inp, p.rec.key + "#kerb", "kerb", meet(x for _, x in asr), v, t, attrs,
                 combine_prov(sb.prov(p.inp, p.rec), [dtm_prov], steps), assertions=asr)
         total["features"] += 1
-        total["features_height_observed"] += st["kerb_height_observed"]
+        total["features_group_observed_steps"] += st["kerb_group_has_observed_steps"]
         total["length_mm"] += st["kerb_length_mm"]
         total["observed_length_mm"] += st["kerb_observed_length_mm"]
         total["inferred_length_mm"] += st["kerb_inferred_length_mm"]

@@ -34,13 +34,21 @@ K3 one decision per CONNECTED shared C|R boundary component (all-kerb or all-flu
    shared edge (representation limit of the gate, as EDGE-1's 51 mm pier gap). Votes per component: observed kerb
    (both domains observed within kerb_obs_reach 1 m, d = G_R - G_C in [kerb_min 0.04, kerb_max 0.25] m, kerb-eligible
    rest pieces: footway, verge, terrain) vs observed flush (|d| < 0.04). Kerb if kerb votes win: h = d where observed
-   in [0.051, 0.25] (OBSERVED height), 0.051 where observed 0.040-0.050 (raised, INFERRED), else component median
+   in [0.051, 0.25] (fitted value; assertion INFERRED, see REV-2 below), 0.051 where observed 0.040-0.050 (raised, INFERRED), else component median
    (INFERRED). Unobserved component touching a footway: h = kerb_default 0.083 (INFERRED). Otherwise flush: rest =
    G_C. Disagreeing votes are counted (kerbs over observed-flush vertices; flush over observed-kerb vertices).
 K4 kerb wall = vertical quads on every shared C|R edge where rest > carriageway, from the carriageway's draped edge to
    the rest piece's draped edge, both evaluated by the same drape functions (shared vertices exact), facing the road.
    Class "kerb", collision physical, one feature per carriageway piece (key <wegdeel>#kerb), height assertion
-   OBSERVED only if every edge is an observed kerb, surface INFERRED (constructed face). No lip (visual-only, optional).
+   INFERRED, surface INFERRED (constructed face). No lip (visual-only, optional).
+   REV-2 / M3-R-04 (supersedes "OBSERVED only if every edge is an observed kerb"): the exported height is a group median
+   of fitted TIN evaluations, raised to kerb_gate_min when lower, and applied to every edge of the group including edges
+   with no local observed step; group-level observation therefore never makes the height assertion OBSERVED. Evidence is
+   split into two kinds of attribute on each kerb feature: OBSERVED SUPPORT (kerb_observed_length_mm = length of edges
+   whose two end vertices are observed kerb votes; kerb_observed_support_permille = its share of kerb_length_mm;
+   kerb_group_has_observed_steps) versus ASSIGNED HEIGHT (kerb_h_p50_mm / kerb_h_max_mm; INFERRED; kerb_height_floored =
+   the gate floor, not the fitted value, was exported). Report counters: features_group_observed_steps replaces
+   features_height_observed. Kerbs remain opt-in (params.kerbs); thresholds/gate unchanged.
 Dropped kerbs / crossings: Rotterdam BGT carries no crossing objects (plus_functie only verkeersdrempel,
 LOCAL-MEASURED) -> no explicit ramps; observed flush stretches are flush by K3. Bergen: footway class only; no kerbs
 (NVDB road footprints are inferred centreline buffers; Gangfelt would give crossings: not implemented).

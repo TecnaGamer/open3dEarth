@@ -14,11 +14,11 @@ import numpy as np
 import shapely
 
 from .. import product_formats as pf
+from ..release_integrity import ReleaseIntegrityError, check_release
 from ..coordinates import Q, FrameError, LocalFrame
 from .policy import DEFAULT_POLICY, ELEVATED_CLASSES
 
 FALLBACK_ERR_M = 1e-9
-PRODUCT_FILES = ("collision.o3col", "features.arrow", "features.json", "provenance.json", "visual.glb")
 
 
 class IntegrityError(ValueError):
@@ -48,28 +48,13 @@ def resolve_release(path) -> Path:
 
 
 def artifact_digests(rel: Path) -> dict:
-    """sha256 of manifest + every product present; mismatch with manifest.products -> IntegrityError."""
-    man_b = (rel / "manifest.json").read_bytes()
-    man = json.loads(man_b)
-    out = {"manifest.json": "sha256:" + hashlib.sha256(man_b).hexdigest()}
-    prods = man.get("products", {})
-    bad = []
-    for name in PRODUCT_FILES:
-        fp = rel / name
-        if not fp.is_file():
-            if name in prods:
-                bad.append(f"{name}: missing")
-            continue
-        d = sha256_file(fp)
-        out[name] = d
-        want = prods.get(name, {}).get("digest")
-        if want is None:
-            bad.append(f"{name}: not bound by manifest.products")
-        elif want != d:
-            bad.append(f"{name}: digest {d} != manifest {want}")
-    if bad:
-        raise IntegrityError("; ".join(bad))
-    return out
+    """sha256 of manifest + EVERY file the manifest binds (products and ledger). The manifest is authoritative
+    (compiler/release_integrity.py): a missing, corrupt, unbound or extra file -> IntegrityError, fail closed."""
+    try:
+        r = check_release(rel)
+    except ReleaseIntegrityError as e:
+        raise IntegrityError(str(e)) from None
+    return {"manifest.json": r["manifest_digest"], **r["files"]}
 
 
 def parse_o3col(b: bytes, frame=None):
