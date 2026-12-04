@@ -17,3 +17,45 @@ cache/
 *.key
 __pycache__/
 *.pyc
+
+# --- public-repo hardening (2026-12-04) ---
+# raw datasets, caches, generated worlds and releases, environments (all live outside the repo under open3dearth-data/)
+open3dearth-data/
+/raw/
+/build/
+/out/
+/releases/
+/viewer/
+/envs/
+.venv/
+venv/
+node_modules/
+*.glb
+*.o3col
+*.arrow
+*.zst
+*.npy
+*.npz
+*.gpkg
+*.shp
+*.zip
+*.tar
+*.tar.gz
+*.7z
+*.sqlite
+*.db
+# credentials and machine-local configuration
+.env
+.env.*
+*.p12
+*.pfx
+*.kdbx
+id_rsa*
+id_ed25519*
+secrets*
+credentials*
+.claude/
+.vscode/
+.idea/
+.DS_Store
+*.log

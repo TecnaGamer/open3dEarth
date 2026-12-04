@@ -1,0 +1,29 @@
+# Deliberately minimal: manual or pull-request only, no scheduled runs, no data downloads.
+# Runs only tests that need no geographic data (synthetic fixtures). Real-region tests need local data and are run by maintainers locally.
+name: synthetic-tests
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["compiler/**", ".github/workflows/tests.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -r compiler/requirements.lock
+      - name: Synthetic-fixture tests only
+        env:
+          O3E_TEST_TMP: ${{ runner.temp }}
+        run: |
+          for p in test_compile test_planetary test_crash test_geodesy; do
+            python -I -B -m unittest discover -s compiler/tests -t . -p "$p.py"
+          done

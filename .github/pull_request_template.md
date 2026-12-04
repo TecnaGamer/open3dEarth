@@ -1,0 +1,5 @@
+- What changed and why (link the requirement/decision it serves):
+- Evidence labels for any new claim (PUBLISHED / LOCAL-MEASURED / DEDUCED / ESTIMATE / HYPOTHESIS):
+- Tests added or run (synthetic fixtures only in CI):
+- No geographic data, credentials or generated worlds are included: [ ]
+- Licence/provenance for any new data source recorded in compiler/terms/registry.json: [ ]
