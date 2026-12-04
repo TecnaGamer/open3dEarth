@@ -40,6 +40,11 @@ owned by the pand (no wall pair, nothing coincident). Ramp width only affects ac
   alt_k < TILT_MAX (1e-3 rad, 3x the measured tilt) x |z_k - z_foot| (could cross its edge in the shipped quanta) or
   closer than 2.5 deg to vertical (gate near-parallel alpha 1.79 deg vs a party wall). With the slope rule satisfied
   this is a guard only (0 trips on Rotterdam, LM it9).
+- owner-pair rule, steep clause (LM, rot n1: 4 gate DOUBLE_OWNERSHIP steep pairs): the gate judges S-class (>60 deg)
+  triangles along a HORIZONTAL axis, so a vertical stack of dz separates two steep roofs by only dz / gradient. Where
+  a roof triangle at the pair's shared vertices has plan gradient > 1.5, stacking is kept only if every shared vertex
+  differs by > (T + 10 mm) x that gradient; otherwise the pair is equalized (sticky). A float re-implementation of the
+  gate's steep rule (`steep_conflicts`, 10 mm margin) runs on every block result and demotes a building fail-closed.
 - per block ladder: continuous -> M3-B rung (raw-plane bands + demotion) -> LoD1 path (reported).
 
 ## Parts and lineage (R2-05)

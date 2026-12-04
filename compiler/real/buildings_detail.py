@@ -359,8 +359,17 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
             for ln in it.model.lines:
                 lines.extend(q for q in shapely.get_parts(shapely.intersection(ln, it.geom))
                              if q.geom_type in ("LineString", "MultiLineString") and q.length > 1e-6)
-        for _reg, sl in (_strips or {}).get(i, []):     # raw band curves (noded transversally, never re-traced)
-            lines.extend(sl)
+    curves = [c for i in range(len(items)) for _reg, sl in (_strips or {}).get(i, []) for c in sl]
+    if curves:
+        # raw band curves are noded transversally, but a curve passing within mm of an existing vertex (or of another
+        # curve's vertex) makes a needle triangle that flips in the shipped quanta (LOCAL-MEASURED rot n2: 21
+        # down-facing roof triangles, 5040 needles < 1 mm). Curves are snapped (vertices and segments) to every
+        # base-arrangement vertex and every curve vertex within SNAP_M first.
+        base = shapely.union_all(np.array(lines, dtype=object))
+        ref = shapely.multipoints(np.concatenate([shapely.get_coordinates(base)] +
+                                                 [shapely.get_coordinates(c) for c in curves]))
+        curves = [q for q in shapely.snap(np.array(curves, dtype=object), ref, SNAP_M) if not q.is_empty]
+        lines.extend(curves)
     noded = shapely.union_all(np.array(lines, dtype=object))
     faces = shapely.get_parts(shapely.polygonize(shapely.get_parts(noded)))
     faces = faces[shapely.area(faces) > 0]
@@ -571,6 +580,24 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
         for n in ch:
             raise_to(skeys[n][0], skeys[n][1], 0, int(z[n]))
         return len(ch)
+    tri_at = {}                                   # (building, vertex) -> incident roof triangles (face, ids)
+    for f, tl in cdtf.items():
+        for ids, _cr in tl:
+            for v in ids:
+                tri_at.setdefault((F[f][0], v), []).append((f, ids))
+    force_eq = set()
+
+    def _grad_at(i, v):
+        """Steepest plan gradient (rise / run) of the roof triangles of building i at vertex v (current heights)."""
+        gm = 0.0
+        for f, ids in tri_at.get((i, v), ()):
+            P = np.column_stack([XY[ids], np.array([zf(f, x) for x in ids], np.float64) / 1000.0])
+            n = np.cross(P[1] - P[0], P[2] - P[0])
+            if n[2] != 0:
+                gm = max(gm, float(np.hypot(n[0], n[1]) / abs(n[2])))
+            else:
+                gm = max(gm, 1e9)
+        return gm
     for rnd in range(MAX_ROUNDS):
         changed = False
         if talt:                                  # slope rule (continuous)
@@ -598,7 +625,19 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
                 changed = True
         for (p, q), vs in sorted(shared.items()):
             d = [cl_val[(p, v)][0] - cl_val[(q, v)][0] for v in vs]
-            if all(x == 0 for x in d) or all(x > T for x in d) or all(x < -T for x in d):
+            if all(x == 0 for x in d):
+                continue
+            stacked = all(x > T for x in d) or all(x < -T for x in d)
+            if (p, q) not in force_eq:
+                # M3-B2 (LOCAL-MEASURED, rot n1 gate): where a roof triangle touching the shared vertices is steep
+                # (S class for the gate, judged along a HORIZONTAL axis), a vertical separation dz only separates the
+                # two owners by dz / gradient horizontally. Stacking is admissible only if every shared vertex
+                # differs by more than (T + STEEP_MARGIN_MM) x the steepest incident gradient; else equalize (sticky).
+                g = max(_grad_at(p, v) for v in vs)
+                g = max(g, max(_grad_at(q, v) for v in vs))
+                if g > STEEP_GRAD and not (stacked and min(abs(x) for x in d) > (T + STEEP_MARGIN_MM) * g):
+                    force_eq.add((p, q))
+            if stacked and (p, q) not in force_eq:
                 continue
             # cheapest monotone resolution (total raise): equalize to the max, or lift one owner > T above the other
             zp = [cl_val[(p, v)][0] for v in vs]
@@ -606,7 +645,7 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
             c_eq = sum(max(a, b) * 2 - a - b for a, b in zip(zp, zq))
             c_p = sum(max(0, b + T + 1 - a) for a, b in zip(zp, zq))
             c_q = sum(max(0, a + T + 1 - b) for a, b in zip(zp, zq))
-            best = min((c_eq, 0), (c_p, 1), (c_q, 2))[1]
+            best = 0 if (p, q) in force_eq else min((c_eq, 0), (c_p, 1), (c_q, 2))[1]
             for v, a, b in zip(vs, zp, zq):
                 if best == 0:
                     raise_to(p, v, 0, max(a, b))
@@ -737,6 +776,8 @@ def mesh_block(items: list, steps: str = "blend", _strips=None, _probe=False) ->
 
 
 STEEP_MARGIN_MM = 10                      # float self-check margin over the gate's T (the gate itself is exact)
+SNAP_M = 0.005                            # band curves snap to existing / curve vertices within this (no needles)
+STEEP_GRAD = 1.5                          # plan gradient above which a roof triangle is (near) the gate's S class (1.73)
 
 
 def steep_conflicts(items, out) -> list:
