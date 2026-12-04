@@ -582,12 +582,12 @@
  "elements": [],
  "expect": {
   "joint_step_max_m": 0.0,
-  "obs_residual_p95_max_m": 0.01,
+  "truth_residual_p95_max_m": 0.01,
   "truth_residual_max_m": 0.03
  },
  "capability": {
-  "status": "assess",
-  "reason": "smoothing penalty vs a short observed vertical curve"
+  "status": "solved",
+  "reason": "LOCAL-MEASURED: production fit (h 5 m, default penalties) keeps a 12 m vertical curve within 0.03 m of truth from 1 m / 5 mm observations"
  },
  "bne_ref": [
   "CHANGELOG 1.5.x: 'driving into the ground at the end of a bridge', 'dip and a step where a bridge meets its road' (D1 Presov)",

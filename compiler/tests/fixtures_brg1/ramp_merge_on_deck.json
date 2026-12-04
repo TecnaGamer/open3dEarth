@@ -347,8 +347,7 @@
   "properties": {
    "deck_width_m": {
     "value": null,
-    "basis": "inferred",
-    "source": "fixture design"
+    "basis": "unknown"
    },
    "clearance_min_m": {
     "value": null,

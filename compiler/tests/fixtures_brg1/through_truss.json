@@ -116,8 +116,8 @@
     [
      0,
      60,
-     "approach_elevated",
-     1
+     "approach",
+     0
     ],
     [
      60,
@@ -128,8 +128,8 @@
     [
      240,
      300.0,
-     "approach_elevated",
-     1
+     "approach",
+     0
     ]
    ],
    "slab_max_m": 1.0

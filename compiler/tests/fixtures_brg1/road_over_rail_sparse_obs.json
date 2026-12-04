@@ -1,7 +1,7 @@
 {
  "schema": "brg1-fixture@1",
  "id": "road_over_rail_sparse_obs",
- "title": "road deck over a 2-track railway; deck observations missing over the middle 60 m",
+ "title": "road deck over a 2-track railway; deck observations missing over the middle 70 m",
  "roads": [
   {
    "road_id": "main",
@@ -330,8 +330,8 @@
      3.0
     ],
     "gap": [
-     70,
-     130
+     65,
+     135
     ]
    }
   }

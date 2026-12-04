@@ -62,7 +62,7 @@ def base_record(fid, stype, level, props, elements, carried, crossed, conflicts=
 
 def common_props(width, clearance, spans=None, supports=None, rail="unknown", joints=None, ped=None, basis_sp="unknown"):
     return {
-        "deck_width_m": P(width, "inferred", "fixture design"),
+        "deck_width_m": P(width, "inferred", "fixture design") if width is not None else P(None, "unknown"),
         "clearance_min_m": clearance,
         "span_lengths_m": P(spans, basis_sp if spans else "unknown", "fixture design" if spans else None),
         "support_positions_s_m": P(supports, basis_sp if supports else "unknown", "fixture design" if supports else None),
@@ -102,7 +102,7 @@ def synthetic():
                        [[0, 40, "approach", 0], [40, 140, "deck", 1], [140, L, "approach", 0]],
                        obs={"ds": 1.5, "noise_m": 0.01, "t": [-3.0, 0.0, 3.5]})],
         "under": [], "elements": [],
-        "expect": {"joint_step_max_m": 0.0, "obs_residual_p95_max_m": 0.010, "crossfall_err_max": 0.003},
+        "expect": {"joint_step_max_m": 0.0, "truth_residual_p95_max_m": 0.010, "crossfall_err_max": 0.003},
         "capability": {"status": "solved", "reason": "REF-1/REF-2 shared-row reference-line deck (DESIGN_REF1.md)"},
         "bne_ref": ["I80_BANKING_FIX.md (banking)", "CHANGELOG 1.5.x step where a road meets a bridge"],
         "record": base_record("curved_banked_deck", "box_girder", "L1",
@@ -125,14 +125,14 @@ def synthetic():
                        [[0, 30, "approach", 0], [30, 130, "deck", 1], [130, L, "approach", 0]],
                        obs={"ds": 1.5, "noise_m": 0.01, "t": [-3.0, 0.0, 3.0], "width_ds": 4.0})],
         "under": [], "elements": [],
-        "expect": {"joint_step_max_m": 0.0, "width_err_max_m": 0.05, "obs_residual_p95_max_m": 0.010},
+        "expect": {"joint_step_max_m": 0.0, "width_err_max_m": 0.05, "truth_residual_p95_max_m": 0.010},
         "capability": {"status": "solved", "reason": "Road.wl(s)/wr(s) on fixed lateral fractions (REF-1)"},
         "bne_ref": ["CHANGELOG: 'Smoother bridge edges at ramps' (deck widens on the ramp side)",
                     "CHANGELOG: 'Smoother width changes' where a road meets its bridge at another width"],
         "record": base_record("varying_width_deck", "girder", "L1", common_props(None, P(None, "unknown")),
                               L1_ELEMENTS, [{"road_id": "main", "s_range": [30, 130], "level": 1}], []),
-        "invalid": [{"id": "deck_narrower_than_approach_at_joint", "op": "deck_width_scale",
-                     "args": {"road": "main", "scale": 0.8}, "detected_by": "continuity free-edge / joint census"}]}
+        "invalid": [{"id": "deck_crossfall_from_other_source", "op": "deck_crossfall",
+                     "args": {"road": "main", "dv": 0.05}, "detected_by": "landing.deck_road_samples (edge steps)"}]}
     # 3 interchange ramp merge on a structure (unsolved: no junction / road-link model)
     out["ramp_merge_on_deck"] = {
         "title": "on-ramp deck merging into a mainline deck (gore on the structure); both elevated",
@@ -173,8 +173,9 @@ def synthetic():
                        [[0, 110, "approach", 0], [110, L, "deck", 1]],
                        obs={"ds": 1.0, "noise_m": 0.005, "t": [-3.0, 0.0, 3.0]})],
         "under": [], "elements": [],
-        "expect": {"joint_step_max_m": 0.0, "obs_residual_p95_max_m": 0.010, "truth_residual_max_m": 0.03},
-        "capability": {"status": "assess", "reason": "smoothing penalty vs a short observed vertical curve"},
+        "expect": {"joint_step_max_m": 0.0, "truth_residual_p95_max_m": 0.010, "truth_residual_max_m": 0.03},
+        "capability": {"status": "solved", "reason": "LOCAL-MEASURED: production fit (h 5 m, default penalties) keeps a "
+                       "12 m vertical curve within 0.03 m of truth from 1 m / 5 mm observations"},
         "bne_ref": ["CHANGELOG 1.5.x: 'driving into the ground at the end of a bridge', 'dip and a step where a bridge "
                     "meets its road' (D1 Presov)", "roadsys/src/prof.rs grade/comfort limits (A_MAX 0.3 m/s^2)"],
         "record": base_record("approach_grade_break", "slab", "L1", common_props(7.0, P(None, "unknown")),
@@ -185,11 +186,11 @@ def synthetic():
     L = 200.0
     zr = bump(L, 0.5, 7.4, 38.0)
     out["road_over_rail_sparse_obs"] = {
-        "title": "road deck over a 2-track railway; deck observations missing over the middle 60 m",
+        "title": "road deck over a 2-track railway; deck observations missing over the middle 70 m",
         "roads": [road("main", line(0, 0, L, 0, 9), samples(zr, 0, L, 2.0), samples(lambda s: -0.025, 0, L, 50.0),
                        samples(lambda s: 3.5, 0, L, 50.0), samples(lambda s: 3.5, 0, L, 50.0),
                        [[0, 55, "approach", 0], [55, 145, "deck", 1], [145, L, "approach", 0]],
-                       obs={"ds": 1.5, "noise_m": 0.01, "t": [-3.0, 0.0, 3.0], "gap": [70, 130]})],
+                       obs={"ds": 1.5, "noise_m": 0.01, "t": [-3.0, 0.0, 3.0], "gap": [65, 135]})],
         "under": [{"id": "rail", "class": "rail", "poly": rect(92, -20, 108, 20), "z": 0.5,
                    "required_clearance": P(5.5, "procedural", "fixture policy value (ESTIMATE, not a standard)")}],
         "elements": [],
@@ -269,8 +270,8 @@ def synthetic():
             "title": "%s: structural members beside the carriageway envelope (5.0 m each side)" % stype,
             "roads": [road("main", line(0, 0, L, 0, 9), samples(lambda s: 9.0, 0, L, 50.0),
                            samples(lambda s: -0.02, 0, L, 75.0), samples(lambda s: 5.0, 0, L, 75.0),
-                           samples(lambda s: 5.0, 0, L, 75.0), [[0, 60, "approach_elevated", 1], [60, 240, "deck", 1],
-                                                                [240, L, "approach_elevated", 1]])],
+                           samples(lambda s: 5.0, 0, L, 75.0), [[0, 60, "approach", 0], [60, 240, "deck", 1],
+                                                                [240, L, "approach", 0]])],
             "under": [],
             "elements": [{"id": i, "role": r, "poly": p, "z0": z0, "z1": z1} for i, r, p, z0, z1 in el_polys],
             "expect": {"envelope_free": True, "envelope_height_m": 4.5},
@@ -345,7 +346,7 @@ def synthetic():
                      "s1": 250, "z": 6.3}, "detected_by": "clearance.declared_crossings (ramp vs ml_b)"}]}
     # 13 under-road with DEM contaminated by a filled short bridge (robust rejection)
     out["dem_filled_underpass"] = {
-        "title": "at-grade road under a 14 m bridge; 25 % of the under-road observations are deck heights (DEM fill)",
+        "title": "at-grade road under a 14 m bridge; every under-road observation inside the bridge footprint is a deck height (DEM fill)",
         "roads": [road("under", line(0, 0, 120, 0, 7), samples(lambda s: 1.0, 0, 120, 20.0),
                        samples(lambda s: -0.025, 0, 120, 60.0), samples(lambda s: 3.0, 0, 120, 60.0),
                        samples(lambda s: 3.0, 0, 120, 60.0), [[0, 120, "approach", 0]],
@@ -353,12 +354,15 @@ def synthetic():
         "under": [], "elements": [{"id": "overpass", "role": "deck_top", "poly": rect(53, -12, 67, 12), "z0": 6.0,
                                    "z1": 7.2}],
         "expect": {"under_truth_residual_max_m": 0.10, "headroom_min_m": 4.0},
-        "capability": {"status": "assess", "reason": "robust (Tukey IRLS) fit of a contiguous 14 m contaminated block"},
+        "capability": {"status": "unsolved", "reason": "LOCAL-MEASURED: the robust (Tukey IRLS, 8 rounds) single-source "
+                       "fit follows a contiguous 14 m contaminated block (max error 6.26 m); needs class-level "
+                       "rejection (AHN class 26 vs 2) or deck-footprint masking before the fit"},
         "bne_ref": ["CHANGELOG #138/#142: short bridge filled in at deck height, road under it dips",
                     "CHANGELOG #271: humps in roads that pass under a bridge"],
         "record": base_record("dem_filled_underpass", "slab", "L1",
                               common_props(24.0, P(4.0, "procedural", "validate.policy road_headroom_min_m")),
-                              L1_ELEMENTS, [], [{"id": "under", "class": "road",
+                              L1_ELEMENTS, [{"road_id": "overpass", "s_range": [0, 24], "level": 1}],
+                              [{"id": "under", "class": "road",
                                                  "required_clearance_m": P(4.0, "procedural", "validate.policy")}]),
         "invalid": [{"id": "fit_follows_contamination", "op": "use_raw_obs", "args": {"road": "under"},
                      "detected_by": "truth residual / clearance.min_separation"}]}

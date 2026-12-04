@@ -592,7 +592,7 @@
  "elements": [],
  "expect": {
   "joint_step_max_m": 0.0,
-  "obs_residual_p95_max_m": 0.01,
+  "truth_residual_p95_max_m": 0.01,
   "crossfall_err_max": 0.003
  },
  "capability": {

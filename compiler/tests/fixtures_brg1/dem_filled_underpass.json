@@ -1,7 +1,7 @@
 {
  "schema": "brg1-fixture@1",
  "id": "dem_filled_underpass",
- "title": "at-grade road under a 14 m bridge; 25 % of the under-road observations are deck heights (DEM fill)",
+ "title": "at-grade road under a 14 m bridge; every under-road observation inside the bridge footprint is a deck height (DEM fill)",
  "roads": [
   {
    "road_id": "under",
@@ -149,8 +149,8 @@
   "headroom_min_m": 4.0
  },
  "capability": {
-  "status": "assess",
-  "reason": "robust (Tukey IRLS) fit of a contiguous 14 m contaminated block"
+  "status": "unsolved",
+  "reason": "LOCAL-MEASURED: the robust (Tukey IRLS, 8 rounds) single-source fit follows a contiguous 14 m contaminated block (max error 6.26 m); needs class-level rejection (AHN class 26 vs 2) or deck-footprint masking before the fit"
  },
  "bne_ref": [
   "CHANGELOG #138/#142: short bridge filled in at deck height, road under it dips",
@@ -218,7 +218,16 @@
     "basis": "procedural"
    }
   ],
-  "carried": [],
+  "carried": [
+   {
+    "road_id": "overpass",
+    "s_range": [
+     0,
+     24
+    ],
+    "level": 1
+   }
+  ],
   "crossed": [
    {
     "id": "under",

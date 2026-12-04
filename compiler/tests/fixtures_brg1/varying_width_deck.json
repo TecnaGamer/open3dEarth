@@ -370,7 +370,7 @@
  "expect": {
   "joint_step_max_m": 0.0,
   "width_err_max_m": 0.05,
-  "obs_residual_p95_max_m": 0.01
+  "truth_residual_p95_max_m": 0.01
  },
  "capability": {
   "status": "solved",
@@ -390,8 +390,7 @@
   "properties": {
    "deck_width_m": {
     "value": null,
-    "basis": "inferred",
-    "source": "fixture design"
+    "basis": "unknown"
    },
    "clearance_min_m": {
     "value": null,
@@ -456,13 +455,13 @@
  },
  "invalid": [
   {
-   "id": "deck_narrower_than_approach_at_joint",
-   "op": "deck_width_scale",
+   "id": "deck_crossfall_from_other_source",
+   "op": "deck_crossfall",
    "args": {
     "road": "main",
-    "scale": 0.8
+    "dv": 0.05
    },
-   "detected_by": "continuity free-edge / joint census"
+   "detected_by": "landing.deck_road_samples (edge steps)"
   }
  ],
  "kind": "synthetic"
