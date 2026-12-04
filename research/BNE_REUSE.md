@@ -1,11 +1,5 @@
 # BNE reuse register (BACKLOG BNE-REF; 9-way classification from requirements/USER_DIRECTIVE_2026-12-03_implementation.md)
 
-> **INCIDENT (REF-1, 2026-12-03 ~21:36):** TASK M3-T created this file at about 21:28 with an M3-T (terrain)
-> section. REF-1 then overwrote the whole file by mistake: at 21:11 a check had shown the file absent, and REF-1
-> wrote it without re-checking. No copy of the M3-T section survives: the file was untracked and there is no backup.
-> **M3-T must re-add its section.** REF-1 did not reconstruct it, so as not to fabricate content. Other tasks
-> (e.g. M3-B) should append, not rewrite.
-
 Classes: reuse directly | reuse with refinement | extract and adapt | algorithmic reference | performance/quality
 baseline | regression reference | replace with better established method | new method | leave behind (engine-specific).
 
@@ -38,3 +32,23 @@ BNE source as read) and DEDUCED (the classification).
 | tools/bridge_profiles.py, tools/roadsys_heights.py | deck heights of 24 named bridges vs published heights; determinism compare | regression reference / quality baseline | depends on BNE server modules |
 | tools/build_de_decks.py | DOM/DGM sampling across bridge width (DE) | performance/quality baseline | acquisition only, no fit |
 | superelevation / crossfall(s) / z(s,t) deck fit | not found in BNE | new method (REF-1 / PC-1) | REF-1 b(s), c(s) from PC-1 observations |
+
+## Subsystem: buildings: roofs, parts, facades (M3-B, 2026-12-03)
+(Re-added with Edit after the REF-1 overwrite; first appended ~21:33. Read-only survey by M3-B, Claude Opus.)
+| BNE implementation | what it does | classification | evidence / note |
+|---|---|---|---|
+| tools/build_lod2_roofs.py, server/lod2roofs.py | national/state LoD2 models (DE CityGML, swissBUILDINGS3D, EE, Vienna) reduced offline to ONE record per building (roof shape code, height, roof height), joined to the map footprint; roof re-generated procedurally | replace with better established method | M3-B keeps the measured roof PLANES (3D BAG LoD2.2 RoofSurface faces) re-meshed on the scene footprint (compiler/real/buildings_detail.py). BNE's ~6 bytes/building record (PUBLISHED, its docstring) is a storage baseline for a future far-LOD record, not for the authority mesh |
+| tools/lod2_classify.py | faces -> AdV roofType code (flat/skillion/gabled/hipped/...), thresholds FLAT_DEG 3, PLANE_DEG 4 | algorithmic reference | not needed while 3D BAG gives b3_dak_type plus the faces; useful later for sources with faces but no type |
+| server/buildings.py plan/_roof/roof_rise | oriented box + pitch table (gabled 32, hipped 26 deg); roof:shape honoured; shape PREDICTED when untagged | algorithmic reference | M3-B uses the oriented-box template ONLY where OSM tags roof:shape (43/887 Bergen buildings, LOCAL-MEASURED). Untagged roofs are not predicted (no fabricated detail); prediction would be PROCEDURAL and is deferred |
+| server/buildings.py FACADE/BAND_*/SKY_WALL | window sheets per floor band, bays per wall, era rules, lit windows at night | leave behind (engine assets) + algorithmic reference (grid rule) | M3-B carries the facade as MATERIAL-LEVEL PROCEDURAL attributes (storey height, bay spacing, emissive placeholder); no engine materials, no geometry. BeamNG stock assets are not ours to reuse |
+| server/buildings.py SKIRT_M (3 m below lowest ground) | foundation skirt hiding terrain mismatch | leave behind | our base is the lowest ring ground of the single shared ground field (decision N embedding) |
+Licence: MIT notice above applies; no BNE code copied by M3-B.
+
+## Subsystem: terrain (M3-T, 2026-12-03; re-added after the REF-1 overwrite, from M3-T's own reading of the BNE files)
+| BNE implementation | what it does | classification | evidence / note |
+|---|---|---|---|
+| server/heightmap.py; docs/ARCHITECTURE.md "TerrainBlock probes" | near-field drivable ground = ONE engine TerrainBlock heightmap, 1024 x 1 m world-locked lattice (was 2 m), 16-bit quantised; physics only, own meshes drawn over it | leave behind (engine-specific) | heightmap.py module docstring; ARCHITECTURE.md:42, :69-80 (single block, power of two, flat). A terrain-first raster that roads are graded into (the directive says not to reproduce terrain-first / patch-on-patch grading). Nothing copied |
+| server/farfield.py (ADAPT_*, NEAR_FINE_*); native/earthfast/src/lib.rs rtin_mesh / rtin_core (~:6600) | far tiles: right-triangulated irregular network (martini-style RTIN) per (2^k+1)^2 grid within ADAPT_EPS = 0.04 x vertex spacing; near level stays on the 2 m lattice; NEAR_FINE prototype samples 0.5 m and simplifies at 0.1 x spacing (physics stays 2 m) | algorithmic reference + performance/quality baseline | farfield.py:112-128 comments (PUBLISHED there: 75-85 % fewer triangles on flat tiles, 25-35 % in Yosemite, ~0.06 spacing error). Not reused: RTIN has no constrained edges (feature boundaries / ownership arrangement) and needs 2^k+1 tiles. M3-T keeps the idea (error-driven density) at authority level, collision included: plane-residual refinement noded into the level-0 arrangement (compiler/real/terrain_adaptive.py) |
+| server/farfield.py SSE_* / Built.err_n (~:352-374, :968) | screen-space LOD from a per-tile geometric error along the normal | algorithmic reference (deferred, PLN-2) | relevant to the LOD note in compiler/real/DESIGN_M3T.md; not implemented |
+| server/farfield.py `built.normals` (~:675, :959) | far tiles carry per-vertex normals (earthfast) | regression reference | M3-T adds visual-only crease normals to visual.glb (compiler/real/normals.py) |
+Licence: BNE MIT (notice above); no BNE code copied; RTIN/martini is a public algorithm (martini ISC).
