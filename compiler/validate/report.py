@@ -27,6 +27,54 @@ def library_identity() -> dict:
     return {"numpy": np.__version__, "shapely": shapely.__version__, "geos": shapely.geos_version_string}
 
 
+def runtime_identity() -> dict:
+    """Interpreter + every runtime library a check result can depend on (decoders, CRS) (M2-R2-08)."""
+    import platform
+    import sys
+    r = dict(library_identity(), python=sys.version.split()[0], implementation=platform.python_implementation(),
+             byteorder=sys.byteorder)
+    for mod, attr in (("pyarrow", "__version__"), ("pyproj", "__version__")):
+        try:
+            m = __import__(mod)
+            r[mod] = getattr(m, attr)
+            if mod == "pyproj":
+                r["proj"] = m.proj_version_str
+        except Exception as e:                       # absence is part of the identity
+            r[mod] = f"unavailable: {type(e).__name__}"
+    return r
+
+
+def shared_code_digest() -> dict:
+    """sha256 of every compiler module the validator imports OUTSIDE compiler/validate (decoders, frame, workspace),
+    found by following relative imports transitively from compiler/validate/*.py (M2-R2-08)."""
+    import re
+    vdir = Path(__file__).resolve().parent
+    root = vdir.parent                                         # compiler/
+    pat = re.compile(r"^\s*from\s+(\.+)([\w.]*)\s+import\s+([\w, ()]+)", re.M)
+    seen, todo, out = set(), sorted(vdir.glob("*.py")), {}
+    while todo:
+        p = todo.pop()
+        if p in seen:
+            continue
+        seen.add(p)
+        if p.parent != vdir:
+            out[str(p.relative_to(root.parent))] = "sha256:" + hashlib.sha256(p.read_bytes()).hexdigest()
+        for dots, mod, names in pat.findall(p.read_text()):
+            base = p.parent
+            for _ in range(len(dots) - 1):
+                base = base.parent
+            cands = []
+            if mod:
+                cands.append(base.joinpath(*mod.split(".")).with_suffix(".py"))
+            else:
+                cands += [base / (n.strip(" ()").split()[0] + ".py") for n in names.split(",") if n.strip(" ()")]
+            for c in cands:
+                c = c.resolve()
+                if c.is_file() and root in c.parents and c not in seen:
+                    todo.append(c)
+    return dict(sorted(out.items()))
+
+
 def _jsonable(o):
     if isinstance(o, dict):
         return {str(k): _jsonable(v) for k, v in o.items()}
@@ -98,9 +146,11 @@ class Profile:
         return False
 
 
-def cache_key(check_id: str, check_version: str, policy_record: dict, digests: dict, code: str) -> str:
+def cache_key(check_id: str, check_version: str, policy_record: dict, digests: dict, code: str, deps=None) -> str:
+    """deps: everything else the verdict depends on (shared decoder code, runtime, raw sources) (M2-R2-08)."""
     body = json.dumps({"check": check_id, "version": check_version, "policy": policy_record, "artifacts": digests,
-                       "code": code, "libraries": library_identity()}, sort_keys=True, separators=(",", ":"))
+                       "code": code, "libraries": library_identity(), "deps": deps or {}}, sort_keys=True,
+                      separators=(",", ":"))
     return "sha256:" + hashlib.sha256(body.encode()).hexdigest()
 
 

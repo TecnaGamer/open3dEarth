@@ -48,9 +48,14 @@ def visual_glb(features: list, frame: LocalFrame) -> bytes:
                   "doubleSided": True} for m in mats]
     bins, views, accessors, meshes, nodes = [], [], [], [], []
     offset = 0
+    shaded = _crease_shading(features, frame)          # M3-T: visual-only normals for features flagged shading=crease*
     for f in features:
         enu = frame.ecef_q_to_local(f["positions_q"])
         is_line = len(f["triangles"]) == 0
+        tris = f["triangles"]
+        nrm = None
+        if f["feature_id"] in shaded:
+            enu, nrm, tris = shaded[f["feature_id"]]
         if not len(enu):
             continue
         if is_line:
@@ -61,13 +66,16 @@ def visual_glb(features: list, frame: LocalFrame) -> bytes:
         if err > VISUAL_MAX_ERROR_M:
             raise PrecisionError(f"visual float32 error {err} m exceeds {VISUAL_MAX_ERROR_M} m")
         arrs = [(g32, 34962, 5126, "VEC3")]
+        if nrm is not None:
+            arrs.append((np.stack([nrm[:, 0], nrm[:, 2], -nrm[:, 1]], axis=1).astype("<f4"), 34962, 5126, "VEC3N"))
         if not is_line:
-            arrs.append((f["triangles"].astype("<u4"), 34963, 5125, "SCALAR"))
+            arrs.append((np.asarray(tris).astype("<u4"), 34963, 5125, "SCALAR"))
         for arr, target, comp, typ in arrs:
             raw = arr.tobytes()
             views.append({"buffer": 0, "byteOffset": offset, "byteLength": len(raw), "target": target})
-            acc = {"bufferView": len(views) - 1, "componentType": comp, "type": typ,
-                   "count": int(arr.shape[0] if typ == "VEC3" else arr.size)}
+            acc = {"bufferView": len(views) - 1, "componentType": comp,
+                   "type": "VEC3" if typ.startswith("VEC3") else typ,
+                   "count": int(arr.shape[0] if typ.startswith("VEC3") else arr.size)}
             if typ == "VEC3":
                 acc["min"] = [float(v) for v in g32.min(axis=0)]
                 acc["max"] = [float(v) for v in g32.max(axis=0)]
@@ -76,8 +84,10 @@ def visual_glb(features: list, frame: LocalFrame) -> bytes:
             bins.append(raw)
             offset += len(raw)
         mat = _attr(f, "material", f["class"])
-        prim = {"attributes": {"POSITION": len(accessors) - (1 if is_line else 2)}, "material": mats.index(mat),
-                "mode": 3 if is_line else 4}
+        prim = {"attributes": {"POSITION": len(accessors) - (1 if is_line else 2) - (nrm is not None)},
+                "material": mats.index(mat), "mode": 3 if is_line else 4}
+        if nrm is not None:
+            prim["attributes"]["NORMAL"] = len(accessors) - 2
         if not is_line:
             prim["indices"] = len(accessors) - 1
         meshes.append({"name": f["feature_id"], "primitives": [prim]})
@@ -95,6 +105,26 @@ def visual_glb(features: list, frame: LocalFrame) -> bytes:
     total = 12 + 8 + len(js) + 8 + len(binary)
     return (struct.pack("<4sII", b"glTF", 2, total) + struct.pack("<I4s", len(js), b"JSON") + js
             + struct.pack("<I4s", len(binary), b"BIN\x00") + binary)
+
+
+def _crease_shading(features, frame):
+    """{feature_id: (enu, normals, tris)} for triangle features whose attribute shading = 'crease<deg>' (M3-T,
+    compiler/real/normals.py): one weld over ALL flagged features with the same crease, by exact ECEF quanta."""
+    groups = {}
+    for f in features:
+        tag = str(_attr(f, "shading", ""))
+        if tag.startswith("crease") and len(f["triangles"]):
+            groups.setdefault(tag, []).append(f)
+    out = {}
+    if not groups:
+        return out
+    from .normals import crease_normals
+    for tag in sorted(groups):
+        fs = groups[tag]
+        res = crease_normals([(np.asarray(f["positions_q"], np.int64), frame.ecef_q_to_local(f["positions_q"]),
+                               np.asarray(f["triangles"], np.int64)) for f in fs], float(tag[6:]))
+        out.update({f["feature_id"]: r for f, r in zip(fs, res)})
+    return out
 
 
 def collision_o3col(features: list, frame: LocalFrame) -> bytes:

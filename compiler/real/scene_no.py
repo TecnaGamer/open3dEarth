@@ -22,12 +22,14 @@ import shapely
 
 from ..observations import Kind, Provenance, Relation, meet
 from . import meshing
+from . import buildings_detail
 from .scene import STEP_EVIDENCE as NL_STEP_EVIDENCE
 from .scene import SceneBuilder, SceneFeature, _footprint, combine_prov  # noqa: F401
 from ..ownership_exact import DEFAULT_POLICY
 from .sources import load_dtm, open_input
 from .sources_no import load_nvdb_objects, load_nvdb_segments, load_osm, refs_overlap, sea_polygon
 from .terrain import TERRAIN_VERSION, build_field
+from . import terrain_adaptive
 
 SCENE_VERSION = "scene-no@1"
 LINE_CLASSES = ("road_centerline",)
@@ -128,6 +130,9 @@ class NorwaySceneBuilder(SceneBuilder):
         self.wl = self.P["sea_level_mm"] / 1000.0
         self.sea, votes = sea_polygon(self.osm["coastline"], self.bbox)
         self.report["sea"] = {"area_m2": int(round(self.sea.area)), **votes}
+        self._terrain_lines = []
+        if self.P.get("terrain_mode", "grid") == "adaptive":     # M3-T (DESIGN_M3T.md): source-resolution field
+            self.field = terrain_adaptive.prepare_field(self.dtm, self.bbox, self.P)   # lines: compose (deck outlines)
         self.water_union = self.sea                       # used by level0 bounds (ponds handled by their own level)
         shapely.prepare(self.water_union)
         self.dtm_prov = self.inputs["dtm"].provenance(steps=(TERRAIN_VERSION,))
@@ -525,6 +530,11 @@ class NorwaySceneBuilder(SceneBuilder):
                                                                           "shift": ds, "s": s}), fp))
                 rep.append({"bridge": b.key, "k": k, "status": "placed", "n_spans": n, "spacing_mm": int(round(Lc / n * 1000)),
                             "shift_mm": int(round(ds * 1000))})
+            # EDGE-1 / M2-R2-07: the count is a DERIVED lower bound over the centreline geometry length (not the NVDB
+            # Lengde field); both lengths are declared so the validator can say which run the bound applies to
+            rep.append({"bridge": b.key, "status": "count_basis", "count_basis": "DERIVED", "n_spans_min": n,
+                        "centreline_length_mm": int(round(Lc * 1000)), "lengste_spenn_mm": int(round(S * 1000)),
+                        "nvdb_lengde_mm": b.props.get("lengde_mm"), "candidates": n - 1})
 
     def _pier_no(self, p, attrs):
         d = p.rec.data
@@ -539,9 +549,11 @@ class NorwaySceneBuilder(SceneBuilder):
         attrs.update(material="concrete", z_rule=plan["rule"], base_mm=int(round(base * 1000)), top_mm=int(round(top * 1000)),
                      support_rule="nvdb_lengste_spenn_min_supports_equal_spacing", nvdb_bridge=d["bridge"].key,
                      n_spans=d["n"], declared_longest_span_mm=int(round(d["S"] * 1000)),
+                     centreline_length_mm=int(round(d["Lc"] * 1000)),
+                     support_count_basis="DERIVED:ceil(centreline_length/lengste_spenn)-1 lower bound; not observed",
                      spacing_mm=int(round(d["Lc"] / d["n"] * 1000)), shift_mm=int(round(d["shift"] * 1000)), **plan["edit"])
         self._add(None, p.rec.key, "bridge_pier", Kind.INFERRED, v, t, attrs,
-                  combine_prov(self.prov("nvdb_bru", d["bridge"]), [self.dtm_prov], ("pier-prism@1", "step-lattice@1")),
+                  combine_prov(self.prov("nvdb_bru", d["bridge"]), [self.dtm_prov], ("pier-prism@1", "step-lattice@1" if "step_lattice" in plan["rule"] else "pier-bearing@1")),
                   fp=p.geom, assertions=(("footprint", Kind.INFERRED), ("height", Kind.INFERRED),
                                          ("surface", Kind.INFERRED)))
 
@@ -774,7 +786,11 @@ class NorwaySceneBuilder(SceneBuilder):
         # M2-b: deck outlines are noded into the level-0 arrangement (no face straddles a deck outline, so at-grade
         # zones drop whole faces); then landing heights are re-read from the level-0 mesh nodes (refine_landings)
         outl = [shapely.boundary(d["geom"]) for d in self.comps]
-        self.L0 = self._partition(cands, layers=[[r[5] for r in self._bore_runs]], extra_lines=outl)
+        if self.P.get("terrain_mode", "grid") == "adaptive":     # M3-T refinement lines (DESIGN_M3T.md)
+            self._terrain_lines, self.report["terrain_adaptive"] = terrain_adaptive.refine_lines(
+                self.field, self.P, [self.sea], outl)
+        self.L0 = self._partition(cands, layers=[[r[5] for r in self._bore_runs]],
+                                  extra_lines=outl + list(getattr(self, "_terrain_lines", [])))
         self._bore_faces = self._layer_faces[0] if self._layer_faces else []
         self.refine_landings()
         self.L0, self._unowned = self._drop_level0_under_at_grade(self.L0, self._unowned)
@@ -803,12 +819,17 @@ class NorwaySceneBuilder(SceneBuilder):
                 for k in zip(kx.tolist(), ky.tolist()):
                     self._wall_levels.setdefault(k, set()).update((plan["base"], plan["roof"]))
         self._wall_levels = {k: sorted(v) for k, v in self._wall_levels.items()}
+        # M3-B: OSM roof:shape templates for eligible building blocks (region param building_detail; buildings_detail.py)
+        self._detail = buildings_detail.plan_scene_no(self, self.L0, plans) \
+            if self.P.get("building_detail") == "osm_roof_shape" else {}
         for p in self.L0:
             attrs = {"level": 0, "trimmed_mm2": int(round(p.trimmed_m2 * 1e6))}
             if p.inp == "tunnel_cut":
                 self._portal(p, attrs)
             elif p.inp == "building":
-                if id(p) in plans:
+                if id(p) in self._detail:
+                    buildings_detail.emit_no(self, p, attrs, plans[id(p)], self._detail[id(p)])
+                elif id(p) in plans:
                     self._building_no(p, attrs, plans[id(p)])
             elif p.inp == "pier":
                 self._pier_no(p, attrs)
@@ -1097,7 +1118,7 @@ class NorwaySceneBuilder(SceneBuilder):
         edit = np.abs(tv[:, 2] - z_obs) if len(tv) else np.zeros(0)
         corr = np.abs(d["zpre"](tv[:, 0], tv[:, 1]) - z_obs) if len(tv) else np.zeros(0)
         hkind = Kind.OBSERVED if (not len(edit) or edit.max() < 5e-4) else Kind.INFERRED
-        attrs = {"level": 1, "material": "concrete",
+        attrs = {"level": 1, "material": "concrete", "surface_model": "solid",
                  "z_rule": "nvdb_centreline_z_flat_crossfall" + ("" if hkind == Kind.OBSERVED else "+landing_blend_clamp"),
                  "width_rule": d["width_rule"], "width_mm": int(round(d["w"] * 1000)),
                  "deck_thickness_mm": self.P["deck_thickness_mm"], "elevated_area_mm2": int(round(d["geom"].area * 1e6)),
@@ -1213,6 +1234,7 @@ class NorwaySceneBuilder(SceneBuilder):
         self.build_roads()
         self.build_piers()
         self.compose()
+        terrain_adaptive.mark_shading(self.features, self.P)
         counts, kinds = {}, {}
         for f in self.features:
             counts[f.cls] = counts.get(f.cls, 0) + 1

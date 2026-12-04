@@ -119,6 +119,38 @@ class WallClosure(unittest.TestCase):
         self.assertGreaterEqual(r["edge_census"]["measured"]["open_boundary_m"], 14.0 - 1e-6)
         self.assertAlmostEqual(r["elevated_edge_closure"]["measured"]["unclosed_m"], 26.0, places=6)
 
+    def test_open_surface_semantics(self):
+        """EDGE-1: a declared thin top-only jetty over water has physical free edges (reported, not failed); the same
+        declaration cannot hide a step (low edge over ground), a travel surface, or a solid with its own underside."""
+        water = F("w", "water", grid(0, 40, 0, 40, cell=2.0))
+        jetty = lambda cls="structure", z=3.0, VT=None, **a: F("j", cls, VT or grid(15, 25, 15, 25, z=z),  # noqa: E731
+                                                                 bgt_level=1, **a)
+        ok = run_closure([water, jetty(surface_model="open_surface")])["elevated_edge_closure"]
+        self.assertEqual(ok["status"], "PASS")
+        self.assertAlmostEqual(ok["measured"]["semantic_classes_m"]["declared_open_over_water"], 40.0, places=6)
+        self.assertAlmostEqual(ok["measured"]["declared_open_m"], 40.0, places=6)
+        self.assertAlmostEqual(ok["measured"]["unclosed_m"], 0.0, places=6)
+        undeclared = run_closure([water, jetty()])["elevated_edge_closure"]
+        self.assertEqual(undeclared["status"], "FAIL")
+        self.assertAlmostEqual(undeclared["measured"]["semantic_classes_m"]["undeclared_open_edge"], 40.0, places=6)
+        # 1 m above terrain: nothing can pass under, a step, not a free deck edge
+        low = run_closure([self.ground, jetty(z=1.0, surface_model="open_surface")])["elevated_edge_closure"]
+        self.assertEqual(low["status"], "FAIL")
+        self.assertAlmostEqual(low["measured"]["semantic_classes_m"]["open_surface_low_edge"], 40.0, places=6)
+        high = run_closure([self.ground, jetty(z=6.0, surface_model="open_surface")])["elevated_edge_closure"]
+        self.assertEqual(high["status"], "PASS")
+        self.assertAlmostEqual(high["measured"]["semantic_classes_m"]["declared_open_high_clearance"], 40.0, places=6)
+        road = run_closure([water, jetty("road", surface_model="open_surface")])["elevated_edge_closure"]
+        self.assertEqual(road["status"], "FAIL")                        # travel classes may not declare open edges
+        self.assertAlmostEqual(road["measured"]["semantic_classes_m"]["invalid_open_declaration"], 40.0, places=6)
+        uncarried = run_closure([water, jetty("road")])["elevated_edge_closure"]
+        self.assertAlmostEqual(uncarried["measured"]["semantic_classes_m"]["uncarried_travel_surface"], 40.0, places=6)
+        V, T = slab(15, 25, 15, 25, 3.0, 2.5)
+        keep = np.array([t for t in T if not (np.ptp(V[t][:, 2]) > 0)])           # top + underside, no side walls
+        solid = run_closure([water, F("j", "structure", (V, keep), bgt_level=1, surface_model="open_surface")])
+        self.assertEqual(solid["elevated_edge_closure"]["status"], "FAIL")       # declared open but has an underside
+        self.assertGreater(solid["elevated_edge_closure"]["measured"]["semantic_classes_m"]["invalid_open_declaration"], 0)
+
     def test_tunnel_road_enclosed_by_bore_walls(self):
         terr = F("t", "terrain", grid(0, 40, 0, 40, z=20.0, cell=2.0))
         road = F("r", "tunnel_road", grid(10, 30, 18, 22), level=-1)
@@ -228,17 +260,21 @@ class _Identity:
 
 
 class LandingCrossCheck(unittest.TestCase):
-    def scene(self, bump):
+    """EDGE-1 landing@2: verdict from the INTERIM policy tolerance on matched contact geometry; historical claims are
+    diagnostics; unresolved expected contacts fail; declared discontinuities are bounded and reported, never hidden."""
+    STATIONS = {"landing_points_mm": [[10000, y, 1] for y in (500, 1500, 2500, 3500)]}
+
+    def scene(self, bump, decl=None, deck_z=0.0):
         road = F("a", "road", grid(0, 10, 0, 4), bgt_level=0)
-        zf = lambda x, y: np.where((np.abs(x - 10) < 1e-9) & (np.abs(y - 2) < 1e-9), bump, 0.0)   # noqa: E731
-        deck = F("b", "road", grid(10, 20, 0, 4, z=zf), bgt_level=1)
+        zf = lambda x, y: deck_z + np.where((np.abs(x - 10) < 1e-9) & (np.abs(y - 2) < 1e-9), bump, 0.0)   # noqa: E731
+        attrs = {"bgt_level": 1}
+        if decl is not None:
+            attrs["declared_discontinuities"] = json.dumps(decl)
+        deck = F("b", "road", grid(10, 20, 0, 4, z=zf), **attrs)
         return scene_from_features([road, deck])
 
-    def run_(self, bump):
-        sc = self.scene(bump)
-        rep = {"landing_points_mm": [[10000, y, 1] for y in (500, 1500, 2500, 3500)]}
-        P, dz, dk = landing.deck_road_samples(sc, POL)
-        return landing._stations(sc, POL, _Identity(), rep, P, dz, "rotterdam_slice1")
+    def run_(self, bump, rep=None, **kw):
+        return landing.evaluate(self.scene(bump, **kw), POL, _Identity(), rep or self.STATIONS, "rotterdam_slice1")[0]
 
     def test_vertex_between_stations_is_found(self):
         ok = self.run_(0.0)
@@ -246,7 +282,47 @@ class LandingCrossCheck(unittest.TestCase):
         bad = self.run_(0.08)                     # 80 mm at a deck vertex 0.5 m from two stations
         self.assertEqual(bad["status"], "FAIL")
         self.assertAlmostEqual(bad["measured"]["max_abs_step_mm"], 80.0, places=6)
-        self.assertFalse(bad["measured"]["claim_consistent"])
+        end = bad["findings"][0]
+        self.assertEqual(end["status"], "FAIL")
+        for k in ("min_mm", "median_mm", "p90_mm", "max_mm", "n"):     # full distribution, not only pass/fail
+            self.assertIn(k, end["collision"])
+
+    def test_verdict_from_interim_policy_not_historical_claim(self):
+        r = self.run_(0.040)                      # 40 mm: above M2-b's claimed 37 mm, below the interim 50 mm
+        self.assertEqual(r["status"], "PASS")
+        self.assertEqual(r["measured"]["tolerance_m"], POL.landing_step_interim_m)
+        self.assertIn("INTERIM", r["measured"]["tolerance_status"])
+        self.assertFalse(r["measured"]["historical_claims"]["applies_to_this_manifest"])
+        self.assertIn("landing_step_interim_m", POL.to_record()["interim"])
+
+    def test_expected_contact_without_geometry_is_unresolved(self):
+        rep = {"landing_points_mm": self.STATIONS["landing_points_mm"] + [[30000, 2000, 1]]}   # no joint at x = 30
+        r = self.run_(0.0, rep)
+        self.assertEqual(r["status"], "FAIL")
+        self.assertEqual(r["measured"]["unresolved_ends"], 1)
+        self.assertIn("UNRESOLVED", [f["status"] for f in r["findings"]])
+
+    def test_passage_edge_is_not_a_contact(self):
+        r = self.run_(0.0, deck_z=3.0)            # deck 3 m above the road at the shared plan boundary: overpass edge
+        self.assertEqual(r["measured"]["contact_samples"], 0)
+        self.assertEqual(r["measured"]["unresolved_ends"], 1)        # ... so the declared landing has no contact
+
+    def test_declared_discontinuity_bounded_and_reported(self):
+        d = {"a": [10000, 0], "b": [10000, 4000], "kind": "expansion_joint", "max_step_mm": 100,
+             "evidence": "synthetic test record"}
+        ok = self.run_(0.08, decl=[d])
+        self.assertEqual(ok["status"], "PASS")
+        dd = ok["measured"]["declared_discontinuities"]
+        self.assertEqual(dd["valid"], 1)
+        self.assertGreater(dd["samples"], 0)
+        self.assertAlmostEqual(dd["steps"]["max_mm"], 80.0, places=6)          # reported, not hidden
+        over = self.run_(0.08, decl=[dict(d, max_step_mm=50)])
+        self.assertEqual(over["status"], "FAIL")
+        self.assertGreaterEqual(over["measured"]["declared_discontinuities"]["over_declared_bound"], 1)
+        for bad in (dict(d, evidence=""), dict(d, kind="seam"), dict(d, max_step_mm=5000)):
+            r = self.run_(0.0, decl=[bad])
+            self.assertEqual(r["status"], "FAIL", bad)
+            self.assertEqual(r["measured"]["declared_discontinuities"]["invalid"], 1)
 
 
 # ---------------------------------------------------------------- PIER EVIDENCE
@@ -263,6 +339,58 @@ class PierEvidence(unittest.TestCase):
         bad = subs(ground.run(self.scene("OBSERVED"), POL))["pier_evidence"]
         self.assertEqual(bad["status"], "FAIL")
         self.assertEqual(bad["measured"]["by_basis"], {"nvdb_span_rule": 1})
+
+
+class PierBearing(unittest.TestCase):
+    """EDGE-1 / M2-R2-07: a pier supports a span only if it bears on the deck (gap at the bearing point <= policy);
+    a non-bearing delivered pier is a measured structural defect, a span gap with no source positions is reported
+    as an observation gap, and the count bound is labelled DERIVED."""
+    def scene(self, gap, pier_assert="INFERRED"):
+        from compiler.tests.test_validate import prism
+        g = F("g", "terrain", grid(-2, 42, -4, 8, cell=2.0))
+        deck = F("d", "bridge_structure", slab(0, 40, -2, 6, 6.0, 5.0), level=1)
+        V, T = prism(19, 21, 1, 3, 0.0, 5.0 - gap)
+        p = {"feature_id": "p", "class": "bridge_pier", "V": V, "T": T,
+             "attrs": {"support_rule": "nvdb_lengste_spenn_min_supports_equal_spacing", "nvdb_bridge": "7"},
+             "ext": [["no.nvdb.bru", "7#pier1"]], "assertions": {"footprint": pier_assert, "height": "INFERRED"}}
+        deck["attrs"].update(nvdb_lengste_spenn_mm=25000, nvdb_lengde_mm=40000)
+        deck["ext"] = [["no.nvdb.bru", "7"]]
+        return scene_from_features([g, deck, p])
+
+    def test_bearing_vs_void(self):
+        from compiler.validate import clearance
+        ok = subs(ground.run(self.scene(0.0), POL))["pier_tops"]
+        self.assertEqual(ok["status"], "PASS")
+        self.assertEqual(ok["measured"]["bearing"], 1)
+        bad = subs(ground.run(self.scene(0.20), POL))["pier_tops"]          # the old 200 mm construction gap
+        self.assertEqual(bad["status"], "FAIL")
+        self.assertAlmostEqual(bad["findings"][0]["gap_to_deck_m"], 0.20, places=9)
+        sup = subs(clearance.run(self.scene(0.20), POL))
+        self.assertEqual(sup["bridge_support"]["status"], "FAIL")            # a delivered pier that does not bear
+        self.assertEqual(sup["bridge_support"]["findings"][0]["cause"], "measured_structural_defect")
+        sup_ok = subs(clearance.run(self.scene(0.0), POL))
+        self.assertEqual(sup_ok["bridge_support"]["findings"][0]["piers_bearing"], 1)
+
+    def test_observation_gap_is_separate(self):
+        from compiler.validate import clearance
+        sc = self.scene(0.0)
+        sc.meta["scene_report"] = {"piers": [
+            {"bridge": "7", "k": 1, "status": "placed"}, {"bridge": "7", "k": 2, "status": "no_room_below_deck"},
+            {"bridge": "7", "status": "count_basis", "count_basis": "DERIVED", "candidates": 2,
+             "centreline_length_mm": 40000, "lengste_spenn_mm": 12000}]}
+        # span 20 m > observed 12 m limit, the missing candidate was not placed (no positions in the source)
+        sc2 = self.scene(0.0)
+        sc2.attrs[1]["nvdb_lengste_spenn_mm"] = 12000
+        sc2.meta["scene_report"] = sc.meta["scene_report"]
+        r = subs(clearance.run(sc2, POL))
+        self.assertEqual(r["bridge_support"]["status"], "PASS")
+        self.assertEqual(r["bridge_support_observation_gap"]["status"], "FAIL")
+        self.assertEqual(r["bridge_support_observation_gap"]["findings"][0]["cause"], "observation_unavailable")
+        ev = subs(ground.run(sc2, POL))["pier_evidence"]
+        b = ev["measured"]["nvdb_bridges"][0]
+        self.assertIn("DERIVED", b["count_label"])
+        self.assertEqual(b["derived_min_supports_centreline"], 3)
+        self.assertEqual(b["candidates"], b["reported"])
 
 
 if __name__ == "__main__":

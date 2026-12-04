@@ -19,7 +19,7 @@ LINE_CLASSES = ("road_centerline",)
 
 @dataclass(frozen=True)
 class Policy:
-    version: str = "val-policy@2"
+    version: str = "val-policy@3"
     # geometry
     vertical_sin: float = 0.0174524                 # |n_z| / |n| below sin(1 deg): vertical (wall) triangle
     tiny_area_m2: float = 1e-6                      # reported count only (exact-zero area is the FAIL criterion)
@@ -65,6 +65,16 @@ class Policy:
     src_road_reach_m: float = 12.0                  # spurious road = road area farther than this from any centreline
     # landing cross-check (VAL-2)
     landing_station_r_m: float = 0.6                # joint samples within this of a declared landing station
+    # landing contacts (EDGE-1): INTERIM development tolerance, NOT the goal. The final road-quality goal is shared
+    # continuous boundaries with no avoidable step (0 mm by construction); 50 mm is a declared stop-gap so that
+    # releases can be compared while the reference-line deck model (REF-1) is prototyped.
+    landing_step_interim_m: float = 0.050
+    landing_step_status: str = "INTERIM development tolerance; goal = shared continuous boundary, no avoidable step"
+    landing_crossing_r_m: float = 0.5               # centreline within this (plan) of a deck/road joint sample: crossing
+    discontinuity_r_m: float = 0.10                 # joint sample within this of a declared discontinuity segment
+    # wall closure semantics (EDGE-1): classes that may declare surface_model=open_surface (thin top-only surface whose
+    # free edges are physical: jetty / pontoon decks over water); travel surfaces may never declare open edges
+    open_surface_classes: tuple = ("structure",)
     # connectivity
     drivable_grade_max: float = 0.15                # per drivable triangle (provisional)
     boundary_m: float = 2.0                         # "cut by the region boundary" if within this of the extent
@@ -72,11 +82,15 @@ class Policy:
                                         "road_headroom_min_m", "tunnel_cover_min_m", "walk_step_max_m", "carried_road_min_share", "passage_clearance_m", "float_gap_max_m", "sunk_max_m",
                                         "pier_top_gap_max_m", "drivable_grade_max", "wall_eps_m", "closure_tol_m",
                                         "src_iou_min", "src_outside_tol_m", "src_outside_max_m2",
-                                        "src_centreline_cover_min", "src_road_reach_m"))
+                                        "src_centreline_cover_min", "src_road_reach_m", "landing_step_interim_m",
+                                        "landing_crossing_r_m", "discontinuity_r_m"))
+    interim: tuple = field(default=("landing_step_interim_m",))       # stop-gap values with a stricter declared goal
 
     def to_record(self) -> dict:
         r = asdict(self)
         r["provisional"] = list(self.provisional)
+        r["interim"] = list(self.interim)
+        r["open_surface_classes"] = list(self.open_surface_classes)
         r["classes"] = {"walkable": list(WALKABLE), "drivable": list(DRIVABLE), "travel": list(TRAVEL), "up_facing": list(UP_FACING),
                         "prisms": list(PRISMS), "elevated": list(ELEVATED_CLASSES) + ["level>=1"],
                         "lines": list(LINE_CLASSES)}

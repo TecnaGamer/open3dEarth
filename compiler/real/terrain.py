@@ -83,6 +83,12 @@ class Field:
         j = np.clip(np.floor((np.asarray(y, np.float64) - self.y0) / self.cell).astype(np.int64), 0, ny - 1)
         return self._cmin[j, i]
 
+    def cell_max(self, ii, jj):
+        """Max field height over cell (ii, jj) itself: its four nodes (draped vertices in the cell are bilinear samples
+        of them). terrain_adaptive.AdaptiveField overrides it with the max over the cell's fine nodes (M3-T)."""
+        zc = self.z
+        return np.maximum(np.maximum(zc[jj, ii], zc[jj + 1, ii]), np.maximum(zc[jj, ii + 1], zc[jj + 1, ii + 1]))
+
     def inferred_weight(self, x, y):
         return self._bilinear(self.inferred, x, y)
 

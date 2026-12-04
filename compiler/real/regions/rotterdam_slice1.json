@@ -27,7 +27,7 @@
   "ramp_slope_permille": 50,
   "deck_thickness_mm": 800,
   "min_gap_mm": 300,
-  "pier_top_gap_mm": 200,
+  "pier_top_gap_mm": 51,
   "default_building_height_mm": 9000,
   "min_building_height_mm": 2500,
   "min_area_mm2": 500000,
@@ -41,6 +41,7 @@
   "building_deck_band_mm": 1000
  },
  "param_notes": {
+  "pier_top_gap_mm": "construction (EDGE-1): bearing. Physically the pier head bears on the deck (gap 0), but the exact gate makes two flat surfaces within T = 50 mm one surface (DOUBLE_OWNERSHIP; back-to-back is allowed for steep pairs only; LOCAL-MEASURED: gap 0 failed the Bergen gate, min |dz| 7 mm). 51 = T + 1 mm, the closest admissible flat separation: top = lowest deck-underside vertex over the footprint - 51 mm, floored to the mm, not rounded to the 2T lattice. Values >= 2T keep the M2-a/b lattice rule. Was 200: a void, no bearing (VAL-2 pier_tops 0.21-0.42 m)",
   "deck_taper_permille": "construction (M2-c): max growth rate of the deck/road step along a deck outline away from a landing run (ramp grade; 0.6 m -> 36 mm); the run end no longer switches hard",
   "deck_taper_max_mm": "ESTIMATE (M2-c): max length of a landing taper along the outline",
   "building_deck_band_mm": "construction (M2-c): a pand with no single admissible top under decks is split into prism parts per band of admissible top (floored to this band)",

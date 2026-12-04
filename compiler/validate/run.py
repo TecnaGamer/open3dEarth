@@ -10,7 +10,29 @@ from . import clearance, closure, connectivity, continuity, coverage, fidelity, 
 from .artifacts import IntegrityError, artifact_digests, load_scene, resolve_release
 from .policy import DEFAULT_POLICY
 from .report import (FAIL, NOT_CHECKED, PASS, Profile, aggregate, cache_get, cache_key, cache_put, code_digest,
-                     jsonable, library_identity)
+                     jsonable, library_identity, runtime_identity, shared_code_digest)
+
+SOURCE_CHECKS = ("source_fidelity", "landing_crosscheck")     # read raw sources and/or PROJ grids outside the release
+
+
+def source_identity(rel) -> dict:
+    """Availability + sha256 of every raw file and PROJ grid a source-reading check opens (M2-R2-08: a warm cache must
+    not return a verdict for sources that were removed, altered or restored after it was computed)."""
+    from . import sources as S
+    try:
+        man = json.loads((Path(rel) / "manifest.json").read_bytes())
+    except (OSError, ValueError) as e:
+        return {"manifest": f"unreadable: {e}"}
+    region = man.get("region")
+    root = S.data_root()
+    out = {"region": region, "data_root": str(root), "files": {}, "grids": {}}
+    for name, relp in sorted(S.REGIONS.get(region, {}).get("files", {}).items()):
+        p = root / relp
+        out["files"][name] = S.sha256(p) if p.is_file() else "missing"
+    for g in S.GRID_DIRS:
+        d = root / g
+        out["grids"][g] = {q.name: S.sha256(q) for q in sorted(d.glob("*")) if q.is_file()} if d.is_dir() else "missing"
+    return out
 
 SUITE_VERSION = "o3e-validate@1"
 CHECKS = {m.CHECK_ID: m for m in (geometry, coverage, continuity, clearance, ground, connectivity, closure, fidelity,
@@ -31,8 +53,9 @@ def validate_release(release, checks=None, policy=DEFAULT_POLICY, cache_dir=None
     if unknown:
         raise ValueError(f"unknown checks {unknown}; known: {sorted(CHECKS)}")
     code = code_digest()
+    shared, runtime = shared_code_digest(), runtime_identity()
     base = {"schema": "o3e.validation_report", "schema_version": 1, "suite": SUITE_VERSION, "validator_code": code,
-            "libraries": library_identity(), "policy": policy.to_record()}
+            "shared_code": shared, "runtime": runtime, "libraries": library_identity(), "policy": policy.to_record()}
     try:
         rel = resolve_release(release)
         with Profile() as ph:
@@ -44,10 +67,12 @@ def validate_release(release, checks=None, policy=DEFAULT_POLICY, cache_dir=None
                  "integrity": {"status": PASS, "profile": ph.record}})
     scene, load_profile = None, None
     results = []
+    src_id = source_identity(rel) if any(c in SOURCE_CHECKS for c in checks) else None
     for cid in checks:
         mod = CHECKS[cid]
-        key = cache_key(cid, mod.CHECK_VERSION, policy.subset(*mod.POLICY_FIELDS) | {"classes": policy.to_record()["classes"]},
-                        digests, code)
+        # effective policy = the WHOLE policy record (a check may read class lists or shared fields beyond its own)
+        deps = {"shared_code": shared, "runtime": runtime, "sources": src_id if cid in SOURCE_CHECKS else None}
+        key = cache_key(cid, mod.CHECK_VERSION, policy.to_record(), digests, code, deps)
         hit = cache_get(cache_dir, key)
         if hit is not None:
             hit = dict(hit, cache="HIT", cache_key=key)

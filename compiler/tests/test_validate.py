@@ -338,6 +338,53 @@ class EndToEnd(unittest.TestCase):
     def tearDownClass(cls):
         cls._td.cleanup()
 
+    def test_cache_warm_equals_cold_across_dependency_changes(self):
+        """EDGE-1 / M2-R2-08: shared decoder code, runtime identity, effective policy and raw-source availability /
+        identity are part of every key: after each change the warm run recomputes and equals a cold run."""
+        from unittest import mock
+        from compiler.validate import run as R
+        from compiler.validate import sources as S
+        cache = self.root / "cache_r208"
+        strip = lambda r: [{k: v for k, v in c.items() if k not in ("cache", "cache_key", "profile")}  # noqa: E731
+                           for c in r["checks"]]
+        chk = ["geometry", "source_fidelity"]
+        self.assertEqual([c["cache"] for c in validate_release(self.rel, chk, cache_dir=cache)["checks"]], ["MISS"] * 2)
+        self.assertEqual([c["cache"] for c in validate_release(self.rel, chk, cache_dir=cache)["checks"]], ["HIT"] * 2)
+        with mock.patch.object(R, "shared_code_digest", lambda: {"compiler/product_formats.py": "sha256:changed"}):
+            self.assertEqual([c["cache"] for c in validate_release(self.rel, chk, cache_dir=cache)["checks"]],
+                             ["MISS"] * 2)
+        with mock.patch.object(R, "runtime_identity", lambda: {"pyarrow": "0.0-other"}):
+            self.assertEqual([c["cache"] for c in validate_release(self.rel, chk, cache_dir=cache)["checks"]],
+                             ["MISS"] * 2)
+        # a policy field no check lists in POLICY_FIELDS still changes every key (effective policy = whole record)
+        r = validate_release(self.rel, ["geometry"], policy=Policy(open_surface_classes=("structure", "x")),
+                             cache_dir=cache)
+        self.assertEqual(r["checks"][0]["cache"], "MISS")
+        # raw source availability / identity: a region with a raw file the fidelity check reads
+        with tempfile.TemporaryDirectory(prefix="o3e-r208-", dir=TMP) as td:
+            raw = Path(td) / "raw" / "x.json"
+            raw.parent.mkdir(parents=True)
+            raw.write_text("{}")
+            regions = dict(S.REGIONS, synthetic={"crs": "EPSG:28992", "bbox_key": "bbox_rd_mm",
+                                                 "files": {"bgt_wegdeel": "raw/x.json"}})
+            with mock.patch.dict(os.environ, {S.DATA_ROOT_ENV: td}), mock.patch.object(S, "REGIONS", regions):
+                cold = validate_release(self.rel, ["source_fidelity"], cache_dir=None)
+                w1 = validate_release(self.rel, ["source_fidelity"], cache_dir=cache)
+                self.assertEqual(strip(w1), strip(cold))
+                self.assertEqual(validate_release(self.rel, ["source_fidelity"], cache_dir=cache)["checks"][0]["cache"],
+                                 "HIT")
+                raw.write_text('{"altered": 1}')                      # altered after the warm run
+                w2 = validate_release(self.rel, ["source_fidelity"], cache_dir=cache)
+                self.assertEqual(w2["checks"][0]["cache"], "MISS")
+                self.assertEqual(strip(w2), strip(validate_release(self.rel, ["source_fidelity"], cache_dir=None)))
+                raw.unlink()                                          # removed
+                self.assertEqual(validate_release(self.rel, ["source_fidelity"], cache_dir=cache)["checks"][0]["cache"],
+                                 "MISS")
+                raw.write_text("{}")                                  # restored: the original key (and verdict) again
+                w3 = validate_release(self.rel, ["source_fidelity"], cache_dir=cache)
+                self.assertEqual(w3["checks"][0]["cache"], "HIT")
+                self.assertEqual(strip(w3), strip(cold))
+
     def test_release_consistency_cache_and_integrity(self):
         cache = self.root / "cache"
         r1 = validate_release(self.rel, ["geometry", "continuity"], cache_dir=cache)

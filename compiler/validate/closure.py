@@ -33,9 +33,13 @@ from .policy import PRISMS
 from .report import FAIL, NOT_CHECKED, PASS, finding, loc, sub
 
 CHECK_ID = "wall_closure"
-CHECK_VERSION = "wall_closure@1"
+CHECK_VERSION = "wall_closure@2"
 POLICY_FIELDS = ("vertical_sin", "step_max_m", "closure_probe_m", "closure_spacing_m", "wall_eps_m", "closure_tol_m",
-                 "boundary_m", "tunnel_mouth_reach_m", "walk_step_max_m", "passage_clearance_m")
+                 "boundary_m", "tunnel_mouth_reach_m", "walk_step_max_m", "passage_clearance_m", "open_surface_classes")
+# EDGE-1 semantic classes of unclosed elevated-edge samples (sample-weighted length per class is reported)
+SEMANTIC_OK = ("declared_open_over_water", "declared_open_high_clearance")      # physical free edges, reported
+SEMANTIC_FAIL = ("missing_structure_solid", "missing_structure_carried", "uncarried_travel_surface",
+                 "open_surface_low_edge", "invalid_open_declaration", "undeclared_open_edge")
 KINDS = ("elevated_edge", "portal_cut", "tunnel_mouth", "bank", "overhang_edge", "step_edge")
 TUNNEL = ("tunnel_bore", "tunnel_road", "tunnel_portal")
 
@@ -249,7 +253,66 @@ def classify(scene, policy, es):
     near_edge = shapely.distance(rect, shapely.points(P[:, :2])) <= policy.boundary_m
     return {"joined": joined, "solid": solid, "void": void, "need": need, "unclosed": unclosed, "uncovered": uncovered,
             "zstop": lo_req, "ztop_req": hi_req, "kind": kind, "open_boundary": near_edge, "low_side": low_side,
-            "overhang": overhang}
+            "overhang": overhang, "below_cls": below_cls}
+
+
+def surface_models(scene, policy):
+    """Per feature: declared surface_model ('solid' | 'open_surface' | 'carried_surface' | '' undeclared) and whether
+    its own geometry has undersides / vertical faces (the declaration is checked against the geometry)."""
+    own_dn = np.zeros(len(scene.fids), bool)
+    own_dn[np.unique(scene.S[scene.down_mask(policy) | scene.vertical_mask(policy)])] = True
+    model = np.array([str(a.get("surface_model") or "") for a in scene.attrs] + [""], dtype=object)
+    return model, own_dn
+
+
+def semantic_classes(scene, policy, es, c):
+    """EDGE-1: classify each unclosed elevated_edge sample by what the free edge MEANS (DEDUCED rules, policy-backed):
+      declared_open_over_water / _high_clearance: the feature declares surface_model=open_surface (a thin top-only
+          deck: jetty, pontoon), its class may declare it (policy.open_surface_classes), its own geometry has no
+          underside or wall (else invalid_open_declaration), and below the edge is water or at least the passage
+          clearance of free space (else open_surface_low_edge: a step, not a free deck edge);
+      missing_structure_solid: the feature is a solid (has its own underside / walls, or class bridge_structure) and its
+          side is not closed;
+      missing_structure_carried / uncarried_travel_surface: a travel surface at level >= 1 whose edge is open, inside /
+          outside every bridge_structure footprint (the carrying structure's side is missing / no carrying structure
+          is delivered at all);
+      undeclared_open_edge: any other unclosed elevated edge.
+    Region-clip samples (open_boundary) are not classified here (reported as open boundary)."""
+    from .coverage import feature_unions
+    from .policy import TRAVEL
+    f, P, out = es["f"], es["P"], es["out"]
+    model, own_dn = surface_models(scene, policy)
+    sel = np.flatnonzero(c["unclosed"] & ~c["open_boundary"] & (c["kind"] == "elevated_edge"))
+    sem = np.full(len(P), "", dtype=object)
+    if not len(sel):
+        return sem
+    fs = f[sel]
+    cls = scene.cls[fs]
+    unc = c["uncovered"][sel]
+    water = c["below_cls"][sel] == "water"
+    bridges = np.flatnonzero(scene.cls == "bridge_structure")
+    inside = np.zeros(len(sel), bool)
+    if len(bridges):
+        fu = feature_unions(scene, policy)
+        bu = shapely.union_all([g for g in fu[bridges] if not g.is_empty])
+        pin = P[sel, :2] - policy.closure_probe_m * out[sel]
+        inside = shapely.intersects_xy(bu.buffer(policy.wall_eps_m), pin[:, 0], pin[:, 1])
+    m = model[fs]
+    is_open = m == "open_surface"
+    ok_cls = np.isin(cls, list(policy.open_surface_classes))
+    solid = (m == "solid") | (cls == "bridge_structure") | (~is_open & own_dn[fs])
+    travel = np.isin(cls, list(TRAVEL)) & (scene.level[fs] >= 1)
+    r = np.full(len(sel), "undeclared_open_edge", dtype=object)
+    r[travel & inside] = "missing_structure_carried"
+    r[travel & ~inside] = "uncarried_travel_surface"
+    r[solid] = "missing_structure_solid"
+    op = is_open & ok_cls & ~own_dn[fs]
+    r[is_open & ~op] = "invalid_open_declaration"
+    r[op] = np.where(water[op], "declared_open_over_water",
+                     np.where(unc[op] >= policy.passage_clearance_m, "declared_open_high_clearance",
+                              "open_surface_low_edge"))
+    sem[sel] = r
+    return sem
 
 
 def run(scene, policy) -> list:
@@ -265,14 +328,19 @@ def run(scene, policy) -> list:
             "needs_closure_m": float(w[c["need"]].sum()), "open_boundary_m": float(w[ob & (c["need"] | c["void"])].sum()),
             "unclosed_m": float(w[c["unclosed"] & ~ob].sum()), "void_m": float(w[c["void"] & ~ob].sum())}
     subs = [sub("edge_census", PASS, meas)]
+    sem = semantic_classes(scene, policy, es, c)
+    declared_ok = np.isin(sem, list(SEMANTIC_OK))
     for kd in KINDS:
-        bad = c["unclosed"] & ~ob & (c["kind"] == kd)
+        bad = c["unclosed"] & ~ob & (c["kind"] == kd) & ~declared_ok
         need = c["need"] & (c["kind"] == kd)
         rows = []
         for i in np.unique(f[bad]):
             k = bad & (f == i)
             j = np.flatnonzero(k)[np.argmax(c["uncovered"][k])]
+            sv, sc_ = np.unique(sem[k], return_counts=True)
             rows.append(finding(scene.fids[i], cls=scene.cls[i], level=int(scene.level[i]),
+                                semantic=str(sv[np.argmax(sc_)]) if kd == "elevated_edge" else None,
+                                surface_model=scene.attrs[i].get("surface_model"),
                                 unclosed_length_m=float(w[k].sum()), max_uncovered_m=float(c["uncovered"][j]),
                                 edge_needing_closure_m=float(w[need & (f == i)].sum()),
                                 clipped_by_region=bool(scene.attrs[i].get("clipped_by_region")),
@@ -286,6 +354,14 @@ def run(scene, policy) -> list:
                   "ge_passage": float(w[bad & (u >= policy.passage_clearance_m)].sum())},
               "max_uncovered_m": max((r["max_uncovered_m"] for r in rows), default=0.0),
               "open_boundary_m": float(w[need & ob].sum())}
+        if kd == "elevated_edge":
+            allu = c["unclosed"] & ~ob & (c["kind"] == kd)
+            m2["unclosed_all_m"] = float(w[allu].sum())
+            m2["semantic_classes_m"] = {s_: float(w[allu & (sem == s_)].sum()) for s_ in SEMANTIC_OK + SEMANTIC_FAIL}
+            m2["semantic_classes_m"]["region_clip"] = float(w[c["unclosed"] & ob & (c["kind"] == kd)].sum())
+            m2["declared_open_m"] = float(w[allu & declared_ok].sum())
+            m2["semantic_rule"] = ("unclosed_m counts only failing classes; declared_open_* are physical free edges of "
+                                   "declared thin top-only surfaces over water or >= passage clearance (reported)")
         if not need.any():
             subs.append(sub(f"{kd}_closure", NOT_CHECKED, m2, reason=f"no {kd} samples needing closure"))
         else:

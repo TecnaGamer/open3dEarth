@@ -26,9 +26,11 @@ import shapely
 
 from ..observations import Kind, Provenance, Relation, meet
 from . import meshing
+from . import buildings_detail
 from ..ownership_exact import DEFAULT_POLICY
 from .sources import VectorRecord, load_3dbag, load_bgt, load_dtm, load_nwb, open_input
 from .terrain import TERRAIN_VERSION, build_field
+from . import terrain_adaptive
 
 SCENE_VERSION = "scene@1"
 LINE_CLASSES = ("road_centerline",)       # polyline features: not surface claims
@@ -45,9 +47,12 @@ STEP_EVIDENCE = {
     "deck-underside": "INFERS", "bbox-minus-bgt-level0": "INFERS",
     "deck-z-observed": "PRESERVES",        # M2-a: deck vertex z = PC-1 AHN4 fit (seg_code 1/4), unedited
     "deck-fit-sidecar": "PRESERVES", "abutment-wall": "INFERS",
+    "deck-z-fit-influenced": "INFERS",
+    "pier-bearing": "INFERS",              # EDGE-1: pier head at the gate's minimum flat separation below the deck     # EDGE-1 / M2-R2-06: rule / blend / interpolation influenced by the PC-1 fit
     "building-under-deck-band": "INFERS",  # M2-c: pand split into prism parts below the emitted decks
     "step-lattice": "INFERS", "shore-rule": "PRESERVES",   # shore raise downgrades the height assertion per vertex              # flat tops on the 2T lattice, > T above their ring ground (exact gate rule)
 }
+STEP_EVIDENCE.update(buildings_detail.STEP_EVIDENCE)      # M3-B roof steps
 DERIVED_SOURCE = "o3e.derived"
 
 # precedence: lower number wins inside one level
@@ -144,6 +149,11 @@ def _rep_points(geoms):
     return shapely.point_on_surface(np.asarray(geoms, dtype=object))
 
 
+# inputs whose geometry the PC-1 deck fit is computed from (deck footprints / groups / NWB lines), as PC-1 declares them
+DECK_FIT_DEPENDENCIES = ("bgt_begroeidterreindeel", "bgt_kunstwerkdeel_vlak", "bgt_onbegroeidterreindeel",
+                         "bgt_ondersteunendwegdeel", "bgt_overbruggingsdeel", "bgt_pand", "bgt_wegdeel", "nwb_wegvakken")
+
+
 def load_deck_fits(inp, inputs: dict) -> list:
     """PC-1 deck fit sidecar (kind deck_obs) -> [DeckFit]. Data only: the compiler never runs PDAL. A fit computed from
     BGT/NWB inputs other than the region's (digest differs or input absent) is STALE and fails loudly (never a silent
@@ -156,7 +166,14 @@ def load_deck_fits(inp, inputs: dict) -> list:
         raise AdapterError(f"{inp.name}: not a deck height observation document v1")
     if not str(doc.get("vertical_datum", "")).startswith("NAP"):
         raise AdapterError(f"{inp.name}: vertical datum {doc.get('vertical_datum')!r} is not NAP")
-    for name, rec in sorted(doc.get("inputs", {}).get("bgt_nwb", {}).items()):
+    deps = doc.get("inputs", {}).get("bgt_nwb") or {}
+    expected = sorted(n for n in DECK_FIT_DEPENDENCIES if n in inputs)
+    missing = [n for n in expected if n not in deps]
+    if not deps or missing:
+        # EDGE-1 / M2-R2-06: a fit document must declare every input the deck composition feeds it (an absent or
+        # empty dependency map can no longer pass as "nothing stale")
+        raise AdapterError(f"{inp.name}: deck fit dependency set incomplete: missing {missing or expected}")
+    for name, rec in sorted(deps.items()):
         cur = inputs.get(name)
         if cur is None or cur.digest != rec["sha256"]:
             raise AdapterError(f"{inp.name}: STALE deck fit: input {name} digest {rec['sha256']} != region "
@@ -272,16 +289,28 @@ class SceneBuilder:
         for L, c in self.elev_cands.items():
             u = shapely.union_all(np.array([shapely.make_valid(x[3]) for x in c], dtype=object))
             outlines.append(shapely.boundary(u))
-        self.levels[0] = self._partition(by_level.get(0, []), extra_lines=outlines)
+        self.levels[0] = self._partition(by_level.get(0, []), extra_lines=outlines + self._adaptive_terrain(outlines))
         self.unowned[0] = self._unowned
 
     # ---- ground ------------------------------------------------------------------------------------------------------
+    def _adaptive_terrain(self, deck_outlines=()):
+        """M3-T (DESIGN_M3T.md): with terrain_mode 'adaptive' build the source-resolution field now (grading mask from
+        the raw level-0 wegdeel footprint) and return its error-bounded refinement lines for the level-0 arrangement."""
+        if self.P.get("terrain_mode", "grid") != "adaptive":
+            return []
+        roads = [r.geom for r in self.vec.get("bgt_wegdeel", []) if r.level == 0 and r.geom.area > 0]
+        water = [r.geom for r in self.vec.get("bgt_waterdeel", []) if r.level == 0 and r.geom.area > 0]
+        self.field, lines, self.report["terrain_adaptive"] = terrain_adaptive.prepare(self.dtm, self.bbox, self.P,
+                                                                                       roads, water, deck_outlines)
+        return lines
+
     def build_ground(self):
         L0 = self.levels.get(0, [])
         roads = [p.geom for p in L0 if p.inp in ("bgt_wegdeel",)]
         road_union = shapely.union_all(np.array(roads, dtype=object)) if roads else None
-        self.field = build_field(self.dtm, self.bbox, self.P["drape_cell_mm"] / 1000.0, road_union,
-                                 self.P["road_grading_window_cells"])
+        if self.P.get("terrain_mode", "grid") != "adaptive":       # adaptive: field built before the partition (M3-T)
+            self.field = build_field(self.dtm, self.bbox, self.P["drape_cell_mm"] / 1000.0, road_union,
+                                     self.P["road_grading_window_cells"])
         water = [p.geom for p in L0 if p.inp == "bgt_waterdeel"]
         self.water_union = shapely.union_all(np.array(water, dtype=object)) if water else shapely.Polygon()
         shapely.prepare(self.water_union)
@@ -306,8 +335,7 @@ class SceneBuilder:
         raised to the water level where the cell meets water and to the shore height on shore cells."""
         f = self.field
         ii, jj = np.asarray(ii, np.int64), np.asarray(jj, np.int64)
-        zc = f.z
-        cmax = np.maximum(np.maximum(zc[jj, ii], zc[jj + 1, ii]), np.maximum(zc[jj, ii + 1], zc[jj + 1, ii + 1]))
+        cmax = f.cell_max(ii, jj)                     # node max (M3-T adaptive field: max over the cell's fine nodes)
         if not self.water_union.is_empty:
             boxes = shapely.box(f.x0 + ii * f.cell, f.y0 + jj * f.cell, f.x0 + (ii + 1) * f.cell, f.y0 + (jj + 1) * f.cell)
             cmax = np.where(shapely.intersects(self.water_union, boxes), np.maximum(cmax, self.wl), cmax)
@@ -894,7 +922,7 @@ class SceneBuilder:
             self.unowned[0] = rest
         return keep, rest
 
-    def deck_ceiling(self, geom):
+    def deck_ceiling(self, geom, exact=False):
         """Lowest admissible top for a level-0 structure under elevated decks (None if no deck overlaps).
 
         Exact over the EMITTED deck meshes (decks are composed first): a planar triangle's minimum is at a vertex, so
@@ -904,7 +932,7 @@ class SceneBuilder:
         if getattr(self, "_deck_index", None) is None:
             t = self.P["deck_thickness_mm"] / 1000.0
             g2 = self.P["min_gap_mm"] / 1000.0
-            polys, vals = [], []
+            polys, vals, tri3, offs = [], [], [], []
             for v, tri, is_bridge in getattr(self, "_deck_meshes", ()):
                 if not len(tri):
                     continue
@@ -912,15 +940,37 @@ class SceneBuilder:
                 cr = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
                 m = cr != 0
                 polys.append(shapely.polygons(np.stack([a[m, :2], b[m, :2], c[m, :2], a[m, :2]], axis=1)))
-                vals.append(np.minimum(np.minimum(a[m, 2], b[m, 2]), c[m, 2]) - g2 - (0.0 if is_bridge else t))
+                off = g2 + (0.0 if is_bridge else t)
+                vals.append(np.minimum(np.minimum(a[m, 2], b[m, 2]), c[m, 2]) - off)
+                tri3.append(np.stack([a[m], b[m], c[m]], axis=1))
+                offs.append(np.full(int(m.sum()), off))
             polys = np.concatenate(polys) if polys else np.zeros(0, dtype=object)
             self._deck_index = (shapely.STRtree(polys) if len(polys) else None, polys,
-                                np.concatenate(vals) if vals else np.zeros(0))
-        tree, polys, vals = self._deck_index
+                                np.concatenate(vals) if vals else np.zeros(0),
+                                np.concatenate(tri3) if tri3 else np.zeros((0, 3, 3)),
+                                np.concatenate(offs) if offs else np.zeros(0))
+        tree, polys, vals, tri3, offs = self._deck_index
         if tree is None:
             return None
         hit = tree.query(geom, predicate="intersects")
-        return float(vals[hit].min()) if len(hit) else None
+        if not len(hit):
+            return None
+        if not exact:
+            return float(vals[hit].min())
+        # EDGE-1 (pier bearing): the exact minimum over the footprint itself. Each deck triangle is planar, so its
+        # minimum over (triangle  footprint) is attained at a vertex of that clipped polygon.
+        best = np.inf
+        for k in hit:
+            piece = shapely.intersection(polys[k], geom)
+            if piece.is_empty or piece.area <= 0:
+                continue
+            P3 = tri3[k]
+            xy = shapely.get_coordinates(piece)
+            M = np.column_stack([P3[:, :2], np.ones(3)])
+            coef = np.linalg.solve(M, P3[:, 2])
+            z = xy @ coef[:2] + coef[2]
+            best = min(best, float(z.min()) - float(offs[k]))
+        return best if np.isfinite(best) else float(vals[hit].min())
 
     def step_level(self, z, gmax, cap=None):
         """Construction rule for flat tops beside other owners (ADR-reassessment 1a.5): a top sits on a 2T lattice
@@ -1111,6 +1161,8 @@ class SceneBuilder:
                     for k in zip(kx.tolist(), ky.tolist()):
                         self._wall_levels.setdefault(k, set()).update((part["base"], part["top"]))
         self._wall_levels = {k: sorted(v) for k, v in self._wall_levels.items()}
+        # M3-B: LoD2.2 roofs for eligible building blocks (region param building_detail; compiler/real/buildings_detail.py)
+        self._detail = buildings_detail.plan_scene_nl(self, L0, plans) if self.P.get("building_detail") == "lod22" else {}
         # level 0 draped / flat surfaces
         for p in L0:
             r = p.rec
@@ -1124,6 +1176,8 @@ class SceneBuilder:
                             a = dict(base_attrs, trimmed_mm2=pl["trimmed_mm2"] if n == 0 else 0,
                                      building_split_parts=len(pl["parts"]), building_faces_to_ground_mm2=pl["ground_mm2"])
                             self._building(p, a, dtm_prov, part, suffix="" if n == 0 else f"#part{n}")
+                    elif id(p) in self._detail:
+                        buildings_detail.emit_nl(self, p, base_attrs, dtm_prov, pl, self._detail[id(p)])
                     else:
                         self._building(p, base_attrs, dtm_prov, pl)
                 continue
@@ -1314,11 +1368,28 @@ class SceneBuilder:
             # (the pier is cut out of the water polygon), where level0_z fell back to the DTM: bases 2.6-2.7 m above
             # the water (VAL-1 ground_contact.piers)
             base = min(base, self.wl)
-        lim = self.deck_ceiling(p.geom)
+        lim = self.deck_ceiling(p.geom, exact=self.P["pier_top_gap_mm"] < 2 * DEFAULT_POLICY.coincide_mm)
         if lim is None:
             top, rule = base + 1.0, "pier_default_1m"
         else:
             top, rule = lim + self.P["min_gap_mm"] / 1000.0 - self.P["pier_top_gap_mm"] / 1000.0, "pier_to_deck_underside"
+            T = DEFAULT_POLICY.coincide_mm
+            g_mm = max(int(self.P["pier_top_gap_mm"]), T + 1)
+            if self.P["pier_top_gap_mm"] >= 2 * T:
+                pass                                    # legacy declared gap: lattice rule below (M2-a/b behaviour)
+            else:
+                # EDGE-1 bearing: the pier head meets the deck at the closest separation the exact gate admits for two
+                # flat surfaces (> T along the up axis; flat-flat contact within T is DOUBLE_OWNERSHIP, LOCAL-MEASURED:
+                # a 0 mm gap failed the Bergen gate with min |dz| 7 mm). top = lowest underside vertex over the
+                # footprint - (T + 1 mm), floored to the mm: NOT rounded to the 2T lattice, which would add up to 2T of
+                # void. The head is far above its ring ground, so the lattice's ground rule is checked directly.
+                top = np.floor((lim + self.P["min_gap_mm"] / 1000.0 - g_mm / 1000.0) * 1000.0) / 1000.0
+                need = self.ring_ground_max(p.geom) + (T + 1) / 1000.0
+                if top < max(need, base + 0.5):
+                    self.report["dropped"]["pier_no_headroom"] = self.report["dropped"].get("pier_no_headroom", 0) + 1
+                    return None
+                return {"base": base, "top": top, "rule": "pier_bearing_gate_T",
+                        "edit": self.edit_attrs(top, {"z": top, "edits": []})}
         src, ed = top, {"z": top, "edits": []}
         res = self.step_level_rule(top, self.ring_ground_max(p.geom), cap=top)
         if res is None or res[0] < base + 0.5:
@@ -1337,7 +1408,8 @@ class SceneBuilder:
         attrs.update(material="concrete", z_rule=plan["rule"], base_mm=int(round(base * 1000)), top_mm=int(round(top * 1000)),
                      **plan["edit"])
         self._add(self.inputs[p.inp].source_id, r.key, "bridge_pier", Kind.INFERRED, v, t, attrs,
-                  combine_prov(self.prov(p.inp, r), [dtm_prov], ("pier-prism@1", "step-lattice@1")))
+                  combine_prov(self.prov(p.inp, r), [dtm_prov], ("pier-prism@1", "step-lattice@1"
+                                                                 if "step_lattice" in plan["rule"] else "pier-bearing@1")))
 
     def _deck_height(self, c, v):
         """Height assertion + attributes of deck vertices v (n,3) of component c (M2-a property-level provenance).
@@ -1393,6 +1465,11 @@ class SceneBuilder:
                     s = ed.setdefault(rule, {"count": 0, "max_abs_mm": 0})
                     s["count"] += int(m.sum())
                     s["max_abs_mm"] = max(s["max_abs_mm"], int(round(float(d.max()) * 1000)))
+        # EDGE-1 / M2-R2-06: the fit contributes whenever any vertex takes a fit value (codes 1-4, incl. interpolated
+        # code 2 / ramp code 3) or a blend weight toward it (w_rule < 1), observed or not
+        infl = (zi["code"] > 0) | (zi["w_rule"] < 1.0)
+        a["deck_fit_influence_permille"] = int(round(1000.0 * infl.sum() / n)) if (n and fit is not None) else 0
+        self._fit_influenced = bool(fit is not None and n and infl.any())
         return kind, a, bool(obs_code.any()), bool(not unedited.all())
 
     def _elevated(self, p, dtm_prov):
@@ -1411,8 +1488,12 @@ class SceneBuilder:
         attrs["z_rule"] = {"ahn4_class26_fit": "deck_fit_observed"}.get(hattrs.get("deck_z_source"),
                                                                           "deck_fit_blend_rule_clamp" if any_obs
                                                                           else "deck_plateau_ramp_clamp")
-        steps = (("deck-z-observed@1",) if any_obs else ()) + (("deck-z-rule@1",) if any_rule else ())
-        extra = [dtm_prov] + ([self.inputs["deck_fits"].provenance(steps=("deck-z-observed@1",))] if any_obs else [])
+        fit_infl = bool(len(tv)) and getattr(self, "_fit_influenced", False)
+        self._fit_influenced = False
+        steps = (("deck-z-observed@1",) if any_obs else ()) + (("deck-z-fit-influenced@1",) if fit_infl and not any_obs
+                                                               else ()) + (("deck-z-rule@1",) if any_rule else ())
+        fsteps = ("deck-z-observed@1",) if any_obs else ("deck-z-fit-influenced@1",)
+        extra = [dtm_prov] + ([self.inputs["deck_fits"].provenance(steps=fsteps)] if (any_obs or fit_infl) else [])
         fpk = self.footprint_kind(p)
         if p.inp == "bgt_overbruggingsdeel":
             parts = [(tv, tt)]
@@ -1432,7 +1513,7 @@ class SceneBuilder:
                 self.report["dropped"]["bridge_no_geometry"] = self.report["dropped"].get("bridge_no_geometry", 0) + 1
                 return
             attrs.update(material="concrete", underside_triangles=int(len(ut)),
-                         src_type=r.props.get("type_overbruggingsdeel", ""))
+                         src_type=r.props.get("type_overbruggingsdeel", ""), surface_model="solid")
             # top height may be observed; underside / walls / thickness are constructed (ESTIMATE): surface INFERRED
             asr = (("footprint", fpk), ("width", fpk), ("height", hkind), ("surface", Kind.INFERRED))
             self._add(self.inputs[p.inp].source_id, r.key, "bridge_structure", meet(k for _, k in asr), v, t, attrs,
@@ -1441,6 +1522,15 @@ class SceneBuilder:
             return
         cls, mat = material_of(p.inp, r.props)
         attrs["material"] = mat
+        # EDGE-1: what the free edges of this surface mean (wall_closure@2). A BGT kunstwerkdeel / overig bouwwerk above
+        # level 0 (steiger, ponton) is emitted as a thin top-only deck: BGT and the PC-1 fit give its top only (no
+        # thickness, underside or supports), so its free edges are declared physical (open_surface), not closed by
+        # invented fascia. Travel surfaces above level 0 must be carried by a delivered structure (carried_surface).
+        if cls == "structure":
+            attrs.update(surface_model="open_surface",
+                         surface_model_reason="bgt_top_only:no_thickness_underside_or_support_in_source")
+        else:
+            attrs["surface_model"] = "carried_surface"
         # draped on the fit model where observed (like the DTM drape): surface follows the height assertion
         asr = (("footprint", fpk), ("width", fpk), ("height", hkind), ("surface", hkind))
         self._add(self.inputs[p.inp].source_id, r.key, cls if cls != "terrain" else "deck_surface",
@@ -1540,6 +1630,7 @@ class SceneBuilder:
         self.build_ground()
         self.build_decks()
         self.compose()
+        terrain_adaptive.mark_shading(self.features, self.P)
         counts = {}
         for f in self.features:
             counts[f.cls] = counts.get(f.cls, 0) + 1

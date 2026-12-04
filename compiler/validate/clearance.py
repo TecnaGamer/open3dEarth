@@ -15,9 +15,9 @@ from .policy import PRISMS, WALKABLE
 from .report import FAIL, NOT_CHECKED, PASS, finding, loc, sub
 
 CHECK_ID = "clearance"
-CHECK_VERSION = "clearance@1"
+CHECK_VERSION = "clearance@2"
 POLICY_FIELDS = ("vertical_sin", "road_headroom_min_m", "tunnel_cover_min_m", "carried_road_min_share", "joint_eps_m",
-                 "step_max_m", "boundary_m")
+                 "step_max_m", "boundary_m", "pier_top_gap_max_m")
 
 
 def _tris_of(scene, feats, extra=None):
@@ -134,6 +134,7 @@ def _bridges(scene, policy):
     bridges = np.flatnonzero(scene.cls == "bridge_structure")
     if not len(bridges):
         return [sub("bridge_support", NOT_CHECKED, reason="no bridge_structure features"),
+                sub("bridge_support_observation_gap", NOT_CHECKED, reason="no bridge_structure features"),
                 sub("bridge_carried_road", NOT_CHECKED, reason="no bridge_structure features")]
     polys, _ = scene.tri_polys()
     fu = feature_unions(scene, policy)
@@ -148,6 +149,12 @@ def _bridges(scene, policy):
     C = shapely.union_all(fu[carriers]) if len(carriers) else shapely.Polygon()
     rect = scene.extent_rect().exterior
     ground_t = _tris_of(scene, np.flatnonzero((scene.level == 0) & np.isin(scene.cls, list(WALKABLE) + ["water"])))
+    from .ground import pier_bearing
+    bear = pier_bearing(scene, policy)
+    per = {}
+    for r in (scene.meta.get("scene_report") or {}).get("piers") or []:
+        if r.get("status") != "count_basis":
+            per.setdefault(str(r.get("bridge")), []).append(r.get("status"))
     sup, car = [], []
     for b in bridges:
         bt = _tris_of(scene, [b])
@@ -162,7 +169,8 @@ def _bridges(scene, policy):
         lo = min(proj(p) for p in xy)
         pos = []
         my_piers = [int(piers[j]) for j in ptree.query(foot, predicate="intersects")] if ptree is not None else []
-        for p in my_piers:
+        bearing = [p for p in my_piers if bear.get(p, {}).get("bears")]    # only bearing piers support (EDGE-1)
+        for p in bearing:
             c = fu[p].centroid
             pos.append(proj((c.x, c.y)) - lo)
         # abutments: end joints of this bridge's elevated cluster with step <= step_max (exact joint samples)
@@ -183,8 +191,29 @@ def _bridges(scene, policy):
         edge_d = float(shapely.distance(rect, foot)) if not foot.is_empty else np.inf
         # underside height above level-0 ground below it
         hmin, _, _ = min_separation(scene, bt, ground_t, tree_key="ground_walk_tree")
-        st = FAIL if (not my_piers and abut == 0) or (declared is not None and span > declared) else PASS
+        over = declared is not None and span > declared
+        key = next((k[1] for k in scene.ext[b] if k[0] == "no.nvdb.bru"), None)
+        st_ = per.get(str(key), [])
+        not_placed = {x: st_.count(x) for x in set(st_) if x != "placed"}
+        evidence = "observed_positions" if any(bear.get(p, {}).get("basis") == "observed_position" for p in my_piers) \
+            else ("derived_count_inferred_positions" if any(p in bear for p in my_piers) or st_ else "none")
+        # EDGE-1 / M2-R2-07 cause split: a delivered pier that does not bear, or a span over the observed limit with no
+        # unplaced candidate to explain it, or no support at all = measured structural defect of the model; a span over
+        # the observed limit while the source has no support positions and inferred candidates were not placed =
+        # observation gap (never filled with fabricated piers)
+        nonbearing = len(my_piers) - len(bearing)
+        if nonbearing or (not bearing and abut == 0):          # a non-bearing pier, or nothing carries the deck
+            cause = "measured_structural_defect"
+        elif over and not_placed and evidence != "observed_positions":
+            cause = "observation_unavailable"
+        elif over:
+            cause = "measured_structural_defect"
+        else:
+            cause = None
+        st = FAIL if cause else PASS
         sup.append(finding(scene.fids[b], name=scene.attrs[b].get("nvdb_name"), length_m=L, piers=len(my_piers),
+                           piers_bearing=len(bearing), piers_not_bearing=nonbearing, support_evidence=evidence,
+                           candidates_not_placed=not_placed, cause=cause,
                            abutment_joints=abut, unsupported_span_m=span, declared_longest_span_m=declared,
                            span_check="vs declared" if declared is not None else "NOT_CHECKED (no declared span)",
                            min_height_above_ground_m=hmin, at_region_boundary=bool(edge_d <= policy.boundary_m),
@@ -192,12 +221,24 @@ def _bridges(scene, policy):
         share = foot.intersection(C).area / foot.area if foot.area > 0 else 0.0
         car.append(finding(scene.fids[b], name=scene.attrs[b].get("nvdb_name"), carried_road_share=share,
                            footprint_m2=foot.area, status=PASS if share >= policy.carried_road_min_share else FAIL))
-    bs = [r for r in sup if r["status"] == FAIL]
+    bs = [r for r in sup if r["cause"] == "measured_structural_defect"]
+    bo = [r for r in sup if r["cause"] == "observation_unavailable"]
     bc = [r for r in car if r["status"] == FAIL]
-    return [sub("bridge_support", FAIL if bs else PASS,
-                {"bridges": len(sup), "failing": len(bs), "without_piers": sum(1 for r in sup if not r["piers"]),
-                 "without_support": sum(1 for r in sup if not r["piers"] and not r["abutment_joints"]),
-                 "max_unsupported_span_m": max(r["unsupported_span_m"] for r in sup)},
-                sorted(sup, key=lambda r: -r["unsupported_span_m"])),
+    common = {"bridges": len(sup), "without_piers": sum(1 for r in sup if not r["piers"]),
+              "piers_not_bearing": sum(r["piers_not_bearing"] for r in sup),
+              "without_support": sum(1 for r in sup if not r["piers_bearing"] and not r["abutment_joints"]),
+              "max_unsupported_span_m": max(r["unsupported_span_m"] for r in sup),
+              "by_evidence": {e: sum(1 for r in sup if r["support_evidence"] == e) for e in
+                              ("observed_positions", "derived_count_inferred_positions", "none")},
+              "rule": "spans are measured between BEARING piers (ground_contact pier_bearing) and abutment joints"}
+    return [sub("bridge_support", FAIL if bs else PASS, dict(common, failing=len(bs)),
+                sorted(bs, key=lambda r: -r["unsupported_span_m"]) +
+                sorted([r for r in sup if r["cause"] != "measured_structural_defect"], key=lambda r: -r["unsupported_span_m"])),
+            sub("bridge_support_observation_gap", FAIL if bo else PASS,
+                {"bridges_over_observed_span_limit_without_positions": len(bo),
+                 "rule": "span over the observed longest span (NVDB Lengste spenn) where the source has no support "
+                         "positions and the inferred candidates could not be placed (report.piers reasons); the "
+                         "geometry is reported as incomplete, never completed with fabricated supports"},
+                sorted(bo, key=lambda r: -r["unsupported_span_m"])),
             sub("bridge_carried_road", FAIL if bc else PASS,
                 {"bridges": len(car), "failing": len(bc)}, sorted(car, key=lambda r: r["carried_road_share"]))]

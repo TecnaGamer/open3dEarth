@@ -373,6 +373,28 @@ def load_scene(rel: Path, digests: dict, check_products: bool = True):
                  assertions=[{a: v for a, v in f.get("assertions", [])} for f in feats])
 
 
+def visual_scene(scene: Scene):
+    """The same Scene with vertex positions from visual.glb (float32, per feature; topology proven equal to the
+    feature product by load_scene). None when the scene has no release directory or no glb. Collision vertices shared
+    by several features take the glb position of the last feature written (the same ENU value rounds to the same
+    float32, so shared vertices agree up to the exporter's declared error)."""
+    import dataclasses
+    rd = scene.meta.get("release_dir")
+    if not rd or not (Path(rd) / "visual.glb").is_file():
+        return None
+    glb = parse_glb((Path(rd) / "visual.glb").read_bytes())
+    Vv = scene.V.copy()
+    order = np.argsort(scene.S, kind="stable")
+    starts = np.searchsorted(scene.S[order], np.arange(len(scene.fids) + 1))
+    for i, fid in enumerate(scene.fids):
+        g = glb.get(fid)
+        ct = scene.T[order[starts[i]:starts[i + 1]]]
+        if g is None or g[1] is None or len(g[1]) != len(ct):
+            continue
+        Vv[ct] = g[0][g[1]]
+    return dataclasses.replace(scene, V=Vv, _cache={})
+
+
 def scene_from_features(features: list, relations=(), lines=None, meta=None) -> Scene:
     """Synthetic scenes for tests: features = [{feature_id, class, attrs, V (k,3) ENU, T (j,3)}]."""
     Vs, Ts, Ss = [], [], []

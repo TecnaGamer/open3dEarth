@@ -238,3 +238,157 @@ after 194.1 s (repeat 190.9 s) / 2,135,624 KiB / 87,946,441 B. Bergen HEAD 43.2 
 after 41.1 s (repeat 42.4 s) / 1,380,504 KiB / 52,835,222 B. Double compile is byte-identical: Rotterdam
 524546cd6629... == 524546cd6629...; Bergen 6eba7533cd1c... == 6eba7533cd1c....
 Renders: out/m2c/render_{rot,ber}_{head,a3,a4}/, with 4 copied to docs/screens/m2c/.
+
+## After EDGE-1 (2026-12-03, TASK EDGE-1; compiler/ownership_exact.py unchanged)
+
+Design: compiler/validate/DESIGN_EDGE1.md. Detail: handoffs/EDGE-1-5.md. Folded review findings: M2-R2-03/04/06/07/08.
+Findings M2-R2-01/02/05 remain open (construction work that overlaps REF-1).
+
+Validator versions: landing_crosscheck@2, wall_closure@2, ground_contact@3, clearance@2, val-policy@3.
+
+Columns:
+- "before" = the NEW validator run on the M2-c releases out/m2c/rot_a5 and ber_a5.
+- "after" = out/edge1/rotterdam/build (release 1d9c460e87bd...) and out/edge1/bergen/build (release ede5c64e1129...).
+- Reports: out/edge1/reports/{before_rotterdam,rotterdam_build,before_bergen,bergen_build}.json.
+
+The ownership gate is OK in both regions (stacked 1373 / 1221). All numbers are LOCAL-MEASURED.
+
+Landing tolerance: 50 mm. This is an INTERIM development tolerance, recorded in policy.interim and in each report's
+measured.tolerance_status. The final road-quality goal is shared continuous boundaries with no avoidable step.
+The verdict now comes from that policy alone. The M2-b claims are kept as `historical_claims`, keyed by the M2-b
+manifests. They are diagnostic only.
+
+| check (subcheck) | Rotterdam before | Rotterdam after | Bergen before | Bergen after |
+|---|---|---|---|---|
+| landing: expected / unresolved / failing ends / failing undeclared crossings | FAIL 14 / 0 / 0 / 1 | FAIL 14 / 0 / 0 / 1 | FAIL 11 / 1 / 6 / 0 | FAIL 11 / 1 / 6 / 0 |
+| landing: per-end max, mm (min / median / p90 / max over ends) | 3.0 / 22.6 / 38.5 / 40.8 | same | 0.1 / 271.4 / 632.1 / 1542.3 | same |
+| landing: contact joint length over 50 mm, all contacts incl. lateral (diagnostic) | 167.3 m | 167.3 m | 38.1 m | 38.1 m |
+| elevated_edge: failing / all unclosed / declared open (m) | FAIL 4268.0 / 4268.0 / 0 | FAIL 674.6 / 4268.0 / 3593.3 | FAIL 411.6 / 411.6 / 0 | FAIL 411.6 / 411.6 / 0 |
+| . declared_open_over_water / _high_clearance | 0 / 0 | 3535.1 / 58.2 | 0 / 0 | 0 / 0 |
+| . missing_structure_solid / _carried | 7.8 / 0.004 | 7.8 / 0.004 | 411.6 / 0 | 411.6 / 0 |
+| . uncarried_travel_surface / open_surface_low_edge | 449.4 / 0 | 449.4 / 217.4 | 0 / 0 | 0 / 0 |
+| . undeclared_open_edge / invalid_open_declaration / region_clip | 3810.7 / 0 / 22.7 | 0 / 0 / 22.7 | 0 / 0 / 0 | 0 / 0 / 0 |
+| pier_tops (as-built bearing): piers / bearing / failing | FAIL 9 / 4 / 5 | PASS 9 / 9 / 0 | FAIL 33 / 0 / 33 | PASS 33 / 33 / 0 |
+| pier_tops: gap at bearing point, m (min / p50 / max) | -0.000 / 0.263 / 0.287 | -0.000 / 0.048 / 0.051 | 0.207 / 0.279 / 0.397 | 0.051 / 0.051 / 0.052 |
+| bridge_support: measured structural defects / piers not bearing | FAIL 1 / 5 | PASS 0 / 0 | FAIL 9 / 33 | FAIL 2 / 0 |
+| bridge_support_observation_gap: bridges | PASS 0 | PASS 0 | FAIL 1 | FAIL 6 |
+| pier_evidence (NVDB): derived lower bound / delivered / bearing | - | - | PASS 52 / 33 / 0 | PASS 52 / 33 / 33 |
+| unchanged: overhang / void / step_edge unclosed (m); coverage no-surface / under-elevated m2; buildings missing | 12.6 / 0.012 / 21.4; 11.6 / 34.9; 1 | same | 37.6 / 0.46 / 9.9; 6.3 / 24.0; 0 (3 declared) | same |
+
+### Landing steps per end (after; collision |dz| over every contact sample of the end, visual max at the same pairs)
+
+Rotterdam, ENU m (n, then min / median / p90 / max in mm):
+
+| end | n | min | median | p90 | max | visual max | status |
+|---|---|---|---|---|---|---|---|
+| (13.5, 481.6) | 289 | 0.0 | 0.0 | 0.6 | 40.8 | 40.8 | PASS |
+| (498.8, -39.2) | 39 | 0.1 | 0.2 | 26.9 | 40.5 | 40.5 | PASS |
+| (494.1, -28.0) | 215 | 0.0 | 0.3 | 5.6 | 33.8 | 33.8 | PASS |
+| (459.1, -65.3) | 315 | 0.0 | 0.2 | 0.4 | 30.5 | 30.5 | PASS |
+| (-38.9, 402.9) | 311 | 0.0 | 0.2 | 4.0 | 30.2 | 30.2 | PASS |
+| (500.4, -25.2) | 5 | 1.2 | 10.7 | 23.5 | 25.7 | 25.7 | PASS |
+| (492.8, -44.3) | 104 | 0.1 | 0.2 | 10.2 | 23.7 | 23.7 | PASS |
+| (-81.1, 434.7) | 71 | 0.0 | 0.1 | 1.5 | 21.6 | 21.6 | PASS |
+| (-87.2, 433.7) | 46 | 0.1 | 0.7 | 18.2 | 18.9 | 18.9 | PASS |
+| (-62.4, 438.6) | 118 | 0.0 | 0.1 | 7.3 | 17.2 | 17.2 | PASS |
+| (478.7, -56.1) | 167 | 0.1 | 0.2 | 9.0 | 15.5 | 15.5 | PASS |
+| (-91.1, 432.6) | 37 | 0.1 | 0.1 | 13.1 | 13.3 | 13.3 | PASS |
+| (149.0, -496.1) | 58 | 0.0 | 0.1 | 9.3 | 11.2 | 11.2 | PASS |
+| (-7.5, 478.4) | 254 | 0.0 | 0.1 | 0.4 | 3.0 | 3.0 | PASS |
+| UNDECLARED centreline crossing (-52.7, 440.7) | 5 | 91.7 | 94.8 | 99.8 | 101.1 | 101.1 | FAIL |
+| UNDECLARED centreline crossing (-90.5, 433.5) | 5 | 0.5 | 3.0 | 6.0 | 6.5 | 6.5 | PASS |
+
+Bergen full landings (the M2-c verdict holds):
+
+| end | n | min | median | p90 | max | status |
+|---|---|---|---|---|---|---|
+| Nonnekloppen | 53 | 0.0 | 0.3 | 0.4 | 24.8 | PASS |
+| II Høyre | 57 | 0.0 | 0.1 | 0.1 | 0.1 | PASS |
+| II Venstre | 35 | 0.1 | 0.1 | 0.1 | 0.1 | PASS |
+
+Bergen partial landings, now judged cap-wide as M2-R2-03 requires:
+
+| end | n | min | median | p90 | max | status |
+|---|---|---|---|---|---|---|
+| I høyre (-260.4, -426.0) | 112 | 0.0 | 0.1 | 470.9 | 1542.3 | FAIL |
+| III (-288.1, -456.0) | 27 | 0.2 | 0.3 | 228.6 | 531.0 | FAIL |
+| I høyre (-270.3, -473.8) | 35 | 0.0 | 0.3 | 154.5 | 515.0 | FAIL |
+| viad V (-313.2, -251.8) | 29 | 0.1 | 0.8 | 127.2 | 459.6 | FAIL |
+| III (-327.1, -268.6) | 56 | 0.0 | 0.1 | 7.2 | 408.6 | FAIL |
+| V (-192.0, -344.3) | 29 | 0.1 | 0.4 | 22.1 | 134.2 | FAIL |
+| IV (-250.6, -394.6) | 29 | 0.0 | 0.1 | 0.1 | 29.0 | PASS |
+| II Venstre (-257.0, -337.8) | 0 | - | - | - | - | UNRESOLVED |
+
+II Venstre partial has no matched contact sample in its cap. The visual step equals the collision step within
+0.1 mm everywhere.
+
+### Interpretation (DEDUCED unless marked)
+
+1. **Landings.** Construction did not change between before and after. The new verdicts come from the
+   population and policy rules.
+   - Rotterdam's 14 declared ends all pass the interim tolerance. The release now fails only on an undeclared
+     centreline crossing at (-52.7, 440.7), a 92-101 mm step. M2-b's population never contained it (render:
+     docs/screens/edge1/rotterdam_62_undeclared_crossing_step_after.png, a see-through slit along the joint).
+   - Bergen partial caps carry steps of 0.13-1.54 m, all below the passage clearance. The render shows slits and
+     an open side at I høyre (docs/screens/edge1/bergen_61_partial_cap_step_after.png). This is the construction
+     problem of M2-R2-01/02 (REF-1) and is not patched here.
+2. **Elevated edges, Rotterdam.**
+   - 3593 m of the 4268 m are physical free edges of thin top-only BGT kunstwerkdeel steiger/ponton surfaces over
+     water. The construction now declares these surface_model=open_surface. The validator checks each declaration
+     against the geometry and the space below the edge.
+   - 217 m are declared open surfaces whose edge is less than 2 m above non-water. They FAIL (open_surface_low_edge):
+     a declaration does not hide a step. Features: 0532 173 m (stop 2.19 m), 0499 27.5 m, 0503 13.3 m, 0505, 0506.
+   - 449 m are BGT wegdeel footpaths and green at levels 1-3 with no carrying structure in the sources
+     (uncarried_travel_surface: missing structural geometry, no source evidence, not invented).
+   - 7.8 m are a bridge slab side (missing_structure_solid).
+   - No fascia or underside was added: BGT and PC-1 give no thickness or support data for these features.
+3. **Elevated edges, Bergen.** All 412 m are missing_structure_solid: bridge_structure sides along landing blends.
+   This is the construction fix of M2-R2-02 (joint walls from shared nodes) and is left open.
+4. **Pier bearing.**
+   - The exact gate makes FLAT surfaces closer than T = 50 mm one surface. Back-to-back contact is allowed for
+     steep pairs only (compiler/ownership_exact.py docstring). A 0 mm pier gap failed the Bergen gate:
+     DOUBLE_OWNERSHIP, min |dz| 7 mm (LOCAL-MEASURED).
+   - pier_top_gap_mm is now 51 (T + 1 mm). The pier head sits at the exact minimum of the deck underside over its
+     footprint, minus 51 mm, without the 2T lattice.
+   - The remaining 51 mm void is a representation limit of the gate. It is declared in the region param_notes.
+     Physically the gap is 0.
+   - Validator bearing allowance: pier_top_gap_max_m = 0.10 (provisional, kept).
+   - Two Rotterdam bearing-point values are below 51 mm (-0.1 mm and 47.7 mm) while the gate passes. They were not
+     investigated. HYPOTHESIS: contact with a neighbouring level>=1 surface along the footprint boundary.
+5. **Bergen supports.**
+   - bridge_support counts only bearing piers. Its 2 defects are floating decks with no bearing pier and no
+     abutment joint: Nygårdstangen I Venstre (14 m) and Fløyfjell sør (16 m).
+   - The 6 observation-gap bridges have spans over NVDB Lengste spenn where inferred candidates were blocked. NVDB
+     has no pier positions. No piers were fabricated.
+   - Every candidate is accounted for: candidates = reported for all bridges.
+   - The derived bound differs between NVDB Lengde and the centreline length (Fløyfjell 4 vs 3, Viad H 12 vs 11,
+     II Venstre 2 vs 3). It is labelled DERIVED in both cases.
+
+### Double compile
+
+- Every product file (collision, features, visual, provenance, ownership, ledger) is byte-identical between the two
+  compiles of each region.
+- The manifest differs only in `code` (compiler/real/*.py digest). Other agents edited compiler/real/*.py
+  between the two compiles (scene.py and scene_no.py hooks from M3-T/M3-B, new modules). LOCAL-MEASURED.
+- A double compile of Bergen from a frozen snapshot of the tree is byte-identical (release 6979b0bf0587...).
+- Rotterdam was not repeated from a snapshot (450 s per compile at load 12-25).
+
+### Compile cost
+
+| region | wall time | peak RSS | release size |
+|---|---|---|---|
+| Rotterdam | 451 / 470 s | 2.01 GB | 87,963,040 B |
+| Bergen | 80 / 102 s | 1.36 GB | 52,843,817 B |
+
+These timings are noisy: machine load was 12-25 from other agents' compiles.
+
+### Cache (M2-R2-08)
+
+The key now covers:
+- the whole policy record;
+- the shared compiler code the validator imports (product_formats, coordinates, workspace, canon, identity, store,
+  build);
+- the runtime (python, numpy, shapely, geos, pyarrow, pyproj, proj);
+- for source_fidelity and landing_crosscheck, the sha256 of every raw file and PROJ grid.
+
+The warm-vs-cold test is in compiler/tests/test_validate.py.

@@ -52,3 +52,16 @@ Licence: MIT notice above applies; no BNE code copied by M3-B.
 | server/farfield.py SSE_* / Built.err_n (~:352-374, :968) | screen-space LOD from a per-tile geometric error along the normal | algorithmic reference (deferred, PLN-2) | relevant to the LOD note in compiler/real/DESIGN_M3T.md; not implemented |
 | server/farfield.py `built.normals` (~:675, :959) | far tiles carry per-vertex normals (earthfast) | regression reference | M3-T adds visual-only crease normals to visual.glb (compiler/real/normals.py) |
 Licence: BNE MIT (notice above); no BNE code copied; RTIN/martini is a public algorithm (martini ISC).
+
+## REF-2 (2026-12-03, appended by TASK REF-2; no BNE code read again or copied in this task)
+Use of the REF-1 rows above in the production refline integration (compiler/real/refline/integrate.py,
+DESIGN_REF2.md). DEDUCED unless marked.
+- Shared-row strip meshing: kept as the core mechanism (deck, approach, slab, fascias and abutment walls on ONE node
+  grid). The new part BNE has no counterpart for (as recorded by REF-1): cutting an existing exact level-0 arrangement
+  by the group's contact region with canonical corner points/heights and inserting the conformed corners into the
+  strip boundary, because the exact gate has no area floor.
+- Lane width functions: REF-2 stores lanes as a semantic lane table (type, side, width, basis OBSERVED/INFERRED);
+  the geometry stays one cross-section. BNE's lane geometry was not needed.
+- Vertical profile QP / deck-end Hermite rules: not used. The joint robust fit z(s, t) (REF-1) already makes the
+  landing continuous; deck ends are section bounds on the same rows.
+- Licence: unchanged (BNE MIT, notice above). Nothing copied.

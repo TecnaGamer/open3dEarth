@@ -40,7 +40,7 @@
   "deck_max_landing_step_mm": 1000,
   "deck_taper_permille": 60,
   "deck_taper_max_mm": 5000,
-  "pier_top_gap_mm": 200,
+  "pier_top_gap_mm": 51,
   "pier_len_mm": 1000,
   "pier_width_permille": 500
  },
@@ -63,7 +63,7 @@
   "deck_station_mm": "construction (M2-b): outline station spacing for landing heights; stations also include every ring vertex, grid crossing and level-0 node on the outline",
   "deck_blend_min_mm": "ESTIMATE (as Rotterdam): minimum length of the INFERRED landing blend from the NVDB deck Z to the approach road",
   "ramp_slope_permille": "ESTIMATE (as Rotterdam): blend length = max(deck_blend_min, |dz| / ramp slope)",
-  "pier_top_gap_mm": "construction (as Rotterdam): pier top below the deck underside",
+  "pier_top_gap_mm": "construction (EDGE-1): bearing. Physically the pier head bears on the deck (gap 0), but the exact gate makes two flat surfaces within T = 50 mm one surface (DOUBLE_OWNERSHIP; back-to-back is allowed for steep pairs only; LOCAL-MEASURED: gap 0 failed the Bergen gate, min |dz| 7 mm). 51 = T + 1 mm, the closest admissible flat separation: top = lowest deck-underside vertex over the footprint - 51 mm, floored to the mm, not rounded to the 2T lattice. Values >= 2T keep the M2-a/b lattice rule. Was 200: a void, no bearing (VAL-2 pier_tops 0.21-0.42 m)",
   "pier_len_mm": "ESTIMATE (M2-b): along-centreline length of an inferred support column (NVDB has no pier geometry)",
   "pier_width_permille": "ESTIMATE (M2-b): across-width of an inferred support column as a share of the deck width",
   "deck_max_landing_step_mm": "PC-1 rule (as Rotterdam): an end whose observed NVDB Z differs from the road by more than this is an elevated end (no blend), reported in report.deck_ends"
