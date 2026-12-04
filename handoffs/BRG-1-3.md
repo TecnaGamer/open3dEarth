@@ -29,6 +29,7 @@ Last full run of test_brg1: nice 19, 1 thread, 5.3 s.
   `cd <repo> && O3E_TEST_TMP=/home/tecnagamer/open3dearth-data/build/tmp OMP_NUM_THREADS=1 nice -n 19
   /home/tecnagamer/open3dearth-data/envs/py/bin/python -I -B -m unittest discover -s compiler/tests -t . -p test_brg1.py`
   Expected result: 25 tests, OK, 12 expected failures.
+  RE-RUN DONE 2026-12-04 (normal load allowed again): Ran 25 tests in 5.5 s, OK (expected failures=12). No fix needed.
 
 Audit (scratch audit.py):
 - Every expectedFailure fails on an AssertionError, not on an error.
