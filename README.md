@@ -25,6 +25,20 @@ Source adapters (public data with recorded licence, version and checksum) -> obs
 - Not working or not started: complete bridges and tunnels, kerbs (fail the exact gate), marking topology from lane connectivity, water, planetary-scale tiling, other regions, any consumer integration.
 - Known limitations are tracked in `TASKS.md`, `BACKLOG.md`, `RISKS.md` and `docs/VALIDATION_BASELINE.md`. Measured numbers are single runs on one machine and are labelled as such (PUBLISHED / LOCAL-MEASURED / DEDUCED / ESTIMATE / HYPOTHESIS).
 
+### Rendered examples
+Renders of locally compiled output (viewer inspection images, not a game or product). Source data licences and attribution: `docs/DATA_LICENSING.md`. Single frames from early builds; they show what exists today, including its flaws.
+
+| | |
+|---|---|
+| ![Rotterdam oblique](docs/screens/rotterdam_slice1_oblique.png) | ![Bergen oblique](docs/screens/bergen_slice1_oblique.png) |
+| Rotterdam, around the Erasmusbrug (oblique) | Bergen, Nygård/Fløyfjell (oblique) |
+| ![Rotterdam TIN aerial](docs/screens/m3t3/rotterdam_tin_aerial.png) | ![Rotterdam TIN wireframe](docs/screens/m3t3/rotterdam_tin_wire.png) |
+| Error-bounded terrain surface | The same terrain triangulation (wireframe) |
+| ![Bergen bridge deck](docs/screens/baseline/bergen_07_bridge_deck_walk.png) | ![Bergen tunnel portal](docs/screens/m3t3/bergen_portal_tunnel_mouth.png) |
+| Bergen bridge deck, reference-line model (one bridge so far) | Tunnel portal |
+| ![Road markings](docs/screens/mark1/rotterdam_vasteland_top.png) | ![Roofs](docs/screens/m3b2/rot_m3b_12_close_NW_m3b_vs_m3b2.png) |
+| Prototype road markings (not yet in the compiler) | Building roofs, before/after (partial coverage) |
+
 ## Development instructions
 Requirements: Linux, Python 3.14, packages pinned in `compiler/requirements.lock` (all permissively licensed, see `THIRD_PARTY.md`).
 ```
