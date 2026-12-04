@@ -35,7 +35,7 @@ $PY -I -B -m unittest discover -s compiler/tests -t .      # some tests need loc
 Geographic data is **not** in this repository. Acquisition scripts in `tools/acquire/` download public data into a separate data directory (default `~/open3dearth-data/`, never inside the repo). Each source's licence is recorded in `compiler/terms/registry.json`. Compile a region with `PYTHONPATH=. $PY -B -m compiler compile-region --region compiler/real/regions/<region>.json --out <dir>`; validate with `PYTHONPATH=. $PY -B -m compiler validate --release <dir>`. Read `AGENTS.md` for the project's working rules (evidence labels, no fabricated citations, invariants-first method).
 
 ## Licensing and data attribution
-- **Software:** see `LICENSE` (the licence covers original source code and documentation in this repository only).
+- **Software:** MIT (see `LICENSE`); it covers original source code and documentation in this repository only.
 - **Geographic data is licensed separately** and is never relicensed by this repository. See `docs/DATA_LICENSING.md` for per-source licences and attribution duties (e.g. AHN4 CC0, BGT/NWB CC0, 3D BAG and PDOK aerial imagery CC BY 4.0, AHN5 CC BY 4.0, NVDB NLOD 2.0, OpenStreetMap ODbL). Some licensing questions, notably how ODbL applies to compiled 3D packages, are unresolved, so compiled geographic products are not published.
 - Screenshots under `docs/screens/` are renderings of derived data and carry the attribution listed in `docs/DATA_LICENSING.md`.
 - Third-party software notices: `THIRD_PARTY.md`.
