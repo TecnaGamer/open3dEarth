@@ -63,6 +63,10 @@ def main(argv=None) -> int:
     va.add_argument("--summary", default="", help="optional human summary path (also printed)")
     va.add_argument("--cache-dir", default="", help="verdict cache (default: <out dir>/validate-cache)")
     va.add_argument("--no-cache", action="store_true")
+    va.add_argument("--release-kind", choices=("standard", "publication"), default="standard",
+                    help="publication makes the source checks (source_fidelity, landing_crosscheck) mandatory")
+    va.add_argument("--allow-incomplete", action="store_true",
+                    help="exit 0 for INCOMPLETE / PASS_WITH_OPTIONAL_UNAVAILABLE (the report still records the state)")
     pk = sub.add_parser("package", help="BIN-1 delivery: zstd-compress a release's manifest-bound files (verified "
                                         "against the manifest digests); --unpack reverses and re-verifies")
     pk.add_argument("--release", required=True, help="release dir (or a delivery package dir with --unpack)")

@@ -11,6 +11,14 @@ from .. import product_formats
 from ..coordinates import LocalFrame, PrecisionError
 from ..products import VISUAL_MAX_ERROR_M, _pad
 
+def code_digest() -> str:
+    """REV-1: products.code_digest plus this module and normals.py (the real visual/collision implementation)."""
+    from pathlib import Path
+    from .. import products
+    d = Path(__file__).resolve().parent
+    return products.code_digest([d / "products_real.py", d / "normals.py"])
+
+
 VISUAL_BUILDER_VERSION = "visual-glb-real@1"
 COLLISION_BUILDER_VERSION = "collision-o3col-real@2"   # BIN-1: o3col v2 (compiler/product_formats.py)
 LINE_VISUAL_OFFSET_M = 0.15      # exporter-only lift of centerlines to avoid z-fighting (not authoritative)

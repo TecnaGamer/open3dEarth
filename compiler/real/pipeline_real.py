@@ -253,6 +253,7 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
     with OutputLock(out):
         purge_tmp(out)
         b = Builder(out)
+        pcode, rcode = products.code_digest(), products_real.code_digest()   # REV-1: once per compile
         conv = make_converter(region)
         sm = scene_module(region)
         frame = region_frame(region, conv)
@@ -286,7 +287,8 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         for fid in sorted(by_fid):
             o = by_fid[fid]
             sup = rec.supporting.get(fid, [])
-            fin = {"feature_id": fid, "observation": o.observation_id, "frame": frame.digest}
+            fin = {"feature_id": fid, "observation": o.observation_id, "frame": frame.digest,
+                   "code": pcode}
             if sup:
                 fin["supporting"] = [x.observation_id for x in sup]
             feat_d[fid], _ = b.run(f"feature:{fid}", products.FEATURE_BUILDER_VERSION, fin,
@@ -322,23 +324,26 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
 
         prod = {"ownership.json": (own_d, own_k)}
         prod["features.arrow"] = b.run("features", products.FEATURES_BUILDER_VERSION,
-                                       {"features": [[f, feat_d[f]] for f in sorted(feat_d)], "frame": frame.digest},
+                                       {"features": [[f, feat_d[f]] for f in sorted(feat_d)], "frame": frame.digest,
+                                        "code": pcode},
                                        lambda: products.features_product([b.cas.get(feat_d[f]) for f in sorted(feat_d)],
                                                                          frame))
         vis_in = [[f, geo[f]["g"], geo[f]["c"], geo[f]["k"], geo[f]["m"], geo[f]["z"], geo[f]["s"]] for f in sorted(geo)]
         prod["visual.glb"] = b.run("visual", products_real.VISUAL_BUILDER_VERSION,
-                                   {"features": vis_in, "frame": frame.digest, "palette": products_real.PALETTE},
+                                   {"features": vis_in, "frame": frame.digest, "palette": products_real.PALETTE,
+                                    "code": rcode},
                                    lambda: products_real.visual_glb(load_features(), frame))
         col_in = [[f, geo[f]["g"], geo[f]["c"], geo[f]["k"], geo[f]["m"]] for f in sorted(geo)]
         prod["collision.o3col"] = b.run("collision", products_real.COLLISION_BUILDER_VERSION,
-                                        {"features": col_in, "frame": frame.digest, "physics": products_real.PHYSICS},
+                                        {"features": col_in, "frame": frame.digest, "physics": products_real.PHYSICS,
+                                         "code": rcode},
                                         lambda: products_real.collision_o3col(load_features(), frame))
         if m3v_instances.enabled(region):                     # M3-V derived products (all-or-none group)
             from .assets import library as m3v_library
             from . import materials as m3v_materials
             from .. import product_formats as pf
             m3v_in = {"features": [[f, feat_d[f]] for f in sorted(feat_d)], "frame": frame.digest,
-                      "code": _m3v_digest()}
+                      "code": _m3v_digest(), "products_code": pcode}
             prod["instances.arrow"] = b.run("instances", m3v_instances.INSTANCES_VERSION, m3v_in,
                                             lambda: pf.instances_arrow(m3v_instances.instance_rows(load_features()),
                                                                        frame.to_record(), m3v_library.asset_index()))
@@ -348,7 +353,8 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
                                            lambda: m3v_materials.materials_doc(load_features()))
         prov_in = {"features": [[f, by_fid[f].observation_id, [x.observation_id for x in rec.supporting.get(f, [])],
                                  rec.selection.get(f)] for f in sorted(by_fid)],
-                   "relations": [[r.relation_id, of, uf] for r, of, uf in resolved]}
+                   "relations": [[r.relation_id, of, uf] for r, of, uf in resolved],
+                   "code": pcode}
         prod["provenance.json"] = b.run("provenance", products.PROVENANCE_BUILDER_VERSION, prov_in,
                                         lambda: products.provenance_doc(list(by_fid.items()), resolved,
                                                                         rec.supporting, rec.selection))

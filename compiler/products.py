@@ -10,6 +10,16 @@ import numpy as np
 from . import canon, product_formats
 from .coordinates import LocalFrame, PrecisionError
 
+def code_digest(extra=()) -> str:
+    """REV-1: implementation identity of every product action (feature/features/visual/collision/provenance): this
+    module plus the modules it calls. Part of each action key, so an edit invalidates cached outputs even when the
+    *_BUILDER_VERSION label was not bumped (cache correctness must not depend on discipline)."""
+    from pathlib import Path
+    d = Path(__file__).resolve().parent
+    names = [d / n for n in ("products.py", "product_formats.py", "canon.py", "coordinates.py")] + [Path(x) for x in extra]
+    return canon.digest_obj([[p.name, canon.digest_bytes(p.read_bytes())] for p in names])
+
+
 FEATURE_BUILDER_VERSION = "feature@2"
 FEATURES_BUILDER_VERSION = "features-arrow@2"       # BIN-1: o3e.features v2 (Arrow IPC); v1 was canonical JSON
 VISUAL_BUILDER_VERSION = "visual-glb@1"

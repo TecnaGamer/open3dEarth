@@ -148,7 +148,7 @@ class CRSRecord:
             raise FrameError(f"{self.crs_id}: horizontal_datum {self.horizontal_datum!r} not in {spec['horizontal_datum']}")
         if spec["vertical_reference"] is not None and self.vertical_reference not in spec["vertical_reference"]:
             raise FrameError(f"{self.crs_id}: vertical_reference {self.vertical_reference!r} unsupported")
-        if not (re.match(r"^[0-9]{4}\.[0-9]+$", self.epoch) or (self.epoch == "unspecified" and not spec["epoch_required"])):
+        if not (re.fullmatch(r"[0-9]{4}\.[0-9]+", self.epoch) or (self.epoch == "unspecified" and not spec["epoch_required"])):
             raise FrameError(f"{self.crs_id}: epoch {self.epoch!r} must be a decimal year"
                              + ("" if spec["epoch_required"] else " or 'unspecified'"))
         if type(self.quantum_exp) is not int or self.quantum_exp != Q_EXP:

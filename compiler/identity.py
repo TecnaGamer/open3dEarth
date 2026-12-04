@@ -84,7 +84,7 @@ class Reconciliation:
 
 class IdentityLedger:
     def __init__(self, authority: str = "o3e-default"):
-        if not isinstance(authority, str) or not AUTHORITY_RE.match(authority) or len(authority) > 64:
+        if not isinstance(authority, str) or not AUTHORITY_RE.fullmatch(authority) or len(authority) > 64:
             raise IdentityError(f"invalid identity authority {authority!r}")
         self.authority = authority
         self.events: list = []

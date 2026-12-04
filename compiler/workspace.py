@@ -42,7 +42,7 @@ HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 REF_SCHEMA = "o3e.ref"
 COMMIT_SCHEMA = "o3e.commit"
 COMMIT_FIELDS = ("authority", "generation", "parent", "release", "manifest", "ledger", "ledger_head", "next_serial")
-_LEDGER_TAIL = re.compile(rb'"next_serial":(\d+),"schema":"o3e\.identity_ledger","schema_version":1}$')
+_LEDGER_TAIL = re.compile(rb'"next_serial":(\d+),"schema":"o3e\.identity_ledger","schema_version":1}\Z')
 _AUTH_HEAD = re.compile(rb'^\{"authority":"([a-z0-9.\-]{1,64})",')
 
 
@@ -82,11 +82,11 @@ def parse_commit(data: bytes, digest: str) -> Commit:
             r["schema"] != COMMIT_SCHEMA or r["schema_version"] != 1 or canon.canonical_bytes(r) != data:
         raise StoreError(f"commit object {digest} malformed")
     ok = (isinstance(r["authority"], str) and type(r["generation"]) is int and r["generation"] >= 1 and
-          (r["parent"] is None or (isinstance(r["parent"], str) and DIGEST_RE.match(r["parent"]))) and
-          isinstance(r["release"], str) and RELEASE_NAME_RE.match(r["release"]) and
-          all(isinstance(r[k], str) and DIGEST_RE.match(r[k]) for k in ("manifest", "ledger", "ledger_head")) and
+          (r["parent"] is None or (isinstance(r["parent"], str) and DIGEST_RE.fullmatch(r["parent"]))) and
+          isinstance(r["release"], str) and RELEASE_NAME_RE.fullmatch(r["release"]) and
+          all(isinstance(r[k], str) and DIGEST_RE.fullmatch(r[k]) for k in ("manifest", "ledger", "ledger_head")) and
           type(r["next_serial"]) is int and r["next_serial"] >= 1)
-    if not ok or r["manifest"] != "sha256:" + RELEASE_NAME_RE.match(r["release"]).group(1):
+    if not ok or r["manifest"] != "sha256:" + RELEASE_NAME_RE.fullmatch(r["release"]).group(1):
         raise StoreError(f"commit object {digest} has invalid fields")
     return Commit(digest, **{k: r[k] for k in COMMIT_FIELDS})
 
@@ -101,7 +101,7 @@ def parse_ref(data: bytes) -> str:
         raise StoreError("LEGACY_POINTER: CURRENT uses the pre-commit-object format (o3e.current/1); run "
                          "`compiler recover --out <dir> --release <name>` to create a commit object")
     if not isinstance(r, dict) or set(r) != {"schema", "schema_version", "commit"} or r["schema"] != REF_SCHEMA or \
-            r["schema_version"] != 1 or not isinstance(r["commit"], str) or not DIGEST_RE.match(r["commit"]):
+            r["schema_version"] != 1 or not isinstance(r["commit"], str) or not DIGEST_RE.fullmatch(r["commit"]):
         raise StoreError("CURRENT is malformed (wrong schema/fields)")
     if canon.canonical_bytes(r) != data:
         raise StoreError("CURRENT is not canonical")
@@ -287,7 +287,7 @@ def scan(root: Path, authority: str) -> Evidence:
                 data = p.read_bytes()
             except OSError:
                 continue
-            claim_commit(data, "sha256:" + p.name if HEX_RE.match(p.name) else None)
+            claim_commit(data, "sha256:" + p.name if HEX_RE.fullmatch(p.name) else None)
     blobs = CAS(root).blobs
     if blobs.is_dir():
         for p in blobs.glob("??/*"):
@@ -309,7 +309,7 @@ def scan(root: Path, authority: str) -> Evidence:
                     data = data if data is not None else p.read_bytes()
                 except OSError:
                     continue
-                claim_commit(data, "sha256:" + p.name if HEX_RE.match(p.name) else None)
+                claim_commit(data, "sha256:" + p.name if HEX_RE.fullmatch(p.name) else None)
     for parent in (root / "releases", root / "quarantine"):
         if not parent.is_dir():
             continue
@@ -435,13 +435,13 @@ def recover(root: Path, release_name: str = None, authority: str = "o3e-default"
                     "release": c.release, "ledger": c.ledger, "hwm": ev.hwm,
                     "release_integrity": verify_release(release_dir(root, c))["status"]}
         if commit is not None:
-            if not isinstance(commit, str) or not DIGEST_RE.match(commit):
+            if not isinstance(commit, str) or not DIGEST_RE.fullmatch(commit):
                 raise StoreError(f"invalid commit digest {commit!r}")
             target = load_commit(root, commit)
             if release_name is not None and release_name != target.release:
                 raise StoreError("--release and --commit name different releases")
             release_name = target.release
-        if not RELEASE_NAME_RE.match(release_name):
+        if not RELEASE_NAME_RE.fullmatch(release_name):
             raise StoreError(f"invalid release name {release_name!r}")
         rel = root / "releases" / release_name
         integ = verify_release(rel)

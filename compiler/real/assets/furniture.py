@@ -103,7 +103,7 @@ _NUM = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*(m)?\s*$")
 
 def _metres(v):
     """OSM length tag -> int mm, or None (only plain metres are accepted; anything else is not guessed)."""
-    m = _NUM.match(str(v)) if v is not None else None
+    m = _NUM.fullmatch(str(v)) if v is not None else None
     return int(round(float(m.group(1)) * 1000)) if m else None
 
 

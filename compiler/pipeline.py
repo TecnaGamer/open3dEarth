@@ -51,6 +51,7 @@ def compile_fixture(spec_path: Path, out: Path, namespace: str = "o3e-default", 
     with OutputLock(out):
         purge_tmp(out)
         b = Builder(out)
+        pcode = products.code_digest()          # REV-1: once per compile (product implementation identity)
         adapter = SyntheticAdapter(spec_path)
         frame = adapter.frame()
         obs = adapter.observations()
@@ -80,7 +81,8 @@ def compile_fixture(spec_path: Path, out: Path, namespace: str = "o3e-default", 
         for fid in sorted(by_fid):
             o = by_fid[fid]
             sup = rec.supporting.get(fid, [])
-            inputs = {"feature_id": fid, "observation": o.observation_id, "frame": frame.digest}
+            inputs = {"feature_id": fid, "observation": o.observation_id, "frame": frame.digest,
+                      "code": pcode}
             if sup:
                 inputs["supporting"] = [s.observation_id for s in sup]
             d, _ = b.run(f"feature:{fid}", products.FEATURE_BUILDER_VERSION, inputs,
@@ -118,23 +120,25 @@ def compile_fixture(spec_path: Path, out: Path, namespace: str = "o3e-default", 
 
         prod = {}
         prod["features.arrow"] = b.run("features", products.FEATURES_BUILDER_VERSION,
-                                       {"features": feat_inputs, "frame": frame.digest},
+                                       {"features": feat_inputs, "frame": frame.digest, "code": pcode},
                                        lambda: products.features_product([b.cas.get(feat_digests[f])
                                                                           for f in sorted(feat_digests)], frame))
         prod["ownership.json"] = (own_d, own_k)
         vis_in = [[f, geo[f]["geometry"], geo[f]["class"], geo[f]["kind"]] for f in sorted(geo)]
         prod["visual.glb"] = b.run("visual", products.VISUAL_BUILDER_VERSION,
-                                   {"features": vis_in, "frame": frame.digest,
+                                   {"features": vis_in, "frame": frame.digest, "code": pcode,
                                     "palette": {"classes": products.PALETTE, "default": products.DEFAULT_COLOR}},
                                    lambda: products.visual_glb(load_features(["class", "kind"]), frame))
         col_in = [[f, geo[f]["geometry"], geo[f]["class"]] for f in sorted(geo)]
         prod["collision.o3col"] = b.run("collision", products.COLLISION_BUILDER_VERSION,
-                                        {"features": col_in, "frame": frame.digest, "physics": products.PHYSICS},
+                                        {"features": col_in, "frame": frame.digest, "physics": products.PHYSICS,
+                                         "code": pcode},
                                         lambda: products.collision_o3col(load_features(["class"]), frame))
         prov_inputs = {"features": [[fid, by_fid[fid].observation_id,
                                      [s.observation_id for s in rec.supporting.get(fid, [])], rec.selection.get(fid)]
                                     for fid in sorted(by_fid)],
-                       "relations": [[r.relation_id, of, uf] for r, of, uf in resolved_rels]}
+                       "relations": [[r.relation_id, of, uf] for r, of, uf in resolved_rels],
+                       "code": pcode}
         prod["provenance.json"] = b.run("provenance", products.PROVENANCE_BUILDER_VERSION, prov_inputs,
                                         lambda: products.provenance_doc(list(by_fid.items()), resolved_rels,
                                                                         rec.supporting, rec.selection))

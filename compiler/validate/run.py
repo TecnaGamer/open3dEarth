@@ -9,7 +9,7 @@ from pathlib import Path
 from . import clearance, closure, connectivity, continuity, coverage, fidelity, geometry, ground, landing
 from .artifacts import IntegrityError, artifact_digests, load_scene, resolve_release
 from .policy import DEFAULT_POLICY
-from .report import (FAIL, NOT_CHECKED, PASS, Profile, aggregate, cache_get, cache_key, cache_put, code_digest,
+from .report import (FAIL, OVERALL_FAIL, PASS, Profile, aggregate, exit_code, overall, cache_get, cache_key, cache_put, code_digest,
                      jsonable, library_identity, runtime_identity, shared_code_digest)
 
 SOURCE_CHECKS = ("source_fidelity", "landing_crosscheck")     # read raw sources and/or PROJ grids outside the release
@@ -46,7 +46,7 @@ def run_check(mod, scene, policy) -> dict:
             "policy": policy.subset(*mod.POLICY_FIELDS), "subchecks": subs, "profile": pr.record}
 
 
-def validate_release(release, checks=None, policy=DEFAULT_POLICY, cache_dir=None) -> dict:
+def validate_release(release, checks=None, policy=DEFAULT_POLICY, cache_dir=None, kind="standard") -> dict:
     t0 = time.perf_counter()
     checks = list(checks or CHECKS)
     unknown = [c for c in checks if c not in CHECKS]
@@ -61,7 +61,8 @@ def validate_release(release, checks=None, policy=DEFAULT_POLICY, cache_dir=None
         with Profile() as ph:
             digests = artifact_digests(rel)
     except (IntegrityError, OSError, ValueError) as e:
-        base.update({"status": FAIL, "integrity": {"status": FAIL, "error": str(e)}, "checks": []})
+        base.update({"status": FAIL, "overall_state": OVERALL_FAIL, "overall": {"state": OVERALL_FAIL,
+                     "release_kind": kind, "failed_checks": ["integrity"]}, "integrity": {"status": FAIL, "error": str(e)}, "checks": []})
         return base
     base.update({"release_dir": str(rel), "artifacts": digests,
                  "integrity": {"status": PASS, "profile": ph.record}})
@@ -89,12 +90,13 @@ def validate_release(release, checks=None, policy=DEFAULT_POLICY, cache_dir=None
     base.update({"region": scene.meta.get("region") if scene else None, "load_profile": load_profile,
                  "frame_decoder": scene.meta.get("frame_decoder") if scene else None,
                  "checks": results, "status": aggregate([{"status": r["status"]} for r in results]),
+                 "overall": (ov := overall(results, list(CHECKS), kind)), "overall_state": ov["state"],
                  "wall_s": round(time.perf_counter() - t0, 3)})
     return base
 
 
 def summary(rep: dict) -> str:
-    out = [f"validation {rep.get('suite')} | release {rep.get('release_dir')} | status {rep.get('status')}"]
+    out = [f"validation {rep.get('suite')} | release {rep.get('release_dir')} | status {rep.get('status')} | overall {rep.get('overall_state')}"]
     if rep.get("integrity", {}).get("status") != PASS:
         out.append(f"  INTEGRITY FAIL: {rep['integrity'].get('error')}")
         return "\n".join(out)
@@ -121,7 +123,7 @@ def main_cli(args) -> int:
     cache = None if args.no_cache else (args.cache_dir or str(Path(args.out).resolve().parent / "validate-cache"))
     checks = [c for c in (args.checks or "").replace(",", " ").split() if c] or None
     try:
-        rep = validate_release(args.release, checks, DEFAULT_POLICY, cache)
+        rep = validate_release(args.release, checks, DEFAULT_POLICY, cache, getattr(args, "release_kind", "standard"))
     except ValueError as e:
         print(json.dumps({"status": "ERROR", "detail": str(e)}))
         return 2
@@ -134,4 +136,6 @@ def main_cli(args) -> int:
     if args.summary:
         Path(args.summary).write_text(text + "\n")
     print(text)
-    return {PASS: 0, NOT_CHECKED: 0}.get(rep["status"], 1 if rep.get("integrity", {}).get("status") == PASS else 4)
+    if rep.get("integrity", {}).get("status") != PASS:
+        return 4
+    return exit_code(rep["overall_state"], getattr(args, "allow_incomplete", False))

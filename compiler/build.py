@@ -110,7 +110,7 @@ def commit_generation(builder: Builder, manifest: dict, ledger, parent=...) -> s
         corrupt.append(d)
     if target is None:
         raise StoreError("too many corrupt copies of one release")
-    assert RELEASE_NAME_RE.match(target.name)
+    assert RELEASE_NAME_RE.fullmatch(target.name)
     rec = new_commit_record(root, ledger, target.name, "sha256:" + mhex, parent)    # validated before any write
     if parent is not None and target.exists():
         pc = load_commit(root, parent)
@@ -162,7 +162,7 @@ def verify_release(rel_dir: Path) -> dict:
     every product and the ledger snapshot re-hash to the manifest. Never raises on bad content: returns CORRUPT."""
     from .workspace import RELEASE_NAME_RE
     rel_dir = Path(rel_dir)
-    m = RELEASE_NAME_RE.match(rel_dir.name)
+    m = RELEASE_NAME_RE.fullmatch(rel_dir.name)
     if not m:
         return {"status": "CORRUPT", "problems": ["release directory name is not a manifest digest"]}
     try:

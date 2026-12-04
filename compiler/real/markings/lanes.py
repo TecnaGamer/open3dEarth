@@ -35,7 +35,7 @@ def from_nvdb(road_key: str, feltoversikt: str, link_along_s: bool, country="NO"
         return None
     parsed = []
     for c in codes:
-        m = _CODE.match(c)
+        m = _CODE.fullmatch(c)
         if not m:
             raise ValueError(f"{road_key}: unknown NVDB lane code {c!r}")
         n, suf = int(m.group(1)), (m.group(2) or "")

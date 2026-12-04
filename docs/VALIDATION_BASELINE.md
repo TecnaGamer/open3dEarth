@@ -433,3 +433,27 @@ scene digest are identical. The manifests differ only in adapter.version.code (9
 another agent edited compiler/real/scene.py (22:53) and terrain_adaptive.py (22:59) between the two compiles
 (out/ref2/mtimes_{before,after}.txt). A clean repeat needs a quiet tree.
 Renders: out/ref2/render_bergen_bru703759791_{oblique,low}.png (copied to docs/screens/ref2/).
+
+## Overall states and exit codes (REV-1)
+
+Per-check `status` (PASS / FAIL / NOT_CHECKED) is unchanged and legacy `report.status` keeps its old aggregate (PASS
+when nothing failed, even if subchecks were NOT_CHECKED). Gate on `report.overall_state`, with detail in `report.overall`.
+
+| overall_state | meaning | exit |
+|---|---|---|
+| COMPLETE_PASS | every mandatory check ran, nothing FAIL, no unclassified NOT_CHECKED | 0 |
+| FAIL | any FAIL subcheck (or integrity failure: exit 4) | 1 (integrity 4) |
+| INCOMPLETE | a mandatory check did not run (e.g. `--checks` subset, empty check) or a NOT_CHECKED subcheck is unclassified; publication kind: a source check unavailable | 3 |
+| PASS_WITH_OPTIONAL_UNAVAILABLE | only optional source checks (`source_fidelity`, `landing_crosscheck`) could not run (raw sources / PROJ grids absent) | 5 |
+
+Usage error is 2. `--allow-incomplete` maps INCOMPLETE and PASS_WITH_OPTIONAL_UNAVAILABLE to exit 0 (the report still
+records the state); it never rescues FAIL or an integrity failure. `--release-kind publication` makes the two source
+checks mandatory. The report is always written, including on FAIL, so failed experimental outputs stay inspectable.
+
+NOT_CHECKED subchecks are classified in `compiler/validate/report.py` (`classify_unchecked`): NOT_APPLICABLE (the release
+has no such population, counted), KNOWN_GAP (documented non-certification, listed in `overall.not_certified`),
+SOURCE_UNAVAILABLE. Anything else is UNCLASSIFIED and fails closed to INCOMPLETE.
+
+Scope: exact ownership validation (`ownership_exact`) and this suite are NOT a general certification of solid
+intersection, coverage obligations, continuity, clearance or drivability. COMPLETE_PASS means the implemented checks ran
+and passed, not that those properties are certified; `overall.not_certified` lists the explicit gaps.
