@@ -110,8 +110,9 @@ class _Blend:
         self.A, self.B, self.L = ea, eb, L
         self.da = delta[np.searchsorted(uk, ka)]
         self.db = delta[np.searchsorted(uk, kb)]
-        live = (self.da < 0) | (self.db < 0)
-        self.A, self.B, self.da, self.db = self.A[live], self.B[live], self.da[live], self.db[live]
+        # ALL shared edges are indexed (not only those with a correction): a shared vertex must read its own edges
+        # (distance 0, value delta(v)); indexing only corrected edges let a vertex read a neighbour's correction
+        # (sub-T steps and tapers along shared edges: exact gate DOUBLE_OWNERSHIP, LOCAL-MEASURED smoke4)
         self.tree = shapely.STRtree(shapely.linestrings(np.stack([self.A, self.B], axis=1)))
 
     def __call__(self, x, y):
@@ -260,8 +261,8 @@ class Kerbs:
             return np.zeros(len(self.ea), bool)
         u = shapely.union_all(np.array(walls, dtype=object))
         shapely.prepare(u)
-        mid = 0.5 * (self.ea + self.eb)
-        return shapely.dwithin(u, shapely.points(mid), P.get("kerb_wall_clear_mm", 60) / 1000.0)
+        segs = shapely.linestrings(np.stack([self.ea, self.eb], axis=1))
+        return shapely.dwithin(u, segs, P.get("kerb_wall_clear_mm", 60) / 1000.0)
 
     def drape_fn(self, p):
         return self.z_c if (p is not None and is_carriage_piece(p)) else self.z_r

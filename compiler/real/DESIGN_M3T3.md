@@ -72,3 +72,31 @@ c) Non-manifold building 1222 (4 edges): building module (out of scope); reporte
 Not implemented: ridge/valley polylines would need constrained edges inside the greedy TIN (no point+segment CDT in
 GEOS; installs gated). The greedy insertion already places vertices along every DTM break that violates eps (M3-T2
 wireframes); shorelines are water-polygon edges in the arrangement (constrained). Kerb lines are now explicit (K4).
+
+## 6. Status after the gate iterations (LOCAL-MEASURED, Rotterdam, 2026-12-04)
+| compile | exact gate |
+|---|---|
+| kerbs per vertex (smoke2) | ERROR 413, terrain/road flat 0-48 mm (sub-T steps, tapers) |
+| per-component, >= 51 mm, rest-side vertex overrides (smoke3) | ERROR 7 steep (footway slivers by kerb faces / abutments; kerb face < 50 mm from building walls) |
+| + lowering-only blend fields, only corrected edges indexed (smoke4) | ERROR 18 (bug: a vertex read a neighbour's correction) |
+| + all shared edges indexed, building clearance on whole edge (smoke5) | ERROR 7 steep: 4 road|own-kerb, 2 abutment|footway, 1 bridge|abutment |
+| kerbs off, continuous clamp (build) | ERROR 1 steep abutment|footway |
+| kerbs off, cell clamp (= default *_slice1_tin.json) | OK |
+Kerb residual mechanism (in-process diagnostic, build/tmp/m3t3/steep_diag.py): the per-face CDT leaves near-collinear
+sliver triangles along boundary chains. Their normals are near-horizontal as soon as z along the chain is not linear
+(TIN kinks at crossing vertices, or per-vertex kerb corrections), so the gate classes them steep. A vertical kerb face
+on the same line, facing the same way within T, is DOUBLE_OWNERSHIP. Root fix candidates (not done): (a) triangulate
+draped faces without boundary-only triangles (Steiner point / fan from an interior vertex) so no triangle has 3 chain
+vertices; (b) emit the kerb face as part of the carriageway owner (one owner, no pair test); (c) gate policy for a
+declared kerb (vertical face sharing its bottom edge with a flat owner). Decision needed: (b) or (c) changes ownership
+semantics (coordinator); (a) is construction-only.
+Continuous deck clamp: removes the 0499 slivers but raises abutment walls into coincidence with a steep footway
+triangle (same sliver class). Default deck_clamp_ref = "cell"; "continuous" kept as a switch.
+Default region pair compiler/real/regions/{rotterdam,bergen}_slice1_tin.json: TIN eps 100, walkable_class, kerbs off,
+cell clamp. Experimental: rotterdam_slice1_tin_kerbs.json (kerbs dtm, continuous clamp): fails the exact gate (above).
+
+## 7. Validator fixes folded from M3-V2
+continuity@3: centreline_profile selects lines by class (LINE_CLASSES), not "zero triangles" (benches / signs are
+VISUAL-ONLY line features). wall_closure@4 / coverage@4: INSTANCE_CLASSES (tree, pole, streetlight, sign, bench)
+are obstacles like prisms (caps are not floors; not ground surfaces). Mutation tests in test_m3t3.py. Real residual
+(M3-V2): one Bergen OSM tree proxy at a tunnel mouth leaves 0.09 m unclosed (reported, not a validator issue).

@@ -101,7 +101,8 @@
   "terrain_max_error_mm": 100,
   "terrain_crease_deg": 35,
   "terrain_deck_margin_mm": 0,
-  "walkable_class": true
+  "walkable_class": true,
+  "deck_clamp_ref": "cell"
  },
  "param_notes": {
   "deck_taper_permille": "construction (M2-c, as Rotterdam): max growth rate of the deck/road step along a deck outline away from a landing run",
@@ -132,6 +133,7 @@
   "terrain_max_error_mm": "M3-T2 construction bound: |delivered draped mesh - raw DTM| <= this at every observed pixel centre (eps 250 fails the Rotterdam exact gate)",
   "terrain_crease_deg": "M3-T visual only: glb normals average faces within this angle",
   "terrain_deck_margin_mm": "M3-T2: 0 with the TIN (no accuracy exception next to decks)",
+  "deck_clamp_ref": "M3-T3: 'cell' = per-2 m-cell deck clamp reference (M2 rule); 'continuous' = bilinear corner-max majorant (removes the 0499 deck slivers but makes an abutment wall coincide with a steep footway triangle: exact gate ERROR, LOCAL-MEASURED)",
   "walkable_class": "M3-T3 / decision P: footways, sidewalks, cycle paths, stairs = class footway (walkable, not drivable)"
  },
  "viewer": {

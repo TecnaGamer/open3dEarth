@@ -222,6 +222,86 @@ class KerbBlend(unittest.TestCase):
         np.testing.assert_allclose(v, [-0.2, -0.1, 0.0, -0.15, -0.1, 0.0], atol=1e-12)
 
 
+def octa_proxy(cx, cy, z0, z1, r=0.2):
+    """M3-V2-style PHYSICAL instance proxy: open 8-sided prism + top cap (walls outward, cap up)."""
+    a = np.arange(8) * np.pi / 4
+    ring = np.column_stack([cx + r * np.cos(a), cy + r * np.sin(a)])
+    V = np.vstack([np.column_stack([ring, np.full(8, z1)]), np.column_stack([ring, np.full(8, z0)]),
+                   [[cx, cy, z1]]])
+    T = [[16, k, (k + 1) % 8] for k in range(8)]
+    for k in range(8):
+        b = (k + 1) % 8
+        T += [[k + 8, b + 8, b], [k + 8, b, k]]
+    return V, np.array(T, np.int64)
+
+
+class CentrelinesByClass(unittest.TestCase):
+    """continuity@3: the centreline population is selected by class (LINE_CLASSES), not by 'no triangles'."""
+    def scene(self, with_centreline):
+        road = F("r", "road", strip(0.0, 10.0, 0, 4, lambda x, y: 0.0), level=0)
+        bench = F("b", "bench", (np.zeros((0, 3)), np.zeros((0, 3), np.int64)), level=0)
+        feats = [road, bench]
+        lines = {"b": np.array([[2.0, 5.0, 0.5], [3.5, 5.0, 0.5]])}         # off any surface: would fail as a centreline
+        if with_centreline:
+            feats.append(F("c", "road_centerline", (np.zeros((0, 3)), np.zeros((0, 3), np.int64)), level=0))
+            lines["c"] = np.array([[0.5, 2.0, 0.0], [9.5, 2.0, 0.0]])
+        return scene_from_features(feats, lines=lines)
+
+    def test_bench_line_is_not_a_centreline(self):
+        r = subs(continuity.run(self.scene(False), POL))["centreline_profile"]
+        self.assertEqual(r["status"], "NOT_CHECKED")
+        r = subs(continuity.run(self.scene(True), POL))["centreline_profile"]
+        self.assertEqual(r["status"], "PASS")
+        self.assertEqual(r["measured"]["centrelines"], 1)
+        self.assertEqual(r["measured"]["line_features_other_classes"], 1)
+
+    def test_mutation_shape_rule_counts_the_bench(self):
+        from compiler.validate import continuity as C
+        orig = C.LINE_CLASSES
+        C.LINE_CLASSES = ("road_centerline", "bench")                # = "every zero-triangle feature" here
+        try:
+            r = subs(C.run(self.scene(False), POL))["centreline_profile"]
+        finally:
+            C.LINE_CLASSES = orig
+        self.assertEqual(r["status"], "FAIL")
+
+
+class InstanceProxiesAreSolids(unittest.TestCase):
+    """wall_closure@4 / coverage@4: a PHYSICAL instance proxy cap is an obstacle top, not a floor needing closure, and
+    adds no level-0 ground ring; real unclosed edges next to it still fail."""
+    def scene(self, tree=True, step=False):
+        t = F("t", "terrain", strip(0.0, 8.0, -10, 10, lambda x, y: 0.0, ny=20), level=0)
+        feats = [t]
+        if step:   # an unclosed 0.5 m step: a higher terrain strip with no wall
+            feats.append(F("u", "terrain", strip(8.0, 16.0, -10, 10, lambda x, y: 0.5, ny=20), level=0))
+        if tree:
+            feats.append(F("tree1", "tree", octa_proxy(4.0, 0.0, -0.5, 3.0), level=0))
+        return scene_from_features(feats)
+
+    def need(self, sc):
+        return subs(closure.run(sc, POL))["step_edge_closure"]["measured"]["needs_closure_m"]
+
+    def test_cap_needs_no_closure_and_adds_no_ring(self):
+        from compiler.validate import coverage
+        self.assertAlmostEqual(self.need(self.scene(True)), self.need(self.scene(False)), places=9)
+        a = subs(coverage.run(self.scene(True), POL))["ground_holes"]["measured"]
+        b = subs(coverage.run(self.scene(False), POL))["ground_holes"]["measured"]
+        self.assertEqual(a.get("level0_interior_rings"), b.get("level0_interior_rings"))
+
+    def test_mutation_cap_as_floor(self):
+        orig = closure.SOLIDS
+        closure.SOLIDS = tuple(closure.PRISMS)
+        try:
+            n = self.need(self.scene(True))
+        finally:
+            closure.SOLIDS = orig
+        self.assertGreater(n, self.need(self.scene(False)) + 1.0)     # the cap rim read as a 3.0 m high edge
+
+    def test_real_step_beside_tree_still_fails(self):
+        r = subs(closure.run(self.scene(True, step=True), POL))["step_edge_closure"]
+        self.assertEqual(r["status"], "FAIL")
+
+
 class ContinuousClamp(unittest.TestCase):
     """M3-T3: the TIN-mode deck clamp reference is >= the cell bound everywhere in the cell and continuous."""
     def test_majorant_and_continuity(self):
