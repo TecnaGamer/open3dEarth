@@ -329,6 +329,7 @@ class SceneBuilder:
         self.report["ground"] = {"field_nodes": int(self.field.z.size), "field_inferred_nodes": int(self.field.inferred.sum()),
                                  "field_graded_nodes": int(self.field.graded.sum()),
                                  "g_ref_mm": int(round(self.g_ref * 1000)), "water_level_mm": self.P["water_level_nap_mm"]}
+        kerbs.setup(self)             # M3-K hook: kerb decisions + band field BEFORE the decks (KerbTinField only)
 
     def level0_upper(self, x, y):
         """Clamp reference for stacked surfaces: >= every EMITTED level-0 surface (draped or water) near (x, y),
@@ -1198,7 +1199,6 @@ class SceneBuilder:
         self._wall_levels = {k: sorted(v) for k, v in self._wall_levels.items()}
         # M3-B: LoD2.2 roofs for eligible building blocks (region param building_detail; compiler/real/buildings_detail.py)
         self._detail = buildings_detail.plan_scene_nl(self, L0, plans) if self.P.get("building_detail") == "lod22" else {}
-        kerbs.setup(self)                                           # M3-T3 hook: kerb decisions (KerbTinField only)
         # level 0 draped / flat surfaces
         for p in L0:
             r = p.rec

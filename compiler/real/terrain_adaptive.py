@@ -461,6 +461,7 @@ class KerbTinField(TinField):
     obs_r: np.ndarray = None
     c_offset: object = None            # kerbs.py lowering-only blend fields (set after the kerb decisions), <= 0
     r_offset: object = None
+    r_fn: object = None                # M3-K (kerbs@2): rest-side field (kerb band); replaces tin_r + r_offset when set
 
     @classmethod
     def build(cls, base: AdaptiveField, P: dict, carriage_union, road_union):
@@ -525,6 +526,8 @@ class KerbTinField(TinField):
         return z if self.c_offset is None else z + self.c_offset(x, y)
 
     def sample_r(self, x, y):
+        if self.r_fn is not None:
+            return self.r_fn(x, y)
         z = self.tin_r.sample(x, y)
         return z if self.r_offset is None else z + self.r_offset(x, y)
 
@@ -561,8 +564,13 @@ class KerbTinField(TinField):
         cdom = self.cdom
         shapely.prepare(cdom)
         c_lines = np.array(list(shapely.linestrings(self.tin_c.tin.world_edges())), dtype=object)
-        keep_c = shapely.intersects(cdom, c_lines)
-        c_in = shapely.intersection(c_lines[keep_c], cdom)
+        # M3-K: G_C edges also inside the rest-side kerb band (kerb_band + kerb_blend), so every rest face there lies in
+        # ONE G_C triangle and the band surface G_C + h is affine on it (DESIGN_M3T3 M3-K)
+        reach = (P.get("kerb_band_mm", 250) + P.get("kerb_blend_mm", 750)) / 1000.0
+        cnode = shapely.buffer(cdom, reach) if reach > 0 else cdom
+        shapely.prepare(cnode)
+        keep_c = shapely.intersects(cnode, c_lines)
+        c_in = shapely.intersection(c_lines[keep_c], cnode)
         inner = shapely.buffer(cdom, -1e-4)
         shapely.prepare(inner)
         cov = shapely.covered_by(r_lines, inner)

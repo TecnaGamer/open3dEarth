@@ -100,3 +100,91 @@ continuity@3: centreline_profile selects lines by class (LINE_CLASSES), not "zer
 VISUAL-ONLY line features). wall_closure@4 / coverage@4: INSTANCE_CLASSES (tree, pole, streetlight, sign, bench)
 are obstacles like prisms (caps are not floors; not ground surfaces). Mutation tests in test_m3t3.py. Real residual
 (M3-V2): one Bergen OSM tree proxy at a tunnel mouth leaves 0.09 m unclosed (reported, not a validator issue).
+
+## M3-K. Kerbs through the exact gate: face-affine kerb band (TASK M3-K, 2026-12-04; kerbs@2)
+Evidence (LOCAL-MEASURED, smoke5 errors narrowed to single triangles by build/tmp/m3k/gate_diag.py):
+- 3 of the 7 errors come from deck_clamp_ref "continuous" (abutment). The kerbs config now uses "cell", the default.
+- 4 errors are road|own-kerb. In each, one road triangle has 3 near-collinear chain vertices: 0.16 mm wide with a 15 mm
+  z deviation, or 7 cm of z change over 11 mm along the chain.
+
+Root invariant (DESIGN_M3T2 invariant 1, per domain):
+- Every draped face lies in ONE triangle of its TIN, so z is AFFINE on the face. Then every CDT triangle of the face is
+  coplanar with that TIN triangle. A sliver is then exactly as steep as the ground, never steeper.
+- kerbs@1 broke the invariant: its per-vertex lowering blends (nearest-edge interpolation x taper) are not affine inside
+  faces. Its per-vertex target (observed d | 51 mm | median, switching between vertices mm apart) made the chain z jagged.
+- The root fix restores the invariant near kerbs. It does not patch slivers.
+
+ONE mechanism (replaces the _Blend c_offset/r_offset fields and the per-vertex targets of kerbs@1):
+- K1' Group. Shared C|R components (K3) are merged when their R-bands overlap with positive area. The R-band of a
+  component is buffer(chain, B + L) minus the carriageway domain, with B = kerb_band_mm and L = kerb_blend_mm. So at
+  most one group acts at any rest point.
+- K2' Decision. Each group gets ONE decision, by the K3 votes: kerb with ONE height h_g, or flush (h_g = 0).
+  - h_g is the median of the observed in-range steps, raised to kerb_gate_min (51 mm). It is OBSERVED when the group has
+    observed kerb votes.
+  - Otherwise h_g = kerb_default (INFERRED), applied to unobserved groups that touch a footway.
+- K3' Surfaces.
+  - The carriageway drapes on pure G_C (no correction).
+  - A rest point within B of its group's chain drapes on G_C + h_g (exact branch, so a flush group is bit-identical to
+    G_C).
+  - Between B and B + L the rest blends linearly in distance from G_C + h_g to G_R. Beyond that it is G_R.
+  - The G_C TIN edges are noded into the level-0 arrangement inside buffer(cdom, B + L), not only inside cdom. So every
+    rest face within B lies in one G_C triangle and is affine.
+- K4' Walls. Vertical quads on the shared edges that remain in the final pieces, after the at-grade deck drops. They run
+  from z_c to z_r, so the wall height is h_g exactly: no taper, >= 51 mm or absent.
+- K5' Order and bounds.
+  - The decisions run at the end of build_ground, BEFORE the decks. Deck clamps and landings then see the final ground
+    (kerbs@1 changed the ground after the decks and had to be lowering-only).
+  - Per 2 m cell bounds: _tmax = max(_tmax, tc._tmax + h_g) and _tmin = min(_tmin, tc._tmin + h_g) on the cells that the
+    group's band meets. These stay exact majorants and minorants of the blend, which is a convex combination.
+
+Owners, readers and writers:
+- kerbs.py owns the decisions and r_fn. KerbTinField.sample_r reads r_fn, and sample() follows it.
+- Readers of sample(): buildings and pier bottoms, deck landings, at-grade drops, validators via the shipped mesh.
+- KerbTinField.lines writes the noding band.
+- scene.py: the setup hook moves from compose to build_ground (2 lines).
+
+Failure cases:
+- Two groups' bands overlap: merged (one decision, majority).
+- A kerb group mixed with flush stretches: the majority decides; disagreeing votes are counted.
+- Transition-zone slivers are non-affine, but they lie at least B > T from any kerb face. They can still meet a building
+  wall within B + L (the same exposure kerbs@1 had; measured by the gate).
+- Kerb edges within kerb_wall_clear of a building: no wall. The facade closes the step, as in kerbs@1.
+- Faces dropped under at-grade decks: their edges are dropped from the walls (recomputed on the final pieces).
+- Snap rounding moves vertices up to 0.7 mm across a G_C edge: a sub-mm non-affinity, the same residual as the default
+  TIN.
+- Determinism: sorted keys, STRtree nearest with a fixed tie order (lowest edge index).
+- Fidelity cost (declared): the band is an INFERRED edit. The rest within B + L of a kerb follows the road surface plus
+  one height per group. |d_obs - h_g| percentiles and the band area are reported.
+
+Acceptance:
+- Rotterdam exact gate OK with kerbs on.
+- Validators not worse than out/m3t3/rotterdam on every check (default kerbs off).
+- Kerb counts and heights (observed vs inferred) reported.
+- Tests (compiler/tests/test_m3k.py):
+  - fail-first: the kerbs@1 field is non-affine on a sliver face and the gate rejects it;
+  - kerbs@2: affine on every face within B;
+  - a deliberately invalid fixture (a 30 mm taper) is rejected by the gate;
+  - flush vertices are bit-identical;
+  - group merging.
+
+### M3-K results (LOCAL-MEASURED, Rotterdam, 2026-12-04; details in handoffs/M3-K-final.md)
+Exact gate: OK on every kerbs@2 compile (k1, k2, k3). kerbs@1: 7 errors.
+
+Changes found necessary by measurement:
+- (k1) Per-component GEOS buffers took 555 s and 15 GB (bad_alloc at a 14 GB cap). They are replaced by BandRaster, a
+  conservative 0.5 m raster aligned with the field grid, which decides the groups and the bounds. BandField got a raster
+  prefilter (exact).
+- (k2) The rest band raised footway landings at decks. Groups within kerb_deck_clear_mm (15 m) of a level >= 1 outline
+  are now flush.
+- (k3) compose releases pand faces under decks to unowned ground AFTER the setup. They draped on raw G_R next to G_C, a
+  2.6 m joint. C|pand edges now enter the band chain; they are not eligible for votes.
+
+Residuals versus the default (kerbs off), so kerbs are NOT in the default configs:
+- ground_under_elevated 30 -> 54 m2, centreline_profile 54 -> 65 lines (grade breaks where 2 m line samples cross kerbs;
+  no crossing data);
+- nonmanifold 5 -> 7 (building 1225), void 1 -> 7 mm, landing_steps 0 -> 1 (67 mm), step_edge 17.2 -> 19.8 m
+  (10 kerb edges blocked by facades).
+- Mostly at the NW bridge.
+
+Group majority (and pand-edge merging) turns 29026 observed-kerb vertices flush in k3. Kerb length: 16.1 km (k1) ->
+7.9 km (k3).

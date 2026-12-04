@@ -111,15 +111,16 @@
   "terrain_crease_deg": 35,
   "terrain_deck_margin_mm": 0,
   "walkable_class": true,
-  "deck_clamp_ref": "continuous",
+  "deck_clamp_ref": "cell",
   "kerbs": "dtm",
   "kerb_min_mm": 40,
   "kerb_max_mm": 250,
   "kerb_default_mm": 83,
   "kerb_obs_reach_mm": 1000,
   "kerb_gate_min_mm": 51,
-  "kerb_blend_mm": 1000,
-  "kerb_wall_clear_mm": 60
+  "kerb_blend_mm": 750,
+  "kerb_wall_clear_mm": 60,
+  "kerb_band_mm": 250
  },
  "param_notes": {
   "pier_top_gap_mm": "construction (EDGE-1): bearing. Physically the pier head bears on the deck (gap 0), but the exact gate makes two flat surfaces within T = 50 mm one surface (DOUBLE_OWNERSHIP; back-to-back is allowed for steep pairs only; LOCAL-MEASURED: gap 0 failed the Bergen gate, min |dz| 7 mm). 51 = T + 1 mm, the closest admissible flat separation: top = lowest deck-underside vertex over the footprint - 51 mm, floored to the mm, not rounded to the 2T lattice. Values >= 2T keep the M2-a/b lattice rule. Was 200: a void, no bearing (VAL-2 pier_tops 0.21-0.42 m)",
@@ -143,15 +144,16 @@
   "terrain_max_error_mm": "M3-T2 construction bound: |delivered draped mesh - raw DTM| <= this at every observed pixel centre (eps 250 fails the Rotterdam exact gate)",
   "terrain_crease_deg": "M3-T visual only: glb normals average faces within this angle",
   "terrain_deck_margin_mm": "M3-T2: 0 with the TIN (no accuracy exception next to decks)",
-  "deck_clamp_ref": "M3-T3: 'cell' = per-2 m-cell deck clamp reference (M2 rule); 'continuous' = bilinear corner-max majorant (removes the 0499 deck slivers but makes an abutment wall coincide with a steep footway triangle: exact gate ERROR, LOCAL-MEASURED)",
+  "deck_clamp_ref": "M3-T3: 'cell' = per-2 m-cell deck clamp reference (M2 rule); 'continuous' = bilinear corner-max majorant (removes the 0499 deck slivers but makes an abutment wall coincide with a steep footway triangle: exact gate ERROR, LOCAL-MEASURED); M3-K: kerbs config uses 'cell' (continuous caused 3 of the 7 kerbs@1 gate errors, LOCAL-MEASURED)",
   "walkable_class": "M3-T3 / decision P: footways, sidewalks, cycle paths, stairs = class footway (walkable, not drivable)",
-  "kerbs": "M3-T3: 'off' in this default (exact-gate residual: steep boundary slivers coincide with kerb faces, handoffs/M3-T3-final.md); 'dtm' = two-domain ground (carriageway | rest TINs) and explicit kerb walls where the DTM observes a step (DESIGN_M3T3.md)",
+  "kerbs": "M3-K kerbs@2: 'dtm' = two-domain ground (carriageway | rest TINs), face-affine kerb band (rest within kerb_band = G_C + one height per group) and explicit kerb walls (DESIGN_M3T3.md M3-K)",
   "kerb_min_mm": "M3-T3 declared kerb range lower bound (below: flush, one height)",
   "kerb_max_mm": "M3-T3 declared kerb range upper bound (= validator walk_step_max_m 0.25; above: not a kerb, welded and reported)",
   "kerb_default_mm": "M3-T3: INFERRED kerb height at footway edges without DTM support on both sides (LOCAL-MEASURED median of observed Rotterdam kerbs, M3-T2 kerb_evidence)",
   "kerb_obs_reach_mm": "M3-T3: kerb height is OBSERVED only with an observed node of each domain within this distance",
-  "kerb_gate_min_mm": "M3-T3 representation limit of the exact gate (T + 1 mm, as pier_top_gap_mm): a kerb is >= this or absent; each connected carriageway|rest boundary is all-kerb or all-flush (no taper), decided by the observed majority",
-  "kerb_blend_mm": "M3-T3: kerb/flush heights are realised by LOWERING the higher side (deck clearance bounds stay valid), tapered to 0 over this distance from the boundary (INFERRED edit near kerbs)",
-  "kerb_wall_clear_mm": "M3-T3: no kerb face within this of a building / pier outline (gate: same-facing steep faces closer than T are one surface; the facade closes the step)"
+  "kerb_gate_min_mm": "M3-T3 representation limit of the exact gate (T + 1 mm, as pier_top_gap_mm): a kerb is >= this or absent; each group (connected carriageway|rest boundary components with overlapping bands) is all-kerb at ONE height or all-flush (no taper), decided by the observed majority",
+  "kerb_blend_mm": "M3-K: linear blend from the band (G_C + h) to the rest TIN G_R over this distance beyond kerb_band (INFERRED edit near kerbs); groups whose bands overlap share one decision",
+  "kerb_wall_clear_mm": "M3-T3: no kerb face within this of a building / pier outline (gate: same-facing steep faces closer than T are one surface; the facade closes the step)",
+  "kerb_band_mm": "M3-K construction: rest within this of a kerb line drapes on the carriageway TIN + the group height (affine on every face, so no steep slivers can coincide with a kerb face); must exceed the gate T (50 mm) / cos 45 deg"
  }
 }
