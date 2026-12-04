@@ -12,7 +12,7 @@ The software licence (see `LICENSE`) covers original source code and documentati
 | Kartverket Høydedata (NO) | Bergen terrain | CC BY 4.0 per one source; **conflict** with another reading | unresolved, re-check before any publication |
 | NVDB (NO roads, bridges, tunnels) | Bergen | NLOD 2.0 | recorded, anonymous access |
 | Kartverket N50 | Bergen context | CC BY 4.0 | recorded |
-| OpenStreetMap | some features (933 Rotterdam / 360 Bergen carry OSM terms) | ODbL 1.0 | **open question**: how ODbL applies to compiled 3D packages; blocks publishing compiled products |
+| OpenStreetMap | some features (933 Rotterdam and 1,045 Bergen delivered feature records carry OSM terms; 360 of the Bergen ones are instance-class) | ODbL 1.0 | **open question**: how ODbL applies to compiled 3D packages; blocks publishing compiled products |
 | FKB-Bygning, Norge i bilder, RWS GAR kunstwerkdeel | not used | restricted / not open / unverified | excluded |
 
 ## What this repository publishes
