@@ -27,10 +27,12 @@ ADAPTER_VERSIONS = {"raster": "ahn-dtm@1", "bgt": "bgt-ogc@1", "nwb": "nwb-ogc@1
                     "hoydedata": "hoydedata-wcs@1", "nvdb_obj": "nvdb-vegobjekt@1", "nvdb_seg": "nvdb-vegnett@1",
                     "osm": "osm-overpass@1",
                     # M2-a: derived observation sidecar (PC-1 deck fits), consumed as data; never recomputed here
-                    "deck_obs": "deck-fit-sidecar@1"}
+                    "deck_obs": "deck-fit-sidecar@1",
+                    # M3-V: derived vegetation/pole observation document (compiler/real/assets/canopy.py)
+                    "veg_obs": "vegetation-sidecar@1"}
 # Kinds whose payload digest MUST also be pinned in the region JSON (derived sidecars: the region declares exactly which
 # derived document it was validated against; a regenerated sidecar is a new input, never silently picked up).
-PINNED_KINDS = {"deck_obs"}
+PINNED_KINDS = {"deck_obs", "veg_obs"}
 BGT_CURRENT_STATUS = {"bestaand"}
 BAG3D_CURRENT_STATUS = {"Pand in gebruik", "Pand in gebruik (niet ingemeten)", "Verbouwing pand",
                         "Bouw gestart", "Sloopvergunning verleend"}

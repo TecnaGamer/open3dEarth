@@ -62,6 +62,12 @@ class Builder:
 
 RELEASE_FILES = ("features.arrow", "ownership.json", "provenance.json", "visual.glb", "collision.o3col")
 GENERATION_FILES = RELEASE_FILES + ("manifest.json", "ledger.json")
+# M3-V (compiler/real/DESIGN_M3V.md): optional product GROUP, all-or-none, emitted when a region enables instances.
+OPTIONAL_RELEASE_FILES = ("assets.glb", "instances.arrow", "materials.json")
+
+
+def admissible_product_sets() -> tuple:
+    return (frozenset(RELEASE_FILES), frozenset(RELEASE_FILES + OPTIONAL_RELEASE_FILES))
 
 # Test-only crash injection (in-process model test): called with "staged", "published", "committed", "switched".
 _CRASH_HOOK = None
@@ -114,7 +120,7 @@ def commit_generation(builder: Builder, manifest: dict, ledger, parent=...) -> s
     if not target.exists():
         staging = root / "tmp" / f"release-{uuid.uuid4().hex}"
         mkdirs(staging)
-        for fname in RELEASE_FILES:
+        for fname in sorted(manifest["products"]):
             (staging / fname).write_bytes(builder.cas.get(manifest["products"][fname]["digest"]))
         (staging / "ledger.json").write_bytes(lbytes)
         (staging / "manifest.json").write_bytes(mbytes)
@@ -138,9 +144,9 @@ def _problems_manifest(manifest) -> list:
     if not isinstance(manifest, dict) or manifest.get("schema") != "o3e.manifest":
         return ["manifest is not an o3e.manifest object"]
     prods = manifest.get("products")
-    if not isinstance(prods, dict) or set(prods) != set(RELEASE_FILES):
+    if not isinstance(prods, dict) or frozenset(prods) not in admissible_product_sets():
         return [f"manifest product set {sorted(prods) if isinstance(prods, dict) else type(prods).__name__} "
-                f"!= {sorted(RELEASE_FILES)}"]
+                f"!= {sorted(RELEASE_FILES)} (optionally + all of {sorted(OPTIONAL_RELEASE_FILES)})"]
     out = []
     for n, p in sorted(prods.items()):
         if not isinstance(p, dict) or not isinstance(p.get("digest"), str) or type(p.get("size")) is not int:
@@ -174,8 +180,9 @@ def verify_release(rel_dir: Path) -> dict:
         present = sorted(p.name for p in rel_dir.iterdir())
     except OSError as e:
         return {"status": "CORRUPT", "problems": problems + [f"release unreadable: {e}"]}
-    if present != sorted(GENERATION_FILES):
-        problems.append(f"release file set {present} != {sorted(GENERATION_FILES)}")
+    want = sorted(set(GENERATION_FILES) | set(manifest["products"]))
+    if present != want:
+        problems.append(f"release file set {present} != {want}")
     entries = dict(manifest["products"])
     entries["ledger.json"] = manifest["identity"]["ledger"]
     for fname, p in sorted(entries.items()):

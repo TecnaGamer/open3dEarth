@@ -357,3 +357,97 @@ def _fail_closed(fn, label):
 read_features_arrow = _fail_closed(_read_features_arrow, "features.arrow")
 read_features_json = _fail_closed(_read_features_json, "features.json")
 read_o3col = _fail_closed(_read_o3col, "collision.o3col")
+
+
+# ---- instances.arrow (o3e.instances v1, M3-V; design compiler/real/DESIGN_M3V.md) -----------------------------------
+# DERIVED product (never authority): one row per instance feature, rebuilt from feature records only
+# (compiler/real/assets/instances.instance_rows). Anchor = exact int32 offset of the attribute anchor_q (ECEF quanta)
+# from frame origin_q; yaw in milli-degrees; per-axis scale in ppm of the asset's nominal size (asset x, y, z).
+INSTANCES_SCHEMA = "o3e.instances"
+INSTANCES_VERSION = 1
+INSTANCES_FILE = "instances.arrow"
+
+
+def _instances_schema(pa, meta: dict):
+    f = [pa.field("feature_id", pa.string(), False), pa.field("class", pa.string(), False),
+         pa.field("asset_id", pa.string(), False), pa.field("anchor", pa.list_(pa.int32(), 3), False),
+         pa.field("yaw_mdeg", pa.int32(), False), pa.field("scale_ppm", pa.list_(pa.int32(), 3), False),
+         pa.field("height_mm", pa.int32(), False), pa.field("crown_diameter_mm", pa.int32(), False),
+         pa.field("seed", pa.uint32(), False), pa.field("kind", pa.string(), False),
+         pa.field("visual", pa.string(), False), pa.field("collision", pa.string(), False)]
+    return pa.schema(f, metadata={k.encode(): v.encode() for k, v in sorted(meta.items())})
+
+
+def instances_arrow(rows: list, frame_record: dict, asset_index: list) -> bytes:
+    pa = _pa()
+    rows = sorted(rows, key=lambda r: r["feature_id"])
+    ids = [r["feature_id"] for r in rows]
+    if len(set(ids)) != len(ids):
+        raise ProductFormatError("instances: duplicate feature_id")
+    known = {a["asset_id"] for a in asset_index}
+    origin = np.array(frame_record["origin_q"], dtype=np.int64)
+    anc = np.array([r["anchor_q"] for r in rows], dtype=np.int64).reshape(-1, 3) - origin
+    if anc.size and int(np.abs(anc).max()) >= INT32_LIMIT:
+        raise ProductFormatError("instances: |anchor - origin_q| >= 2^31")
+    for r in rows:
+        if r["asset_id"] not in known:
+            raise ProductFormatError(f"instances: {r['feature_id']}: unknown asset {r['asset_id']}")
+        if not 0 <= r["yaw_mdeg"] < 360000 or not 0 <= r["seed"] < 2 ** 32:
+            raise ProductFormatError(f"instances: {r['feature_id']}: yaw/seed out of range")
+    meta = {"o3e.schema": INSTANCES_SCHEMA, "o3e.schema_version": str(INSTANCES_VERSION),
+            "o3e.frame": canon.digest_obj(frame_record),
+            "o3e.frame_record": canon.canonical_bytes(frame_record).decode("utf-8"),
+            "o3e.assets": canon.canonical_bytes(asset_index).decode("utf-8"),
+            "o3e.anchor": "int32 offsets from frame origin_q, ECEF quanta (ground anchor = asset origin)",
+            "o3e.derived_from": "features.arrow attributes (asset_id, anchor_q, yaw_mdeg, height_mm, ...)"}
+    schema = _instances_schema(pa, meta)
+    fx3 = lambda a: pa.FixedSizeListArray.from_arrays(pa.array(np.asarray(a, "<i4").ravel(), pa.int32()), 3)
+    arrays = [pa.array(ids, pa.string()), pa.array([r["class"] for r in rows], pa.string()),
+              pa.array([r["asset_id"] for r in rows], pa.string()), fx3(anc),
+              pa.array([r["yaw_mdeg"] for r in rows], pa.int32()),
+              fx3(np.array([r["scale_ppm"] for r in rows], np.int64).reshape(-1, 3)),
+              pa.array([r["height_mm"] for r in rows], pa.int32()),
+              pa.array([r["crown_diameter_mm"] for r in rows], pa.int32()),
+              pa.array([r["seed"] for r in rows], pa.uint32()), pa.array([r["kind"] for r in rows], pa.string()),
+              pa.array([r["visual"] for r in rows], pa.string()), pa.array([r["collision"] for r in rows], pa.string())]
+    arrays = [a.cast(schema.field(i).type) for i, a in enumerate(arrays)]
+    batch = pa.RecordBatch.from_arrays(arrays, schema=schema)
+    sink = pa.BufferOutputStream()
+    with pa.ipc.new_file(sink, schema, options=pa.ipc.IpcWriteOptions(compression=None, use_threads=False)) as w:
+        w.write_batch(batch)
+    return sink.getvalue().to_pybytes()
+
+
+def _read_instances_arrow(data: bytes) -> dict:
+    """-> {"meta", "frame_record", "assets", "rows": [dict with anchor_q absolute ECEF quanta]}; fails closed."""
+    pa = _pa()
+    if len(data) < 12 or data[:6] != ARROW_MAGIC or data[-6:] != ARROW_MAGIC:
+        raise ProductFormatError("instances.arrow: not an Arrow IPC file (magic/truncated)")
+    try:
+        table = pa.ipc.open_file(pa.py_buffer(data)).read_all()
+        table.validate(full=True)
+    except (pa.ArrowException, OSError, ValueError) as e:
+        raise ProductFormatError(f"instances.arrow: unreadable ({type(e).__name__}: {e})") from None
+    meta = {k.decode(): v.decode() for k, v in (table.schema.metadata or {}).items()}
+    if meta.get("o3e.schema") != INSTANCES_SCHEMA or meta.get("o3e.schema_version") != str(INSTANCES_VERSION):
+        raise ProductFormatError(f"instances.arrow: unsupported product {meta.get('o3e.schema')!r} "
+                                 f"v{meta.get('o3e.schema_version')!r}")
+    if not table.schema.equals(_instances_schema(pa, meta), check_metadata=False):
+        raise ProductFormatError("instances.arrow: column layout differs from o3e.instances v1")
+    frame_record = json.loads(meta["o3e.frame_record"])
+    if canon.digest_obj(frame_record) != meta.get("o3e.frame"):
+        raise ProductFormatError("instances.arrow: frame record does not match its digest")
+    origin = np.array(frame_record["origin_q"], dtype=np.int64)
+    cols = table.to_pylist()
+    rows = []
+    for r in cols:
+        r = dict(r)
+        r["anchor_q"] = [int(a) + int(o) for a, o in zip(r.pop("anchor"), origin)]
+        rows.append(r)
+    ids = [r["feature_id"] for r in rows]
+    if ids != sorted(ids) or len(set(ids)) != len(ids):
+        raise ProductFormatError("instances.arrow: feature IDs not strictly sorted")
+    return {"meta": meta, "frame_record": frame_record, "assets": json.loads(meta["o3e.assets"]), "rows": rows}
+
+
+read_instances_arrow = _fail_closed(_read_instances_arrow, "instances.arrow")

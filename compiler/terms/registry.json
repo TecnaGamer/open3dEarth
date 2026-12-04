@@ -59,5 +59,14 @@
    "evidence": [{"ref": "research/external/notes/DATA-1.md table row 1a (AHN4, CC-0 1.0, VERIFIED)", "label": "PUBLISHED"},
                 {"ref": "GeoTiles.nl AHN4 sub-tiles CC BY 4.0 (handoffs/PC-1-4.md integration spec item 1; download provenance cache/pc1/dl-ahn4t-*/)", "label": "PUBLISHED"},
                 {"ref": "derived/pointcloud/rotterdam_slice1/deck_fits.json.provenance.json (PC-1; licence_id CC0-1.0 AND CC-BY-4.0)", "label": "LOCAL-MEASURED"}]}
+,
+  {"terms_id": "nl.ahn4.canopy", "version": 1, "licence_id": "CC0-1.0 AND CC-BY-4.0", "synthetic": false,
+   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/ | https://creativecommons.org/licenses/by/4.0/",
+   "attribution_required": true,
+   "note": "Derived observation document (adapter-as-data, M3-V): trees and pole candidates detected on an AHN4 class-1 canopy height model (compiler/real/assets/canopy.py). SPDX AND of AHN4 points (CC0) and GeoTiles sub-tiling (CC BY 4.0). Read as data (sha256 pinned in the region JSON).",
+   "sources": ["nl.ahn4.canopy"], "source_prefixes": [],
+   "evidence": [{"ref": "research/external/notes/DATA-1.md table row 1a (AHN4, CC-0 1.0, VERIFIED)", "label": "PUBLISHED"},
+                {"ref": "GeoTiles.nl AHN4 sub-tiles CC BY 4.0 (download provenance cache/pc1/dl-ahn4t-*/, cache/tools1/dl-ahn4t-37HN1_08/)", "label": "PUBLISHED"},
+                {"ref": "derived/m3v/rotterdam_slice1/vegetation.json.provenance.json (M3-V; licence_id CC0-1.0 AND CC-BY-4.0)", "label": "LOCAL-MEASURED"}]}
  ]
 }
