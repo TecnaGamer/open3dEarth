@@ -70,14 +70,29 @@ length cut out and reported); non-conforming joints (run break + report); repeat
 outputs, integer mm dash arithmetic); reused IDs (duplicate marking_id refused at encode and decode); stale or unknown
 product versions (decode fails closed); planetary: positions in the release frame's ECEF quanta, s/t local to a road key.
 
-## Hooks (proposed, NOT applied: light-load period, no compile allowed)
+## Hooks (proposed, NOT applied: they need build.py / pipeline_real.py edits, which M3-B2 and M3-T3 are editing and compiling now, plus a full compile to prove the exact gate unchanged; markings.json is outside features/collision, so it is gate-neutral by construction)
 build.py OPTIONAL_RELEASE_FILES += markings.json; pipeline_real wrapper (like instances) after the scene builder, using
 the refline Road objects directly (no re-derivation); terms registry: markings derived from OSM tags inherit ODbL;
 validator hand-over of check.py to compiler/validate/ (owner M3-T3); materials.py already has road_marking (yellow
 factor) - add o3e.mat.marking_white / marking_yellow when markings ship.
 
-## Acceptance (measured; results in handoffs/MARK-1-final.md)
-Unit tests compiler/tests/test_mark1.py (lane tables, roles, phase/tile invariance, IDs, determinism, fail-closed
-decode, 9 invalid fixtures incl. a naive vertex-only drape that must fail on_surface); prototypes on Bergen
-Nonnekloppen (REF-2 release) and one Rotterdam OSM road with turn:lanes (M3-V2 release): checker OK, counts, bytes,
-time.
+## Results (LOCAL-MEASURED 2026-12-04; detail handoffs/MARK-1-final.md, out/mark1/*/summary.json)
+- Unit tests compiler/tests/test_mark1.py: 18/18 OK, incl. 9 invalid fixtures that each FAIL their check and a naive
+  vertex-only drape over a crest that fails on_surface (the real drape passes).
+- Bergen Nonnekloppen (REF-2 release dea34006): NVDB typeVeg = Sykkelveg, feltoversikt 1S,2S (a two-way CYCLE road, not a
+  motor road): 1 centre_line (yellow, 1/3 m; colour/pattern ESTIMATE for a cycle track), 45 dashes, 44.5 m paint,
+  continuous over approach -> deck -> approach (3 support features, 0 support steps). Checker OK (439 surface samples,
+  max |dz| <= 2 mm). Product 19.8 KB; 0.54 s total (draping 0.02 s).
+- Rotterdam Vasteland (OSM way 130303188, primary S100, oneway, lanes=2, turn:lanes; M3-V2 release 13d317f6): 3
+  lane_line markings (corridor valid 78 %), 2 arrows; checker OK. Product 20.9 KB; 4.5 s (dominated by the carriageway union).
+- Aerial check (ONE PDOK Actueel_orthoHR 8 cm crop, 2208 x 1180 px, served as JPEG, 320 KB, sha256 8c50d6ba...): paint is
+  clearly visible (lane dashes, arrows, zebras, solid edge lines). Measured along the generated lane line: dash p50 1.12
+  m, gap p50 2.76 m (32 runs) => the road has a ~1-3 pattern, so the 3-9 ESTIMATE was wrong; NL le50 lane lines now
+  use 1-3 labelled LOCAL-MEASURED (one road, not a convention). Paint contrast p50 80/255; FWHM p50 0.24 m (a 0.10-0.15
+  m line blurred by JPEG/resampling: width NOT measurable). Lateral offset detected - generated: p50 +0.14 m, p10/p90
+  -0.80/+0.70 m (includes false peaks; overlay shows ~0.3-0.5 m offset on part of the road). Solid edge lines are
+  visible, which contradicts the 'no edge lines on NL urban roads' default. Dash phase is not observable from lane
+  tables (phase match 0.81 here is coincidence, not evidence).
+- Known residuals: a lane addition (turn bay) is approximated by width shares (an end hook is visible); edges come from
+  BGT outline + OSM centreline (OSM about 1 m off-centre); NL conventions unverified; no stop/give-way lines
+  (no control nodes on disk); markings.json is not yet a release product (hooks not applied).

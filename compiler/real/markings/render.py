@@ -71,15 +71,44 @@ def render(rel, doc, out, context_m=40.0, views=("top", "low_a", "low_b"), size=
     shade = 0.55 + 0.45 * np.abs(nrm @ light)
     rib = _ribbons(doc)
     cen = np.r_[0.5 * (lo + hi), np.median(pts[:, 2])]
+    # the longest marking's draped polyline drives the close views
+    best = max((np.concatenate(PR.runs_enu(doc, p)) for m in doc["markings"] for p in m["pieces"] if p["runs_q"]
+                and m["geometry_kind"] == "line"), key=len)
+    line = np.concatenate([np.concatenate(PR.runs_enu(doc, p)) for m in doc["markings"] for p in m["pieces"]
+                           if p["runs_q"] and m["geometry_kind"] == "line"])
     files = []
     for v in views:
+        if v.startswith("top_zoom"):
+            c = line[len(line) // 2, :2] if v == "top_zoom" else line[len(line) // 5, :2]
+            zlo, zhi = c - np.array([16.0, 10.0]), c + np.array([16.0, 10.0])
+        else:
+            zlo, zhi = lo, hi
         img = Image.new("RGB", size, (200, 210, 222))
         dr = ImageDraw.Draw(img)
-        if v == "top":
-            s = min(size[0] / (hi[0] - lo[0]), size[1] / (hi[1] - lo[1]))
-            proj = lambda X: (np.c_[(X[..., 0] - lo[0]) * s, size[1] - (X[..., 1] - lo[1]) * s].reshape(X.shape[:-1] + (2,)),
-                              X[..., 2])
+        if v.startswith("top"):
+            s = min(size[0] / (zhi[0] - zlo[0]), size[1] / (zhi[1] - zlo[1]))
+            proj = lambda X, s=s, zlo=zlo: (np.stack([(X[..., 0] - zlo[0]) * s, size[1] - (X[..., 1] - zlo[1]) * s], -1),
+                                            X[..., 2])
             depth = lambda X: X[..., 2].mean(-1)
+        elif v.startswith("drive"):
+            sq = np.r_[0, np.cumsum(np.hypot(*np.diff(line[:, :2], axis=0).T))]
+            i0 = int(np.searchsorted(sq, 0.15 * sq[-1])) if v == "drive_a" else int(np.searchsorted(sq, 0.85 * sq[-1]))
+            i1 = int(np.searchsorted(sq, sq[i0] + (35.0 if v == "drive_a" else -35.0)))
+            i1 = min(max(i1, 0), len(line) - 1)
+            d_ = line[i1] - line[i0]; d_[2] = 0; d_ /= np.linalg.norm(d_)
+            side = np.array([-d_[1], d_[0], 0.0])
+            eye = line[i0] - 6.0 * d_ + 1.2 * side + np.array([0, 0, 2.2])
+            fwd = line[i1] - eye; fwd /= np.linalg.norm(fwd)
+            rt = np.cross(fwd, [0, 0, 1]); rt /= np.linalg.norm(rt)
+            up = np.cross(rt, fwd)
+            f_ = size[0] * 0.7
+
+            def proj(X, eye=eye, fwd=fwd, rt=rt, up=up, f_=f_):
+                D = X - eye
+                z = D @ fwd
+                zc = np.maximum(z, 0.5)
+                return np.stack([size[0] / 2 + f_ * (D @ rt) / zc, size[1] / 2 - f_ * (D @ up) / zc], -1), z
+            depth = lambda X, eye=eye: -np.linalg.norm(X - eye, axis=-1).mean(-1)
         else:
             ang = np.radians(35 if v == "low_a" else 215)
             span = float(np.hypot(*(hi - lo))) * (0.32 if v == "low_a" else 0.22)
@@ -96,11 +125,11 @@ def render(rel, doc, out, context_m=40.0, views=("top", "low_a", "low_b"), size=
                 return np.stack([size[0] / 2 + f_ * (D @ rt) / zc, size[1] / 2 - f_ * (D @ up) / zc], -1), z
             depth = lambda X: -np.linalg.norm(X - eye, axis=-1).mean(-1)
         items = [(depth(P[i]), P[i], tuple(int(c) for c in C[i] * shade[i])) for i in range(len(P))]
-        items += [(depth(q) + (0.002 if v != "top" else 1e3), q, col) for q, col, _ in rib]
+        items += [(depth(q) + (0.002 if not v.startswith("top") else 1e3), q, col) for q, col, _ in rib]
         items.sort(key=lambda it: it[0])
         for _, X, col in items:
             xy, z = proj(X)
-            if np.any(z < 0.5) and v != "top":
+            if np.any(z < 0.5) and not v.startswith("top"):
                 continue
             dr.polygon([tuple(map(float, p)) for p in xy], fill=col)
         fn = Path(out) / f"{v}.png"

@@ -112,6 +112,8 @@ def boundary_role(table: LaneTable, k: int):
             return None
         return "edge_line"
     types = {left.type, right.type}
+    if types == {"bicycle"} and {left.direction, right.direction} == {"forward", "backward"}:
+        return "centre_line"          # two-way cycle track: opposing directions
     if "parking" in types:
         return "parking_bay_line"
     if "bicycle" in types:

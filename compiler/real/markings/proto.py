@@ -54,18 +54,39 @@ def corridor(ref: RefLine, U, key, ds=0.5, reach=25.0, w_min=2.5, w_max=30.0, s_
     rays = shapely.linestrings(np.stack([P - reach * N, P + reach * N], axis=1))
     hits = shapely.intersection(rays, U)
     for i, h in enumerate(hits):
+        iv = []
         for g in getattr(h, "geoms", [h]):
             if g.is_empty or g.geom_type != "LineString":
                 continue
-            c = shapely.get_coordinates(g)
-            t = (c - P[i]) @ N[i]
-            if t.min() <= 1e-6 and t.max() >= -1e-6:
-                tl[i], tr[i] = t.max(), t.min()
+            t = (shapely.get_coordinates(g) - P[i]) @ N[i]
+            iv.append([t.min(), t.max()])
+        iv.sort()
+        merged = []
+        for a, b in iv:                        # pieces split at union vertices (e.g. a node ON the ray) are merged
+            if merged and a <= merged[-1][1] + 0.001:
+                merged[-1][1] = max(merged[-1][1], b)
+            else:
+                merged.append([a, b])
+        for a, b in merged:
+            if a <= 1e-6 and b >= -1e-6:
+                tl[i], tr[i] = b, a
         w = tl[i] - tr[i]
         ok[i] = np.isfinite(w) and w_min <= w <= w_max and tl[i] < reach - 0.01 and tr[i] > -reach + 0.01
     if ok.any():
         med = np.median((tl - tr)[ok])
         ok &= np.abs((tl - tr) - med) <= 0.25 * med          # junction mouths / bays: no running section
+    # running median over 10 m of valid stations: a lane boundary must not follow outline jitter / bay corners
+    # (a real lane addition is a lane-table change, MARK-2); ESTIMATE window
+    idx = np.flatnonzero(ok)
+    if len(idx) > 3:
+        h = int(round(5.0 / ds))
+        tl_s, tr_s = tl.copy(), tr.copy()
+        for j, i in enumerate(idx):
+            win = idx[max(0, j - h):j + h + 1]
+            win = win[np.abs(s[win] - s[i]) <= 5.0 + 1e-9]
+            # conservative: smoothing may move an edge inward, never outward of the delivered outline
+            tl_s[i], tr_s[i] = min(np.median(tl[win]), tl[i]), max(np.median(tr[win]), tr[i])
+        tl, tr = tl_s, tr_s
     tl, tr = np.where(ok, tl, 0.0), np.where(ok, tr, 0.0)
     return G.Corridor(key, s, tl, tr, ok, [], "INFERRED (ray-cast to the delivered support outline)")
 
@@ -146,6 +167,7 @@ def bergen(build, bru_key="703759791", ext_m=60.0):
     refl = {key: np.c_[ref.xy(np.r_[np.arange(0, ref.length, 1.0), ref.length]),
                        np.zeros(len(np.r_[np.arange(0, ref.length, 1.0), ref.length]))]}
     meta = {"region": "bergen_slice1", "road_key": key, "chain": chain, "felt": felt, "link_along_s": along,
+            "nvdb_type_veg": sorted({sg_.props.get("type_veg", "") for sg_ in on}),
             "speed_class": speed, "speed_evidence": sp_ev, "ref_length_m": round(ref.length, 3),
             "ref_plan_dev_mm": round(ref.max_dev_m * 1000, 1), "support_features": sorted(fids),
             "corridor_valid_permille": int(1000 * cor.valid.mean()), "reconstruction": recon,
@@ -226,10 +248,11 @@ def rotterdam(build, way_id=None):
     T["load_release_s"] = time.perf_counter() - t0
     frame = LocalFrame.from_record(frame_record)
     region = json.loads((REPO / "compiler/real/regions/rotterdam_slice1.json").read_bytes())
-    osm = json.loads((DATA / region["inputs"]["osm"]["path"]).read_bytes())
+    osm_path = region["inputs"].get("osm", {}).get("path", "raw/osm/rotterdam_slice1/overpass.json")
+    osm = json.loads((DATA / osm_path).read_bytes())
     ways = {e["id"]: e for e in osm["elements"] if e["type"] == "way" and e.get("tags", {}).get("highway") in VEHICLE}
     carr = [f for f in feats if f["class"] == "road" and dict(f["attributes"]).get("src_functie") == "rijbaan lokale weg"
-            and dict(f["attributes"]).get("bgt_level", "0") == "0"]
+            and str(dict(f["attributes"]).get("bgt_level", "0")) == "0"]
     allsurf = tri_surface(carr, frame_record, {f["feature_id"] for f in carr})
     Uall = allsurf.union()
     node_use = {}

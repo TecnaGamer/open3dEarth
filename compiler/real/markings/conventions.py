@@ -68,6 +68,9 @@ REGISTRY = {
             "junction_guide": _v([1000, 1000], "SECONDARY", _BNE_NL + ": 1-1 through junctions"),
             "edge_dashed": _v([3000, 3000], "SECONDARY", _BNE_NL + ": 3-3 broken edge line 60/80 km/h"),
             "centre_urban": _v([3000, 9000], "ESTIMATE", "urban centre line pattern not read; rural 3-9 reused"),
+            "lane_line_urban": _v([1000, 3000], "LOCAL-MEASURED",
+                                  "ONE road (Vasteland S100, 50 km/h) on PDOK Actueel_orthoHR 8 cm: dash p50 1.12 m, gap "
+                                  "p50 2.72 m (MARK-1 ortho_eval); not a convention source"),
         },
         "edge_offset_mm": _v(0, "ESTIMATE", "not read"),
         "min_centre_width_mm": _v(5500, "ESTIMATE", "not read"),

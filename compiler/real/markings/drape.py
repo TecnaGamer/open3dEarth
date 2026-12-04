@@ -19,10 +19,10 @@ class Surface:
         T = np.asarray(T, np.int64)
         P = V[T]
         nz = (P[:, 1, 0] - P[:, 0, 0]) * (P[:, 2, 1] - P[:, 0, 1]) - (P[:, 1, 1] - P[:, 0, 1]) * (P[:, 2, 0] - P[:, 0, 0])
-        keep = np.abs(nz) > 1e-10                     # drop vertical / degenerate (walls, kerbs, fascias)
+        # keep UP-facing triangles only (delivered winding is counter-clockwise seen from outside): drops walls,
+        # kerbs, fascias and slab undersides, which a marking can never lie on
+        keep = nz > 1e-10
         self.P = P[keep]
-        flip = nz[keep] < 0
-        self.P[flip] = self.P[flip][:, [0, 2, 1]]
         self.fid = np.asarray(tri_feature)[keep]
         self.polys = shapely.polygons(self.P[:, :, :2])
         self.tree = shapely.STRtree(self.polys)

@@ -70,7 +70,8 @@ def _style(country, role, speed_class):
         col = C.get("NL", "colour", "default")
         if role == "edge_line":
             return w["value"], {"kind": "solid"}, col["value"], "NL.edge.solid", "ESTIMATE"
-        p = C.get("NL", "pattern_mm", "centre_urban" if role == "centre_line" else "lane_line_rural")
+        p = C.get("NL", "pattern_mm", "centre_urban" if role == "centre_line" else
+                  ("lane_line_urban" if speed_class == "le50" else "lane_line_rural"))
         return w["value"], {"kind": "dashed", "line_mm": p["value"][0], "gap_mm": p["value"][1]}, col["value"], \
             f"NL.{role}.{speed_class}", p["basis"]
     raise KeyError(country)
@@ -102,12 +103,18 @@ def lines(table: LaneTable, cor: Corridor, speed_class="le50", evidence_speed="U
     rep = {"boundaries": n + 1, "roles": {}, "dropped_short_pieces": 0}
     out = []
     ivals = cor.intervals()
+    motor = any(l.type in ("driving", "bus", "turn") for l in table.lanes)
+    if not motor:
+        edge_lines = False                 # cycle-only road key: no edge lines (ESTIMATE: no primary rule read)
+        rep["cycle_track"] = True
     for k in range(n + 1):
         role = boundary_role(table, k)
         rep["roles"][k] = role
         if role is None or (role == "edge_line" and not edge_lines):
             continue
         w_mm, pat, col, rule, basis = _style(table.country, role, speed_class)
+        if not motor:
+            rule, basis = rule + ".cycle_track", "ESTIMATE (motor-road convention applied to a cycle track)"
         f = fr[k]
         t_b = cor.tl - f * (cor.tl - cor.tr)
         if role == "edge_line":                          # line inside the carriageway, its outer edge at the edge

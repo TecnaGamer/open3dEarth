@@ -29,7 +29,13 @@ independent evidence (AGENTS.md rule 4). Raw verifier notes: handoffs/MARK-1-2.m
 | Mapillary | street level | images CC BY-SA (no version stated); derived detections owned by Mapillary, not clearly open | images only via CC BY-SA terms; detections REJECTED as a source until licensed |
 | KartaView | street level | CC BY-SA 4.0 (secondary only) | UNVERIFIED |
 
-Feasibility of paint from 8 cm ortho (DEDUCED, not measured): a 0.10 m line covers 1.25 pixels, a 0.15 m line 1.9
+MEASURED (MARK-1, one crop over Vasteland Rotterdam; raw/pdok-luchtfoto-mark1/ with provenance + capabilities.xml;
+requested PNG, served JPEG 320 KB for 2208 x 1180 px): lane dashes, arrows, zebras, solid edge lines are clearly
+visible; dash/gap measured 1.12 / 2.76 m (32 runs); paint contrast p50 80/255; FWHM 0.24 m => DETECTION and PATTERN
+feasible, WIDTH not (JPEG + resampling at 1.25-1.9 px per line); position of generated (INFERRED) lane line vs paint
+p50 +0.14 m, p10/p90 -0.80/+0.70 m. Scripts: out/mark1/rotterdam/{ortho_eval.py, overlay.py}; result
+out/mark1/rotterdam/ortho_eval.json.
+Prior reasoning (DEDUCED): a 0.10 m line covers 1.25 pixels, a 0.15 m line 1.9
 pixels; after JPEG and resampling a 0.10 m line is a sub-2-pixel contrast ridge: DETECTION of line presence/pattern
 (dash 1 m / 3 m = 12 / 37 px) is plausible; WIDTH measurement is not (+-1 px = +-80 mm); colour (yellow vs white)
 plausible on fresh paint. Position accuracy is bounded by ortho geometry (true-ortho? not verified) and occlusion by

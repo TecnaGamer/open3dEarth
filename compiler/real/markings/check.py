@@ -34,7 +34,7 @@ class GridSurface:
 
     def __init__(self, P, cell=4.0):
         nz = (P[:, 1, 0] - P[:, 0, 0]) * (P[:, 2, 1] - P[:, 0, 1]) - (P[:, 1, 1] - P[:, 0, 1]) * (P[:, 2, 0] - P[:, 0, 0])
-        self.P = P[np.abs(nz) > 1e-10]
+        self.P = P[nz > 1e-10]                     # up-facing only (delivered winding)
         self.cell = cell
         self.grid = collections.defaultdict(list)
         lo = np.floor(self.P[:, :, :2].min(1) / cell).astype(int)
@@ -180,6 +180,10 @@ def run(doc: dict, features: list, tol=None) -> dict:
                 for x, y, z in pts:
                     res["on_surface"]["checked"] += 1
                     hs = gs.heights(x, y) if gs else []
+                    if not hs and gs:
+                        # vertex on the support boundary: quantisation (2^-17 m) can put it microns outside; accept
+                        # triangles within ~1 mm (barycentric 5e-4 of a >= 2 m triangle), never further
+                        hs = gs.heights(x, y, eps=5e-4)
                     if not hs:
                         fail("on_surface", mid, "no support under vertex", [round(x, 3), round(y, 3)])
                         continue
