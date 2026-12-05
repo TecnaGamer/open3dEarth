@@ -1,0 +1,141 @@
+{
+ "_note": "INT-1 ground-level views (ENU m, x=east y=north z=up). eye/look {en,h}: z = highest collision walkable surface under en + h (optional max_z). Positions reused from M3-V2/M3-K/M3-B3 hand-picked views; verify after render.",
+ "views": [
+  {
+   "name": "g01_street_furniture",
+   "mode": "shaded",
+   "fov": 70,
+   "eye": {
+    "en": [
+     -342.88,
+     -363.46
+    ],
+    "h": 1.7
+   },
+   "look_abs": [
+    -324.67,
+    -393.35,
+    8.2
+   ]
+  },
+  {
+   "name": "g02_terrain_slope_trees",
+   "mode": "shaded",
+   "fov": 70,
+   "eye": {
+    "en": [
+     309.4,
+     355.42
+    ],
+    "h": 1.7
+   },
+   "look_abs": [
+    340.16,
+    338.71,
+    167.46
+   ]
+  },
+  {
+   "name": "g03_bridge_deck_walk",
+   "mode": "shaded",
+   "fov": 70,
+   "eye_abs": [
+    -213,
+    -159,
+    14.97
+   ],
+   "look_abs": [
+    -158,
+    -74.7,
+    17.2
+   ]
+  },
+  {
+   "name": "g04_bridge_approach",
+   "mode": "shaded",
+   "fov": 70,
+   "eye": {
+    "en": [
+     -266.7,
+     -249.8
+    ],
+    "h": 1.7,
+    "max_z": 8
+   },
+   "look_abs": [
+    -230,
+    -190,
+    11
+   ]
+  },
+  {
+   "name": "g05_bridge_underside",
+   "mode": "shaded",
+   "fov": 75,
+   "look_abs": [
+    -213,
+    -159,
+    14
+   ],
+   "eye": {
+    "en": [
+     -230,
+     -190
+    ],
+    "h": 1.7,
+    "max_z": 9
+   }
+  },
+  {
+   "name": "g06_street_A",
+   "mode": "shaded",
+   "fov": 70,
+   "eye": {
+    "en": [
+     -312,
+     330
+    ],
+    "h": 1.7
+   },
+   "look": {
+    "en": [
+     -367,
+     354
+    ],
+    "h": 1.7
+   }
+  },
+  {
+   "name": "g07_building_roofs_close",
+   "mode": "shaded",
+   "fov": 55,
+   "eye_abs": [
+    -400,
+    -160,
+    120
+   ],
+   "look_abs": [
+    -300,
+    -250,
+    10
+   ]
+  },
+  {
+   "name": "g08_collision_street",
+   "mode": "collision",
+   "fov": 70,
+   "eye": {
+    "en": [
+     -342.88,
+     -363.46
+    ],
+    "h": 1.7
+   },
+   "look_abs": [
+    -324.67,
+    -393.35,
+    8.2
+   ]
+  }
+ ]
+}

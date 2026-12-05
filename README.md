@@ -26,18 +26,18 @@ Source adapters (public data with recorded licence, version and checksum) -> obs
 - Known limitations are tracked in `TASKS.md`, `BACKLOG.md`, `RISKS.md` and `docs/VALIDATION_BASELINE.md`. Measured numbers are single runs on one machine and are labelled as such (PUBLISHED / LOCAL-MEASURED / DEDUCED / ESTIMATE / HYPOTHESIS).
 
 ### Rendered examples
-Renders of locally compiled output (viewer inspection images, not a game or product). Source data licences and attribution: `docs/DATA_LICENSING.md`. Single frames from early builds; they show what exists today, including its flaws.
+Renders of locally compiled output from the integrated build of commit `7c4350d` (Rotterdam release `500fce03…`, Bergen release `13a7374d…`), made with the inspection viewer, not a game or product. Trees appear only as trunk proxies here and bridge decks are incomplete: these frames show what exists today, flaws included. Data sources and attribution: `docs/DATA_LICENSING.md` (contains OpenStreetMap data (c) OpenStreetMap contributors, ODbL, and Dutch and Norwegian open government data).
 
 | | |
 |---|---|
-| ![Rotterdam oblique](docs/screens/rotterdam_slice1_oblique.png) | ![Bergen oblique](docs/screens/bergen_slice1_oblique.png) |
-| Rotterdam, around the Erasmusbrug (oblique) | Bergen, Nygård/Fløyfjell (oblique) |
-| ![Rotterdam TIN aerial](docs/screens/m3t3/rotterdam_tin_aerial.png) | ![Rotterdam TIN wireframe](docs/screens/m3t3/rotterdam_tin_wire.png) |
-| Error-bounded terrain surface | The same terrain triangulation (wireframe) |
-| ![Bergen bridge deck](docs/screens/baseline/bergen_07_bridge_deck_walk.png) | ![Bergen tunnel portal](docs/screens/m3t3/bergen_portal_tunnel_mouth.png) |
-| Bergen bridge deck, reference-line model (one bridge so far) | Tunnel portal |
-| ![Road markings](docs/screens/mark1/rotterdam_vasteland_top.png) | ![Roofs](docs/screens/m3b2/rot_m3b_12_close_NW_m3b_vs_m3b2.png) |
-| Prototype road markings (not yet in the compiler) | Building roofs, before/after (partial coverage) |
+| ![Rotterdam oblique](docs/screens/int1/rot_02_oblique_SW.jpg) | ![Bergen oblique](docs/screens/int1/ber_02_oblique_SE.jpg) |
+| Rotterdam around the Erasmusbrug (oblique) | Bergen, Nygård/Fløyfjell (oblique) |
+| ![Street level](docs/screens/int1/rot_g01_street_trees.jpg) | ![Roofs and facades](docs/screens/int1/rot_g06_roof_facade_closeup.jpg) |
+| Street level: road, lamp posts, tree trunks | Building roofs and facades (partial roof detail, some demoted to flat) |
+| ![Bergen terrain](docs/screens/int1/ber_g02_terrain_slope_trees.jpg) | ![Bridge deck](docs/screens/int1/ber_07_bridge_deck_walk.jpg) |
+| Bergen terrain slope with tree trunks | Bergen bridge deck (reference-line model, one bridge) |
+| ![Kerbs](docs/screens/int1/rotkerbs_g03_kerb_footway_closeup.jpg) | ![Markings prototype](docs/screens/mark1/rotterdam_vasteland_top.png) |
+| Experimental kerb build (opt-in, has known regressions) | Prototype road markings (not yet in the compiler) |
 
 ## Development instructions
 Requirements: Linux, Python 3.14, packages pinned in `compiler/requirements.lock` (all permissively licensed, see `THIRD_PARTY.md`).

@@ -1,0 +1,7 @@
+# INT-1 checkpoint 1 (PAUSED by coordinator 20:00, resume ~20:35)
+HEAD frozen = 7c4350ddd52032de9fc8d78b2ce0a5330b505f5d (copy: out/int1/frozen; compiler native tools). Working tree not used.
+Configs (written to out/int1/regions/, NOT committed): {rotterdam,bergen}_slice1_integrated.json = *_slice1_tin.json (TIN, walkable_class, deck_clamp_ref cell)
+ + refline_* params from *_slice1_refline.json + M3-V2 inputs/params from out/m3v2/regions/*.json (veg_obs, furn_obs, instances*) + building_detail (Rotterdam lod22, Bergen osm_roof_shape; as M3-B3 cfgs). Kerb build = compiler/real/regions/rotterdam_slice1_tin_kerbs.json as is.
+Chain: out/int1/chain.sh (compile+validate rot_int, ber_int, rot_kerbs; log chain.log, timing raw/*.json). SIGSTOPped at 20:00 during rot_int compile: bash chain.sh pid 444585, flock 444588, python 444589. rot_int compile wall (started 19:51:27) INVALID, must be re-measured (rerun rot_int after resume, or accept as pause-spanning and rerun later).
+Views written: tools/visual/views/{rotterdam,bergen}_slice1_ground.json (initial guesses reused from M3 views; verify by render; bridge-underside and Bergen roof views need tuning).
+Remaining: resume (kill -CONT 444585 444588 444589), wait chain, render baseline+ground views per release (render_baseline.py --views), build viewers (viewer/{rotterdam,bergen,rotterdam_kerbs}_int1 + index.html), curate 12-16 PNGs to docs/screens/int1/, write INT-1-final.md.

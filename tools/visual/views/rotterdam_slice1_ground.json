@@ -1,0 +1,178 @@
+{
+ "_note": "INT-1 ground-level views (ENU m, x=east y=north z=up). eye/look {en,h}: z = highest collision walkable surface under en + h (optional max_z). Positions reused from M3-V2/M3-K/M3-B3 hand-picked views; verify after render.",
+ "views": [
+  {
+   "name": "g01_street_trees",
+   "mode": "shaded",
+   "fov": 70,
+   "eye": {
+    "en": [
+     -379.77,
+     50.09
+    ],
+    "h": 1.7
+   },
+   "look_abs": [
+    -410.65,
+    33.62,
+    6.44
+   ]
+  },
+  {
+   "name": "g02_street_furniture",
+   "mode": "shaded",
+   "fov": 70,
+   "eye": {
+    "en": [
+     -56.42,
+     215.55
+    ],
+    "h": 1.7
+   },
+   "look_abs": [
+    -39.58,
+    246.23,
+    6.08
+   ]
+  },
+  {
+   "name": "g03_kerb_footway_closeup",
+   "mode": "shaded",
+   "fov": 60,
+   "eye": {
+    "en": [
+     -150.5,
+     66.5
+    ],
+    "h": 0.9
+   },
+   "look": {
+    "en": [
+     -158,
+     76
+    ],
+    "h": 0.1
+   }
+  },
+  {
+   "name": "g04_bridge_deck_walk",
+   "mode": "shaded",
+   "fov": 70,
+   "eye": {
+    "en": [
+     30,
+     222
+    ],
+    "h": 1.7
+   },
+   "look": {
+    "en": [
+     300,
+     40
+    ],
+    "h": 1.7
+   }
+  },
+  {
+   "name": "g05_bridge_underside",
+   "mode": "shaded",
+   "fov": 75,
+   "eye_abs": [
+    250,
+    0,
+    3
+   ],
+   "look_abs": [
+    320,
+    35,
+    9
+   ]
+  },
+  {
+   "name": "g06_roof_facade_closeup",
+   "mode": "shaded",
+   "fov": 55,
+   "eye_abs": [
+    -440,
+    200,
+    50
+   ],
+   "look_abs": [
+    -390,
+    250,
+    14
+   ]
+  },
+  {
+   "name": "g07_tower_roofs",
+   "mode": "shaded",
+   "fov": 55,
+   "eye_abs": [
+    -250,
+    130,
+    110
+   ],
+   "look_abs": [
+    -177,
+    230,
+    35
+   ]
+  },
+  {
+   "name": "g08_tree_row",
+   "mode": "shaded",
+   "fov": 60,
+   "eye_abs": [
+    -497.3,
+    -81.1,
+    98.4
+   ],
+   "look_abs": [
+    -387.3,
+    38.9,
+    7.4
+   ]
+  },
+  {
+   "name": "g09_quay_road_edge",
+   "mode": "shaded",
+   "fov": 70,
+   "eye": {
+    "en": [
+     387,
+     -160
+    ],
+    "h": 1.7
+   },
+   "look": {
+    "en": [
+     387,
+     -160
+    ],
+    "h": 1.7
+   },
+   "look_abs": [
+    436,
+    -125,
+    1.0
+   ]
+  },
+  {
+   "name": "g10_collision_street",
+   "mode": "collision",
+   "fov": 70,
+   "eye": {
+    "en": [
+     -379.77,
+     50.09
+    ],
+    "h": 1.7
+   },
+   "look_abs": [
+    -410.65,
+    33.62,
+    6.44
+   ]
+  }
+ ]
+}
