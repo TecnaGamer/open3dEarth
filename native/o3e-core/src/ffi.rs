@@ -4,7 +4,7 @@
 //! C-contiguous for the stated number of elements; output buffers do not alias inputs. `n == 0` allows null pointers.
 #![allow(clippy::missing_safety_doc)]
 
-use crate::{canon, coords, identity, predicates as pr, Status};
+use crate::{canon, coords, gate, identity, predicates as pr, Status};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 pub const ABI_VERSION: u32 = 1;
@@ -337,6 +337,47 @@ pub unsafe extern "C" fn o3e_classify(a: *const i64, b: *const i64, n: usize, t_
             let (tb, okb) = pr::ccw(&pr::tri_at(bv, i));
             o[i] = if oka && okb { pr::classify(&ta, &tb, t_v) } else { -1 };
         }
+        Ok(())
+    })
+}
+
+unsafe fn put_stats(out: *mut u64, st: &gate::Stats) {
+    if !out.is_null() {
+        let o = std::slice::from_raw_parts_mut(out, 4);
+        o.copy_from_slice(&[st.pairs, st.overlapping, st.height_exact, st.steep_exact]);
+    }
+}
+
+/// RUST-2 gate kernel: classes of n CCW triangle pairs (a[i], b[i]); 0 none / 1 conflict / 2 up / 3 down.
+/// float filter + exact 512-bit fallback; `stats` (nullable) receives 4 u64: pairs, overlapping, height_exact, steep_exact.
+#[no_mangle]
+pub unsafe extern "C" fn o3e_gate_classify(a: *const i64, b: *const i64, n: usize, t_v: i64, nthreads: u32,
+                                           out: *mut i8, stats: *mut u64) -> i32 {
+    guard(|| {
+        let st = gate::classify_arrays(sl(a, 9 * n), sl(b, 9 * n), n, t_v, nthreads as usize, sl_mut(out, n))?;
+        put_stats(stats, &st);
+        Ok(())
+    })
+}
+
+/// RUST-2 gate kernel, no gather: pairs (n,2) int64 indices into tris (m,3,3) CCW triangles.
+#[no_mangle]
+pub unsafe extern "C" fn o3e_gate_classify_idx(tris: *const i64, m: usize, pairs: *const i64, n: usize, t_v: i64,
+                                               nthreads: u32, out: *mut i8, stats: *mut u64) -> i32 {
+    guard(|| {
+        let st = gate::classify_indexed(sl(tris, 9 * m), sl(pairs, 2 * n), t_v, nthreads as usize, sl_mut(out, n))?;
+        put_stats(stats, &st);
+        Ok(())
+    })
+}
+
+/// RUST-2 gate kernel: steep-pair route per pair: out (n,3) int8 = [near-parallel 0/1, sign(dot), project-along-x 0/1].
+#[no_mangle]
+pub unsafe extern "C" fn o3e_gate_steep(a: *const i64, b: *const i64, n: usize, num: i64, den: i64, nthreads: u32,
+                                        out: *mut i8, stats: *mut u64) -> i32 {
+    guard(|| {
+        let st = gate::steep_arrays(sl(a, 9 * n), sl(b, 9 * n), n, num, den, nthreads as usize, sl_mut(out, 3 * n))?;
+        put_stats(stats, &st);
         Ok(())
     })
 }

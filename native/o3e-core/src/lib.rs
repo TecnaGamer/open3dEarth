@@ -7,11 +7,13 @@
 //! * canon       - canonical JSON encoding, sha256 digests, array_digest (byte-exact)
 //! * identity    - authority syntax, fid format, ledger genesis head and hash chain (byte-exact)
 //! * predicates  - exact 512-bit integer predicates of the ownership gate: READ-ONLY cross-check, not a gate
+//! * gate        - RUST-2: float-filter + exact-fallback pair classification kernels (opt-in cross-check)
 //! * ffi         - coarse C ABI (cdylib) used through ctypes by tools/native/o3e_native.py
 
 pub mod canon;
 pub mod coords;
 pub mod ffi;
+pub mod gate;
 pub mod identity;
 pub mod predicates;
 
