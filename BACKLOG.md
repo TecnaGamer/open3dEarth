@@ -78,3 +78,4 @@ Deep-Research prompts to the user only for consequential gaps (none pending). Ba
 | INT-3 | Markings + bridge structure records into the compiled release (products, provenance, validators) | RUNNING 2026-12-04 | decision U; DESIGN_MARK1 hooks, DESIGN_BRG2 |
 | KERB-2 | Kerb regressions root cause; decide default | TODO | after BRG-3 (shared scene code) |
 | DETAIL-1 | Detail-ready contracts (sub-feature identity, surface-attached detail, material layers) introduced with first real feature: manholes/drains or pothole fixture | TODO | decision V |
+| TERR-3 | Drivable slope: Bergen 22% of drivable area >0.15 grade, 6% >45 deg (VAL-2 rank 1, no owner): road-profile conform / terrain breaklines | TODO | docs/VALIDATION_REGISTER_INT1.md |
