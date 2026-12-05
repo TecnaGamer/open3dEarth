@@ -1,4 +1,7 @@
-# PROJECT_STATE (updated 2026-12-04; see TASKS.md '2026-12-04 status' for live detail)
+# PROJECT_STATE (updated 2026-12-05; see TASKS.md '2026-12-05 status' for live detail)
+
+CURRENT (2026-12-05): Phase 2, integration milestone (decisions U, V). Public repo MIT. Integrated Rotterdam/Bergen builds incl. markings + bridge records; refline decks 1/13 accepted (junction model BRG-4 next); Rust gate cross-check opt-in, Python authoritative; validators FAIL on both regions (register: docs/VALIDATION_REGISTER_INT1.md); no compiled products published (ODbL).
+The text below is older history.
 
 - Phase: 2 (from 2026-12-03): active development of the local offline compiler (M0..M5); research supports development. [Phase 1 text follows, historical:] 1 (independent research). Wave 1 ACCEPTED as completed exploratory research (not an architecture). Wave 2 APPROVED 2026-12-03. Implementation of the local compiler foundation IS authorized (user 2026-12-03); publication/downloads/installs/spending/remote still gated. Local git only (no remote/push/publish). Name provisional.
 - Accepted decisions: none (foundational choices deliberately open; see DECISIONS.md "Undecided").
