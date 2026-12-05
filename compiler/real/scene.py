@@ -26,8 +26,9 @@ import shapely
 
 from ..observations import Kind, Provenance, Relation, meet
 from . import meshing
+from . import indexed
 from . import buildings_detail
-from . import kerbs                                         # M3-T3 walkable-only class + kerbs (hook)
+from . import kerbs                                        # M3-T3 walkable-only class + kerbs (hook)
 from ..ownership_exact import DEFAULT_POLICY
 from .sources import VectorRecord, load_3dbag, load_bgt, load_dtm, load_nwb, open_input
 from .terrain import TERRAIN_VERSION, build_field
@@ -523,6 +524,14 @@ class SceneBuilder:
             P.append(p), N.append(n), R.append(np.full(len(p), ri)), S.append(s), Z.append(zs)
         return np.concatenate(P), np.concatenate(N), np.concatenate(R), np.concatenate(S), np.concatenate(Z)
 
+    def _polygonal_distance(self, geom):
+        """PERF-2: cached indexed point distance to `geom` (bit-identical to shapely.distance; compiler/real/indexed.py),
+        keyed by the geometry object itself so a reassigned water union never reuses a stale index."""
+        c = getattr(self, "_pdist_cache", None)
+        if c is None or c.geom is not geom:
+            c = self._pdist_cache = indexed.PolygonalDistance(geom)
+        return c
+
     def _make_comp(self, L, g, cpieces, land, land_geoms, land_tree, gap, rise, slope):
         pts, nrm, st_ring, st_pos, st_z = self._outline_stations(g, self.P.get("deck_station_mm", 500) / 1000.0)
         p_a, p_b = pts + 0.5 * nrm, pts - 0.5 * nrm
@@ -610,7 +619,7 @@ class SceneBuilder:
                 d = np.hypot(x[:, None] - a[None, :, 0], y[:, None] - a[None, :, 1])
                 z = np.minimum(z, (a[None, :, 2] + slope * d).min(axis=1))
             if water_clear > 0 and not water.is_empty:
-                dw = shapely.distance(shapely.points(x, y), water)
+                dw = self._polygonal_distance(water)(x, y)     # == shapely.distance(points(x, y), water), indexed
                 z = np.maximum(z, np.minimum(plateau, wl + water_clear - slope * dw))
             return z
 

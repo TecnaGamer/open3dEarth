@@ -16,6 +16,8 @@ from __future__ import annotations
 import numpy as np
 import shapely
 
+from .indexed import intersects_pairs
+
 MESH_VERSION = "mesh@3"             # @3 (M1-fix): area-majority membership + fail-closed owner-preservation check
 WELD_MM = 1.0
 OWNER_EPS_MM = 2.0                  # declared owner-displacement bound of the 1 mm snap rounding (>= sqrt(2)/2 mm)
@@ -116,10 +118,11 @@ def conform_partition(geoms, bbox, cell: float = 0.0, layers=(), extra_lines=())
     for lay in layers:                    # further polygon layers (e.g. tunnel floors) share the SAME arrangement
         if len(lay):
             lines.extend(shapely.get_parts(shapely.boundary(shapely.intersection(np.asarray(lay, dtype=object), box))))
-    for g in extra_lines:
-        if g is not None and not g.is_empty:
-            lines.extend(q for q in shapely.get_parts(shapely.intersection(g, box))
-                         if q.geom_type in ("LineString", "LinearRing", "MultiLineString"))
+    ex = [g for g in extra_lines if g is not None and not g.is_empty]
+    if ex:      # PERF-2: one vectorised call; same elementwise GEOS ops and part order as the former per-line loop
+        parts = shapely.get_parts(shapely.intersection(np.asarray(ex, dtype=object), box))
+        tid = shapely.get_type_id(parts)      # 1 LineString, 2 LinearRing, 5 MultiLineString
+        lines.extend(parts[(tid == 1) | (tid == 2) | (tid == 5)])
     if cell > 0:
         lines.extend(grid_lines(bbox, cell))
     lines = np.array([g for g in lines if g is not None and not g.is_empty], dtype=object)
@@ -156,7 +159,7 @@ def _membership(geoms, faces):
     if not len(geoms) or not len(faces):
         return owner
     geoms = np.asarray(geoms, dtype=object)
-    fi, gi = shapely.STRtree(geoms).query(faces, predicate="intersects")
+    fi, gi = intersects_pairs(geoms, faces)     # PERF-2: same pair set as STRtree(geoms).query(faces, "intersects")
     if not len(fi):
         return owner
     shapely.prepare(geoms)
@@ -203,10 +206,15 @@ def check_owner_preservation(geoms, owner, faces, bbox, eps_mm: float = OWNER_EP
         shrink = shapely.buffer(geoms, -eps)
         live = np.flatnonzero(~shapely.is_empty(shrink))
         if len(live):
-            fi, gj = shapely.STRtree(shrink[live]).query(faces, predicate="intersects")
+            fi, gj = intersects_pairs(shrink[live], faces)      # PERF-2: same pair set, large geometries prepared
             gj = live[gj]
             o = owner[fi]
             bad = (o < 0) | (gj < o)
+            if bad.any():       # failure path: reproduce the original pair order so the message lists the same faces
+                fi, gj = shapely.STRtree(shrink[live]).query(faces, predicate="intersects")
+                gj = live[gj]
+                o = owner[fi]
+                bad = (o < 0) | (gj < o)
             problems += [f"face {int(f)} owned by {int(owner[f])} lies inside higher-precedence source {int(j)}"
                          for f, j in list(zip(fi[bad], gj[bad]))[:5]]
     if problems:
