@@ -30,13 +30,14 @@ html,body{margin:0;height:100%;overflow:hidden;background:#cfd8de;font:13px/1.35
 body.shot #ui,body.shot #info{display:none}
 </style></head><body>
 <div id="ui"><h1>open3dearth M1</h1><div id="meta"></div>
-<label><input type="checkbox" id="inf"> tint INFERRED features</label><div id="legend"></div>
+<label><input type="checkbox" id="inf"> tint INFERRED features</label><label id="mklab" style="display:none"><input type="checkbox" id="mk" checked> road markings (INFERRED, visual-only)</label><div id="legend"></div>
 <div style="margin-top:6px;color:#555">drag: orbit, right-drag: pan, wheel: zoom, click: inspect</div></div>
 <div id="info">loading...</div><div id="attr"></div>
 <script src="__THREE__/build/three.min.js"></script>
 <script src="__THREE__/examples/js/loaders/GLTFLoader.js"></script>
 <script src="__THREE__/examples/js/controls/OrbitControls.js"></script>
 <script src="scene_data.js"></script>
+<script src="scene_mark.js"></script>
 <script>
 (function(){
 const q=new URLSearchParams(location.search), shot=q.has('shot'); if(shot) document.body.classList.add('shot');
@@ -79,6 +80,14 @@ new THREE.GLTFLoader().parse(buf.buffer,'',function(g){
   const cb=document.getElementById('inf'); cb.onchange=function(){ setTint(cb.checked); };
   if(q.get('inferred')){ cb.checked=true; setTint(true); }
   info.textContent='click a surface to inspect its feature record (visual product extras)';
+  if(window.O3E_MARK&&window.O3E_MARK.parts&&window.O3E_MARK.parts.length){ const mg=new THREE.Group();
+    window.O3E_MARK.parts.forEach(function(p){ const b1=atob(p.pos), a1=new Uint8Array(b1.length); for(let i=0;i<b1.length;i++) a1[i]=b1.charCodeAt(i);
+      const b2=atob(p.idx), a2=new Uint8Array(b2.length); for(let i=0;i<b2.length;i++) a2[i]=b2.charCodeAt(i);
+      const geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(a1.buffer),3));
+      geo.setIndex(new THREE.BufferAttribute(new Uint32Array(a2.buffer),1));
+      mg.add(new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:p.color,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}))); });
+    scene.add(mg); const mk=document.getElementById('mk'); document.getElementById('mklab').style.display='block';
+    mk.onchange=function(){ mg.visible=mk.checked; }; if(q.has('nomark')){ mk.checked=false; mg.visible=false; } }
   window.O3E_READY=true; document.title='READY';
 }, function(e){ info.textContent='load error: '+e; document.title='ERROR'; });
 const ray=new THREE.Raycaster(); ray.params.Line.threshold=1.5;
@@ -119,6 +128,14 @@ def build_viewer(out: Path, viewer_dir: Path, three_dir: Path, screens: Path | N
     (viewer_dir / "index.html").write_text(HTML.replace("__THREE__", rel_three))
     (viewer_dir / "scene_data.js").write_text("window.O3E_META=" + json.dumps(meta, sort_keys=True) + ";\nwindow.O3E_GLB_B64=\"" +
                                               base64.b64encode(glb).decode("ascii") + "\";\n")
+    from .markings.mesh import marking_mesh
+    marks = marking_mesh(rel)
+    if marks:
+        parts = [{"color": c[0] << 16 | c[1] << 8 | c[2], "pos": base64.b64encode(vv.tobytes()).decode(),
+                  "idx": base64.b64encode(ii.tobytes()).decode()} for c, (vv, ii) in sorted(marks.items())]
+        (viewer_dir / "scene_mark.js").write_text("window.O3E_MARK=" + json.dumps({"parts": parts}) + ";\n")
+    else:
+        (viewer_dir / "scene_mark.js").write_text("window.O3E_MARK=null;\n")
     (viewer_dir / "ATTRIBUTION.txt").write_text(attribution + "\n")
     result = {"status": "OK", "viewer": str(viewer_dir / "index.html"), "release": rel.name,
               "scene_data_bytes": (viewer_dir / "scene_data.js").stat().st_size}
