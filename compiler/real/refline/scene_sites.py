@@ -199,7 +199,13 @@ def nl_sites(builder, feats, spec: dict, data_root):
     out, skipped = [], []
     tol = spec.get("plan_tol_mm", 100) / 1000.0
     for s in spec["sites"]:
-        wvk, grp = str(s["wvk"]), s["group"]
+        wvk, grp = str(s.get("wvk", "") or ""), s["group"]
+        wvk_basis = "region config"
+        ax = str(fits.get(grp, {}).get("axis_source", ""))
+        if not wvk and ax.startswith("nwb:"):
+            # BRG-3: no wegvak configured -> the deck fit's own NWB axis (the PC-1 fit already chose it for this
+            # group); recorded, never guessed from geometry
+            wvk, wvk_basis = ax[4:], "deck fit axis_source"
         sid = s.get("id", f"nwb{wvk}")
         if wvk not in lines or grp not in fits:
             skipped.append({"site": sid, "reason": "NWB wegvak or deck fit group missing"})
@@ -285,7 +291,7 @@ def nl_sites(builder, feats, spec: dict, data_root):
         st.update({"width_basis": f"INFERRED (BGT {'transport' if s.get('width') == 'transport' else 'rijbaan'} polygon"
                                   f" ray-cast, coverage {int(round(cover * 1000))} permille)",
                    "lane_count_basis": "none in NWB/BGT (types from BGT functie: OBSERVED; widths INFERRED)",
-                   "chain": chain, "plan_source": "nl.nwb.wegvakken (OBSERVED centreline)",
+                   "chain": chain, "plan_source": "nl.nwb.wegvakken (OBSERVED centreline)", "wvk_basis": wvk_basis,
                    "fold_truncation": capped,
                    "plan_tol_mm": mm(ref.max_dev_m if ref.max_dev_m > tol else tol),
                    "src_codes": {"1": "pc1_deck_fit", "2": "ahn4_dtm_off_elevated"}})

@@ -142,7 +142,27 @@ class Params:
     conform_tol_m: float = 1e-6
     joint_m: float = 0.0025           # half-width of the declared joint gap on diverging edges
     declare_crossings: bool = False
-    reject_free_ends: bool = True     # an approach truncated at a foreign structure leaves an unowned end
+    reject_free_ends: bool = True     # an approach truncated at a foreign ELEVATED surface leaves an unowned end
+    # BRG-3 (compiler/real/DESIGN_BRG3.md): per-cell ownership. A level <= 0 prism counts only where it OCCUPIES the
+    # refline height band (occupies(); a tunnel 5 m below an approach is a stack, not a conflict); approach cells it
+    # occupies are carved (owned by the prism, declared); only centreline occupation ends an approach. False = REF-2
+    # whole-group rule (2D prism test, any prism truncation is a rejected free end), kept for fail-first tests.
+    cell_ownership: bool = True
+    # BRG-3: a replaced elevated feature's footprint must be re-owned by the refline strip (DESIGN_REF2 invariant 4 as
+    # a rule, not only a report): uncovered share above this rejects the group (DECK_FOOTPRINT_NOT_OWNED)
+    deck_cover_tol: float = 0.02
+
+
+def occupies(z_prism, z_ref, P: Params):
+    """THE prism predicate (BRG-3): a foreign level <= 0 prism surface at height z_prism occupies the refline surface
+    at height z_ref iff it reaches the band above z_ref - gap (the slab/approach clearance)."""
+    return np.asarray(z_prism, float) >= np.asarray(z_ref, float) - P.gap_m
+
+
+def prism_index(others, box):
+    """Every non-vertical triangle (both facings) of the level <= 0 prisms (buildings, piers, tunnels, structures)."""
+    return SurfaceIndex([(f.verts, f.tris) for f in others if level_of(f) <= 0 and f.cls in NON_CUTTABLE], box,
+                        facing=0)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -153,7 +173,10 @@ def truncate_approaches(site: Site, others, elev: SurfaceIndex, box, P: Params) 
     surface this group cannot own: a non-group elevated surface within deck_sep_m of the refline height, or a level-0
     prism (building, tunnel, pier). The end row there is a declared free joint (no road link model)."""
     road = site.road
-    prism = SurfaceIndex([(f.verts, f.tris) for f in others if level_of(f) == 0 and f.cls in NON_CUTTABLE], box)
+    if P.cell_ownership:
+        prism = prism_index(others, box)
+    else:
+        prism = SurfaceIndex([(f.verts, f.tris) for f in others if level_of(f) == 0 and f.cls in NON_CUTTABLE], box)
     secs = list(road.sections)
     dk = [i for i, x in enumerate(secs) if x[2] == "deck"]
     if not dk:
@@ -169,7 +192,12 @@ def truncate_approaches(site: Site, others, elev: SurfaceIndex, box, P: Params) 
         pi, ez = elev.heights(xy)
         if len(pi) and (np.abs(ez - z[pi]) < P.deck_sep_m).any():
             return "non_group_elevated"
-        pi, _ = prism.heights(xy)
+        pi, pz = prism.heights(xy)
+        if P.cell_ownership:
+            # only an OCCUPYING prism on the central third of the cross-section ends the approach; off-centre
+            # occupation is carved per cell (mesh_group)
+            k = occupies(pz, z[pi], P) & (pi >= 2) & (pi <= 4)
+            return "level0_prism" if k.any() else ""
         return "level0_prism" if len(pi) else ""
     for side, rng in (("start", np.arange(s_dk0, secs[0][0] - 1e-9, -0.5)), ("end", np.arange(s_dk1, secs[-1][1] + 1e-9, 0.5))):
         cut = None
@@ -190,7 +218,75 @@ def truncate_approaches(site: Site, others, elev: SurfaceIndex, box, P: Params) 
     return out
 
 
-def mesh_group(site: Site, ground: SurfaceIndex, elev: SurfaceIndex, P: Params) -> dict:
+def carve_cells(G, slab_cell, deck_row, fr, prism: SurfaceIndex, P: Params):
+    """BRG-3 per-cell ownership of the approach (contact, non-deck) cells. A cell is CARVED (owned by the prism, not by
+    the refline) iff a prism triangle overlaps it with positive area and occupies() its height band (conservative:
+    the triangle's highest vertex against the cell's lowest node). -> (carved (n-1, m-1) bool, offenders, problems)
+    problems: carve needed in a deck-adjacent row or on a centreline cell (the owned approach must stay one
+    connected strip from the deck to its end row): declared conflicts, never silently carved."""
+    n, m = G.shape[:2]
+    carved = np.zeros((n - 1, m - 1), bool)
+    if prism is None or not len(prism.P):
+        return carved, [], []
+    # approach cells only: a cell touching a deck row is never carved (deck contact cells stay under the
+    # CONTACT_OVER_LEVEL0_PRISM rule of conflicts(); the abutment / joint logic owns the deck ends)
+    cell_deck = deck_row[:-1] | deck_row[1:]
+    rc = np.argwhere((~slab_cell & ~cell_deck)[:, None] & np.ones((1, m - 1), bool))
+    if not len(rc):
+        return carved, [], []
+    quads = np.stack([G[:-1, :-1, :2], G[:-1, 1:, :2], G[1:, 1:, :2], G[1:, :-1, :2]], axis=2)
+    zmin = np.minimum(np.minimum(G[:-1, :-1, 2], G[:-1, 1:, 2]), np.minimum(G[1:, 1:, 2], G[1:, :-1, 2]))
+    cp = shapely.polygons(quads[rc[:, 0], rc[:, 1]])
+    ci, ti = prism.tree.query(cp, predicate="intersects")
+    if not len(ci):
+        return carved, [], []
+    occ = occupies(prism.P[ti, :, 2].max(1), zmin[rc[ci, 0], rc[ci, 1]], P)
+    ci, ti = ci[occ], ti[occ]
+    if not len(ci):
+        return carved, [], []
+    pos = shapely.area(shapely.intersection(cp[ci], shapely.polygons(prism.P[ti, :, :2]))) > 1e-9
+    ci, ti = ci[pos], ti[pos]
+    jc = {j for j in range(m - 1) if fr[j] <= 0.0 <= fr[j + 1]}          # centreline column(s)
+    problems = []
+    for k in np.unique(ci):
+        rr, cc = int(rc[k, 0]), int(rc[k, 1])
+        if cc in jc:
+            problems.append({"code": "CARVE_ON_CENTRELINE", "row": rr, "col": cc})
+        else:
+            carved[rr, cc] = True
+    return carved, sorted(set(ti.tolist())), problems
+
+
+def carve_owners(others, M, box, P: Params) -> list:
+    """The prism features that own carved cells (declared in the group report; sorted, at most 20)."""
+    G, carved = M["G"], M["carved"]
+    quads = np.stack([G[:-1, :-1], G[:-1, 1:], G[1:, 1:], G[1:, :-1]], axis=2)[carved]      # (k, 4, 3)
+    cps = shapely.polygons(quads[:, :, :2])
+    zmin = quads[:, :, 2].min(1)
+    cb = shapely.bounds(shapely.union_all(cps))
+    out = set()
+    for f in others:
+        if level_of(f) > 0 or f.cls not in NON_CUTTABLE or not len(f.tris):
+            continue
+        v = f.verts
+        if v[:, 0].max() < cb[0] or v[:, 0].min() > cb[2] or v[:, 1].max() < cb[1] or v[:, 1].min() > cb[3]:
+            continue
+        Pt = v[np.asarray(f.tris, np.int64)]
+        Pt = Pt[np.abs(_tri_normals_z(Pt)) > 1e-9]
+        if not len(Pt):
+            continue
+        tp = shapely.polygons(Pt[:, :, :2])
+        ti, ci = shapely.STRtree(cps).query(tp, predicate="intersects")
+        if not len(ti):
+            continue
+        ok = occupies(Pt[ti, :, 2].max(1), zmin[ci], P) & \
+            (shapely.area(shapely.intersection(tp[ti], cps[ci])) > 1e-9)
+        if ok.any():
+            out.add(f"{f.source_id}:{f.key}")
+    return sorted(out)[:20]
+
+
+def mesh_group(site: Site, ground: SurfaceIndex, elev: SurfaceIndex, P: Params, prism: SurfaceIndex = None) -> dict:
     road = site.road
     must = sorted({x for s in road.sections for x in s[:2]})
     st = road.stations(road.sections[0][0], road.sections[-1][1], must=must, ds_max=P.ds_max)
@@ -255,11 +351,14 @@ def mesh_group(site: Site, ground: SurfaceIndex, elev: SurfaceIndex, P: Params) 
     folds = int(((a1 * sg) <= 0).sum() + ((a2 * sg) <= 0).sum())
     if folds:
         return {"folds": folds}
-    # contact region C: every top cell without a slab under it
+    # BRG-3: approach cells occupied by a foreign prism are carved (owned by the prism)
+    carved, carve_tris, carve_problems = carve_cells(G, slab_cell, deck_row, fr, prism, P) if P.cell_ownership \
+        else (np.zeros((n - 1, len(fr) - 1), bool), [], [])
+    # contact region C: every OWNED top cell without a slab under it
     quads = np.stack([G[:-1, :-1, :2], G[:-1, 1:, :2], G[1:, 1:, :2], G[1:, :-1, :2]], axis=2)   # (n-1, m-1, 4, 2)
-    cq = quads[~slab_cell].reshape(-1, 4, 2)
+    cq = quads[~slab_cell[:, None] & ~carved].reshape(-1, 4, 2)
     C = shapely.union_all(shapely.polygons(cq)) if len(cq) else shapely.Polygon()
-    F = shapely.union_all(shapely.polygons(quads.reshape(-1, 4, 2)))
+    F = shapely.union_all(shapely.polygons(quads[~carved].reshape(-1, 4, 2)))
     # internal transition rows (contact <-> slab): abutment walls from the deck top down to the kept ground
     trans = []
     for a, b in slab_runs:
@@ -270,12 +369,32 @@ def mesh_group(site: Site, ground: SurfaceIndex, elev: SurfaceIndex, P: Params) 
     # conform segments: outer edges of contact cells + the two end rows when their cell is contact
     segs = []
     for k in np.flatnonzero(~slab_cell):
-        segs.append(G[k:k + 2, 0])
-        segs.append(G[k:k + 2, -1])
+        if not carved[k, 0]:
+            segs.append(G[k:k + 2, 0])
+        if not carved[k, -1]:
+            segs.append(G[k:k + 2, -1])
     if not slab_cell[0]:
-        segs += [G[0, j:j + 2] for j in range(G.shape[1] - 1)]
+        segs += [G[0, j:j + 2] for j in range(G.shape[1] - 1) if not carved[0, j]]
     if not slab_cell[-1]:
-        segs += [G[-1, j:j + 2] for j in range(G.shape[1] - 1)]
+        segs += [G[-1, j:j + 2] for j in range(G.shape[1] - 1) if not carved[-1, j]]
+    # BRG-3: every edge between an owned contact cell and a carved cell is outer edge too (road-first conformance of
+    # the level-0 surfaces left in the carved cell); row-major, deterministic
+    carve_edges = 0
+    if carved.any():
+        own = ~carved & ~slab_cell[:, None]
+        for r, c in np.argwhere(own):
+            if c > 0 and carved[r, c - 1]:
+                segs.append(G[r:r + 2, c])
+                carve_edges += 1
+            if c < carved.shape[1] - 1 and carved[r, c + 1]:
+                segs.append(G[r:r + 2, c + 1])
+                carve_edges += 1
+            if r > 0 and carved[r - 1, c]:
+                segs.append(G[r, c:c + 2])
+                carve_edges += 1
+            if r < carved.shape[0] - 1 and carved[r + 1, c]:
+                segs.append(G[r + 1, c:c + 2])
+                carve_edges += 1
     # diverging edges: the outer edge of a contact cell next to a transition row ends at a node whose ground is NOT
     # conformed (it stays below the deck). Ground and top would share that plan edge with different heights at one
     # end, which the gate's exact projection (up axis within 2^-12 rad of ENU up) turns into a sliver overlap. Such
@@ -296,7 +415,8 @@ def mesh_group(site: Site, ground: SurfaceIndex, elev: SurfaceIndex, P: Params) 
     return {"st": st, "fr": fr, "G": G, "T": Tt, "th": th, "sec_rows": sec_rows, "slab_runs": slab_runs, "Ccut": Cg,
             "joint_segments": len(div),
             "slab_cell": slab_cell, "C": C, "F": F, "conform_segs": np.array(segs) if segs else np.zeros((0, 2, 3)),
-            "transition_rows": sorted(set(trans))}
+            "transition_rows": sorted(set(trans)), "carved": carved, "carve_tris": carve_tris,
+            "carve_problems": carve_problems, "carve_edges": carve_edges}
 
 
 class Conformer:
@@ -555,6 +675,22 @@ def conflicts(site: Site, M: dict, feats, top_idx: SurfaceIndex, P: Params) -> l
             k = flat & shapely.intersects(polys, C)
             if not k.any():
                 continue
+            if P.cell_ownership:
+                # BRG-3: only prism triangles that occupy() the refline band count (any facing: a tunnel bore's
+                # crown is down-facing seen from the road above it)
+                ki = np.flatnonzero(k)
+                ov = shapely.intersection(polys[ki], C)
+                hit = shapely.area(ov) > 0
+                ki, ov = ki[hit], ov[hit]
+                if not len(ki):
+                    continue
+                zr = np.array([np.nanmin(np.r_[top_idx.top(shapely.get_coordinates(o)), np.inf]) for o in ov])
+                occ = occupies(Pt[ki, :, 2].max(1), zr, P) | ~np.isfinite(zr)
+                a = float(shapely.union_all(ov[occ]).area) if occ.any() else 0.0
+                if a > P.prism_overlap_m2:
+                    out.append({"code": "CONTACT_OVER_LEVEL0_PRISM", "with": f"{f.source_id}:{f.key}", "class": f.cls,
+                                "overlap_mm2": int(round(a * 1e6))})
+                continue
             a = float(shapely.area(shapely.intersection(polys[k & (nz > 0)], C)).sum()) if (k & (nz > 0)).any() else 0.0
             if a > P.prism_overlap_m2:
                 out.append({"code": "CONTACT_OVER_LEVEL0_PRISM", "with": f"{f.source_id}:{f.key}", "class": f.cls,
@@ -589,12 +725,25 @@ def group_features(SF, site: Site, M: dict, ground: SurfaceIndex):
             Ts.append(T + vo)
             vo += len(V)
         slabs.append((a_, b_, np.concatenate(Vs), np.concatenate(Ts)))
+    carved = M.get("carved")
     for i0, i1, kind, level, name in M["sec_rows"]:
         V, T = Road.strip(G, i0, i1)
         rk = "approach" if kind == "road" else kind
+        ncarve = 0
+        if carved is not None and carved[i0:i1].any():
+            # BRG-3: carved cells are owned by the occupying prism; strip triangles are (cells row-major) x 2
+            keep = np.tile(~carved[i0:i1].ravel(), 2)
+            ncarve = int((~keep).sum() // 2)
+            T = T[keep]
+            used = np.unique(T)
+            remap = np.full(len(V), -1, np.int64)
+            remap[used] = np.arange(len(used))
+            V, T = V[used], remap[T]
         a = dict(base, bgt_level=int(level), level=int(level), refline_kind=rk, material="asphalt",
                  z_rule="refline_profile", s_range_mm=f"{mm(st[i0])}-{mm(st[i1])}", stations=int(i1 - i0 + 1),
                  lateral_nodes=int(G.shape[1]))
+        if ncarve:
+            a["refline_carved_cells"] = ncarve
         cls, steps = "road", ("refline-plan@1", "refline-profile@1", "refline-mesh@1")
         if kind == "deck":
             # the deck is ONE structure feature (as the other Bergen/Rotterdam decks): top + slab underside + fascias
@@ -714,31 +863,59 @@ def integrate(feats, rels, report, sites, SF, P: Params = Params(), crossing_pro
                   and (f.source_id, f.key) not in site.piers]
         ground = SurfaceIndex([(f.verts, f.tris) for f in others if level_of(f) == 0 and not is_banded(f)], bx)
         elev = SurfaceIndex([(f.verts, f.tris) for f in others if level_of(f) >= 1], bx)
+        prism = prism_index(others, bx) if P.cell_ownership else None
         trunc = truncate_approaches(site, others, elev, bx, P)
-        if P.reject_free_ends and trunc:
-            # the truncated end abuts a structure this group cannot own (deck-deck junction, tunnel, building): the
-            # end step is NOT zero by construction, so the group keeps its M2-c geometry (declared, REF-2 rule)
-            rep["rejected"].append({"site": site.site_id, "n_conflicts": len(trunc), "properties": site.stats,
-                                    "conflicts": [{"code": "FREE_END_AT_FOREIGN_STRUCTURE", "side": k,
-                                                   "s_mm": v["s_mm"], "reason": v["reason"]}
-                                                  for k, v in sorted(trunc.items())]})
-            continue
-        M = mesh_group(site, ground, elev, P)
+        # ONE conflict register per group: every rule is evaluated (BRG-3), the group is rejected if any fired.
+        # Free ends: an approach truncated at a foreign ELEVATED surface (deck-deck junction) leaves an end step
+        # that is NOT zero by construction (needs a road-link / junction model). With cell ownership an end at an
+        # occupying level <= 0 prism (building, tunnel portal) is a conformed end row (level-0 beyond it is cut and
+        # conformed), so it is recorded but does not reject; REF-2 (cell_ownership False) rejected every truncation.
+        reg = []
+        if P.reject_free_ends:
+            reg += [{"code": "FREE_END_AT_FOREIGN_STRUCTURE", "side": k, "s_mm": v["s_mm"], "reason": v["reason"]}
+                    for k, v in sorted(trunc.items())
+                    if not P.cell_ownership or v["reason"] == "non_group_elevated"]
+        M = mesh_group(site, ground, elev, P, prism)
         if "folds" in M:
-            rep["rejected"].append({"site": site.site_id, "n_conflicts": 1, "properties": site.stats,
-                                    "conflicts": [{"code": "STRIP_FOLDS_IN_PLAN", "cells": M["folds"]}]})
+            reg.append({"code": "STRIP_FOLDS_IN_PLAN", "cells": M["folds"]})
+            rep["rejected"].append({"site": site.site_id, "n_conflicts": len(reg), "properties": site.stats,
+                                    "approach_truncation": trunc, "conflicts": reg})
             continue
+        reg += M["carve_problems"]
         tops = [Road.strip(M["G"], i0, i1) for i0, i1, *_r in M["sec_rows"]]
+        if M["carved"].any():
+            tops = [(f.verts, f.tris) for f in group_features(SF, site, M, SurfaceIndex([], (0, 0, 1, 1)))
+                    if f.attrs.get("refline_kind") in ("deck", "approach")]
         top_idx = SurfaceIndex(tops, bx)
-        cf = conflicts(site, M, feats, top_idx, P)
+        reg += conflicts(site, M, feats, top_idx, P)
+        if P.cell_ownership:
+            # every removed elevated plan point must get the refline as its new owner (no silent loss of deck)
+            ofp = [shapely.union_all(shapely.polygons(f.verts[f.tris][_tri_normals_z(f.verts[f.tris]) > 1e-9][:, :, :2]))
+                   for f in feats if (f.source_id, f.key) in site.replace and len(f.tris)
+                   and (_tri_normals_z(f.verts[f.tris]) > 1e-9).any()]
+            old = shapely.union_all(ofp) if ofp else shapely.Polygon()
+            if not old.is_empty:
+                unc = float(shapely.difference(old, M["F"]).area)
+                if unc > P.deck_cover_tol * old.area:
+                    reg.append({"code": "DECK_FOOTPRINT_NOT_OWNED", "old_mm2": int(round(old.area * 1e6)),
+                                "uncovered_mm2": int(round(unc * 1e6)),
+                                "width_basis": str(site.stats.get("width_basis", ""))})
         g = {"site": site.site_id, "length_mm": mm(road.ref.length), "stations": int(len(M["st"])),
              "lateral_nodes": int(len(M["fr"])), "slab_runs": len(M["slab_runs"]),
              "contact_mm2": int(round(M["C"].area * 1e6)), "top_mm2": int(round(M["F"].area * 1e6)),
              "plan_max_dev_mm": mm(road.ref.max_dev_m), "properties": site.stats, "lanes": site.lanes,
              "approach_truncation": trunc}
-        if cf:
-            g["conflicts"] = cf[:20]
-            g["n_conflicts"] = len(cf)
+        if M["carved"].any():
+            cq = np.stack([M["G"][:-1, :-1, :2], M["G"][:-1, 1:, :2], M["G"][1:, 1:, :2], M["G"][1:, :-1, :2]],
+                          axis=2)[M["carved"]]
+            g["carve"] = {"cells": int(M["carved"].sum()), "edges": int(M["carve_edges"]),
+                          "area_mm2": int(round(shapely.union_all(shapely.polygons(cq)).area * 1e6)),
+                          "owners": carve_owners(others, M, bx, P)}
+        if reg:
+            g["conflicts"] = reg[:20]
+            g["n_conflicts"] = len(reg)
+            g["conflict_codes"] = dict(sorted({c["code"]: sum(1 for x in reg if x["code"] == c["code"])
+                                               for c in reg}.items()))
             rep["rejected"].append(g)
             continue
         new = group_features(SF, site, M, ground)
@@ -806,6 +983,8 @@ def integrate(feats, rels, report, sites, SF, P: Params = Params(), crossing_pro
         corners = [corner_points(r1[1], Cb, conf.node, 1e-6) for _, _, r1 in pending]
         bnodes = [G_[r, j, :2] for r in range(G_.shape[0]) for j in (0, G_.shape[1] - 1)] + \
             [G_[r, j, :2] for r in (0, G_.shape[0] - 1) for j in range(G_.shape[1])]
+        if M["carved"].any():                  # carve-edge nodes are refline boundary nodes too (BRG-3)
+            bnodes += [p[:2] for s_ in M["conform_segs"] for p in s_]
         canon = Canon(np.concatenate(corners) if corners else np.zeros((0, 2)), 1e-6, nodes=bnodes)
         noconf = Conformer(np.zeros((0, 2, 3)), P.conform_tol_m)
         conf_pts = []
@@ -848,6 +1027,7 @@ def integrate(feats, rels, report, sites, SF, P: Params = Params(), crossing_pro
                     {"code": e["code"], "owners": [str(o) for o in (e.get("owners") or [])][:2],
                      "geometry": str(e.get("geometry", ""))} for e in wg["errors"][:10]]}]
                 g["n_conflicts"] = len(wg["errors"])
+                g["conflict_codes"] = {"GATE_WINDOW": 1}
                 rep["rejected"].append(g)
                 continue
             g["window_gate"] = "OK"
