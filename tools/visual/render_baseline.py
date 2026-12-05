@@ -47,8 +47,72 @@ def font(sz):
     return ImageFont.load_default(sz)
 
 
-def write_scene_files(work: Path, rel: Path, col: o3v.Collision, need_col: bool):
+PAINT = {"white": (240, 240, 236), "yellow": (238, 196, 30)}
+MARK_LIFT_M = 0.004          # RENDER-ONLY lift (+ polygonOffset) against z-fighting; the product itself is on-surface
+
+
+def marking_mesh(rel: Path):
+    """markings.json (INT-3, VISUAL_ONLY) -> {colour: (pos float32 glTF, idx uint32)}: ribbons of width_mm around
+    every draped run (plan normals), arrows as their triangulated draped outline. None if the release has none."""
+    mp = rel / "markings.json"
+    if not mp.is_file():
+        return None
+    sys.path.insert(0, str(HERE.parents[1]))
+    from compiler.real.markings import product as PR
+    import shapely
+    doc = PR.decode(mp.read_bytes())
+    acc = collections.defaultdict(lambda: ([], []))
+    for m in doc["markings"]:
+        col = PAINT.get(m["colour_class"], (255, 0, 255))
+        P_, I_ = acc[col]
+        w = m["width_mm"] / 2000.0
+        for p in m["pieces"]:
+            for r in PR.runs_enu(doc, p):
+                if len(r) < 2:
+                    continue
+                base = sum(len(x) for x in P_)
+                if p.get("closed"):
+                    poly = shapely.Polygon(r[:, :2])
+                    if not poly.is_valid or poly.area <= 0:
+                        continue
+                    tris = [t for t in shapely.get_parts(shapely.delaunay_triangles(shapely.multipoints(r[:, :2])))
+                            if poly.contains(t.centroid)]
+                    V, ix = [], []
+                    for t in tris:
+                        for x, y in list(t.exterior.coords)[:3]:
+                            z = r[np.argmin(np.hypot(r[:, 0] - x, r[:, 1] - y)), 2]
+                            V.append([x, y, z + MARK_LIFT_M])
+                            ix.append(base + len(ix))
+                    if V:
+                        P_.append(np.array(V)); I_.append(np.array(ix))
+                    continue
+                d = np.diff(r[:, :2], axis=0)
+                n = np.c_[-d[:, 1], d[:, 0]] / np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-9)[:, None]
+                nv = np.r_[n[:1], 0.5 * (n[1:] + n[:-1]), n[-1:]]
+                nv /= np.maximum(np.hypot(nv[:, 0], nv[:, 1]), 1e-9)[:, None]
+                L = np.c_[r[:, :2] + w * nv, r[:, 2] + MARK_LIFT_M]
+                R = np.c_[r[:, :2] - w * nv, r[:, 2] + MARK_LIFT_M]
+                k = len(r)
+                P_.append(np.r_[L, R])
+                a = np.arange(k - 1)
+                I_.append(base + np.c_[a, a + k, a + 1, a + 1, a + k, a + k + 1].ravel())
+    out = {}
+    for col, (P_, I_) in acc.items():
+        if not P_:
+            continue
+        V = np.concatenate(P_)
+        out[col] = (np.stack([V[:, 0], V[:, 2], -V[:, 1]], 1).astype("<f4"), np.concatenate(I_).astype("<u4"))
+    return out
+
+
+def write_scene_files(work: Path, rel: Path, col: o3v.Collision, need_col: bool, marks=None):
     work.mkdir(parents=True, exist_ok=True)
+    if marks:
+        parts = [{"color": c[0] << 16 | c[1] << 8 | c[2], "pos": base64.b64encode(v.tobytes()).decode(),
+                  "idx": base64.b64encode(i.tobytes()).decode()} for c, (v, i) in sorted(marks.items())]
+        (work / "scene_mark.js").write_text("window.O3E_MARK=" + json.dumps({"parts": parts}) + ";\n")
+    elif (work / "scene_mark.js").exists():
+        (work / "scene_mark.js").unlink()
     (work / "scene_glb.js").write_text('window.O3E_GLB_B64="' + base64.b64encode((rel / "visual.glb").read_bytes()).decode() + '";\n')
     if need_col:
         parts = []
@@ -153,6 +217,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--analyse", action="store_true", help="also compute raster diagnostics -> diagnostics.json")
     ap.add_argument("--keep-work", action="store_true")
+    ap.add_argument("--markings", action="store_true", help="overlay markings.json ribbons (INT-3; render-only lift)")
     a = ap.parse_args()
 
     rb = Path(a.release)
@@ -173,9 +238,12 @@ def main():
     kinds = collections.Counter(f["kind"] for f in prov["features"])
     need_col = any(v["mode"] == "collision" for v in views)
     work = out / "work"
-    write_scene_files(work, rel, col, need_col)
+    marks = marking_mesh(rel) if a.markings else None
+    write_scene_files(work, rel, col, need_col, marks)
     date = datetime.date.today().isoformat()
     short = "%s | commit %s | release %s | %s" % (region, commit.split(":")[-1][:10], rel.name[:10], date)
+    if marks:
+        short += " | markings.json overlay"
 
     cams = {}
     for v in views:
@@ -189,7 +257,7 @@ def main():
         while pending and len(running) < a.jobs:
             v = pending.pop(0)
             e, t = cams[v["name"]]
-            qs = urllib.parse.urlencode({"mode": v["mode"], "fov": v.get("fov", 45),
+            qs = urllib.parse.urlencode({"mode": v["mode"], "fov": v.get("fov", 45), **({"marks": 1} if marks else {}),
                                          "cam": ",".join("%.3f" % x for x in o3v.enu_to_gl(e)),
                                          "target": ",".join("%.3f" % x for x in o3v.enu_to_gl(t)),
                                          **({"near": v["near"]} if "near" in v else {})}, safe=",")

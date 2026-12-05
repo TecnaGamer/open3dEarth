@@ -136,10 +136,20 @@ _NA_IDS = frozenset({"ground_holes", "pier_tops", "pier_evidence", "declared_cro
                      "elevated_dead_ends", "tunnel_ends", "free_edges", "bridge_ends", "centreline_profile",
                      "product_consistency"})
 _NA_SUFFIX = ("_ground", "_closure", "_steps")
+# INT-3: an optional derived product that the release does not enable (manifest config.derived_products). Distinct
+# from NOT_APPLICABLE and SOURCE_UNAVAILABLE: listed in overall.optional_products_absent, state unchanged.
+OPTIONAL_PRODUCT_IDS = frozenset({"markings_product", "bridge_records_product"})
+# INT-3: product-level subchecks with no population in this product (e.g. no dashed line -> no phase joins)
+_NA_PRODUCT_CHECKS = frozenset({"markings", "bridge_records"})
 
 
 def classify_unchecked(check_id: str, sid: str) -> str:
-    """SOURCE_UNAVAILABLE | KNOWN_GAP | NOT_APPLICABLE | UNCLASSIFIED (fail-closed: counts as missing mandatory)."""
+    """SOURCE_UNAVAILABLE | KNOWN_GAP | NOT_APPLICABLE | OPTIONAL_PRODUCT_ABSENT | UNCLASSIFIED (fail-closed: counts
+    as missing mandatory)."""
+    if sid in OPTIONAL_PRODUCT_IDS:
+        return "OPTIONAL_PRODUCT_ABSENT"
+    if check_id in _NA_PRODUCT_CHECKS:
+        return "NOT_APPLICABLE"
     if check_id in SOURCE_CHECK_IDS:
         return "KNOWN_GAP" if sid in KNOWN_GAPS else "SOURCE_UNAVAILABLE"
     if sid in KNOWN_GAPS:
@@ -158,7 +168,7 @@ def overall(results: list, all_checks, kind: str = "standard") -> dict:
     ran = {r["check"] for r in results}
     missing = sorted(c for c in mandatory if c not in ran)
     optional_missing = sorted(c for c in all_checks if c not in mandatory and c not in ran)
-    unavailable, gaps, na, unclassified = [], [], 0, []
+    unavailable, gaps, na, unclassified, absent = [], [], 0, [], []
     for r in results:
         if not r.get("subchecks"):
             if r["check"] in mandatory:
@@ -172,6 +182,8 @@ def overall(results: list, all_checks, kind: str = "standard") -> dict:
                 gaps.append(ref)
             elif cat == "NOT_APPLICABLE":
                 na += 1
+            elif cat == "OPTIONAL_PRODUCT_ABSENT":
+                absent.append(ref)
             elif cat == "SOURCE_UNAVAILABLE" and r["check"] not in mandatory:
                 unavailable.append(ref)
             else:                                    # unclassified, or a mandatory source check that did not run
@@ -188,7 +200,7 @@ def overall(results: list, all_checks, kind: str = "standard") -> dict:
         state = COMPLETE_PASS
     return {"state": state, "release_kind": kind, "failed_checks": failed, "mandatory_not_run": missing,
             "optional_unavailable": sorted(unavailable) + optional_missing, "not_certified": sorted(gaps),
-            "not_applicable_subchecks": na,
+            "not_applicable_subchecks": na, "optional_products_absent": sorted(absent),
             "note": "exact ownership validation is not a general solid-intersection, coverage, continuity, clearance "
                     "or drivability certification; see not_certified"}
 

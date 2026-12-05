@@ -57,8 +57,8 @@ def latest_release(region, need_key):
 
 
 # ============================================================================================================ BERGEN
-def nvdb_objects():
-    p = DATA / "raw" / "nvdb" / "bergen_slice1" / "vegobjekter_60_bru.json"
+def nvdb_objects(p=None):
+    p = Path(p) if p is not None else DATA / "raw" / "nvdb" / "bergen_slice1" / "vegobjekter_60_bru.json"
     prov = _jload(str(p) + ".provenance.json")
     out = []
     for o in _jload(p)["objekter"]:
@@ -70,7 +70,8 @@ def nvdb_objects():
         out.append({"id": str(o["id"]), "props": props, "line2d_length_m": round(float(shapely.length(g)), 3),
                     "version": "NVDB Les API v4 live; vegobjekt versjon %s startdato %s" % (md.get("versjon"),
                                                                                            md.get("startdato"))})
-    return sorted(out, key=lambda r: int(r["id"])), prov, {"path": str(p.relative_to(DATA)), "sha256": _sha(p)}
+    rp = str(p.relative_to(DATA)) if DATA in p.parents else p.name
+    return sorted(out, key=lambda r: int(r["id"])), prov, {"path": rp, "sha256": _sha(p)}
 
 
 def release_windows(piers, key, Lc, n, S):
@@ -111,13 +112,23 @@ def bergen():
     objs, prov, src = nvdb_objects()
     man_p = latest_release("bergen", "piers")
     man = _jload(man_p)
-    rep = man["scene"]["report"]
+    rel_lics = sorted({i.get("licence_id") for i in man.get("inputs", []) if i.get("licence_id")})
+    records, rows = bergen_records(objs, prov, man["scene"]["report"], rel_lics,
+                                   {"release_manifest_sha256": _sha(man_p)})
+    meta = {"nvdb": src, "release_manifest": str(man_p.relative_to(DATA)), "release_manifest_sha256": _sha(man_p),
+            "release_id": man_p.parent.name}
+    return records, rows, meta
+
+
+def bergen_records(objs, prov, rep, rel_lics, release_extra):
+    """Core of bergen() (INT-3: also called in-compile with the compile's own scene report). release_extra is
+    merged into every record's extra (the sidecar puts the release manifest digest there, the compile the scene
+    digest)."""
     piers = rep["piers"]
     emitted = {b[0]: b[1] for b in rep["structures"]["bridges_emitted"]}
     not_emitted = {b[0]: b[2] for b in rep["structures"]["bridges_not_emitted"]}
     cb = {r["bridge"]: r for r in piers if r["status"] == "count_basis"}
     single = {r["bridge"]: r for r in piers if r["status"] == "single_span"}
-    rel_lics = sorted({i.get("licence_id") for i in man.get("inputs", []) if i.get("licence_id")})
     records, rows = [], []
     for o in objs:
         p, key = o["props"], o["id"]
@@ -152,7 +163,7 @@ def bergen():
             total_length_m=L_nvdb, longest_span_m=S, clearance_records=[clr.record(reason=NVDB_CLEARANCE_REASON)],
             properties=props, support_licence=sl,
             form="multi_span_viaduct" if (Lc and S and Lc > 2 * S) else "unknown", length_source="nvdb:%s Lengde" % key,
-            extra={"name": p.get("Navn"), "release_manifest_sha256": _sha(man_p),
+            extra={"name": p.get("Navn"), **release_extra,
                    "supports_with_release_blocking": sol_b,
                    "supports_with_release_blocking_note": "conditional_on_untested_free_stations; windows are the "
                                                           "release's failed equal-spacing tries; licence classes of "
@@ -169,9 +180,7 @@ def bergen():
         row["quality_level"] = rec["quality_level"]
         row["conflicts"] = [c["property"] for c in rec["conflicts"]]
         rows.append(row)
-    meta = {"nvdb": src, "release_manifest": str(man_p.relative_to(DATA)), "release_manifest_sha256": _sha(man_p),
-            "release_id": man_p.parent.name}
-    return records, rows, meta
+    return records, rows
 
 
 def ref2_groups():
@@ -253,16 +262,22 @@ def _coverage(intervals, s0, s1):
     return tot / (s1 - s0) if s1 > s0 else 0.0
 
 
-def rotterdam():
-    dfp = DATA / "derived" / "pointcloud" / "rotterdam_slice1" / "deck_fits.json"
+def rotterdam(dfp=None, bgtp=None, garp=..., use_gar=True):
+    """INT-3: paths are parameters (in-compile: the region's declared inputs); garp=None or use_gar=False -> no GAR
+    evidence (type / movable from GAR stay absent, recorded in meta)."""
+    dfp = Path(dfp) if dfp is not None else DATA / "derived" / "pointcloud" / "rotterdam_slice1" / "deck_fits.json"
     df = _jload(dfp)
     dfprov = _jload(str(dfp) + ".provenance.json") if Path(str(dfp) + ".provenance.json").is_file() else {}
-    bgtp = DATA / "raw" / "bgt" / "rotterdam_slice1" / "overbruggingsdeel.geojson"
+    bgtp = Path(bgtp) if bgtp is not None else DATA / "raw" / "bgt" / "rotterdam_slice1" / "overbruggingsdeel.geojson"
     bgt = _jload(bgtp)
     bprov = _jload(str(bgtp) + ".provenance.json")
-    garp = RWS / "rotterdam-slice1-gar-kunstwerk_vlak" / "items.json"
-    gar = _jload(garp)
-    gprov = _jload(str(garp) + ".provenance.json")
+    if garp is ...:
+        garp = RWS / "rotterdam-slice1-gar-kunstwerk_vlak" / "items.json"
+    if garp is None or not use_gar:
+        garp, gar, gprov = None, {"features": []}, {"retrieval_time_utc": "-"}
+    else:
+        gar = _jload(garp)
+        gprov = _jload(str(garp) + ".provenance.json")
     piers = [f for f in bgt["features"] if f["properties"].get("type_overbruggingsdeel") == "pijler"
              and _current(f["properties"])]
     decks = [f for f in bgt["features"] if f["properties"].get("type_overbruggingsdeel") == "dek"
@@ -352,9 +367,11 @@ def rotterdam():
                "quality_level": rec["quality_level"]}
         row.update(_sol_row("solver", sol))
         rows.append(row)
-    meta = {"deck_fits": {"path": str(dfp.relative_to(DATA)), "sha256": _sha(dfp)},
-            "bgt_overbruggingsdeel": {"path": str(bgtp.relative_to(DATA)), "sha256": _sha(bgtp)},
-            "rws_gar_kunstwerk_vlak": {"path": str(garp.relative_to(DATA)), "sha256": _sha(garp)}}
+    rel = lambda q: str(q.relative_to(DATA)) if DATA in q.parents else q.name          # noqa: E731
+    meta = {"deck_fits": {"path": rel(dfp), "sha256": _sha(dfp)},
+            "bgt_overbruggingsdeel": {"path": rel(bgtp), "sha256": _sha(bgtp)},
+            "rws_gar_kunstwerk_vlak": ({"path": rel(garp), "sha256": _sha(garp)} if garp is not None else
+                                       {"absent": "not declared (no terms-registry record for nl.rws.gar)"})}
     return records, rows, meta
 
 

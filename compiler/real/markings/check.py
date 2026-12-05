@@ -38,7 +38,7 @@ from ...coordinates import LocalFrame
 from . import product as PR
 
 TOL = {"tol_float_mm": 2.0, "close_mm": 5.0, "tol_outside_mm2": 2000.0, "tol_st_mm": 30.0, "tol_overlap_mm2": 100.0,
-       "tol_gap_mm": 50.0, "tol_phase_mm": 2.0, "tol_phase_jump_mm": 50.0}
+       "tol_gap_mm": 50.0, "tol_phase_mm": 2.0, "tol_phase_jump_mm": 50.0, "stack_sep_mm": 100.0}
 
 
 class GridSurface:
@@ -84,6 +84,20 @@ def support_triangles(features, frame_record, fids):
         if len(T):
             parts.append(V[T])
     return np.concatenate(parts) if parts else np.zeros((0, 3, 3))
+
+
+def _z_near(run, xy):
+    """z of a draped run at its plan point nearest to xy (linear along the nearest segment)."""
+    P = np.asarray(run, float)
+    if len(P) == 1:
+        return float(P[0, 2])
+    a, b = P[:-1], P[1:]
+    d = b[:, :2] - a[:, :2]
+    L2 = np.maximum((d * d).sum(1), 1e-18)
+    u = np.clip(((xy - a[:, :2]) * d).sum(1) / L2, 0.0, 1.0)
+    q = a[:, :2] + u[:, None] * d
+    i = int(np.argmin(((q - xy) ** 2).sum(1)))
+    return float(a[i, 2] + u[i] * (b[i, 2] - a[i, 2]))
 
 
 def _footprint(xy, w_m, closed=False):
@@ -304,17 +318,27 @@ def run(doc: dict, features: list, tol=None) -> dict:
                 out_a = shapely.difference(fp, U).area * 1e6
                 if out_a > tol["tol_outside_mm2"]:
                     fail("inside_road", mid, "outside area mm2", round(out_a))
-                foot.append((mid, fp))
+                foot.append((mid, fp, r))
     if foot:
-        polys = [f for _, f in foot]
+        polys = [f for _, f, _ in foot]
         tree = shapely.STRtree(polys)
         a_idx, b_idx = tree.query(polys, predicate="intersects")
         for a, b in zip(a_idx, b_idx):
             if a >= b or foot[a][0] == foot[b][0]:
                 continue
             res["overlap"]["checked"] += 1
-            ar = shapely.intersection(polys[a], polys[b]).area * 1e6
+            inter = shapely.intersection(polys[a], polys[b])
+            ar = inter.area * 1e6
             if ar > tol["tol_overlap_mm2"]:
+                # INT-3: paint on two STACKED surfaces (deck over road) overlaps in plan only; it is an overlap only
+                # when both draped runs are within stack_sep_mm vertically at the intersection
+                c = np.asarray(inter.representative_point().coords[0])
+                za = _z_near(foot[a][2], c)
+                zb = _z_near(foot[b][2], c)
+                if abs(za - zb) * 1000 >= tol["stack_sep_mm"]:
+                    res["overlap"].setdefault("stacked_pairs", 0)
+                    res["overlap"]["stacked_pairs"] += 1
+                    continue
                 fail("overlap", foot[a][0], f"overlaps {foot[b][0]} mm2", round(ar))
     _mark2(doc, res, tol, fail)
     res["status"] = "OK" if all(v["fail"] == 0 for k, v in res.items() if isinstance(v, dict) and "fail" in v) \

@@ -64,10 +64,19 @@ RELEASE_FILES = ("features.arrow", "ownership.json", "provenance.json", "visual.
 GENERATION_FILES = RELEASE_FILES + ("manifest.json", "ledger.json")
 # M3-V (compiler/real/DESIGN_M3V.md): optional product GROUP, all-or-none, emitted when a region enables instances.
 OPTIONAL_RELEASE_FILES = ("assets.glb", "instances.arrow", "materials.json")
+# INT-3 (compiler/real/DESIGN_INT3.md): derived VISUAL-ONLY / semantic products, one single-file group each.
+MARKINGS_FILES = ("markings.json",)
+BRIDGE_RECORD_FILES = ("bridges.json",)
+OPTIONAL_GROUPS = (OPTIONAL_RELEASE_FILES, MARKINGS_FILES, BRIDGE_RECORD_FILES)
 
 
 def admissible_product_sets() -> tuple:
-    return (frozenset(RELEASE_FILES), frozenset(RELEASE_FILES + OPTIONAL_RELEASE_FILES))
+    """Base products + any union of whole optional groups (each group all-or-none)."""
+    out = []
+    for mask in range(1 << len(OPTIONAL_GROUPS)):
+        extra = tuple(n for i, g in enumerate(OPTIONAL_GROUPS) if mask >> i & 1 for n in g)
+        out.append(frozenset(RELEASE_FILES + extra))
+    return tuple(out)
 
 # Test-only crash injection (in-process model test): called with "staged", "published", "committed", "switched".
 _CRASH_HOOK = None
@@ -146,7 +155,7 @@ def _problems_manifest(manifest) -> list:
     prods = manifest.get("products")
     if not isinstance(prods, dict) or frozenset(prods) not in admissible_product_sets():
         return [f"manifest product set {sorted(prods) if isinstance(prods, dict) else type(prods).__name__} "
-                f"!= {sorted(RELEASE_FILES)} (optionally + all of {sorted(OPTIONAL_RELEASE_FILES)})"]
+                f"!= {sorted(RELEASE_FILES)} (optionally + whole groups of {[list(g) for g in OPTIONAL_GROUPS]})"]
     out = []
     for n, p in sorted(prods.items()):
         if not isinstance(p, dict) or not isinstance(p.get("digest"), str) or type(p.get("size")) is not int:

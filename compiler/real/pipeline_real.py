@@ -20,7 +20,7 @@ from .. import workspace
 from ..build import Builder, RELEASE_FILES, admissible_product_sets, check_stale, commit_generation, verify_release
 from ..identity import IdentityError
 from ..observations import Kind, Observation, Provenance, Relation
-from .. import ownership_exact
+from .. import native_bridge, ownership_exact
 from ..ownership_exact import Claim, Crossing, OwnershipError
 from ..pipeline import identity_section
 from ..store import OutputLock, StoreError, atomic_write_bytes, purge_tmp
@@ -28,6 +28,8 @@ from . import REAL_VERSION, meshing, products_real, rd, scene, sources, terrain
 from . import geodesy, scene_no, utm
 from . import scene_refline
 from .assets import instances as m3v_instances          # M3-V: region switch params.instances (DESIGN_M3V.md)
+from .markings import release as mk_release              # INT-3: derived_products.markings (DESIGN_INT3.md)
+from .bridges import release as br_release               # INT-3: derived_products.bridge_records
 
 SCENE_MAGIC = b"O3ESCN\x00\x01"
 DEFAULT_DATA_ROOT = Path("/home/tecnagamer/open3dearth-data")
@@ -216,7 +218,26 @@ def decode_scene(data: bytes, frame):
     return obs, rels, h["report"]
 
 
-def dependency_identity(region, inputs, builder, namespace, frame, conv) -> dict:
+def derived_identity(region, data_root) -> dict:
+    """INT-3: identity of the derived (post-gate) products a region enables: options, code digest and the record of
+    every input file they read (opened like scene inputs: sidecar, sha256, licence label). Outside the scene key:
+    toggling a derived product never re-runs the scene or changes a base product."""
+    out = {}
+    for name, mod in (("markings", mk_release), ("bridge_records", br_release)):
+        opt = mod.options(region)
+        if opt is None:
+            continue
+        recs = []
+        for n, s in sorted(mod.input_specs(region).items()):
+            inp = sources.open_input(n, s, data_root)
+            recs.append({"name": n, "source_id": inp.source_id, "digest": inp.digest, "size": inp.size,
+                         "licence_id": inp.sidecar["licence_id"], "sidecar": inp.sidecar_digest,
+                         "provenance": canon.digest_obj(inp.provenance().to_record())})
+        out[name] = {"options": opt, "code": mod.code_digest(), "builder": mod.RELEASE_VERSION, "inputs": recs}
+    return out
+
+
+def dependency_identity(region, inputs, builder, namespace, frame, conv, data_root=DEFAULT_DATA_ROOT) -> dict:
     cfg = {"registry_namespace": namespace, "region": region["name"],
            "terms_registry": sources.terms_registry().digest,
            "step_effects": canon.digest_obj(sorted(step_effects(region).items())),
@@ -226,6 +247,9 @@ def dependency_identity(region, inputs, builder, namespace, frame, conv) -> dict
         cfg["refline"] = scene_refline.refline_code_digest()
     if m3v_instances.enabled(region):
         cfg["instances"] = _m3v_digest()
+    dsec = derived_identity(region, data_root)
+    if dsec:
+        cfg["derived_products"] = dsec
     return {"compiler": COMPILER_VERSION, "tools": builder.tools,
             "adapter": {"id": "real-region", "version": _versions()}, "inputs": inputs,
             "builders": _builders(), "config": cfg}
@@ -310,7 +334,8 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         def run_ownership():          # the ONE exact gate, on the shipped quanta (after every geometry step)
             claims = [Claim(f["feature_id"], f["class"], f["positions_q"], f["triangles"])
                       for f in load_features() if f["class"] not in sm.LINE_CLASSES]
-            return canon.canonical_bytes(ownership_exact.validate(claims, crossings, frame))
+            # Python gate = authority; O3E_NATIVE_GATE_CHECK=1|full adds the opt-in native cross-check (RUST-2), fail closed
+            return canon.canonical_bytes(native_bridge.validate(claims, crossings, frame))
         own_in = [[f, geo[f]["g"], geo[f]["c"]] for f in sorted(geo)]
         x_in = [[c.relation_id, c.over, c.under, c.min_clearance_mm] for c in crossings]
         own_d, own_k = b.run("ownership", ownership_exact.VALIDATOR_VERSION,
@@ -351,6 +376,26 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
                                        m3v_library.assets_glb)
             prod["materials.json"] = b.run("materials", m3v_materials.MATERIALS_VERSION, m3v_in,
                                            lambda: m3v_materials.materials_doc(load_features()))
+        dsec = derived_identity(region, data_root)
+        if dsec:                                                # INT-3 derived products (after the gate)
+            frec = frame.to_record()
+            feat_digest = prod["features.arrow"][0]
+            base_in = {"features": [[f, feat_d[f]] for f in sorted(feat_d)], "frame": frame.digest,
+                       "features_product": feat_digest, "scene": scene_d}
+            for name, mod, fname in (("markings", mk_release, "markings.json"),
+                                     ("bridge_records", br_release, "bridges.json")):
+                if name not in dsec:
+                    continue
+                d = dsec[name]
+                paths = {n: Path(data_root) / s["path"] for n, s in mod.input_specs(region).items()}
+                srcs = [{k: r[k] for k in ("name", "source_id", "digest", "licence_id")} for r in d["inputs"]]
+                if name == "markings":
+                    fn = (lambda paths=paths, srcs=srcs: mk_release.build(region, paths, load_features(), frec, report,
+                                                                          feat_digest, srcs))
+                else:
+                    fn = (lambda paths=paths, srcs=srcs: br_release.build(region, paths, load_features(), report,
+                                                                          feat_digest, scene_d, frec, srcs))
+                prod[fname] = b.run(name, d["builder"], dict(base_in, derived=d), fn)
         prov_in = {"features": [[f, by_fid[f].observation_id, [x.observation_id for x in rec.supporting.get(f, [])],
                                  rec.selection.get(f)] for f in sorted(by_fid)],
                    "relations": [[r.relation_id, of, uf] for r, of, uf in resolved],
@@ -359,7 +404,7 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
                                         lambda: products.provenance_doc(list(by_fid.items()), resolved,
                                                                         rec.supporting, rec.selection))
 
-        manifest = dependency_identity(region, inputs, b, namespace, frame, conv)
+        manifest = dependency_identity(region, inputs, b, namespace, frame, conv, data_root)
         manifest.update({
             "schema": "o3e.manifest", "schema_version": 1, "region": region["name"],
             "frame": {"digest": frame.digest, "record": frame.to_record()},
@@ -403,7 +448,7 @@ def verify_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e-
     region = load_region(region_path)
     conv = make_converter(region)
     dep = dependency_identity(region, declared_inputs(region, data_root), Builder(out), namespace,
-                              region_frame(region, conv), conv)
+                              region_frame(region, conv), conv, data_root)
     diffs = check_stale(integ["manifest"], dep)
     return {"status": "STALE" if diffs else "OK", "problems": diffs, "release": cur.release.split("~")[0]}
 

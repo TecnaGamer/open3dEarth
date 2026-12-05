@@ -36,6 +36,13 @@ class Corridor:
     valid: np.ndarray
     zones: list = field(default_factory=list)
     edge_basis: str = "INFERRED"
+    # INT-3: dash phase anchor. origin_mm = position of local s = 0 on the road key's SOURCE linear measure (OSM way
+    # first node, NVDB veglenkesekvens position 0); dashes sit at k * P on that measure (crop/tile independent)
+    origin_mm: int = 0
+    anchor: str = "s=0 of road_key"
+
+    def phase_mm(self, period_mm):
+        return (-int(self.origin_mm)) % int(period_mm)
 
     def intervals(self, min_len=1.0):
         ok = self.valid.copy()
@@ -230,7 +237,8 @@ def _row(table, cor, role, k, slot, left, right, style, a, b, pcs_mm, t_b, basis
     return {"marking_id": marking_id(table.road_key, role, slot, int(round(a * 1000))), "type": role,
             "geometry_kind": "line", "road_key": table.road_key, "slot": slot,
             "s0_mm": int(round(a * 1000)), "s1_mm": int(round(b * 1000)), "width_mm": int(style["width_mm"]),
-            "pattern": dict(pat, phase_mm=0, anchor="s=0 of road_key") if pat["kind"] != "solid" else pat,
+            "pattern": dict(pat, phase_mm=cor.phase_mm(pat["line_mm"] + pat["gap_mm"]), anchor=cor.anchor,
+                            origin_mm=int(cor.origin_mm)) if pat["kind"] != "solid" else pat,
             "colour_class": style["colour"], "material_class": "unknown", "retroreflective": "unknown",
             "content_class": CONTENT_CLASS, "rule": style["rule"],
             "separates": [left.direction if left else None, right.direction if right else None],
@@ -314,7 +322,7 @@ def lines(table: LaneTable, cor: Corridor, speed_class="le50", evidence_speed="U
             if pat["kind"] == "solid":
                 pcs = [(int(round(a * 1000)), int(round(b * 1000)), False)]
             else:
-                pcs = dash_intervals(a, b, pat["line_mm"], pat["gap_mm"])
+                pcs = dash_intervals(a, b, pat["line_mm"], pat["gap_mm"], cor.phase_mm(pat["line_mm"] + pat["gap_mm"]))
             if not pcs:
                 continue
             out.append(_row(table, cor, role, k, slot, left, right, style, a, b, pcs, t_b, basis_pos,
@@ -349,7 +357,8 @@ def _guide(table, cor, ctx, k, role, slot, left, right, fr, evidence_speed, rep)
         a, b = max(int(za * 1000), int(cor.s[0] * 1000)) / 1000.0, min(int(zb * 1000), int(cor.s[-1] * 1000)) / 1000.0
         if b - a < 1.0:
             continue
-        pcs = dash_intervals(a, b, style["pattern"]["line_mm"], style["pattern"]["gap_mm"])
+        gp = style["pattern"]
+        pcs = dash_intervals(a, b, gp["line_mm"], gp["gap_mm"], cor.phase_mm(gp["line_mm"] + gp["gap_mm"]))
         if not pcs:
             continue
         gslot = f"{slot}@{zid}"
@@ -357,6 +366,12 @@ def _guide(table, cor, ctx, k, role, slot, left, right, fr, evidence_speed, rep)
                    evidence_speed, "geometrically-inferred", {"zone": zid, "continues": role})
         res.append(row)
     return res
+
+
+def _arrow_colour(country):
+    """Registry record of the arrow colour (white = the non-opposing-flow / default marking colour), so the colour
+    label follows the verified-values rule like every other value (INT-3, M3-R-05)."""
+    return C.get("NO", "colour", "other") if country == "NO" else C.get("NL", "colour", "default")
 
 
 def arrows(table: LaneTable, cor: Corridor, end: str, speed_kmh=None):
@@ -378,6 +393,11 @@ def arrows(table: LaneTable, cor: Corridor, end: str, speed_kmh=None):
         s_end = ivals[-1][1] if downstream_high else ivals[0][0]
         tip = s_end - sgn * ARROW_BACK_MM / 1000.0
         tail = tip - sgn * alen / 1000.0
+        # INT-3: the whole arrow must lie on ONE valid corridor interval (invalid stations carry tl = tr = 0: an arrow
+        # there collapsed onto t = 0 and stacked with the other lanes' arrows - found by the release overlap check)
+        lo_, hi_ = min(tip, tail), max(tip, tail)
+        if not any(a_ <= lo_ and hi_ <= b_ for a_, b_ in ivals):
+            continue
         tc = float(np.interp(0.5 * (tip + tail), cor.s, cor.tl - 0.5 * (fr[i] + fr[i + 1]) * (cor.tl - cor.tr)))
         code = lane.turn.replace(";", "_") or "none"
         if code in ("none", ""):
@@ -397,7 +417,8 @@ def arrows(table: LaneTable, cor: Corridor, end: str, speed_kmh=None):
                     "width_mm": 600, "colour_class": "white", "material_class": "unknown",
                     "retroreflective": "unknown", "content_class": CONTENT_CLASS, "rule": "osm.turn:lanes", "provenance": "rule-derived", "confirms_topology": False,
                     "evidence": {"existence": "INFERRED", "type": "OBSERVED", "position": "PROCEDURAL",
-                                 "shape": "PROCEDURAL", "colour": "INFERRED", "length": alab},
+                                 "shape": "PROCEDURAL", "colour": C.label(_arrow_colour(table.country)),
+                                 "length": alab},
                     "pieces": [{"s0_mm": int(round(min(tip, tail) * 1000)), "s1_mm": int(round(max(tip, tail) * 1000)),
                                 "clipped": False, "s": ss, "t": tt, "closed": True}]})
     return out

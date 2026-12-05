@@ -6,7 +6,8 @@ import os
 import time
 from pathlib import Path
 
-from . import clearance, closure, connectivity, continuity, coverage, fidelity, geometry, ground, landing
+from . import bridge_records, clearance, closure, connectivity, continuity, coverage, fidelity, geometry, ground, landing
+from . import markings
 from .artifacts import IntegrityError, artifact_digests, load_scene, resolve_release
 from .policy import DEFAULT_POLICY
 from .report import (FAIL, OVERALL_FAIL, PASS, Profile, aggregate, exit_code, overall, cache_get, cache_key, cache_put, code_digest,
@@ -36,7 +37,7 @@ def source_identity(rel) -> dict:
 
 SUITE_VERSION = "o3e-validate@1"
 CHECKS = {m.CHECK_ID: m for m in (geometry, coverage, continuity, clearance, ground, connectivity, closure, fidelity,
-                                    landing)}
+                                    landing, markings, bridge_records)}
 
 
 def run_check(mod, scene, policy) -> dict:

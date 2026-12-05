@@ -351,6 +351,7 @@ def load_scene(rel: Path, digests: dict, check_products: bool = True):
             "collision_format": header.get("format", "o3col@1"), "frame_digest": man["frame"].get("digest"),
             "consistency": consistency, "digests": digests, "frame_decoder": frame_decoder,
             "frame_record": man["frame"]["record"], "scene_report": (man.get("scene") or {}).get("report", {}),
+            "scene_digest": (man.get("scene") or {}).get("digest"),
             "config": man.get("config", {}), "inputs": man.get("inputs", [])}
     return Scene(fids=fids, cls=cls, attrs=attrs, level=level, V=np.ascontiguousarray(V), T=T, S=S,
                  relations=rels, lines=lines, meta=meta,
