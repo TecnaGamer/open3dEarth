@@ -72,3 +72,9 @@ Deep-Research prompts to the user only for consequential gaps (none pending). Ba
 | RUST-1 | Minimal Rust workspace (pinned, local): coordinates/quantization, canonical digest, identity; differential tests vs Python; determinism contract; migration strategy doc | RUNNING 2026-12-04 | decision S; then port top PERF-1 hotspots |
 | REV-1 | Validation tri-state (complete/incomplete/optional/fail) + exit codes; cache-identity audit with regression tests; grow synthetic CI | TODO (after M3-K slot frees) | decision T; verify each finding on local branch |
 | ARCH-1 | Shared reconstruction vs per-country scene builders: extract before 3rd country; adjacent-region identity fixtures | TODO | decision T |
+| BRG-3 | Root-cause every rejected refline bridge (Rotterdam 1, Bergen 10/11), algorithm vs integration, redesign integration if needed, regression bridge set | RUNNING 2026-12-04 | decision U |
+| VAL-2 | Validation failure register for integrated releases: severity, affected features, extent, measured error, root cause, simulation impact | RUNNING 2026-12-04 | decision U |
+| RUST-2 | Rust ownership predicates wired as opt-in cross-check in compile/validate; correctness, CPU, RSS vs Python; native geometry buffers; next components | RUNNING 2026-12-04 | decisions S, U |
+| INT-3 | Markings + bridge structure records into the compiled release (products, provenance, validators) | RUNNING 2026-12-04 | decision U; DESIGN_MARK1 hooks, DESIGN_BRG2 |
+| KERB-2 | Kerb regressions root cause; decide default | TODO | after BRG-3 (shared scene code) |
+| DETAIL-1 | Detail-ready contracts (sub-feature identity, surface-attached detail, material layers) introduced with first real feature: manholes/drains or pothole fixture | TODO | decision V |
