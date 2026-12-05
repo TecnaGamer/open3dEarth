@@ -79,3 +79,4 @@ Deep-Research prompts to the user only for consequential gaps (none pending). Ba
 | KERB-2 | Kerb regressions root cause; decide default | TODO | after BRG-3 (shared scene code) |
 | DETAIL-1 | Detail-ready contracts (sub-feature identity, surface-attached detail, material layers) introduced with first real feature: manholes/drains or pothole fixture | TODO | decision V |
 | TERR-3 | Drivable slope: Bergen 22% of drivable area >0.15 grade, 6% >45 deg (VAL-2 rank 1, no owner): road-profile conform / terrain breaklines | TODO | docs/VALIDATION_REGISTER_INT1.md |
+| BRG-4 | Junction/road-link model: Nygardstangen interchange (9 NVDB Bru) as one all-or-nothing group; first fix ground conformed onto foreign deck/tunnel floor, roads made coincident by cut, piers under contact cells | TODO | handoffs/BRG-3-final.md |
