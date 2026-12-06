@@ -346,3 +346,13 @@ Consumers NOT yet adapted (S4): bridges release/records (_no, refline_groups: si
 deck_s spans the connector) and markings ref_sup (chain lists both Bru; segment mapping works). Their validators judge the delivered release.
 Next mechanism if the gate had rejected K_B: stacked-road rule (cut the lower level-0 road by the strip WITHOUT conforming where dz is below T), then a
 node-coupled multi-route unit (S3). Not needed by the evidence.
+
+## 11. S2b addendum: tunnel-portal start of the K_B unit (Sonnet 5.5, 2026-12-06). Labels LM / D / H
+Evidence (LM, handoffs/BRG-4-S2b-final.md). The 6 new portal/marking FAILs of the S2 release (tunnel_cover, portal_steps, portal_cut_closure,
+kerb/markings_on_surface, markings_inside_road) all sit at the s=0 end of the unit: the vegnett continuation runs ~7 m INTO the
+Floeyfjellstunnelen Sor plan (tunnel_road/bore/portal0). There NVDB Z = 7.1-7.6 m but the DTM samples (25 vs 6 per 5 m, DTM = hill / portal
+headwall, 13.9-14.6 m) win the unit fit: z(0)=14.36, 30% grade to z(20)=8.0, the approach surface crosses the bore roof (12.1 m).
+ONE mechanism: **an outward continuation ends where its centreline enters a tunnel feature plan** (scene_sites.tunnel_plan_union / trim_at_tunnels;
+the member core is never cut; z interpolated, not invented). Switch refline_sites.trim_at_tunnels (new region bergen_slice1_brg4b.json only;
+default off = default path unchanged, signature compare of the 11 Bergen sites identical to HEAD, LM). Result: start z 7.52, tunnel cover min 2.22 m,
+those 6 FAILs gone, failing subchecks 32 -> 28 (26 at REG-3). NOT fixed: neighbour-road cliffs at approach ends (section 11 of the handoff).

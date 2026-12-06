@@ -1,0 +1,239 @@
+{
+ "name": "bergen_slice1",
+ "profile": "no",
+ "crs_epsg": 25833,
+ "bbox_mm": [
+  -31670000,
+  6733100000,
+  -30670000,
+  6734100000
+ ],
+ "inputs": {
+  "dtm": {
+   "path": "raw/hoydedata-dtm/bergen_slice1/dtm_1m.tif",
+   "source_id": "no.hoydedata.dtm1",
+   "kind": "hoydedata"
+  },
+  "dom": {
+   "path": "raw/hoydedata-dom/bergen_slice1/dom_1m.tif",
+   "source_id": "no.hoydedata.dom1",
+   "kind": "hoydedata"
+  },
+  "nvdb_bru": {
+   "path": "raw/nvdb/bergen_slice1/vegobjekter_60_bru.json",
+   "source_id": "no.nvdb.bru",
+   "kind": "nvdb_obj"
+  },
+  "nvdb_tunnellop": {
+   "path": "raw/nvdb/bergen_slice1/vegobjekter_67_tunnellop.json",
+   "source_id": "no.nvdb.tunnellop",
+   "kind": "nvdb_obj"
+  },
+  "nvdb_vegnett": {
+   "path": "raw/nvdb/bergen_slice1/veglenkesekvenser_segmentert.json",
+   "source_id": "no.nvdb.vegnett",
+   "kind": "nvdb_seg"
+  },
+  "osm": {
+   "path": "raw/osm/bergen_slice1/overpass.json",
+   "source_id": "org.osm.overpass",
+   "kind": "osm"
+  },
+  "veg_obs": {
+   "path": "derived/m3v2/bergen_slice1/vegetation.json",
+   "source_id": "no.hoydedata.canopy",
+   "kind": "veg_obs",
+   "sha256": "87b6341db48c1b129218cf252e211a5a1f6ae854ffc27a53f3bdd401c5601266"
+  },
+  "furn_osm": {
+   "path": "raw/osm-m3v2/bergen_slice1/furniture_nodes.json",
+   "source_id": "org.osm.furniture",
+   "kind": "furn_obs",
+   "sha256": "c3565d80398f9bd8b8545cd954df9726986c5ca1d7ffbf75f510943484d0f140"
+  }
+ },
+ "params": {
+  "drape_cell_mm": 2000,
+  "sea_level_mm": 0,
+  "deck_thickness_mm": 1200,
+  "min_gap_mm": 300,
+  "default_deck_width_mm": 7000,
+  "min_deck_area_mm2": 20000000,
+  "default_tunnel_width_mm": 9000,
+  "default_tunnel_height_mm": 6000,
+  "bore_pillar_mm": 2000,
+  "lane_width_mm": 3250,
+  "path_widths_mm": {
+   "Fortau": 2500,
+   "Gangveg": 3000,
+   "Gågate": 6000,
+   "Trapp": 2000,
+   "Gang- og sykkelveg": 3500,
+   "Sykkelveg": 2500
+  },
+  "road_underground_mm": 3000,
+  "road_on_structure_mm": 2500,
+  "skip_building_types": [
+   "roof",
+   "bridge",
+   "no",
+   "ruins"
+  ],
+  "storey_height_mm": 3000,
+  "roof_allowance_mm": 1000,
+  "default_heights_mm": {
+   "*": 9000,
+   "house": 7000,
+   "detached": 7000,
+   "semidetached_house": 7000,
+   "terrace": 8000,
+   "garage": 3000,
+   "garages": 3000,
+   "carport": 3000,
+   "shed": 3000,
+   "cabin": 4000,
+   "apartments": 15000
+  },
+  "min_roof_above_ground_mm": 2500,
+  "min_area_mm2": 500000,
+  "terrain_tile_mm": 100000,
+  "deck_joint_mm": 5,
+  "deck_station_mm": 500,
+  "deck_blend_min_mm": 10000,
+  "ramp_slope_permille": 50,
+  "deck_max_landing_step_mm": 1000,
+  "deck_taper_permille": 60,
+  "deck_taper_max_mm": 5000,
+  "pier_top_gap_mm": 51,
+  "pier_len_mm": 1000,
+  "pier_width_permille": 500,
+  "terrain_mode": "adaptive",
+  "terrain_mesh": "tin",
+  "terrain_fine_cell_mm": 1000,
+  "terrain_max_error_mm": 100,
+  "terrain_crease_deg": 35,
+  "terrain_deck_margin_mm": 0,
+  "walkable_class": true,
+  "deck_clamp_ref": "cell",
+  "refline_decks": true,
+  "refline_gap_mm": 200,
+  "refline_sites": {
+   "sites": "auto",
+   "units": "chains",
+    "trim_at_tunnels": true,
+   "ext_mm": 60000,
+   "plan_tol_mm": 100
+  },
+  "instances": true,
+  "instances_procedural_lamps": true,
+  "instances_furniture": true,
+  "building_detail": "osm_roof_shape"
+ },
+ "param_notes": {
+  "deck_taper_permille": "construction (M2-c, as Rotterdam): max growth rate of the deck/road step along a deck outline away from a landing run",
+  "deck_taper_max_mm": "ESTIMATE (M2-c): max length of a landing taper along the outline",
+  "sea_level_mm": "ESTIMATE: NN2000 0.0 m; tidal range in Bergen about 1-2 m (not modelled, no gauge data ingested)",
+  "deck_thickness_mm": "ESTIMATE: box-girder deck depth used for the underside (NVDB gives no deck depth)",
+  "min_gap_mm": "compiler-guaranteed vertical gap between stacked surfaces (declared crossing clearance = half of it)",
+  "default_tunnel_height_mm": "ESTIMATE: clear height where NVDB Hoyde is absent",
+  "bore_pillar_mm": "ESTIMATE: rock pillar between two bores that NVDB stores on one shared centreline",
+  "lane_width_mm": "ESTIMATE: lane width for road surface buffers (NVDB vegnett has lane lists, not widths)",
+  "path_widths_mm": "ESTIMATE: widths of footways/cycleways by NVDB typeVeg",
+  "road_underground_mm": "Z safety net: segment portions this far below the DTM are treated as underground (not draped)",
+  "road_on_structure_mm": "Z safety net: segment portions this far above the DTM inside a deck footprint are on the deck",
+  "storey_height_mm": "ESTIMATE: storey height for OSM building:levels",
+  "default_heights_mm": "PROCEDURAL defaults by OSM building type where no height/levels tag exists (kind INFERRED)",
+  "min_roof_above_ground_mm": "ESTIMATE: on steep slopes the roof is kept at least this far above the highest ground on the footprint ring",
+  "deck_joint_mm": "construction clearance (M2-a): a road linked to a deck is cut back by this joint (was 1 m), so the approach road reaches the deck end",
+  "deck_station_mm": "construction (M2-b): outline station spacing for landing heights; stations also include every ring vertex, grid crossing and level-0 node on the outline",
+  "deck_blend_min_mm": "ESTIMATE (as Rotterdam): minimum length of the INFERRED landing blend from the NVDB deck Z to the approach road",
+  "ramp_slope_permille": "ESTIMATE (as Rotterdam): blend length = max(deck_blend_min, |dz| / ramp slope)",
+  "pier_top_gap_mm": "construction (EDGE-1): bearing. Physically the pier head bears on the deck (gap 0), but the exact gate makes two flat surfaces within T = 50 mm one surface (DOUBLE_OWNERSHIP; back-to-back is allowed for steep pairs only; LOCAL-MEASURED: gap 0 failed the Bergen gate, min |dz| 7 mm). 51 = T + 1 mm, the closest admissible flat separation: top = lowest deck-underside vertex over the footprint - 51 mm, floored to the mm, not rounded to the 2T lattice. Values >= 2T keep the M2-a/b lattice rule. Was 200: a void, no bearing (VAL-2 pier_tops 0.21-0.42 m)",
+  "pier_len_mm": "ESTIMATE (M2-b): along-centreline length of an inferred support column (NVDB has no pier geometry)",
+  "pier_width_permille": "ESTIMATE (M2-b): across-width of an inferred support column as a share of the deck width",
+  "deck_max_landing_step_mm": "PC-1 rule (as Rotterdam): an end whose observed NVDB Z differs from the road by more than this is an elevated end (no blend), reported in report.deck_ends",
+  "terrain_mode": "M3-T switch: 'adaptive' = source-resolution field (DESIGN_M3T.md); absent/'grid' = M2 uniform 2 m field",
+  "terrain_mesh": "M3-T2/M3-T3 default (decision P): 'tin' = greedy error-bounded TIN of the DTM nodes is the ground surface (DESIGN_M3T2.md)",
+  "terrain_fine_cell_mm": "M3-T: node spacing = DTM resolution (pixel centres)",
+  "terrain_max_error_mm": "M3-T2 construction bound: |delivered draped mesh - raw DTM| <= this at every observed pixel centre (eps 250 fails the Rotterdam exact gate)",
+  "terrain_crease_deg": "M3-T visual only: glb normals average faces within this angle",
+  "terrain_deck_margin_mm": "M3-T2: 0 with the TIN (no accuracy exception next to decks)",
+  "deck_clamp_ref": "M3-T3: 'cell' = per-2 m-cell deck clamp reference (M2 rule); 'continuous' = bilinear corner-max majorant (removes the 0499 deck slivers but makes an abutment wall coincide with a steep footway triangle: exact gate ERROR, LOCAL-MEASURED)",
+  "walkable_class": "M3-T3 / decision P: footways, sidewalks, cycle paths, stairs = class footway (walkable, not drivable)",
+  "derived_products": "INT-3 (compiler/real/DESIGN_INT3.md): post-gate derived products; outside the scene key. Base = INT-1 integrated config (out/int1/regions/bergen_slice1_integrated.json)."
+ },
+ "viewer": {
+  "views": {
+   "top": {
+    "cam": [
+     -31170,
+     6733599,
+     1700
+    ],
+    "target": [
+     -31170,
+     6733600,
+     0
+    ]
+   },
+   "oblique": {
+    "cam": [
+     -30640,
+     6732950,
+     700
+    ],
+    "target": [
+     -31170,
+     6733620,
+     40
+    ]
+   },
+   "portal": {
+    "cam": [
+     -31545,
+     6733205,
+     30
+    ],
+    "target": [
+     -31610,
+     6733238,
+     3
+    ]
+   },
+   "portal_xray": {
+    "cam": [
+     -31545,
+     6733205,
+     30
+    ],
+    "target": [
+     -31610,
+     6733238,
+     3
+    ],
+    "xray": true
+   },
+   "floyfjell_xray": {
+    "cam": [
+     -31120,
+     6733700,
+     60
+    ],
+    "target": [
+     -31185,
+     6733840,
+     10
+    ],
+    "xray": true
+   }
+  }
+ },
+ "derived_products": {
+  "markings": {
+   "enabled": true
+  },
+  "bridge_records": {
+   "enabled": true
+  }
+ }
+}

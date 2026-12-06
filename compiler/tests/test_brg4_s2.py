@@ -269,3 +269,58 @@ class TestStaleCrossings(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _tunnel(key, x0, x1, cls="tunnel_road", y=3.0, vertical=False):
+    """Tunnel feature spanning [x0,x1] x [-y,y]. vertical=True: a portal wall (zero plan area, only a line in plan)."""
+    if vertical:
+        V = np.array([[x0, -y, 0.0], [x0, y, 0.0], [x0, y, 8.0], [x0, -y, 8.0]])
+    else:
+        V = np.array([[x0, -y, 0.0], [x1, -y, 0.0], [x1, y, 0.0], [x0, y, 0.0]])
+    T = np.array([[0, 1, 2], [0, 2, 3]])
+    return SceneFeature("test.tunnel", key, cls, Kind.INFERRED, V, T, {"level": -1}, PROV)
+
+
+class TestTrimAtTunnels(unittest.TestCase):
+    """BRG-4 S2b: an outward continuation ends where its centreline enters a tunnel (the tunnel's own road continues);
+    the member core is never cut; no tunnel -> the line is returned untouched."""
+
+    def _line3(self):
+        x = np.arange(-30.0, 101.0, 2.0)
+        return np.c_[x, np.zeros(len(x)), 7.0 + 0.05 * (x + 30.0)]
+
+    def test_1_start_inside_a_tunnel_is_trimmed_to_its_mouth(self):
+        line3, core = self._line3(), np.array([[40.0, 0, 9.0], [80.0, 0, 9.0]])
+        plan = S.tunnel_plan_union([_tunnel("t", -20.0, 5.0)])
+        out = S.trim_at_tunnels(line3, core, plan)
+        self.assertAlmostEqual(out[0, 0], 5.05, places=1)                    # the 5 cm thickening of the plan edge
+        self.assertAlmostEqual(out[0, 2], 7.0 + 0.05 * (out[0, 0] + 30.0), places=6)   # z interpolated, not invented
+        self.assertAlmostEqual(out[-1, 0], 100.0)
+        self.assertTrue((np.diff(out[:, 0]) > 0).all())
+
+    def test_2_portal_wall_counts_as_tunnel(self):
+        line3, core = self._line3(), np.array([[40.0, 0, 9.0], [80.0, 0, 9.0]])
+        plan = S.tunnel_plan_union([_tunnel("w", 10.0, 10.0, "tunnel_portal", vertical=True)])
+        self.assertEqual(plan.is_empty, False)
+        out = S.trim_at_tunnels(line3, core, plan)
+        self.assertGreater(out[0, 0], 9.9)                                   # everything beyond the wall is dropped
+
+    def test_3_both_ends_and_core_preserved(self):
+        line3, core = self._line3(), np.array([[40.0, 0, 9.0], [80.0, 0, 9.0]])
+        plan = S.tunnel_plan_union([_tunnel("a", -40.0, 0.0), _tunnel("b", 90.0, 120.0)])
+        out = S.trim_at_tunnels(line3, core, plan)
+        self.assertGreater(out[0, 0], -0.01)
+        self.assertLess(out[-1, 0], 90.0)
+        self.assertLessEqual(out[0, 0], 40.0)
+        self.assertGreaterEqual(out[-1, 0], 80.0)
+
+    def test_4_no_tunnel_is_identity(self):
+        line3, core = self._line3(), np.array([[40.0, 0, 9.0], [80.0, 0, 9.0]])
+        for plan in (None, S.tunnel_plan_union([])):
+            self.assertIs(S.trim_at_tunnels(line3, core, plan), line3)
+        far = S.tunnel_plan_union([_tunnel("f", 500.0, 600.0)])
+        np.testing.assert_array_equal(S.trim_at_tunnels(line3, core, far), line3)
+
+    def test_5_only_tunnel_classes_are_planned(self):
+        plan = S.tunnel_plan_union([_tunnel("r", -20.0, 5.0, cls="road")])
+        self.assertTrue(plan.is_empty)

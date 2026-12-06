@@ -194,6 +194,39 @@ def chain_units(segs, cores, widths, ext_m, snap_m=1.5, overlap_m2=0.01):
     return units, declared
 
 
+def tunnel_plan_union(feats):
+    """Plan footprint (all triangles, vertical ones thickened by 5 cm) of every tunnel feature: bore, road, portal."""
+    polys = []
+    for f in feats:
+        if f.cls in ("tunnel_bore", "tunnel_road", "tunnel_portal") and not f.lines and len(f.tris):
+            P = f.verts[np.asarray(f.tris, np.int64)][:, :, :2]
+            polys.append(shapely.union_all(shapely.buffer(shapely.polygons(P), 0.05)))
+    return shapely.union_all(polys) if polys else shapely.Polygon()
+
+
+def trim_at_tunnels(line3, core, plan):
+    """A road outward continuation ends where its centreline enters a tunnel (the tunnel's own road continues): keep the
+    connected piece of the line (minus the tunnel plan) that contains the member core; the core itself is never cut."""
+    if plan is None or plan.is_empty:
+        return line3
+    L = shapely.linestrings(line3[:, :2])
+    rest = shapely.difference(L, plan)
+    c = shapely.line_interpolate_point(shapely.linestrings(core[:, :2]), 0.5, normalized=True)
+    parts = [g for g in shapely.get_parts(rest) if g.geom_type == "LineString"]
+    if not parts:
+        return line3
+    keep = min(parts, key=lambda g: g.distance(c))
+    a, b = (float(L.project(shapely.points(keep.coords[0]))), float(L.project(shapely.points(keep.coords[-1]))))
+    lo, hi = min(a, b), max(a, b)
+    d = np.r_[0.0, np.cumsum(np.hypot(*np.diff(line3[:, :2], axis=0).T))]
+    if lo <= 1e-6 and hi >= L.length - 1e-6:
+        return line3
+    out = [line3[(d > lo + 1e-9) & (d < hi - 1e-9)]]
+    z = lambda x: np.interp(x, d, line3[:, 2])
+    pt = lambda x: np.r_[np.asarray(L.interpolate(x).coords)[0][:2], z(x)]
+    return np.vstack([pt(lo)[None], out[0], pt(hi)[None]])
+
+
 def no_sites(builder, feats, spec: dict, data_root):
     from .. import sources_no as SN
     from shapely import ops
@@ -206,6 +239,7 @@ def no_sites(builder, feats, spec: dict, data_root):
     deck_keys = sorted(f.key for f in feats if f.cls == "bridge_structure" and f.source_id == "no.nvdb.bru")
     keys = deck_keys if spec.get("sites") == "auto" else [str(k) for k in spec["sites"]]
     elev = up_union(feats, lambda f: level_of(f) >= 1)
+    tunnel_plan = tunnel_plan_union(feats) if spec.get("trim_at_tunnels") else None
     ext_m = spec.get("ext_mm", 60000) / 1000.0
     tol = spec.get("plan_tol_mm", 100) / 1000.0
     out, skipped = [], []
@@ -263,6 +297,8 @@ def no_sites(builder, feats, spec: dict, data_root):
         for q in parts[1:]:
             core = np.vstack([core, q])
         line3 = _extend(segs, _extend(segs, core, +1, ext_m, chain), -1, ext_m, chain)
+        if spec.get("trim_at_tunnels"):
+            line3 = trim_at_tunnels(line3, core, tunnel_plan)
         ref = RefLine(line3[:, :2], tol_m=tol)
         mcore = [np.asarray(bru_all[k].line, float) for k in mem]
         sb_all = [np.sort(ref.st(c[[0, -1], :2])[0]) for c in mcore]
