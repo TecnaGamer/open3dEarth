@@ -1,3 +1,5 @@
+> Superseded/updated by LIC-2 (2026-12-06): see docs/LICENSING_Q_NARROWED.md (corrections in its section 0).
+
 # Licensing decision summary (LIC-1, 2026-12-06)
 
 Not legal advice. An evidence summary for the project owner. Labels: PUBLISHED (public page read 2026-12-06 unless noted), LOCAL-MEASURED (repo provenance sidecars), DEDUCED, UNVERIFIED. Machine record: `compiler/terms/registry.json`. Source list: `handoffs/LIC-1-final.md`.
