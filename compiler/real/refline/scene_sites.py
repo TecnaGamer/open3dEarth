@@ -58,6 +58,142 @@ def property_stats(road: Road, obs: dict, k: np.ndarray, h: float) -> dict:
 # ---------------------------------------------------------------------------------------------------------------------
 # Norway
 # ---------------------------------------------------------------------------------------------------------------------
+def _extend(segs, cur, side, ext_m, chain):
+    """Greedy continuation of a polyline over the vegnett (< 35 deg, up to ext_m); appends '+/-<segment key>' to chain."""
+    from shapely import ops
+    o, ext = cur, 0.0
+    while ext < ext_m:
+        end, prev = (o[-1], o[-2]) if side > 0 else (o[0], o[1])
+        d0 = (end[:2] - prev[:2]) / max(np.hypot(*(end[:2] - prev[:2])), 1e-9)
+        best = None
+        for sg in segs:
+            Ls = shapely.linestrings(sg.line)
+            if Ls.distance(shapely.points(end[:2])) > 1.5:
+                continue
+            pos = Ls.project(shapely.points(end[:2]))
+            for a, b in ((pos, Ls.length), (pos, 0.0)):
+                if abs(b - a) < 3.0:
+                    continue
+                c = np.asarray(ops.substring(Ls, a, b).coords)
+                if c.shape[1] < 3:
+                    continue
+                dd = c[min(2, len(c) - 1), :2] - c[0, :2]
+                dd = dd / max(np.hypot(*dd), 1e-9)
+                ang = float(np.degrees(np.arccos(np.clip(dd @ d0, -1, 1))))
+                if ang < 35 and (best is None or (ang, sg.key) < (best[0], best[1])):
+                    best = (ang, sg.key, c)
+        if best is None:
+            break
+        _, kk, c = best
+        Lc = shapely.linestrings(c)
+        if Lc.length > ext_m - ext + 1.0:
+            c = np.asarray(ops.substring(Lc, 0.0, ext_m - ext + 1.0).coords)
+        chain.append(("+" if side > 0 else "-") + kk)
+        ext += float(np.hypot(*np.diff(c[:, :2], axis=0).T).sum())
+        o = np.vstack([o, c[1:]]) if side > 0 else np.vstack([c[::-1][:-1], o])
+    return o
+
+
+def chain_units(segs, cores, widths, ext_m, snap_m=1.5, overlap_m2=0.01):
+    """BRG-4 S2 (compiler/real/DESIGN_BRG4.md addendum S2). ONE rule, source keys only: two Bru are JOINED iff each
+    one's vegnett continuation (the same greedy chain a single-Bru site uses, within ext_m) reaches the other's near
+    end line within snap_m and runs on into it (heading within 35 deg), and their strips do not overlap in plan. A
+    component of joined Bru is a UNIT iff it is a pure chain (every member joined at most once per end) and NO member
+    strip overlaps any other candidate Bru strip (positive area > overlap_m2). Anything else is not a unit: its
+    members stay single-Bru sites, as before, and the reason is declared.
+    -> (units: [[(key, flip) ...]] in route order, declared: [{unit, reason}])"""
+    keys = sorted(cores)
+    foot = {k: shapely.buffer(shapely.linestrings(cores[k][:, :2]), widths[k] / 2.0, cap_style="flat") for k in keys}
+    entangled = set()
+    for i, a in enumerate(keys):
+        for b in keys[i + 1:]:
+            if shapely.area(shapely.intersection(foot[a], foot[b])) > overlap_m2:
+                entangled |= {a, b}
+    reach = {}                                   # (key, end index) -> {(other key, other end index)}
+    for k in keys:
+        for side, end in ((+1, -1), (-1, 0)):
+            ext = _extend(segs, cores[k], side, ext_m, [])
+            add = ext[len(cores[k]):] if side > 0 else ext[:len(ext) - len(cores[k])][::-1]
+            if not len(add):
+                continue
+            line = shapely.linestrings(np.vstack([cores[k][end][None], add])[:, :2])        # outward from k's end
+            for o in keys:
+                if o == k:
+                    continue
+                for oe in (0, -1):
+                    p = shapely.points(cores[o][oe][:2])
+                    if shapely.distance(line, p) > snap_m:
+                        continue
+                    d_in = cores[o][1 if oe == 0 else -2][:2] - cores[o][oe][:2]
+                    pos = float(shapely.line_locate_point(line, p))
+                    q1 = shapely.get_coordinates(shapely.line_interpolate_point(line, min(pos + 3.0, line.length)))[0]
+                    q0 = shapely.get_coordinates(shapely.line_interpolate_point(line, max(pos - 3.0, 0.0)))[0]
+                    t = q1 - q0
+                    cosang = float((d_in @ t) / max(np.hypot(*d_in) * np.hypot(*t), 1e-9))
+                    if cosang > np.cos(np.radians(35)):          # o runs on from its near end in k's travel direction
+                        reach.setdefault((k, end), set()).add((o, oe))
+    # a join must be mutual: k's end reaches o's end AND o's end reaches k's end
+    mutual = {}
+    for (k, e), vs in sorted(reach.items()):
+        ok = sorted(v for v in vs if (k, e) in reach.get(v, ()))
+        if ok:
+            mutual[(k, e)] = ok
+    parent = {k: k for k in keys}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for (k, e), vs in mutual.items():
+        for o, oe in vs:
+            parent[find(k)] = find(o)
+    comps = {}
+    for k in keys:
+        comps.setdefault(find(k), []).append(k)
+    units, declared = [], []
+    for c in sorted(comps.values()):
+        if len(c) < 2:
+            continue
+        name = "+".join(c)
+        bad = None
+        if any(k in entangled for k in c):
+            bad = "member strip overlaps another Bru strip (not a pure chain; multi-route unit, BRG-4 S3)"
+        else:
+            ends = {(k, e): mutual.get((k, e), []) for k in c for e in (0, -1)}
+            if any(len(v) > 1 for v in ends.values()) or sum(1 for v in ends.values() if v) != 2 * (len(c) - 1):
+                bad = "not a simple chain (an end joins more than one Bru, or joins are not pairwise)"
+        if bad:
+            declared.append({"unit": name, "reason": bad})
+            continue
+        # walk: start at a member with a free end; orientation follows the walk
+        start = None
+        for k in c:
+            for e in (0, -1):
+                if not mutual.get((k, e)) and any(mutual.get((k, f)) for f in (0, -1) if f != e):
+                    start = (k, e)
+                    break
+            if start:
+                break
+        if start is None:
+            declared.append({"unit": name, "reason": "closed loop"})
+            continue
+        route, (k, e_in) = [], start
+        while True:
+            flip = e_in == -1                                   # entered at the end: the member is traversed reversed
+            route.append((k, flip))
+            e_out = 0 if flip else -1
+            nxt = mutual.get((k, e_out), [])
+            if not nxt:
+                break
+            k, e_in = nxt[0]
+        if len(route) != len(c):
+            declared.append({"unit": name, "reason": "chain walk did not visit every member"})
+            continue
+        units.append(route)
+    return units, declared
+
+
 def no_sites(builder, feats, spec: dict, data_root):
     from .. import sources_no as SN
     from shapely import ops
@@ -73,106 +209,178 @@ def no_sites(builder, feats, spec: dict, data_root):
     ext_m = spec.get("ext_mm", 60000) / 1000.0
     tol = spec.get("plan_tol_mm", 100) / 1000.0
     out, skipped = [], []
+    todo = []                                    # (member keys in route order, flips)
+    usable = []
     for key in keys:
         if key not in bru_all or key not in deck_keys:
             skipped.append({"site": f"bru:{key}", "reason": "no NVDB Bru object / no emitted deck"})
             continue
-        bru = bru_all[key]
-        core = np.asarray(bru.line, float)
+        core = np.asarray(bru_all[key].line, float)
         if core.shape[1] < 3:
             skipped.append({"site": f"bru:{key}", "reason": "NVDB Bru line has no Z"})
             continue
-        chain = [f"bru:{key}"]
-
-        def extend(cur, side):
-            o, ext = cur, 0.0
-            while ext < ext_m:
-                end, prev = (o[-1], o[-2]) if side > 0 else (o[0], o[1])
-                d0 = (end[:2] - prev[:2]) / max(np.hypot(*(end[:2] - prev[:2])), 1e-9)
-                best = None
-                for sg in segs:
-                    Ls = shapely.linestrings(sg.line)
-                    if Ls.distance(shapely.points(end[:2])) > 1.5:
-                        continue
-                    pos = Ls.project(shapely.points(end[:2]))
-                    for a, b in ((pos, Ls.length), (pos, 0.0)):
-                        if abs(b - a) < 3.0:
-                            continue
-                        c = np.asarray(ops.substring(Ls, a, b).coords)
-                        if c.shape[1] < 3:
-                            continue
-                        dd = c[min(2, len(c) - 1), :2] - c[0, :2]
-                        dd = dd / max(np.hypot(*dd), 1e-9)
-                        ang = float(np.degrees(np.arccos(np.clip(dd @ d0, -1, 1))))
-                        if ang < 35 and (best is None or (ang, sg.key) < (best[0], best[1])):
-                            best = (ang, sg.key, c)
-                if best is None:
-                    break
-                _, kk, c = best
-                Lc = shapely.linestrings(c)
-                if Lc.length > ext_m - ext + 1.0:
-                    c = np.asarray(ops.substring(Lc, 0.0, ext_m - ext + 1.0).coords)
-                chain.append(("+" if side > 0 else "-") + kk)
-                ext += float(np.hypot(*np.diff(c[:, :2], axis=0).T).sum())
-                o = np.vstack([o, c[1:]]) if side > 0 else np.vstack([c[::-1][:-1], o])
-            return o
-        line3 = extend(extend(core, +1), -1)
+        usable.append(key)
+    unit_of = {}
+    if spec.get("units") == "chains":
+        cores = {k: np.asarray(bru_all[k].line, float) for k in usable}
+        wd = {k: ((bru_all[k].props.get("bredde_mm", 0) or 0) / 1000.0
+                  or region["params"]["default_deck_width_mm"] / 1000.0) for k in usable}
+        units, declared = chain_units(segs, cores, wd, ext_m)
+        for d in declared:
+            skipped.append({"site": f"unit:{d['unit']}", "reason": "not a chain unit: " + d["reason"]})
+        for route in units:
+            unit_of[min(k for k, _ in route)] = route
+    in_unit = {k for r in unit_of.values() for k, _ in r}
+    for key in usable:
+        if key in in_unit and key not in unit_of:
+            continue                             # a non-lowest member: built with its unit
+        route = unit_of.get(key, [(key, False)])
+        mem = [k for k, _ in route]
+        chain = [f"bru:{mem[0]}"]
+        parts = []
+        for i, (k, flip) in enumerate(route):
+            core = np.asarray(bru_all[k].line, float)
+            core = core[::-1] if flip else core
+            if i:
+                # connector: the vegnett path from the previous member's end to this member's near end (route order)
+                prev = parts[-1]
+                tmp = []
+                add = _extend(segs, prev, +1, ext_m, tmp)[len(prev):]
+                if len(add) > 1:
+                    full = shapely.linestrings(np.vstack([prev[-1][None], add]))
+                    pos = float(shapely.linestrings(np.asarray(full.coords)[:, :2])
+                                .project(shapely.points(core[0][:2])))
+                    if pos > 0.05:
+                        con = np.asarray(ops.substring(full, 0.0, pos).coords)
+                        parts[-1] = np.vstack([prev, con[1:-1]])
+                        zone = shapely.buffer(shapely.linestrings(con[:, :2]), 1.0)
+                        chain += [x for x in tmp if shapely.length(shapely.intersection(
+                            shapely.linestrings(next(sg.line[:, :2] for sg in segs if sg.key == x[1:])), zone)) > 3.0]
+                chain.append(f"bru:{k}")
+            parts.append(core)
+        # unit line: members joined by their connectors (a connector's last point is within snap of the next member)
+        core = parts[0]
+        for q in parts[1:]:
+            core = np.vstack([core, q])
+        line3 = _extend(segs, _extend(segs, core, +1, ext_m, chain), -1, ext_m, chain)
         ref = RefLine(line3[:, :2], tol_m=tol)
-        sb = np.sort(ref.st(core[[0, -1], :2])[0])
-        w = (bru.props.get("bredde_mm", 0) or 0) / 1000.0
-        wrule = "nvdb_bredde" if w > 0 else "default_deck_width"
-        w = w or region["params"]["default_deck_width_mm"] / 1000.0
-        WL, WR = const_spline(0, ref.length, w / 2), const_spline(0, ref.length, w / 2)
-        mid = shapely.line_interpolate_point(shapely.linestrings(core[:, :2]), 0.5, normalized=True)
-        on = [sg for sg in segs if shapely.linestrings(sg.line[:, :2]).distance(mid) <= 1.0]
-        felt = sorted({f for sg in on for f in str(sg.props.get("felt", "")).split(",") if f})
+        mcore = [np.asarray(bru_all[k].line, float) for k in mem]
+        sb_all = [np.sort(ref.st(c[[0, -1], :2])[0]) for c in mcore]
+        sb = (sb_all[0][0], sb_all[-1][1])
+        bws, wrules = [], []
+        for k in mem:
+            w_ = (bru_all[k].props.get("bredde_mm", 0) or 0) / 1000.0
+            wrules.append("nvdb_bredde" if w_ > 0 else "default_deck_width")
+            bws.append(w_ or region["params"]["default_deck_width_mm"] / 1000.0)
+        wrule = wrules[0] if len(set(wrules)) == 1 else "mixed"
+        w = bws[0]
+        if len(mem) == 1:
+            WL, WR = const_spline(0, ref.length, w / 2), const_spline(0, ref.length, w / 2)
+            wdev = 0
+        else:
+            WL, WR, wdev = _unit_width(ref.length, sb_all, bws)
+        mid = shapely.line_interpolate_point(shapely.linestrings(mcore[0][:, :2]), 0.5, normalized=True)
+        feltm = []
+        for c in mcore:
+            midm = shapely.line_interpolate_point(shapely.linestrings(c[:, :2]), 0.5, normalized=True)
+            on_ = [sg for sg in segs if shapely.linestrings(sg.line[:, :2]).distance(midm) <= 1.0]
+            feltm.append(sorted({f for sg in on_ for f in str(sg.props.get("felt", "")).split(",") if f}))
+        felt = feltm[0]
         nl = len(felt)
         lanes = list(np.round(np.linspace(-1, 1, nl + 1)[1:-1], 6)) if nl >= 2 else []
+        if len(mem) > 1:
+            lanes = sorted({x for f_ in feltm if len(f_) >= 2 for x in np.round(np.linspace(-1, 1, len(f_) + 1)[1:-1], 6)})
         L3 = shapely.linestrings(line3)
         dens = shapely.get_coordinates(shapely.line_interpolate_point(L3, np.arange(0, L3.length, 1.0)), include_z=True)
         s1, t1 = ref.st(dens[:, :2])
         so = np.arange(0.0, ref.length, 1.0)
         fr = np.array([-1.0, -0.5, 0.0, 0.5, 1.0])
         S_ = np.repeat(so, len(fr))
-        Tt = np.tile(fr, len(so)) * (w / 2)
+        Tt = np.tile(fr, len(so)) * (WL(S_) if len(mem) > 1 else w / 2)
         Pp = ref.point(S_, Tt)
         zd = raster_bilinear(data_root / region["inputs"]["dtm"]["path"], Pp)
-        off = ~shapely.contains_xy(elev, Pp[:, 0], Pp[:, 1]) & ((S_ < sb[0] - 2) | (S_ > sb[1] + 2))
+        off = ~shapely.contains_xy(elev, Pp[:, 0], Pp[:, 1])
+        inside = np.zeros(len(S_), bool)
+        for a_, b_ in sb_all:
+            inside |= ~((S_ < a_ - 2) | (S_ > b_ + 2))
+        off &= ~inside
         w_dtm = np.where(np.isfinite(zd) & off, 1 / 0.15 ** 2, 0.0)
         obs = {"s": np.r_[s1, S_], "t": np.r_[t1, Tt], "z": np.r_[dens[:, 2], np.nan_to_num(zd)],
                "w": np.r_[np.full(len(s1), 1 / 0.05 ** 2), w_dtm], "src": np.r_[np.ones(len(s1), int), np.full(len(S_), 2)]}
-        k = obs["w"] > 0
+        k_ = obs["w"] > 0
         info = {}
-        a, b, c = fit_surface(obs["s"][k], obs["t"][k], obs["z"][k], obs["w"][k], 0.0, ref.length, h=5.0,
+        a, b, c = fit_surface(obs["s"][k_], obs["t"][k_], obs["z"][k_], obs["w"][k_], 0.0, ref.length, h=5.0,
                               robust_iter=8, info=info)
         rw = np.zeros(len(obs["w"]))
-        rw[k] = info["robust_weight"]
+        rw[k_] = info["robust_weight"]
         obs["robust_w"] = rw
-        sections = [(0.0, float(sb[0]), "road", 0, "approach"), (float(sb[0]), float(sb[1]), "deck", 1, "deck"),
-                    (float(sb[1]), ref.length, "road", 0, "approach")]
+        sections = [(0.0, float(sb_all[0][0]), "road", 0, "approach")]
+        for i, (a_, b_) in enumerate(sb_all):
+            if i:
+                sections.append((float(sb_all[i - 1][1]), float(a_), "road", 0, "connector"))
+            sections.append((float(a_), float(b_), "deck", 1, "deck"))
+        sections.append((float(sb_all[-1][1]), ref.length, "road", 0, "approach"))
         road = Road(ref, a, b, c, WL, WR, sections=sections, lanes=lanes)
-        st = property_stats(road, obs, k, 5.0)
+        st = property_stats(road, obs, k_, 5.0)
         st.update({"width_basis": "OBSERVED (NVDB Bredde)" if wrule == "nvdb_bredde" else "INFERRED (default)",
                    "width_mm": mm(w), "lane_count_basis": "OBSERVED (NVDB feltoversikt)" if nl else "none in source",
                    "chain": chain, "plan_source": "no.nvdb.bru + no.nvdb.vegnett (OBSERVED 3D centrelines)",
                    "plan_tol_mm": mm(tol), "src_codes": {"1": "nvdb_3d_z", "2": "dtm_off_elevated"}})
-        lane_tab = [{"s0_mm": 0, "s1_mm": mm(ref.length), "lanes": [
-            {"id": (i + 1) if i < nl // 2 else -(i - nl // 2 + 1), "type": "driving", "nvdb_felt": felt[i],
-             "width_mm": mm(w / nl), "basis": "count OBSERVED, width INFERRED (equal split of Bredde)"}
-            for i in range(nl)]}] if nl else []
+        if len(mem) > 1:
+            st["unit"] = {"members": mem, "member_s_mm": [[mm(a_), mm(b_)] for a_, b_ in sb_all],
+                          "connector_width_basis": "INFERRED (smoothstep between adjacent member Bredde)",
+                          "member_width_mm": [mm(x) for x in bws], "width_fit_max_err_mm": wdev,
+                          "connector_lane_basis": "INFERRED (previous member's feltoversikt)",
+                          "rule": "BRG-4 S2 chain unit (one route, one Road)"}
+        lane_tab = []
+        for i, f_ in enumerate(feltm):
+            s0_ = 0.0 if i == 0 else sb_all[i][0]
+            s1_ = ref.length if i == len(feltm) - 1 else sb_all[i + 1][0]
+            n_ = len(f_)
+            if n_:
+                lane_tab.append({"s0_mm": mm(s0_), "s1_mm": mm(s1_), "lanes": [
+                    {"id": (j + 1) if j < n_ // 2 else -(j - n_ // 2 + 1), "type": "driving", "nvdb_felt": f_[j],
+                     "width_mm": mm(bws[i] / n_),
+                     "basis": "count OBSERVED, width INFERRED (equal split of Bredde)"} for j in range(n_)]})
         prov = builder.inputs["nvdb_bru"].provenance(steps=())
         from ..scene import combine_prov
         from ..terrain import TERRAIN_VERSION
         prov = combine_prov(prov, [builder.inputs["nvdb_vegnett"].provenance(),
                                     builder.inputs["dtm"].provenance(steps=(TERRAIN_VERSION,))], ())
+        key = mem[0]
         replace = {(f.source_id, f.key) for f in feats if f.source_id == "no.nvdb.bru"
-                   and f.key in (key, key + "#abutment")}
-        piers = {(f.source_id, f.key) for f in feats if f.cls == "bridge_pier" and f.key.startswith(key + "#pier")}
+                   and any(f.key in (m_, m_ + "#abutment") for m_ in mem)}
+        piers = {(f.source_id, f.key) for f in feats if f.cls == "bridge_pier"
+                 and any(f.key.startswith(m_ + "#pier") for m_ in mem)}
+        attrs = {"nvdb_name": str(bru_all[key].props.get("name", "")), "nvdb_bru": key,
+                 "width_rule": wrule, "refline_lane_count": nl}
+        if len(mem) > 1:
+            attrs["nvdb_bru_members"] = ",".join(mem)
         out.append(Site(site_id=f"bru{key}", road=road, deck_level=1, replace=replace, piers=piers, prov=prov,
-                        attrs={"nvdb_name": str(bru.props.get("name", "")), "nvdb_bru": key,
-                               "width_rule": wrule, "refline_lane_count": nl},
-                        lanes=lane_tab, stats=st))
+                        attrs=attrs, lanes=lane_tab, stats=st))
     return out, skipped
+
+
+def _unit_width(L, sb_all, bws):
+    """Width splines of a chain unit: each member's Bredde on its own span, the first/last Bredde on the outer
+    approaches, a smoothstep (C1) over each connector. Fitted on a dense sample; returns (WL, WR, max error mm on
+    the member spans, which are OBSERVED widths)."""
+    s = np.arange(0.0, L + 1e-9, 0.5)
+    t = np.full(len(s), bws[0])
+    for i, (a_, b_) in enumerate(sb_all):
+        t[(s >= a_) & (s <= b_)] = bws[i]
+        if i + 1 < len(sb_all):
+            c0, c1 = b_, sb_all[i + 1][0]
+            m = (s > c0) & (s < c1)
+            u = (s[m] - c0) / max(c1 - c0, 1e-9)
+            t[m] = bws[i] + (bws[i + 1] - bws[i]) * u * u * (3 - 2 * u)
+    t[s > sb_all[-1][1]] = bws[-1]
+    sp = Spline1D.fit(s, t / 2.0, np.ones(len(s)), 0.0, L, 1.0, 1e-9)
+    err = 0.0
+    for i, (a_, b_) in enumerate(sb_all):
+        m = (s >= a_) & (s <= b_)
+        err = max(err, float(np.abs(sp(s[m]) - bws[i] / 2.0).max()) * 2.0)
+    return sp, sp, mm(err)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

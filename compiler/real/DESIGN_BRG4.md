@@ -300,3 +300,49 @@ landing goal 0 mm by construction (interim validator tolerance 50 mm) all stay a
   S3.
 - The CDT core is a second meshing path next to the grid path, accepted to keep Nonnekloppen byte-identical. The
   convergence decision comes after S3 measurements.
+
+## 10. S2 addendum: chained single-route units (Sonnet 5.5, 2026-12-06). Labels: LM local-measured, D deduced, H hypothesis
+Evidence (LM, out/brg4s2 harness on the REG-3 Bergen base scene; handoffs/BRG4-S2-1.md, BRG-4-S2-final.md):
+- **K_B's two rejections are CORRECT for singleton sites and are preflight verdicts.** 376: FREE_END_AT_FOREIGN_STRUCTURE
+  (end, s 571156, blocker 377's deck); 377: FREE_END_AT_FOREIGN_STRUCTURE (start, s 39468, blocker 376). Deck-to-deck at a
+  22 m connector needs ONE owner of the whole route (INV-1/INV-3 degenerate case), not a joint model.
+- **The 804742 coincidence is created by the truncated end row, not by a lateral road.** Single-Bru 376 with
+  reject_free_ends off reproduces DOUBLE_OWNERSHIP 804742-2-7 | 804742-4-11 "steep" (exact gate). Vertex level: the two
+  consecutive segments of one road share node 2904296, which lies ON the truncated end row of the 376 approach. Both get that
+  vertex conformed to the strip height (9.171 m) while their draped neighbours stay at 7.3-7.8 m (conform edits 1.8 and 3.06 m),
+  so each owns a 3 m tall mm-wide sliver wall, and the two walls are coplanar and same-facing. With the connector inside the
+  unit the strip runs on through the node, there is no end row there, and the gate is OK, also with the connector at the
+  untapered 10.5 m width (LM). So no lateral-neighbour rule is needed for K_B (the "lateral neighbour" of S0 is
+  cut by C and conformed like any level-0 feature; INV-6 finds no conflict).
+- **Second preflight blocker after unitisation: CARVE_ON_CENTRELINE** (start approach, row 5 col 3, tunnel bore
+  82297272#bore). Singleton 376 carves two OFF-centre cells there. In the unit the fit knots move (h = L/n, L 612 -> 843 m) and
+  z shifts 9 cm at s = 5..10 m, enough to flip the conservative screening (highest prism vertex vs lowest cell node).
+
+ONE mechanism, S2:
+1. **Unit rule** (scene_sites.chain_units; source keys only, no ids). Bru X and Y are JOINED iff X's vegnett continuation
+   (the same greedy < 35 deg chain, within ext_mm) reaches Y's near end within 1.5 m and Y runs on in the travel direction,
+   and the same holds from Y towards X (mutual). A component is a UNIT iff it is a simple chain (each end joined at most once)
+   and no member strip (line +/- Bredde/2) overlaps ANY other candidate Bru strip (> 0.01 m2). Otherwise it is NOT a unit,
+   every member stays a single-Bru site and the reason is declared in report.refline.skipped ("not a chain unit: ..."). Bergen: K_B is the
+   only unit; 374/379/383/420 are declared (strip overlap, K_A, S3).
+2. **One Road per unit.** Line = member cores in route order joined by the vegnett connector, then the usual outward
+   continuation. Sections approach | deck | connector (road, level 0) | deck | approach. Site id and feature keys use the
+   lowest member key (bru<key>#refline-*), attrs nvdb_bru_members lists all. Heights: ONE fit on one line (INV-3 degenerate case).
+   Width: each member's Bredde on its span (OBSERVED), smoothstep over the connector (INFERRED, declared), end widths on the outer
+   approaches; max error on member spans reported (1 mm). Lanes: union of the members' lane fractions; the lane table per member span,
+   the connector takes the previous member's felt (INFERRED, declared).
+3. **Exact centre carve** (Params.exact_centre_carve, integrate.cell_occupied_exact). A CENTRELINE cell flagged by the conservative screen
+   is decided on the exact BRG-3 occupancy predicate: on every positive-area overlap piece of the cell triangles and the prism triangle
+   (prism - refline + gap) is linear, so its maximum is at a piece vertex; occupied iff >= 0. This only removes problems (never carves more).
+4. **Replaces**: the greedy per-Bru chain for unit members; FREE_END between members of a unit (an internal deck-to-deck joint).
+   Unchanged: every other rule, the exact gate, Params gates (T, deck_sep, prism_overlap, deck_cover_tol, gap), INV-6/7, singleton sites
+   (units OFF = byte-identical: 11 Bergen sites and the full integrate output equal HEAD, LM).
+5. **Switch**: refline_sites.units = "chains" only in a NEW region file (bergen_slice1_brg4.json); committed configs untouched.
+
+Failure cases: members joined only by one direction (not a unit); gap > ext_mm (not joined); strips overlap (not a unit, declared); branch at an
+end (declared); chain reversal (flip, tested); connector width of unequal members (taper, declared); carve occupied for real (still rejected,
+tested); foreign elevated deck on the connector (rejected, tested); key stability (a third unrelated Bru does not change the unit, tested).
+Consumers NOT yet adapted (S4): bridges release/records (_no, refline_groups: site key = lowest member only, so the other member's record has no parts,
+deck_s spans the connector) and markings ref_sup (chain lists both Bru; segment mapping works). Their validators judge the delivered release.
+Next mechanism if the gate had rejected K_B: stacked-road rule (cut the lower level-0 road by the strip WITHOUT conforming where dz is below T), then a
+node-coupled multi-route unit (S3). Not needed by the evidence.

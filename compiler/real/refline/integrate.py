@@ -169,6 +169,9 @@ class Params:
     # (withdrawn, declared pier_under_contact); its bearing is the minimum underside over the exact footprint.
     # False = previous behaviour (5 sample points, no contact test).
     pier_support_rule: bool = True
+    # BRG-4 S2: a CENTRELINE carve cell is decided on the exact occupancy predicate (see cell_occupied_exact); False =
+    # the conservative screening alone (previous behaviour, fail-first comparator)
+    exact_centre_carve: bool = True
 
 
 def occupies(z_prism, z_ref, P: Params):
@@ -275,6 +278,25 @@ def carved_cells_without_owner(M, kept, box, P: Params) -> int:
     return int(len(rc) - len(np.unique(ci)))
 
 
+def cell_occupied_exact(G, r, c, tris, P: Params) -> bool:
+    """Exact version of occupies() on one grid cell (BRG-4 S2): the cell is the two triangles of Road.strip; on every
+    positive-area overlap piece with a prism triangle (prism height - refline height + gap) is linear, so its maximum is
+    at a vertex of the piece: occupied iff that maximum >= 0 (prism >= refline - gap) on some piece."""
+    a, b, d, e = G[r, c], G[r + 1, c], G[r + 1, c + 1], G[r, c + 1]
+    for cell in (np.array([a, b, d]), np.array([a, d, e])):
+        cp = shapely.polygons(cell[:, :2])
+        if shapely.area(cp) <= 1e-12:
+            continue
+        for tri in tris:
+            ov = shapely.intersection(cp, shapely.polygons(tri[:, :2]))
+            if ov.is_empty or ov.area <= 1e-9:
+                continue
+            q = shapely.get_coordinates(ov)
+            if (_plane_z(tri, q) - _plane_z(cell, q) + P.gap_m).max() >= 0.0:
+                return True
+    return False
+
+
 def carve_cells(G, slab_cell, deck_row, fr, prism: SurfaceIndex, P: Params):
     """BRG-3 per-cell ownership of the approach (contact, non-deck) cells. A cell is CARVED (owned by the prism, not by
     the refline) iff a prism triangle overlaps it with positive area and occupies() its height band (conservative:
@@ -299,6 +321,11 @@ def carve_cells(G, slab_cell, deck_row, fr, prism: SurfaceIndex, P: Params):
     for k in np.unique(ci):
         rr, cc = int(rc[k, 0]), int(rc[k, 1])
         if cc in jc:
+            # BRG-4 S2: the screening above is conservative (highest prism vertex vs lowest cell node). A CENTRELINE
+            # cell ends the owned approach, so it is decided on the exact predicate: only a prism that occupies the
+            # refline band at some point of the positive-area overlap makes the problem (never carves more than before)
+            if P.exact_centre_carve and not cell_occupied_exact(G, rr, cc, prism.P[ti[ci == k]], P):
+                continue
             problems.append({"code": "CARVE_ON_CENTRELINE", "row": rr, "col": cc})
         else:
             carved[rr, cc] = True
@@ -1089,6 +1116,35 @@ def _reject_record(g, reg, evaluated, skipped):
     return g
 
 
+def stale_crossings(rels, feats, cut_keys) -> tuple:
+    """BRG-4 S2: a declared crossing (over passes above under) needs the two features to overlap in plan. A level-0
+    feature that the accepted group CUT (cut_keys) may no longer overlap its partner: the declaration then has no
+    referent and the exact gate would report CROSSING_WITHOUT_OVERLAP. Such a relation is dropped and declared; any
+    relation whose pair still overlaps with positive area (any gate-flat triangle) is kept for the gate to judge.
+    -> (kept relations, sorted ['<over>><under>' keys of the dropped ones])."""
+    touch = [r for r in rels if r.over in cut_keys or r.under in cut_keys]
+    if not touch:
+        return rels, []
+    need = {r.over for r in touch} | {r.under for r in touch}
+    plan = {}
+    for f in feats:
+        k = (f.source_id, f.key)
+        if k in need and not f.lines and len(f.tris):
+            Pt = f.verts[np.asarray(f.tris, np.int64)]
+            N = np.cross(Pt[:, 1] - Pt[:, 0], Pt[:, 2] - Pt[:, 0])
+            num, den = Policy().theta_f_cos2                      # the gate's flat class: stacking is judged on F x F only
+            fl = den * N[:, 2] ** 2 >= num * (N * N).sum(1)
+            fl &= np.abs(N[:, 2]) > 1e-12
+            plan[k] = shapely.union_all(shapely.polygons(Pt[fl][:, :, :2])) if fl.any() else shapely.Polygon()
+    drop = []
+    for r in touch:
+        a, b = plan.get(r.over), plan.get(r.under)
+        if a is None or b is None or shapely.area(shapely.intersection(a, b)) <= 1e-9:
+            drop.append(r)
+    ids = {id(r) for r in drop}
+    return [r for r in rels if id(r) not in ids], sorted(f"{r.over[0]}:{r.over[1]}>{r.under[0]}:{r.under[1]}" for r in drop)
+
+
 def window_gate(before, after, gate) -> dict:
     """Exact ownership gate on the features this site changed or added plus every feature overlapping their bounds.
     gate(list of features) -> report dict (the shipped-quanta gate, compiler/ownership_exact.py)."""
@@ -1321,6 +1377,10 @@ def integrate(feats, rels, report, sites, SF, P: Params = Params(), crossing_pro
         feats = kept + new
         # relations: drop the ones that reference removed features, derive crossings for the refline slab
         rels = [r for r in rels if r.over not in removed_keys and r.under not in removed_keys]
+        cut_keys = {(f.source_id, f.key) for _s, f, _r in pending}
+        rels, stale = stale_crossings(rels, feats, cut_keys)
+        if stale:
+            g["stale_crossings_dropped"] = stale
         if crossing_prov is not None and P.declare_crossings:
             lower = [f for f in feats if not f.lines and level_of(f) == 0 and f.cls not in NON_CUTTABLE + ("road_centerline",)]
             for s in [f for f in new if f.cls == "bridge_structure"]:
