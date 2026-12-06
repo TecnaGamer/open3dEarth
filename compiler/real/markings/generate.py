@@ -418,6 +418,7 @@ def arrows(table: LaneTable, cor: Corridor, end: str, speed_kmh=None):
                     "retroreflective": "unknown", "content_class": CONTENT_CLASS, "rule": "osm.turn:lanes", "provenance": "rule-derived", "confirms_topology": False,
                     "evidence": {"existence": "INFERRED", "type": "OBSERVED", "position": "PROCEDURAL",
                                  "shape": "PROCEDURAL", "colour": C.label(_arrow_colour(table.country)),
+                                 "width": "ESTIMATE/arrow glyph width 0.6 m (shape estimate; the code carries the semantic)",
                                  "length": alab},
                     "pieces": [{"s0_mm": int(round(min(tip, tail) * 1000)), "s1_mm": int(round(max(tip, tail) * 1000)),
                                 "clipped": False, "s": ss, "t": tt, "closed": True}]})

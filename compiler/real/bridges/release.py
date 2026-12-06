@@ -17,6 +17,7 @@ import math
 from pathlib import Path
 
 from ... import canon
+from .. import code_closure as CC
 from .params import PARAMS_VERSION
 from .record import validate_brg2
 
@@ -33,8 +34,9 @@ class BridgeRecordsFormatError(ValueError):
 
 
 def code_digest() -> str:
-    h = [[p.name, canon.digest_bytes(p.read_bytes())] for p in sorted(Path(__file__).resolve().parent.glob("*.py"))]
-    return canon.digest_obj({"version": RELEASE_VERSION, "params": PARAMS_VERSION, "files": h})
+    """Import closure of the bridges package inside `compiler` (INT-3b F6: includes shared modules such as geodesy)."""
+    return canon.digest_obj({"version": RELEASE_VERSION, "params": PARAMS_VERSION,
+                             "closure": CC.closure_digest(sorted(Path(__file__).resolve().parent.glob("*.py")))})
 
 
 def options(region: dict):
@@ -240,24 +242,65 @@ def _count(it):
     return out
 
 
+def _shape(doc) -> list:
+    """Structural validation BEFORE any semantic check (INT-3b F2): returns problems, never raises."""
+    bad = []
+    if not isinstance(doc.get("frame"), str):
+        bad.append("frame is not a string")
+    inp = doc.get("inputs")
+    if not (isinstance(inp, dict) and all(isinstance(v, str) for v in inp.values())):
+        bad.append("inputs is not an object of strings")
+    if not isinstance(doc.get("sources", []), list):
+        bad.append("sources is not a list")
+    recs = doc.get("records")
+    if not isinstance(recs, list):
+        return bad + ["records missing or not a list"]
+    for r in recs:
+        if not isinstance(r, dict):
+            bad.append("record is not an object")
+            continue
+        rid = r.get("record_id")
+        for k in ("record_id", "structure_id", "evidence_class", "attachment", "structure_type",
+                  "structure_type_basis", "quality_level"):
+            if not isinstance(r.get(k), str):
+                bad.append(f"{rid}: {k} missing or not a string")
+        if not (isinstance(r.get("licence_summary"), dict) and isinstance(r["licence_summary"].get("class"), str)):
+            bad.append(f"{rid}: licence_summary missing, not an object or without class")
+        parts = r.get("physical_parts")
+        if not isinstance(parts, list):
+            bad.append(f"{rid}: physical_parts is not a list")
+            continue
+        for p in parts:
+            if not (isinstance(p, dict) and all(isinstance(p.get(k), str) for k in ("part_id", "role", "feature_id",
+                                                                                     "class"))
+                    and isinstance(p.get("source_key"), list) and len(p["source_key"]) == 2
+                    and all(isinstance(x, str) for x in p["source_key"])):
+                bad.append(f"{rid}: malformed part {p!r}"[:160])
+    return bad
+
+
 def decode(data: bytes) -> dict:
+    """Fail closed on unknown schema/version, wrong field types (structural check first), duplicate ids, malformed
+    parts. Raises only BridgeRecordsFormatError."""
     try:
         doc = json.loads(data)
     except ValueError as e:
         raise BridgeRecordsFormatError(f"not JSON: {e}") from e
+    if not isinstance(doc, dict):
+        raise BridgeRecordsFormatError("document is not an object")
     if doc.get("schema") != SCHEMA or doc.get("schema_version") != SCHEMA_VERSION:
         raise BridgeRecordsFormatError(f"unknown schema {doc.get('schema')!r} v{doc.get('schema_version')!r}")
     if dumps(doc) != data:
         raise BridgeRecordsFormatError("not canonical bytes")
+    bad = _shape(doc)
+    if bad:
+        raise BridgeRecordsFormatError("malformed product: " + "; ".join(bad[:5]))
     seen = set()
-    for r in doc.get("records", []):
-        for k in ("record_id", "structure_id", "physical_parts", "evidence_class", "licence_summary", "attachment"):
-            if k not in r:
-                raise BridgeRecordsFormatError(f"{r.get('record_id')}: missing {k}")
+    for r in doc["records"]:
         if r["record_id"] in seen or r["record_id"] != r["structure_id"]:
             raise BridgeRecordsFormatError(f"duplicate / inconsistent record_id {r['record_id']}")
         seen.add(r["record_id"])
         for p in r["physical_parts"]:
-            if p.get("role") not in PART_ROLES.values() or not str(p.get("part_id", "")).startswith(r["record_id"] + "/"):
+            if p["role"] not in PART_ROLES.values() or not p["part_id"].startswith(r["record_id"] + "/"):
                 raise BridgeRecordsFormatError(f"{r['record_id']}: malformed part {p}")
     return doc

@@ -8,7 +8,9 @@ re-runs the scene action; downstream per-feature actions re-execute only for fea
 from __future__ import annotations
 
 import json
+import shutil
 import struct
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -218,10 +220,7 @@ def decode_scene(data: bytes, frame):
     return obs, rels, h["report"]
 
 
-def derived_identity(region, data_root) -> dict:
-    """INT-3: identity of the derived (post-gate) products a region enables: options, code digest and the record of
-    every input file they read (opened like scene inputs: sidecar, sha256, licence label). Outside the scene key:
-    toggling a derived product never re-runs the scene or changes a base product."""
+def _derived_section(region, root) -> dict:
     out = {}
     for name, mod in (("markings", mk_release), ("bridge_records", br_release)):
         opt = mod.options(region)
@@ -229,7 +228,7 @@ def derived_identity(region, data_root) -> dict:
             continue
         recs = []
         for n, s in sorted(mod.input_specs(region).items()):
-            inp = sources.open_input(n, s, data_root)
+            inp = sources.open_input(n, s, root)
             recs.append({"name": n, "source_id": inp.source_id, "digest": inp.digest, "size": inp.size,
                          "licence_id": inp.sidecar["licence_id"], "sidecar": inp.sidecar_digest,
                          "provenance": canon.digest_obj(inp.provenance().to_record())})
@@ -237,7 +236,48 @@ def derived_identity(region, data_root) -> dict:
     return out
 
 
-def dependency_identity(region, inputs, builder, namespace, frame, conv, data_root=DEFAULT_DATA_ROOT) -> dict:
+def derived_identity(region, data_root) -> dict:
+    """INT-3: identity of the derived (post-gate) products a region enables: options, code digest (import closure,
+    INT-3b F6) and the record of every input file they read (opened like scene inputs: sidecar, sha256, licence label).
+    Outside the scene key: toggling a derived product never re-runs the scene or changes a base product. Used to
+    VERIFY a release (verify-region); a COMPILE uses derived_snapshot() so key, reads and manifest share one state."""
+    return _derived_section(region, data_root)
+
+
+def snapshot_inputs(specs: dict, data_root, dest) -> Path:
+    """INT-3b F3: copy every input file (payload + acquisition sidecar) of `specs` into the private directory `dest`
+    (same relative paths), then verify the COPIES like scene inputs (sidecar sha256, region pin, licence). Returns the
+    snapshot root. A racing writer can change the source tree afterwards; nothing downstream reads it again."""
+    dest = Path(dest)
+    for n, s in sorted(specs.items()):
+        src = Path(data_root) / s["path"]
+        for f in (src, src.with_name(src.name + ".provenance.json")):
+            t = dest / f.relative_to(Path(data_root))
+            t.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                t.write_bytes(f.read_bytes())
+            except OSError as e:
+                raise sources.AdapterError(f"input {n}: cannot snapshot {f}: {e}") from None
+        sources.open_input(n, s, dest)                       # raises on any digest / pin / licence inconsistency
+    return dest
+
+
+def derived_snapshot(region, data_root, dest):
+    """-> (derived section, {product: {input name: snapshot path}}): the ONE verified state a compile uses for the
+    derived action key, the generator reads AND the manifest's config.derived_products."""
+    specs = {}
+    for mod in (mk_release, br_release):
+        if mod.options(region) is not None:
+            specs.update(mod.input_specs(region))
+    root = snapshot_inputs(specs, data_root, dest)
+    dsec = _derived_section(region, root)
+    paths = {name: {n: root / s["path"] for n, s in mod.input_specs(region).items()}
+             for name, mod in (("markings", mk_release), ("bridge_records", br_release)) if name in dsec}
+    return dsec, paths
+
+
+def dependency_identity(region, inputs, builder, namespace, frame, conv, data_root=DEFAULT_DATA_ROOT,
+                        derived=None) -> dict:
     cfg = {"registry_namespace": namespace, "region": region["name"],
            "terms_registry": sources.terms_registry().digest,
            "step_effects": canon.digest_obj(sorted(step_effects(region).items())),
@@ -247,7 +287,7 @@ def dependency_identity(region, inputs, builder, namespace, frame, conv, data_ro
         cfg["refline"] = scene_refline.refline_code_digest()
     if m3v_instances.enabled(region):
         cfg["instances"] = _m3v_digest()
-    dsec = derived_identity(region, data_root)
+    dsec = derived_identity(region, data_root) if derived is None else derived      # compile passes its snapshot
     if dsec:
         cfg["derived_products"] = dsec
     return {"compiler": COMPILER_VERSION, "tools": builder.tools,
@@ -376,26 +416,32 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
                                        m3v_library.assets_glb)
             prod["materials.json"] = b.run("materials", m3v_materials.MATERIALS_VERSION, m3v_in,
                                            lambda: m3v_materials.materials_doc(load_features()))
-        dsec = derived_identity(region, data_root)
-        if dsec:                                                # INT-3 derived products (after the gate)
-            frec = frame.to_record()
-            feat_digest = prod["features.arrow"][0]
-            base_in = {"features": [[f, feat_d[f]] for f in sorted(feat_d)], "frame": frame.digest,
-                       "features_product": feat_digest, "scene": scene_d}
-            for name, mod, fname in (("markings", mk_release, "markings.json"),
-                                     ("bridge_records", br_release, "bridges.json")):
-                if name not in dsec:
-                    continue
-                d = dsec[name]
-                paths = {n: Path(data_root) / s["path"] for n, s in mod.input_specs(region).items()}
-                srcs = [{k: r[k] for k in ("name", "source_id", "digest", "licence_id")} for r in d["inputs"]]
-                if name == "markings":
-                    fn = (lambda paths=paths, srcs=srcs: mk_release.build(region, paths, load_features(), frec, report,
-                                                                          feat_digest, srcs))
-                else:
-                    fn = (lambda paths=paths, srcs=srcs: br_release.build(region, paths, load_features(), report,
-                                                                          feat_digest, scene_d, frec, srcs))
-                prod[fname] = b.run(name, d["builder"], dict(base_in, derived=d), fn)
+        snap_dir = tempfile.mkdtemp(prefix="o3e-derived-")
+        try:
+            # INT-3b F3: ONE verified snapshot of the derived inputs feeds the action key, the generators and the
+            # manifest below (a replaced payload/sidecar after this point changes nothing)
+            dsec, dpaths = derived_snapshot(region, data_root, snap_dir)
+            if dsec:                                            # INT-3 derived products (after the gate)
+                frec = frame.to_record()
+                feat_digest = prod["features.arrow"][0]
+                base_in = {"features": [[f, feat_d[f]] for f in sorted(feat_d)], "frame": frame.digest,
+                           "features_product": feat_digest, "scene": scene_d}
+                for name, mod, fname in (("markings", mk_release, "markings.json"),
+                                         ("bridge_records", br_release, "bridges.json")):
+                    if name not in dsec:
+                        continue
+                    d = dsec[name]
+                    paths = dpaths[name]
+                    srcs = [{k: r[k] for k in ("name", "source_id", "digest", "licence_id")} for r in d["inputs"]]
+                    if name == "markings":
+                        fn = (lambda paths=paths, srcs=srcs: mk_release.build(region, paths, load_features(), frec,
+                                                                              report, feat_digest, srcs))
+                    else:
+                        fn = (lambda paths=paths, srcs=srcs: br_release.build(region, paths, load_features(), report,
+                                                                              feat_digest, scene_d, frec, srcs))
+                    prod[fname] = b.run(name, d["builder"], dict(base_in, derived=d), fn)
+        finally:
+            shutil.rmtree(snap_dir, ignore_errors=True)
         prov_in = {"features": [[f, by_fid[f].observation_id, [x.observation_id for x in rec.supporting.get(f, [])],
                                  rec.selection.get(f)] for f in sorted(by_fid)],
                    "relations": [[r.relation_id, of, uf] for r, of, uf in resolved],
@@ -404,7 +450,7 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
                                         lambda: products.provenance_doc(list(by_fid.items()), resolved,
                                                                         rec.supporting, rec.selection))
 
-        manifest = dependency_identity(region, inputs, b, namespace, frame, conv, data_root)
+        manifest = dependency_identity(region, inputs, b, namespace, frame, conv, data_root, derived=dsec)
         manifest.update({
             "schema": "o3e.manifest", "schema_version": 1, "region": region["name"],
             "frame": {"digest": frame.digest, "record": frame.to_record()},

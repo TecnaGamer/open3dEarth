@@ -68,6 +68,9 @@ OPTIONAL_RELEASE_FILES = ("assets.glb", "instances.arrow", "materials.json")
 MARKINGS_FILES = ("markings.json",)
 BRIDGE_RECORD_FILES = ("bridges.json",)
 OPTIONAL_GROUPS = (OPTIONAL_RELEASE_FILES, MARKINGS_FILES, BRIDGE_RECORD_FILES)
+# manifest config.derived_products key -> the product group it enables (INT-3b F5: ONE table; release_integrity,
+# the pipeline and the validators agree through it)
+DERIVED_PRODUCT_GROUPS = {"markings": MARKINGS_FILES, "bridge_records": BRIDGE_RECORD_FILES}
 
 
 def admissible_product_sets() -> tuple:

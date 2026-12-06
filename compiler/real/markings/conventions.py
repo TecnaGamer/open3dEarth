@@ -40,9 +40,40 @@ def _u(source):
     return _v(None, source, UNK, EST)
 
 
+_PATHS = {}
+
+
+def record_path(rec):
+    """'NO/pattern_mm/1000/le50' for a record OBJECT of REGISTRY (None for a record that is not part of it)."""
+    if not _PATHS:
+        for path, r in walk():
+            _PATHS[id(r)] = "/".join(path)
+    return _PATHS.get(id(rec))
+
+
 def label(rec):
-    """Compact 'evidence/verified' string stored in generated markings' evidence fields."""
-    return f"{rec['evidence']}/{rec['verified']}"
+    """Compact '<evidence>/<verified>@<registry path>' string stored in generated markings' evidence fields: the claim
+    names the registry record it rests on (INT-3b F1), so a validator can resolve it and compare."""
+    base = f"{rec['evidence']}/{rec['verified']}"
+    path = record_path(rec)
+    return base if path is None else f"{base}@{path}"
+
+
+def parse_label(item: str):
+    """-> (evidence, verified, registry path | None) of one label item."""
+    head, _, path = item.partition("@")
+    ev, _, ver = head.partition("/")
+    return ev, ver, (path or None)
+
+
+def resolve(path: str):
+    """Registry value record at a label's path, or None."""
+    node = REGISTRY
+    for p in path.split("/"):
+        if not isinstance(node, dict) or p not in node:
+            return None
+        node = node[p]
+    return node if isinstance(node, dict) and "verified" in node and "evidence" in node else None
 
 
 _N = "N302:2025 (Statens vegvesen, in force 2025-02-21)"

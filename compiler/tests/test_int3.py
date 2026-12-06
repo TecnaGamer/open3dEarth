@@ -1,4 +1,4 @@
-"""INT-3 tests: markings + bridge records as release products (compiler/real/DESIGN_INT3.md).
+"""INT-3 / INT-3b tests: markings + bridge records as release products (compiler/real/DESIGN_INT3.md).
 
 Synthetic only (no data root needed). Fail-first style: every validator subcheck added by INT-3 must FAIL a
 deliberately invalid fixture, and the valid fixture must pass. Run:
@@ -59,7 +59,7 @@ def _scene(feats, rel, digests, config):
                                "V": FRAME.ecef_q_to_local(np.asarray(f["positions_q"]).reshape(-1, 3)),
                                "T": np.asarray(f["triangles"]).reshape(-1, 3)} for f in feats])
     sc.meta = {"release_dir": str(rel), "digests": digests, "config": config, "frame_digest": FRAME.digest,
-               "feature_product": "features.arrow", "scene_digest": "sha256:scene"}
+               "feature_product": "features.arrow", "scene_digest": "sha256:scene", "frame_record": FREC}
     return sc
 
 
@@ -92,6 +92,9 @@ class Integrity(unittest.TestCase):
         (d / "ledger.json").write_bytes(lb)
         man = {"schema": "o3e.manifest", "products": files,
                "identity": {"ledger": {"digest": "sha256:" + hashlib.sha256(lb).hexdigest(), "size": len(lb)}}}
+        derived = {k: {} for k, g in B.DERIVED_PRODUCT_GROUPS.items() if g[0] in products}
+        if derived:
+            man["config"] = {"derived_products": derived}
         (d / "manifest.json").write_text(json.dumps(man))
 
     def test_markings_and_bridges_bound(self):
@@ -147,7 +150,7 @@ class Generator(unittest.TestCase):
             for f, items in m["value_status"].items():
                 for it in items:
                     self.assertFalse(it.startswith("OBSERVED"))
-            self.assertEqual(m["values_verified"], all(it.endswith("/VERIFIED-PRIMARY")
+            self.assertEqual(m["values_verified"], all(it.partition("@")[0].endswith("/VERIFIED-PRIMARY")
                                                        for v in m["value_status"].values() for it in v))
 
     def test_midline_cut(self):
@@ -306,6 +309,139 @@ class MarkingsValidator(unittest.TestCase):
         self.assertEqual(s["markings_product"]["status"], FAIL)
 
 
+    # ------------------------------------------------------------------ INT-3b (R-INT3 findings F1, F2, F4)
+    def _first_ru(self, d):
+        """(marking, field) of a generated value labelled REPORTED-UNVERIFIED."""
+        for m in d["markings"]:
+            for f, items in m["value_status"].items():
+                if any("/REPORTED-UNVERIFIED" in i for i in items):
+                    return m, f
+        raise AssertionError("fixture has no REPORTED-UNVERIFIED value")
+
+    def test_f1_upgraded_label_fails(self):
+        def f(d):
+            m, fld = self._first_ru(d)
+            up = m["evidence"][fld].replace("REPORTED-UNVERIFIED", "VERIFIED-PRIMARY")
+            m["evidence"][fld] = up
+            m["value_status"][fld] = sorted(up.split("+"))
+            m["values_verified"] = all(i.partition("@")[0].endswith("/VERIFIED-PRIMARY")
+                                       for v in m["value_status"].values() for i in v)
+        self.assertEqual(self._run(*self._mutated(f))["markings_value_labels"]["status"], FAIL)
+
+    def test_f1_stripped_labels_fail(self):
+        def f(d):
+            m = d["markings"][0]
+            for k in ("width", "pattern", "colour", "edge_offset"):
+                m["evidence"].pop(k, None)
+            m["value_status"] = {}
+            m["values_verified"] = False
+        self.assertEqual(self._run(*self._mutated(f))["markings_value_labels"]["status"], FAIL)
+
+    def test_f1_stripped_single_label_fails(self):
+        def f(d):
+            m, fld = self._first_ru(d)
+            m["evidence"].pop(fld)
+            m["value_status"].pop(fld)
+            m["values_verified"] = all(i.partition("@")[0].endswith("/VERIFIED-PRIMARY")
+                                       for v in m["value_status"].values() for i in v)
+        self.assertEqual(self._run(*self._mutated(f))["markings_value_labels"]["status"], FAIL)
+
+    def test_f1_observed_topology_fails(self):
+        def f(d):
+            m = d["markings"][0]
+            m["provenance"] = "observed"
+            m["evidence_class"] = "observed"
+            m["confirms_topology"] = True
+        self.assertEqual(self._run(*self._mutated(f))["markings_value_labels"]["status"], FAIL)
+
+    def test_f1_label_without_record_fails(self):
+        def f(d):
+            m, fld = self._first_ru(d)
+            m["evidence"][fld] = "PUBLISHED/REPORTED-UNVERIFIED"                  # no registry record named
+            m["value_status"][fld] = [m["evidence"][fld]]
+        self.assertEqual(self._run(*self._mutated(f))["markings_value_labels"]["status"], FAIL)
+
+    def test_f1_label_of_another_value_fails(self):
+        """A VERIFIED-PRIMARY registry record that exists but holds another value cannot vouch for this width."""
+        def f(d):
+            m = d["markings"][0]
+            m["evidence"]["width"] = "PUBLISHED/VERIFIED-PRIMARY@NL/zebra/stripe_range_mm"
+            m["value_status"]["width"] = [m["evidence"]["width"]]
+            m["values_verified"] = False
+        self.assertEqual(self._run(*self._mutated(f))["markings_value_labels"]["status"], FAIL)
+
+    def test_f1_conventions_digest_bound(self):
+        def f(d):
+            d["conventions"]["digest"] = "sha256:" + "00" * 32
+        s = self._run(*self._mutated(f))
+        self.assertEqual(s["markings_binding"]["status"], FAIL)
+
+    def test_f1_arrow_width_labelled(self):
+        table, _ = LN.from_osm("k", {"lanes": "2", "oneway": "yes", "turn:lanes": "left|through"}, True, "NL")
+        s = np.arange(0.0, 100.0, 0.5)
+        cor = G.Corridor("k", s, np.full(len(s), 6.0), np.full(len(s), -6.0), np.ones(len(s), bool))
+        for m in G.arrows(table, cor, "high", 50):
+            self.assertIn("width", m["evidence"])
+            self.assertTrue(m["evidence"]["width"].startswith("ESTIMATE"))
+
+    def test_f2_empty_frame_record_fails_not_raises(self):
+        def f(d):
+            d["markings"][0]  # noqa
+            d["frame_record"] = {}
+        s = self._run(*self._mutated(f))
+        self.assertTrue(any(v["status"] == FAIL for v in s.values()), s.keys())
+
+    def test_f2_frame_record_bound_to_manifest(self):
+        def f(d):
+            d["frame_record"] = dict(d["frame_record"], origin_q=[int(v) + 131072 for v in d["frame_record"]["origin_q"]])
+            d["frame"] = __import__("compiler.canon", fromlist=["x"]).digest_obj(d["frame_record"])
+        s = self._run(*self._mutated(f))
+        self.assertTrue(any(v["status"] == FAIL for v in s.values()))
+
+    def test_f2_malformed_shapes_fail_not_raise(self):
+        muts = {"markings_not_list": lambda d: d.__setitem__("markings", {"a": 1}),
+                "pieces_not_list": lambda d: d["markings"][0].__setitem__("pieces", 5),
+                "support_not_list": lambda d: d["markings"][0].__setitem__("support_features", "f-a"),
+                "evidence_not_dict": lambda d: d["markings"][0].__setitem__("evidence", [1]),
+                "width_str": lambda d: d["markings"][0].__setitem__("width_mm", "100"),
+                "zones_junk": lambda d: d.__setitem__("junction_zones", [{"x": 1}]),
+                "reflines_junk": lambda d: d.__setitem__("reference_lines", {"k": "abc"}),
+                "report_missing": lambda d: d.pop("report"),
+                "inputs_list": lambda d: d.__setitem__("inputs", [])}
+        for name, fn in muts.items():
+            with self.subTest(name):
+                s = self._run(*self._mutated(fn))
+                self.assertTrue(any(v["status"] == FAIL for v in s.values()), name)
+
+    def test_f4_empty_run_carrier_fails(self):
+        def f(d):
+            for m in d["markings"]:
+                for p in m["pieces"]:
+                    if p["runs_q"] and p["runs_q"][0]:
+                        p["run_surface_features"][0] = []
+                        return
+        s = self._run(*self._mutated(f))
+        self.assertEqual(s["markings_attachment"]["status"], FAIL)
+
+    def test_f4_geometry_checked_against_the_runs_own_carriers(self):
+        """A run claims a delivered road carrier that is NOT under it, while another carrier of the marking is: the
+        marking-wide union passes, the per-run check must not."""
+        def f(d):
+            for m in d["markings"]:
+                for p in m["pieces"]:
+                    if p["runs_q"] and p["runs_q"][0]:
+                        own = set(p["run_surface_features"][0])
+                        other = sorted({"f-a", "f-c"} - own)
+                        if own and other and len(p["run_surface_features"]) == 1 and own <= {"f-a", "f-c"}:
+                            p["run_surface_features"][0] = [other[0]]
+                            m["support_features"] = sorted(set(m["support_features"]) | {other[0]})
+                            return
+            raise AssertionError("no suitable run in fixture")
+        s = self._run(*self._mutated(f))
+        self.assertEqual(s["markings_attachment"]["status"], PASS, s["markings_attachment"])
+        self.assertEqual(s["markings_on_surface"]["status"], FAIL)
+
+
 def _bridge_doc(feats):
     rec = {"record_id": "brg2:test:1", "structure_id": "brg2:test:1", "structure_type": "unknown",
            "structure_type_basis": "unknown", "quality_level": "L1", "evidence_class": "observed",
@@ -377,6 +513,119 @@ class BridgeRecordsValidator(unittest.TestCase):
                 data = json.dumps(d, indent=1).encode()
             with self.assertRaises(BR.BridgeRecordsFormatError, msg=mut):
                 BR.decode(data)
+
+    def test_f2_malformed_records_fail_not_raise(self):
+        feats = self._feats()
+        muts = {"part_without_feature_id": lambda d: d["records"][0]["physical_parts"][0].pop("feature_id"),
+                "licence_list": lambda d: d["records"][0].__setitem__("licence_summary", ["open"]),
+                "no_records": lambda d: d.pop("records"),
+                "records_dict": lambda d: d.__setitem__("records", {"a": 1}),
+                "part_not_dict": lambda d: d["records"][0].__setitem__("physical_parts", [5]),
+                "source_key_str": lambda d: d["records"][0]["physical_parts"][0].__setitem__("source_key", "x"),
+                "inputs_list": lambda d: d.__setitem__("inputs", []),
+                "no_structure_type": lambda d: d["records"][0].pop("structure_type")}
+        for name, fn in muts.items():
+            with self.subTest(name):
+                doc = _bridge_doc(feats)
+                fn(doc)
+                s = self._run(doc, feats)
+                self.assertTrue(any(v["status"] == FAIL for v in s.values()), name)
+
+
+class IntegrityConfigBinding(unittest.TestCase):
+    """F5: config.derived_products and the bound product set must agree (shared integrity check)."""
+
+    def _rel(self, d, products, derived):
+        Integrity()._release(d, products)
+        man = json.loads((d / "manifest.json").read_text())
+        man["config"] = {"derived_products": {k: {"options": {}} for k in derived}}
+        (d / "manifest.json").write_text(json.dumps(man))
+
+    def test_agreeing(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            self._rel(d, B.RELEASE_FILES + B.MARKINGS_FILES + B.BRIDGE_RECORD_FILES, ("markings", "bridge_records"))
+            check_release(d)
+
+    def test_enabled_but_unbound_fails(self):
+        for derived in (("markings",), ("bridge_records",), ("markings", "bridge_records")):
+            with tempfile.TemporaryDirectory() as t:
+                d = Path(t)
+                self._rel(d, B.RELEASE_FILES, derived)
+                with self.assertRaises(ReleaseIntegrityError, msg=derived):
+                    check_release(d)
+
+    def test_bound_but_not_enabled_fails(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            self._rel(d, B.RELEASE_FILES + B.MARKINGS_FILES, ())
+            with self.assertRaises(ReleaseIntegrityError):
+                check_release(d)
+
+    def test_malformed_config_fails(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            Integrity()._release(d, B.RELEASE_FILES)
+            man = json.loads((d / "manifest.json").read_text())
+            man["config"] = {"derived_products": ["markings"]}
+            (d / "manifest.json").write_text(json.dumps(man))
+            with self.assertRaises(ReleaseIntegrityError):
+                check_release(d)
+
+
+class DerivedIdentity(unittest.TestCase):
+    """F3 (one verified snapshot) and F6 (shared dependency digests in the derived action identity)."""
+
+    def test_f3_snapshot_is_what_is_keyed_and_read(self):
+        from compiler.real import pipeline_real as PL
+        with tempfile.TemporaryDirectory() as t:
+            root, dest = Path(t) / "data", Path(t) / "snap"
+            (root / "x").mkdir(parents=True)
+            payload = b'{"a": 1}'
+            (root / "x" / "f.json").write_bytes(payload)
+            (root / "x" / "f.json.provenance.json").write_text(json.dumps(
+                {"licence_id": "CC0-1.0", "attribution": "t", "sha256": hashlib.sha256(payload).hexdigest()}))
+            spec = {"path": "x/f.json", "source_id": "test.src", "kind": "vector"}
+            snap = PL.snapshot_inputs({"n": spec}, root, dest)
+            (root / "x" / "f.json").write_bytes(b"replaced after the snapshot")     # a racing writer
+            self.assertEqual((snap / "x" / "f.json").read_bytes(), payload)
+            self.assertNotEqual(snap, root)
+
+    def test_f3_snapshot_refuses_inconsistent_pair(self):
+        from compiler.real import pipeline_real as PL
+        with tempfile.TemporaryDirectory() as t:
+            root, dest = Path(t) / "data", Path(t) / "snap"
+            (root / "x").mkdir(parents=True)
+            (root / "x" / "f.json").write_bytes(b"payload")
+            (root / "x" / "f.json.provenance.json").write_text(json.dumps(
+                {"licence_id": "CC0-1.0", "attribution": "t", "sha256": "0" * 64}))
+            with self.assertRaises(Exception):
+                PL.snapshot_inputs({"n": {"path": "x/f.json", "source_id": "s", "kind": "vector"}}, root, dest)
+
+    def test_f3_manifest_identity_uses_the_given_snapshot_identity(self):
+        import inspect
+        from compiler.real import pipeline_real as PL
+        self.assertIn("derived", inspect.signature(PL.dependency_identity).parameters)
+
+    def test_f6_shared_dependency_changes_both_derived_digests(self):
+        from compiler.real import code_closure as CC
+        before = (MR.code_digest(), BR.code_digest())
+        real_read = CC.read_bytes
+
+        def patched(p):
+            b = real_read(p)
+            return b + b"\n# edit" if Path(p).name == "geodesy.py" else b
+        with mock.patch.object(CC, "read_bytes", patched):
+            after = (MR.code_digest(), BR.code_digest())
+        self.assertNotEqual(before[0], after[0])
+        self.assertNotEqual(before[1], after[1])
+
+    def test_f6_unrelated_module_does_not_change_digests(self):
+        from compiler.real import code_closure as CC
+        before = (MR.code_digest(), BR.code_digest())
+        real_read = CC.read_bytes
+        with mock.patch.object(CC, "read_bytes", lambda p: real_read(p) + (b"#x" if Path(p).name == "delivery.py" else b"")):
+            self.assertEqual(before, (MR.code_digest(), BR.code_digest()))
 
 
 if __name__ == "__main__":

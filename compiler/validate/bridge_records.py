@@ -35,11 +35,15 @@ def run(scene, policy):
     subs = [sub("bridge_records_product", PASS, measured={"bytes": (rel / PRODUCT).stat().st_size})]
     try:
         doc = bridges_decode((rel / PRODUCT).read_bytes())
-    except (BridgeRecordsFormatError, ValueError, KeyError) as e:
+    except (BridgeRecordsFormatError, ValueError, KeyError, TypeError, AttributeError) as e:
         return subs + [sub("bridge_records_schema", FAIL, findings=[finding([], problem=str(e))])]
     sf = []
     for r in doc["records"]:
-        for p in validate_brg2(r):
+        try:
+            probs = validate_brg2(r)
+        except Exception as e:                   # noqa: BLE001 - a record the BRG-2 validator cannot read is a FAIL
+            probs = [f"BRG-2 validator aborted: {type(e).__name__}: {e}"]
+        for p in probs:
             sf.append(finding([], record=r["record_id"], problem=str(p)))
     subs.append(sub("bridge_records_schema", FAIL if sf else PASS, findings=sf,
                     measured={"records": len(doc["records"])}))

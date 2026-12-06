@@ -23,6 +23,7 @@ import shapely
 from ... import canon
 from ...coordinates import LocalFrame
 from ..refline.core import RefLine
+from .. import code_closure as CC
 from . import conventions as C
 from . import generate as G
 from . import lanes as LN
@@ -38,15 +39,12 @@ VALUE_FIELDS = ("width", "pattern", "colour", "edge_offset", "length")
 
 
 def code_digest() -> str:
-    """Every module of the markings package (generator, drape, conventions, product, checker, this adapter) + the
-    conventions registry content: a change to any of them re-keys the markings action and makes a release STALE."""
-    h = []
-    for p in sorted(Path(__file__).resolve().parent.glob("*.py")):
-        h.append([p.name, canon.digest_bytes(p.read_bytes())])
-    h.append(["refline/core.py", canon.digest_bytes((Path(__file__).resolve().parents[1] / "refline" / "core.py")
-                                                     .read_bytes())])
-    h.append(["conventions", C.digest()])
-    return canon.digest_obj({"version": RELEASE_VERSION, "files": h})
+    """Import closure of the markings package inside `compiler` (generator, drape, conventions, product, checker, this
+    adapter, refline core AND every shared module they use: geodesy, coordinates, source loaders, ...; INT-3b F6) +
+    the conventions registry content: a change to any of them re-keys the markings action and makes a release STALE."""
+    return canon.digest_obj({"version": RELEASE_VERSION,
+                             "closure": CC.closure_digest(sorted(Path(__file__).resolve().parent.glob("*.py"))),
+                             "conventions": C.digest()})
 
 
 def options(region: dict):
@@ -199,7 +197,7 @@ def _labels(ev: dict) -> dict:
 
 
 def _verified(status: dict) -> bool:
-    return bool(status) and all(it.split("/", 1)[-1] == C.VP for items in status.values() for it in items)
+    return bool(status) and all(C.parse_label(it)[1] == C.VP for items in status.values() for it in items)
 
 
 class _Acc:

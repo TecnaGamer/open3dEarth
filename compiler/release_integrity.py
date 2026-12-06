@@ -62,8 +62,32 @@ def bound_files(manifest) -> dict:
             from .build import admissible_product_sets      # lazy: build imports heavier modules
             if frozenset(prods) not in admissible_product_sets():
                 problems.append(f"manifest product set {sorted(prods)} is not an admissible set for a ledger-bound release")
+    problems += _derived_binding_problems(manifest, prods)
     if problems:
         raise ReleaseIntegrityError(problems)
+    return out
+
+
+def _derived_binding_problems(manifest, prods) -> list:
+    """INT-3b F5: manifest config.derived_products and the bound product set must agree, group by group: a derived
+    group is bound iff the manifest config enables it (an omitted binding would let an enabled product vanish; an
+    unenabled one has no identity). Applies wherever bound_files() does (validate, delivery pack/unpack)."""
+    from .build import DERIVED_PRODUCT_GROUPS            # lazy: build imports heavier modules
+    cfg = manifest.get("config")
+    if cfg is not None and not isinstance(cfg, dict):
+        return ["manifest.config is not an object"]
+    dp = (cfg or {}).get("derived_products")
+    if dp is not None and not isinstance(dp, dict):
+        return ["manifest.config.derived_products is not an object"]
+    dp = dp or {}
+    out = [f"config.derived_products.{k}: unknown derived product" for k in sorted(set(dp) - set(DERIVED_PRODUCT_GROUPS))]
+    for key, files in DERIVED_PRODUCT_GROUPS.items():
+        bound = [f in prods for f in files]
+        if key in dp and not isinstance(dp[key], dict):
+            out.append(f"config.derived_products.{key} is not an object")
+        if (key in dp) != all(bound) or any(bound) != all(bound):
+            out.append(f"derived product {key}: config enables it = {key in dp}, manifest binds {sorted(f for f in files if f in prods)} "
+                       f"of {list(files)}")
     return out
 
 

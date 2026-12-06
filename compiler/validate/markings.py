@@ -26,6 +26,7 @@ import json
 from pathlib import Path
 
 from .. import product_formats as pf
+from ..real.markings import conventions as C
 from ..real.markings.check import run as markings_check
 from ..real.markings.product import MarkingsFormatError, decode as markings_decode
 from .report import FAIL, NOT_CHECKED, PASS, finding, sub
@@ -67,6 +68,82 @@ def _labels(ev):
     return out
 
 
+INFERRED_PROVENANCE = frozenset({"rule-derived", "geometrically-inferred"})   # what THIS generator may emit
+
+
+def _required_fields(m):
+    """Value fields a marking EMITS (each needs a label). width and colour are always emitted; pattern with a pattern
+    object; edge_offset by edge lines; length by arrows."""
+    req = ["width", "colour"]
+    if "pattern" in m:
+        req.append("pattern")
+    if m["type"] == "edge_line":
+        req.append("edge_offset")
+    if m["type"] == "arrow":
+        req.append("length")
+    return req
+
+
+def _emitted(m, field):
+    """The value the marking emits for a field, in the registry's value shape (None: not value-bound)."""
+    if field == "width":
+        return m["width_mm"]
+    if field == "colour":
+        return m["colour_class"]
+    if field == "pattern":
+        p = m.get("pattern") or {}
+        return [p.get("line_mm"), p.get("gap_mm")] if p.get("kind") == "dashed" else p.get("kind")
+    return None
+
+
+def value_label_problems(m):
+    """INT-3b F1 (M3-R-05), ONE rule set for one marking row. Provenance is judged against records the release
+    identifies (the conventions registry, digest-bound in markings_binding), not against fields of the same row:
+      - this generator emits INFERRED paint only: provenance in rule-derived|geometrically-inferred, evidence_class
+        inferred, confirms_topology false;
+      - every emitted value field has a label; every non-ESTIMATE item is a label of a registry record, and a single
+        item for width/colour/pattern is the label of a record whose value EQUALS the emitted value;
+      - value_status == parsed labels; values_verified iff every item is VERIFIED-PRIMARY; no OBSERVED value."""
+    out = []
+    ev = m.get("evidence") or {}
+    st = _labels(ev)
+    if m.get("provenance") not in INFERRED_PROVENANCE:
+        out.append(f"provenance {m.get('provenance')!r}: generated paint must be rule-derived|geometrically-inferred")
+    if m.get("evidence_class") != "inferred":
+        out.append(f"evidence_class {m.get('evidence_class')!r}: generated paint is inferred")
+    if m.get("confirms_topology") is not False:
+        out.append("confirms_topology must be false for inferred paint")
+    if m.get("value_status") != st:
+        out.append("value_status != evidence labels")
+    for f in _required_fields(m):
+        if f not in st:
+            out.append(f"emitted value {f} has no evidence label")
+    items = [it for v in st.values() for it in v]
+    for f, v in st.items():
+        for it in v:
+            evc, flag, path = C.parse_label(it)
+            if evc.startswith("OBSERVED"):
+                out.append(f"{f}: value claims OBSERVED on non-observed paint")
+            elif evc == "ESTIMATE":
+                if path is not None:
+                    out.append(f"{f}: ESTIMATE item {it!r} names a registry record")
+            elif evc not in ("PUBLISHED", "MEASURED") or flag not in FLAGS:
+                out.append(f"{f}: unknown value label {it!r}")
+            else:
+                rec = C.resolve(path) if path else None
+                if rec is None:
+                    out.append(f"{f}: label {it!r} names no record of the conventions registry")
+                elif (rec["evidence"], rec["verified"]) != (evc, flag):
+                    out.append(f"{f}: label {it!r} disagrees with its registry record "
+                               f"({rec['evidence']}/{rec['verified']})")
+                elif len(v) == 1 and _emitted(m, f) is not None and rec["value"] != _emitted(m, f):
+                    out.append(f"{f}: registry record {path} holds {rec['value']!r}, marking emits {_emitted(m, f)!r}")
+    want = bool(items) and all(C.parse_label(it)[1] == "VERIFIED-PRIMARY" for it in items)
+    if bool(m.get("values_verified")) != want:
+        out.append("values_verified inconsistent with labels")
+    return out
+
+
 def run(scene, policy):
     enabled, present, early = product_state(scene, PRODUCT, CONFIG_KEY)
     if early is not None:
@@ -75,7 +152,7 @@ def run(scene, policy):
     subs = [sub("markings_product", PASS, measured={"bytes": (rel / PRODUCT).stat().st_size})]
     try:
         doc = markings_decode((rel / PRODUCT).read_bytes())
-    except (MarkingsFormatError, ValueError, KeyError) as e:
+    except (MarkingsFormatError, ValueError, KeyError, TypeError, AttributeError) as e:
         return subs + [sub("markings_schema", FAIL, findings=[finding([], problem=str(e))])]
     if doc["schema_version"] < 2:
         return subs + [sub("markings_schema", FAIL, findings=[finding([], problem="release markings must be v2")])]
@@ -85,6 +162,11 @@ def run(scene, policy):
     bf = []
     if doc["frame"] != scene.meta.get("frame_digest"):
         bf.append(finding([], problem="frame differs from manifest", product=doc["frame"]))
+    if doc["frame_record"] != scene.meta.get("frame_record"):          # geometry decodes with THIS record
+        bf.append(finding([], problem="frame_record differs from the manifest frame record"))
+    if doc["conventions"].get("digest") != C.digest() or doc["conventions"].get("version") != C.VERSION:
+        bf.append(finding([], problem="conventions registry differs from the one this validator identifies",
+                          product=doc["conventions"].get("digest")))
     feat_name = scene.meta.get("feature_product", "features.arrow")
     if doc["inputs"].get("features.arrow") != (scene.meta.get("digests") or {}).get(feat_name):
         bf.append(finding([], problem="markings derived from another features product",
@@ -110,7 +192,10 @@ def run(scene, policy):
             keys |= {tuple(k) for k in scene.ext[i]}
             carriers.add(f)
         for p in m["pieces"]:
-            for rs in p["run_surface_features"]:
+            for q, rs in zip(p["runs_q"], p["run_surface_features"]):
+                if q and not rs:                                  # INT-3b F4: every nonempty run has a carrier
+                    af.append(finding([], marking=m["marking_id"], problem="nonempty run without a carrier",
+                                      piece=p["part_id"]))
                 if not set(rs) <= set(sup):
                     af.append(finding(rs, marking=m["marking_id"], problem="run surface is not a declared carrier"))
         if not {tuple(k) for k in m["surface_keys"]} <= keys:
@@ -123,33 +208,24 @@ def run(scene, policy):
            if "marking" in str(c)]
     subs.append(sub("markings_gate_neutral", FAIL if gf else PASS, findings=gf,
                     measured={"content_class": doc.get("content_class")}))
-    # ---- M3-R-05 value labels
+    # ---- M3-R-05 value labels (rules: value_label_problems)
     vf, flags = [], collections.Counter()
     for m in doc["markings"]:
-        ev = m.get("evidence") or {}
-        st = _labels(ev)
-        observed = m.get("provenance") == "observed"
-        if (m.get("evidence_class") == "observed") != observed:
-            vf.append(finding([], marking=m["marking_id"], problem="evidence_class inconsistent with provenance"))
-        if m.get("value_status") != st:
-            vf.append(finding([], marking=m["marking_id"], problem="value_status != evidence labels"))
-        items = [it for v in st.values() for it in v]
-        for f, v in st.items():
+        for pr in value_label_problems(m):
+            vf.append(finding([], marking=m["marking_id"], problem=pr))
+        for v in _labels(m.get("evidence") or {}).values():
             for it in v:
-                evc, _, flag = it.partition("/")
-                if evc.startswith("OBSERVED") and not observed:
-                    vf.append(finding([], marking=m["marking_id"], field=f, problem="non-observed value claims OBSERVED"))
-                if evc not in ("PUBLISHED", "MEASURED", "ESTIMATE") or (evc != "ESTIMATE" and flag not in FLAGS):
-                    vf.append(finding([], marking=m["marking_id"], field=f, problem=f"unknown value label {it!r}"))
-                flags[flag if flag in FLAGS else "ESTIMATE"] += 1
-        want = bool(items) and all(it.split("/", 1)[-1] == "VERIFIED-PRIMARY" for it in items)
-        if bool(m.get("values_verified")) != want:
-            vf.append(finding([], marking=m["marking_id"], problem="values_verified inconsistent with labels"))
+                fl = C.parse_label(it)[1]
+                flags[fl if fl in FLAGS else "ESTIMATE"] += 1
     subs.append(sub("markings_value_labels", FAIL if vf else PASS, findings=vf,
                     measured={"value_label_flags": dict(sorted(flags.items())),
                               "markings_values_verified": sum(1 for m in doc["markings"] if m.get("values_verified"))}))
     # ---- geometry (independent checker on the delivered features)
-    chk = markings_check(doc, delivered_features(rel))
+    try:
+        chk = markings_check(doc, delivered_features(rel))
+    except Exception as e:                       # noqa: BLE001 - fail closed: a product the checker cannot judge FAILs
+        return subs + [sub("markings_geometry", FAIL, findings=[finding([], problem=f"checker aborted on the product: "
+                                                                                    f"{type(e).__name__}: {e}")])]
     for name in GEOMETRY:
         r = chk[name]
         meas = {"checked": r["checked"], "fail": r["fail"]}

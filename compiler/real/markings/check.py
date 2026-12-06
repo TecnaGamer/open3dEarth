@@ -202,15 +202,24 @@ def run(doc: dict, features: list, tol=None) -> dict:
 
     for m in doc["markings"]:
         mid, w = m["marking_id"], m["width_mm"] / 1000.0
-        key = tuple(m["support_features"])
-        if key not in surf_cache:
-            P = support_triangles(features, frame_record, key)
-            surf_cache[key] = GridSurface(P) if len(P) else None
-            union_cache[key] = shapely.buffer(shapely.buffer(shapely.union_all(shapely.polygons(P[:, :, :2]),
-                                                                               grid_size=0.0005),
-                                                             tol["close_mm"] / 1000), -tol["close_mm"] / 1000) \
-                if len(P) else shapely.Polygon()
-        gs, U = surf_cache[key], union_cache[key]
+        mkey = tuple(m["support_features"])
+
+        def surface_of(key):
+            """(grid surface, closed carrier union) of ONE carrier set (cached)."""
+            if key not in surf_cache:
+                P = support_triangles(features, frame_record, key)
+                surf_cache[key] = GridSurface(P) if len(P) else None
+                union_cache[key] = shapely.buffer(shapely.buffer(shapely.union_all(shapely.polygons(P[:, :, :2]),
+                                                                                   grid_size=0.0005),
+                                                                 tol["close_mm"] / 1000), -tol["close_mm"] / 1000) \
+                    if len(P) else shapely.Polygon()
+            return surf_cache[key], union_cache[key]
+
+        def run_key(p, ri):
+            """INT-3b: a run is judged against the carriers IT names (v2: run_surface_features[ri]); a run that names
+            none (or a v1 document) is judged against nothing / the marking-wide set respectively."""
+            rsf = p.get("run_surface_features")
+            return mkey if rsf is None else tuple(rsf[ri])
         line = m["geometry_kind"] == "line"
         # --- semantics (direction part 1)
         res["direction"]["checked"] += 1
@@ -277,7 +286,8 @@ def run(doc: dict, features: list, tol=None) -> dict:
                 if prev_s1 is not None and pat.get("kind") == "solid" and p["s0_mm"] != prev_s1:
                     fail("continuity", mid, "solid line pieces not contiguous", [prev_s1, p["s0_mm"]])
                 prev_s1 = p["s1_mm"]
-            for r in runs:
+            for ri, r in enumerate(runs):
+                gs, _U = surface_of(run_key(p, ri))
                 # --- on_surface
                 pts = np.r_[r, 0.5 * (r[1:] + r[:-1])]
                 for x, y, z in pts:
@@ -310,9 +320,10 @@ def run(doc: dict, features: list, tol=None) -> dict:
                     if dt * 1000 > tol["tol_st_mm"]:
                         fail("direction", mid, "draped t != authored t (wrong side / offset), mm", round(dt * 1000, 1))
             # --- inside_road + overlap footprints
-            for r in runs:
+            for ri, r in enumerate(runs):
                 if len(r) < 2:
                     continue
+                U = surface_of(run_key(p, ri))[1]
                 fp = _footprint(r[:, :2], w, closed=bool(p.get("closed")))
                 res["inside_road"]["checked"] += 1
                 out_a = shapely.difference(fp, U).area * 1e6

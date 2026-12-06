@@ -188,7 +188,7 @@ class Generated(unittest.TestCase):
         t_edge = float(np.interp(k, cor.s, cor.tl))
         p = left["pieces"][0]
         self.assertAlmostEqual(float(np.interp(k, p["s"], p["t"])), t_edge - 0.25, delta=0.003)
-        self.assertEqual(e[0]["evidence"]["edge_offset"], "PUBLISHED/REPORTED-UNVERIFIED")   # evidence/verified label
+        self.assertEqual(e[0]["evidence"]["edge_offset"], "PUBLISHED/REPORTED-UNVERIFIED@NO/edge_line_centre_from_asphalt_mm")   # evidence/verified@registry record (INT-3b)
 
     def test_nl_gow_urban_has_edge_lines_with_provenance_and_states(self):
         ctx = G.Ctx("NL", "le50", road_category="gebiedsontsluitingsweg", built_up=True, nl_mode="measured_one_road")
