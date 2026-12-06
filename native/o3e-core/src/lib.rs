@@ -8,6 +8,7 @@
 //! * identity    - authority syntax, fid format, ledger genesis head and hash chain (byte-exact)
 //! * predicates  - exact 512-bit integer predicates of the ownership gate: READ-ONLY cross-check, not a gate
 //! * gate        - RUST-2: float-filter + exact-fallback pair classification kernels (opt-in cross-check)
+//! * sweep       - RUST-3: grid candidate generation equal to the gate's `_box_pairs` (set and order)
 //! * ffi         - coarse C ABI (cdylib) used through ctypes by tools/native/o3e_native.py
 
 pub mod canon;
@@ -16,6 +17,7 @@ pub mod ffi;
 pub mod gate;
 pub mod identity;
 pub mod predicates;
+pub mod sweep;
 
 /// Status codes shared by the Rust API and the C ABI (0 = OK). Stable: append only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

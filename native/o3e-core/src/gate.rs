@@ -141,6 +141,10 @@ pub struct Stats {
     pub overlapping: u64,
     pub height_exact: u64, // pairs whose height signs needed the exact 512-bit fallback
     pub steep_exact: u64,
+    // RUST-3 parity counters of the Python gate's `stats` (classify_full only)
+    pub orient_unc: u64,   // pairs with any of the 18 float-filter orient signs uncertified (Python orient_fallbacks)
+    pub height_unc: u64,   // (pair, c in {+T,-T}) with a VALID candidate uncertified (Python height_fallbacks)
+    pub report_exact: u64, // overlapping pairs whose reported lo/hi must be recomputed exactly by the caller
 }
 
 /// Signs of (f - c) at the 15 candidates, den-corrected (Python _piece_signs). Candidates not `valid` carry 0 and are
@@ -266,6 +270,9 @@ where
         out_stats.overlapping += s.overlapping;
         out_stats.height_exact += s.height_exact;
         out_stats.steep_exact += s.steep_exact;
+        out_stats.orient_unc += s.orient_unc;
+        out_stats.height_unc += s.height_unc;
+        out_stats.report_exact += s.report_exact;
     }
 }
 
@@ -426,4 +433,160 @@ mod tests {
         classify_arrays(&a, &b, n, 5, 3, &mut o3).unwrap();
         assert_eq!(o1, o3);
     }
+}
+
+
+// ---- RUST-3: classification + reported lo/hi + Python-stats parity in ONE pass -----------------------------------------
+/// `_REPORT_ERR_V` of ownership_exact (reported approximations whose bound exceeds it are recomputed exactly).
+const REPORT_ERR_V: f64 = 16384.0;
+/// Flag bit: lo/hi of this pair were NOT produced natively (some valid candidate bound > REPORT_ERR_V); the caller
+/// recomputes them with the Python exact path. All other overlapping pairs carry lo/hi bit-identical to Python.
+pub const FLAG_REPORT_EXACT: u8 = 1;
+
+/// Signs of f - c with the Python semantics (both c always evaluated by the caller): (signs, float filter uncertain on
+/// a valid candidate). Exact fallback iff uncertain.
+fn piece_signs_full(a: &Tri, b: &Tri, ob: &[[i8; 3]; 3], valid: &[bool; 15], c: i64) -> ([i8; 15], bool) {
+    let mut s = [0i8; 15];
+    let hf = heights::<FE>(a, b, c);
+    let mut unc = false;
+    for r in 0..15 {
+        match hf[r].sgn() {
+            Some(v) => s[r] = v,
+            None => {
+                if valid[r] {
+                    unc = true;
+                }
+            }
+        }
+    }
+    if unc {
+        let he = heights::<W>(a, b, c);
+        for r in 0..15 {
+            s[r] = he[r].sign();
+        }
+    }
+    for i in 0..3 {
+        for k in 0..3 {
+            let (p1, p2) = (ob[k][i], ob[k][(i + 1) % 3]);
+            s[6 + 3 * i + k] *= if p1 != 0 { p1 } else { -p2 };
+        }
+    }
+    (s, unc)
+}
+
+/// Float quotients f at the 15 candidates (Python `_approx_heights` float path), min/max over `valid`.
+/// None when a valid candidate's error bound exceeds REPORT_ERR_V (or is NaN): the caller recomputes exactly.
+fn approx_lo_hi(a: &Tri, b: &Tri, valid: &[bool; 15]) -> Option<(f64, f64)> {
+    let h = heights::<FE>(a, b, 0);
+    let nb2 = normal::<FE>(b)[2];
+    let na2 = normal::<FE>(a)[2];
+    let mut den = [nb2; 15];
+    for j in 0..3 {
+        den[3 + j] = na2;
+    }
+    for i in 0..3 {
+        for k in 0..3 {
+            let p1 = orient::<FE>(&b[k], &b[(k + 1) % 3], &a[i]);
+            let p2 = orient::<FE>(&b[k], &b[(k + 1) % 3], &a[(i + 1) % 3]);
+            den[6 + 3 * i + k] = (p1 - p2) * nb2;
+        }
+    }
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    let mut any = false;
+    for r in 0..15 {
+        let (nu, de) = (h[r], den[r]);
+        let ok = de.v.abs() > 2.0 * de.e;
+        let q = if ok { nu.v / de.v } else { 0.0 };
+        let err = if ok { (nu.e + q.abs() * de.e) / (de.v.abs() - de.e) } else { f64::INFINITY };
+        if valid[r] {
+            if !(err <= REPORT_ERR_V) {
+                return None;
+            }
+            any = true;
+            // np.nanmin/nanmax over valid candidates (q is never NaN here: err <= bound implies finite operands)
+            if q < lo {
+                lo = q;
+            }
+            if q > hi {
+                hi = q;
+            }
+        }
+    }
+    if any { Some((lo, hi)) } else { None }
+}
+
+/// Full per-pair result of the Python `_classify` (class, reported lo/hi) plus its stats contributions.
+pub fn classify_full_pair(a: &Tri, b: &Tri, t_v: i64, st: &mut Stats) -> (i8, f64, f64, u8) {
+    st.pairs += 1;
+    let mut oa = [[0i8; 3]; 3];
+    let mut ob = [[0i8; 3]; 3];
+    let mut unc = false;
+    for i in 0..3 {
+        for j in 0..3 {
+            oa[i][j] = orient_sign(&a[i], &a[(i + 1) % 3], &b[j]);
+            ob[i][j] = orient_sign(&b[i], &b[(i + 1) % 3], &a[j]);
+            unc |= orient::<FE>(&a[i], &a[(i + 1) % 3], &b[j]).sgn().is_none()
+                | orient::<FE>(&b[i], &b[(i + 1) % 3], &a[j]).sgn().is_none();
+        }
+    }
+    st.orient_unc += unc as u64;
+    for i in 0..3 {
+        if oa[i].iter().all(|&x| x <= 0) || ob[i].iter().all(|&x| x <= 0) {
+            return (0, 0.0, 0.0, 0);
+        }
+    }
+    st.overlapping += 1;
+    let mut valid = [false; 15];
+    for j in 0..3 {
+        valid[j] = (0..3).all(|k| ob[k][j] >= 0);
+        valid[3 + j] = (0..3).all(|k| oa[k][j] >= 0);
+    }
+    for i in 0..3 {
+        for k in 0..3 {
+            let (p1, p2) = (ob[k][i] as i16, ob[k][(i + 1) % 3] as i16);
+            let (q1, q2) = (oa[i][k] as i16, oa[i][(k + 1) % 3] as i16);
+            valid[6 + 3 * i + k] = p1 * p2 <= 0 && q1 * q2 <= 0 && !(p1 == 0 && p2 == 0);
+        }
+    }
+    let (s_hi, u1) = piece_signs_full(a, b, &ob, &valid, t_v);
+    let (s_lo, u2) = piece_signs_full(a, b, &ob, &valid, -t_v);
+    st.height_unc += u1 as u64 + u2 as u64;
+    st.height_exact += u1 as u64 + u2 as u64;
+    let up = !(0..15).any(|r| valid[r] && s_hi[r] <= 0);
+    let down = !(0..15).any(|r| valid[r] && s_lo[r] >= 0);
+    let cls = if up { 2 } else if down { 3 } else { 1 };
+    match approx_lo_hi(a, b, &valid) {
+        Some((lo, hi)) => (cls, lo, hi, 0),
+        None => {
+            st.report_exact += 1;
+            (cls, 0.0, 0.0, FLAG_REPORT_EXACT)
+        }
+    }
+}
+
+/// classify_full over two (n,3,3) CCW triangle arrays.
+#[allow(clippy::too_many_arguments)]
+pub fn classify_full_arrays(a: &[i64], b: &[i64], n: usize, t_v: i64, nthreads: usize, cls: &mut [i8], lo: &mut [f64],
+                            hi: &mut [f64], flags: &mut [u8]) -> Result<Stats, Status> {
+    if a.len() != 9 * n || b.len() != 9 * n || cls.len() != n || lo.len() != n || hi.len() != n || flags.len() != n {
+        return Err(Status::BadShape);
+    }
+    pr::check_tris(a)?;
+    pr::check_tris(b)?;
+    if !(t_v > -pr::C_LIMIT && t_v < pr::C_LIMIT) {
+        return Err(Status::BadArgument);
+    }
+    let mut st = Stats::default();
+    let (cp, lp, hp, fp) = (SendPtr(cls.as_mut_ptr()), SendPtr(lo.as_mut_ptr()), SendPtr(hi.as_mut_ptr()), SendPtr(flags.as_mut_ptr()));
+    parallel(n, nthreads, &mut st, |s0, len, s| {
+        let (c, l, h, f) = unsafe { (cp.slice(s0, len), lp.slice(s0, len), hp.slice(s0, len), fp.slice(s0, len)) };
+        for k in 0..len {
+            let (cc, ll, hh, ff) = classify_full_pair(&tri(a, s0 + k), &tri(b, s0 + k), t_v, s);
+            c[k] = cc;
+            l[k] = ll;
+            h[k] = hh;
+            f[k] = ff;
+        }
+    });
+    Ok(st)
 }

@@ -1,0 +1,123 @@
+# Native-authoritative ownership gate: acceptance and switchover path (RUST-3, 2026-12-06)
+
+Status: PROPOSAL for the user/coordinator. Nothing here changes the production default. The Python gate
+(`compiler/ownership_exact.py`) is still the only authority today. Evidence labels: LOCAL-MEASURED / DEDUCED / ESTIMATE / PROPOSAL.
+Directive: requirements/USER_DIRECTIVE_2026-12-06_terr3_foundation.md ("use Python as a reference during migration, rather than
+maintaining two permanent production implementations").
+
+## 1. Where we are (LOCAL-MEASURED, Linux x86_64, 1 thread, nice 19, shared host load 3-4 on 16 cores)
+`compiler/native_bridge.py::validate_accelerated` runs the UNCHANGED Python gate flow (claims -> V transform -> flat/steep masks ->
+aggregation -> verdicts -> report) with two replaced stages: (1) candidate generation `_box_pairs` -> `o3e_box_pairs`
+(grid sweep, set + order equal to the STRtree reference), (2) `_classify` -> `o3e_gate_classify_full` (overlap + class + reported
+lo/hi bit-identical except the sign of zero + the Python `stats` counters orient_fallbacks / height_fallbacks). Ill-conditioned
+reporting rows (bound > `_REPORT_ERR_V`, 0 on real data) are flagged and recomputed by the Python exact path.
+Modes (env `O3E_NATIVE_GATE`, default off): `accel` (native stages, report from the native-accelerated flow), `shadow` (accel + per-call
+Python re-evaluation + a full second Python gate; returns the Python report; any difference raises `NativeDisagreement`).
+
+| release | python (wall / user / sys s) | accel (wall / user / sys s) | speedup | peak RSS MiB py -> accel | report == release ownership.json |
+|---|---|---|---|---|---|
+| Bergen ber_int (767 k tris) | 10.67, 10.70, 10.81 / 9.5-9.6 / 1.0-1.2 | 3.82, 4.01, 3.79 / 3.2 / 0.6-0.8 | 2.8x | 838 -> 817 | yes (all 6 runs) |
+| Rotterdam rot_int (1.37 M) | 35.76, 35.66 / 28.0 / 7.4 | 8.28, 8.12 / 6.8 / 1.4 | 4.4x | 1846 -> 1193 | yes |
+| Rotterdam rot_kerbs (0.98 M) | 32.74, 34.44 / 26.2-27.3 / 6.4-6.9 | 7.44, 7.76 / 6.6-6.7 / 0.8-1.0 | 4.4x | 1677 -> 1070 | yes |
+Load average 3.0-4.2 during all runs (another agent/the peer project is active); repeat spread is under 2 % (python) / 5 % (accel), so
+the gain is far outside noise. Shadow (python + native + per-call checks) on rot_int / rot_kerbs / Bergen: 0 mismatches, report == release, 1510 / 662 / 348 signed-zero-only lo/hi diffs, 0 reporting rows needing the exact path. User CPU and wall move together (single-threaded), i.e. the saving is work, not contention.
+`sys` time drops 4-5x because the Python path allocates large numpy temporaries: `perf stat` (user-level, Bergen, 2 repeats each) python task-clock 10.8-11.4 s and 218-224 k page faults vs accel 4.87-4.92 s and 105-110 k faults; rot_kerbs minor faults 1.0-1.07 M vs 0.21 M, involuntary context switches 1.1-2.5 k vs 0.6 k (no sign of CPU starvation in either; a perf run of Bergen at load 3.1-4.4 gave 3.41/3.43 s accel, 9.4/10.0 s python wall). Candidate sweep alone (rust3_bench, 2 repeats): rot_int flat 13.8/12.8 s -> 1.5/1.6 s (python user 7.9 + sys 5.8-4.9 s: the STRtree path is page-fault heavy), mixed 1.8 -> 0.08 s; rot_kerbs flat 13.4/12.4 -> 1.6/1.9 s; set and order equal.
+
+Attribution (Bergen, single-stage variants, `tools/native/rust3_variants.py`): box sweep only 7.4-7.6 s (-3.2 s), classify only 7.0-7.1 s
+(-3.6 s), both 3.8 s (-6.9 s): gains are additive. "Algorithmic vs native": the box sweep changes the algorithm (STRtree + per-chunk
+query + dedup/lexsort in Python -> one grid pass, no tree, one sort) AND the language; they were not separated (a numpy grid would be
+needed). The classify gain is native-only plus one algorithmic fact: native evaluates the 15-candidate sign sets with early outs and without
+numpy temporaries (the 4.1 s -> 0.41 s kernel, 10x; RSS -20..-35 %). An algorithmic gain that was REJECTED: skipping the `f + T` sign
+evaluation for pairs already classified "up" would save ~25 % of the classify work, but it changes the reported `height_fallbacks` statistic
+(it counts both evaluations) and therefore the release bytes: a schema/statistics decision, not taken.
+After acceleration the Bergen gate is 3.8 s; DEDUCED remaining shares (cProfile of the accel run, 4.7 s profiled): per-piece Python aggregation
+loop in `validate` 1.6 s (33 %), flat/degenerate/mixed-mask filters 1.1 s, native classify 0.41 s, native sweep 0.24 s, steep route + clearance < 0.5 s.
+Next native candidate: the aggregation loop (group by owner pair of 430 k pieces) and the mask filters.
+
+## 2. End state
+One authoritative implementation of every gate stage in `native/o3e-core` (Rust), exposed through the existing C ABI; Python holds only
+(a) the thin call-site (`pipeline_real.run_ownership`) that marshals claims into int64 arrays and reads the canonical report, and
+(b) the REFERENCE implementation under `compiler/reference/` (moved, not deleted) used ONLY by tests, the shadow tool and release audits;
+production code never imports it. The report schema, policy digest and `validator_digest` (code identity) become the Rust crate
+version + source hash recorded in the release; `ownership_exact.py` keeps its role as the executable specification.
+
+## 3. Acceptance criteria (all must hold; evidence goes to a review file under `reviews/`)
+A. Correctness vs reference
+ 1. 0 mismatches, per call and per report byte, over at least the following vector corpus (counts below are the CURRENT figures):
+    real gate inputs of every shipped release (Bergen 1.6 M classify pairs, rot_int 8.2 M, rot_kerbs 9.2 M; plus every new release that is
+    produced while in stage S1/S2); the synthetic and adversarial pair/box vectors (848 k classify_full pairs + 9 box sets / 1.88 M pairs now;
+    559,993 + 186,664 RUST-2 vectors); the repo fixtures `fixtures_rca` (all MUST_FAIL/MUST_PASS); at least 20 randomised scene seeds per CI run.
+ 2. The adversarial set must include (and must be shown to be reached, with a counter): +-T ties, coincident/shared-edge/shared-vertex
+    pairs, +-2^45 extremes, exact-fallback rows (height, steep, orient), ill-conditioned reporting rows, degenerate/point/segment boxes,
+    boxes touching at a corner, huge boxes, all-same-owner sets, empty and single-box sets, NaN/inf/inverted boxes (must be an ERROR).
+ 3. Mutation checks: for each stage a deliberately wrong native result (class, lo/hi last bit, stats counter, dropped candidate pair) is
+    detected and fails closed (present: `compiler/tests/test_rust3.py`).
+ 4. Report bytes: every gate run in S1/S2 compares canonical report bytes with the Python reference; the release `ownership.json` equals
+    the reference on all shipped releases (3/3 today).
+ 5. The only accepted non-bit difference is the sign of zero in non-reported intermediate lo/hi (consumers are insensitive; counted per run:
+    348 on Bergen, 1510 on rot_int). Any other difference is a defect.
+B. Determinism and platforms
+ 1. Output hash equal across 1 and 2 threads (RUST-2: yes for classify; to be re-proved for classify_full/sweep, sweep is single-threaded).
+ 2. Cross-platform: identical output FNV over the full vector set on Linux x86_64, macOS arm64 and Windows x86_64 (release, debug with
+    overflow checks, target-cpu=native). PRESENT: Linux and Apple M1 (rustc 1.100.0): `b62b632b8956ab0b` identical in all three profiles, 0
+    mismatches (LOCAL-MEASURED 2026-12-06). OPEN: Windows for RUST-3 kernels (RUST-2 kernels were Windows-verified).
+ 3. No `-ffast-math` equivalent exists in Rust; `target-cpu=native` must stay bit-identical (checked) and is not used for release builds.
+C. Resources (measured separately; see section 8 for the method)
+ 1. Wall and user CPU of the native gate <= Python on every shipped release (met: 0.23-0.36x).
+ 2. Peak RSS <= Python (met: -2 % Bergen, -35 % rot_int) and no growth with the number of pairs beyond the output arrays.
+ 3. FFI copies are reported: bytes crossing per run (Bergen: 267 MB in, 56 MB out for classify/sweep, rot_int 1.24 GB in / 280 MB out), the
+    gathered A/B arrays are the main avoidable copy (index-form kernel exists in RUST-2; the hook interface of the unchanged Python flow forces the gather).
+D. Maintainability
+ 1. `cargo test` + `compiler/tests/test_rust3.py` + the differential harness run in the standard test entry point; no `unsafe` outside the FFI boundary
+    (met: sweep.rs and gate.rs contain none). 2. Library discovery is explicit (path env or pinned location) and a missing/ABI-mismatched library
+    is a hard error in S3 (today it is a recorded skip).
+E. Operational: a rollback switch exists and was exercised (section 6).
+
+## 4. Stages
+- S0 (today, done): opt-in `O3E_NATIVE_GATE=accel|shadow`; Python authoritative by default. Remaining S0 exits: Windows RUST-3 vectors; 2-thread proof; review file.
+- S1 opt-in cross-check (default for CI and every developer compile that touches geometry): `shadow` on every gate call in tests/CI and on
+  release candidates; production compiles stay on Python. Exit: 3 consecutive real releases + the full vector corpus with 0 mismatches,
+  A-E met except stage S3-only items; reviewer of a different model family ACCEPT.
+- S2 shadow in production: production compiles run `accel` for the result and a Python shadow re-run on a sample (every release candidate:
+  100 %, interactive builds: >= 1 in N, N proposed 5); a mismatch fails the build (no silent fallback). Exit: >= 4 weeks / >= 20 releases
+  or, in a compressed schedule, >= 10 releases across at least Bergen, Rotterdam and one new area, 0 mismatches; terrain/TERR-3 ownership inputs included.
+- S3 native authoritative: `accel` is the default; Python reference is removed from the production import graph; `shadow`/reference runs only in
+  CI, release audits (100 % of releases that are published) and on demand. The report records `engine: native`, library version/hash,
+  and the reference-audit result. DECISIONS.md entry + review ACCEPT required.
+- S4 retirement: delete the permanent Python production path (the `ownership_exact.validate` call from the pipeline and the hooks in
+  `native_bridge`); keep `compiler/reference/ownership_exact.py` unchanged as test oracle; remove the shared-state module patching
+  (replace by direct native entry point). Exit: one full release cycle on S3 without rollback.
+Each further native stage (aggregation loop, masks, V transform, steep route) enters the same ladder at S1 individually; do not batch stages
+through S2/S3 together, so a mismatch has one suspect.
+
+## 5. What "authoritative" requires beyond speed (invariants)
+Single authoritative mechanism per decision (the sign of every predicate comes from float filter + exact fallback in ONE implementation);
+identical accept/reject on the full domain, including inputs the reference rejects (domain checks, non-finite, out of range) -> a native
+error status is a build failure, never a skip; reporting-only floats are not decisions (the gate's lo/hi never decide), but they enter the
+release bytes, hence bit-parity; the library identity (version, source hash, target triple) is recorded in the release provenance.
+
+## 6. Rollback plan
+- Runtime: `O3E_NATIVE_GATE=off` returns to the Python gate (same function, same report bytes by A.4), no rebuild needed while the reference
+  remains importable (until S4). Library absent or `NativeDisagreement` in S2/S3 never degrades silently: the build fails and reports which stage.
+- Triggers to roll back one stage: any A-criterion mismatch on a real release; cross-platform hash difference; peak RSS above Python;
+  a native panic/status error in production; an unreviewed change to `native/o3e-core/src/{gate,sweep,predicates}.rs`.
+- Data: releases built under S2/S3 carry `engine` + library hash in provenance; a rolled-back release set is rebuilt with `off` and compared
+  by `ownership.json` bytes (they must be equal; if not, the native run is the suspect and the incident is filed).
+- Git: stages are separate commits; S4 is the only irreversible step (reference file moved, not deleted, so `git revert` plus the mode switch restores S3).
+
+## 7. Open items before S1 can be declared
+Windows RUST-3 vectors; thread-count proof for classify_full; 2-thread speedup on real batches remains unexplained (RUST-2); index-form
+(no gather) integration needs the gate flow to move native (aggregation) first; a reviewer must inspect `piece_signs_full` and `approx_lo_hi`
+(the reporting formulas duplicate Python's float expression order, so any edit to `_approx_heights` in Python needs the same edit natively:
+the shadow check catches a divergence but only if the changed path is exercised).
+Reporting fields `min_abs_dz_mm_approx` / `min_separation_mm_approx` could be recomputed natively as integers once the schema permits an
+exact definition; that would remove the lo/hi bit-parity burden (schema decision, not taken).
+
+## 8. Measurement method and raw data (so every number can be reproduced)
+Harness: `tools/native/rust3_gate.py` (one measurement per process: wall, user, sys via os.times, peak RSS via ru_maxrss, minor/major
+faults and voluntary/involuntary context switches via getrusage, load before and after, report == release ownership.json), `rust3_bench.py`
+(candidate sweep Python vs native, equality, FFI bytes), `rust3_variants.py` (stage attribution), `make_rust3vec.py` + `examples/rust3vec.rs`
+(cross-platform vectors, FNV). Correctness is a separate column from time everywhere; "copies" = bytes crossing the FFI as recorded
+by `_Accel.rec["ffi_bytes_in/out"]` (shadow/accel records). Raw: /home/tecnagamer/open3dearth-data/out/rust3/{raw,*.json}. Method rule:
+a CPU difference is attributed to contention only if user CPU of the same work differs between repeats under different load, or the involuntary
+context-switch/`perf stat` counters show it; here repeats under constant load 3-4 vary < 5 %.

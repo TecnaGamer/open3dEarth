@@ -13,6 +13,10 @@ Any difference raises NativeDisagreement AFTER the Python report is complete (fa
 proceed on a gate whose independent re-computation disagrees). Missing/incompatible library: the check is skipped and
 the reason is recorded (never an error, never a behaviour change).
 
+RUST-3 (bottom of this file): `validate_accelerated` / env O3E_NATIVE_GATE=accel|shadow replaces the gate's candidate
+sweep (`_box_pairs`) and `_classify` with native kernels (same flow, same report bytes); 'shadow' re-runs the Python
+reference and fails closed. See docs/NATIVE_SWITCHOVER.md.
+
 Enable: env O3E_NATIVE_GATE_CHECK = 1|decision (decision level) | full ; O3E_NATIVE_LIB overrides the library path;
 O3E_NATIVE_THREADS (default 1, max 2 by project rules); O3E_NATIVE_GATE_LOG = path to append one JSON record per call.
 Not thread-safe (it patches module globals). Default is OFF.
@@ -56,6 +60,10 @@ class _Lib:
         lib.o3e_gate_classify_idx.argtypes = [_P, C.c_size_t, _P, C.c_size_t, C.c_int64, C.c_uint32, _P, _P]
         lib.o3e_gate_steep.argtypes = [_P, _P, C.c_size_t, C.c_int64, C.c_int64, C.c_uint32, _P, _P]
         lib.o3e_pred_signs.argtypes = [C.c_uint32, _P, _P, C.c_size_t, _P, C.c_size_t, _P]
+        lib.o3e_box_pairs.argtypes = [_P, _P, C.c_size_t, C.c_size_t, _P, _P, C.c_size_t, _P]
+        lib.o3e_box_pairs.restype = C.c_int32
+        lib.o3e_gate_classify_full.argtypes = [_P, _P, C.c_size_t, C.c_int64, C.c_uint32, _P, _P, _P, _P, _P]
+        lib.o3e_gate_classify_full.restype = C.c_int32
         for f in (lib.o3e_gate_classify, lib.o3e_gate_classify_idx, lib.o3e_gate_steep, lib.o3e_pred_signs):
             f.restype = C.c_int32
         del i8
@@ -93,6 +101,36 @@ class _Lib:
         self._chk(self.lib.o3e_gate_steep(self._p(A), self._p(B), len(A), int(num), int(den), threads, self._p(out),
                                           self._p(st)), "gate_steep")
         return out, st
+
+    def classify_full(self, A, B, t_v, threads=1):
+        """RUST-3: (cls int8, lo f64, hi f64, flags uint8, stats uint64[7]) per CCW pair; see o3e_gate_classify_full."""
+        A, B = np.ascontiguousarray(A, np.int64), np.ascontiguousarray(B, np.int64)
+        n = len(A)
+        cls, flags = np.empty(n, np.int8), np.empty(n, np.uint8)
+        lo, hi = np.empty(n), np.empty(n)
+        st = np.zeros(7, np.uint64)
+        self._chk(self.lib.o3e_gate_classify_full(self._p(A), self._p(B), n, int(t_v), threads, self._p(cls),
+                                                  self._p(lo), self._p(hi), self._p(flags), self._p(st)),
+                  "gate_classify_full")
+        return cls, lo, hi, flags, st
+
+    def box_pairs(self, lo, hi, owner):
+        """RUST-3: native equivalent of ownership_exact._box_pairs (same set, same order). One FFI call (a second only
+        if the first output capacity guess was too small); bytes crossing: 2 float64 boxes + int64 owner in, (k,2) int64 out."""
+        lo, hi = np.ascontiguousarray(lo, np.float64), np.ascontiguousarray(hi, np.float64)
+        owner = np.ascontiguousarray(owner, np.int64)
+        n, dim = (lo.shape if lo.ndim == 2 else (len(lo), 1))
+        cnt = np.zeros(1, np.uint64)
+        cap = max(16, 8 * n)
+        for _ in range(2):
+            out = np.empty((cap, 2), np.int64)
+            self._chk(self.lib.o3e_box_pairs(self._p(lo), self._p(hi), n, dim, self._p(owner), self._p(out), cap,
+                                             self._p(cnt)), "box_pairs")
+            k = int(cnt[0])
+            if k <= cap:
+                return out[:k]
+            cap = k
+        raise RuntimeError("native box_pairs: capacity protocol violated")
 
     def pred(self, kind, rows, A, B, params):
         A = np.ascontiguousarray(A, np.int64)
@@ -255,4 +293,129 @@ def validate_crosschecked(claims, crossings, frame, policy=OX.DEFAULT_POLICY, *,
 
 def validate(claims, crossings, frame, policy=OX.DEFAULT_POLICY):
     """Drop-in for ownership_exact.validate at gate call sites: identical return value, optional opt-in cross-check."""
+    mode = gate_mode()                                          # RUST-3, opt-in: O3E_NATIVE_GATE=accel|shadow
+    if mode != "off":
+        return validate_accelerated(claims, crossings, frame, policy, mode=mode)[0]
     return validate_crosschecked(claims, crossings, frame, policy)[0]
+
+
+# ---- RUST-3: accelerated gate (native candidate sweep + native classification with bit-identical reporting) ----------
+class _Accel:
+    """Replaces ownership_exact._box_pairs and _classify for the duration of one validate() call. The surrounding
+    Python flow (aggregation, verdicts, steep route, clearance checks, report assembly) is the unchanged reference code,
+    so the report is byte-identical iff these two replacements are. Every replaced value is a pure function of its
+    inputs; `check=True` additionally re-runs the Python function per call and compares (shadow mode)."""
+
+    def __init__(self, lib, threads, check, orig_box, orig_classify):
+        self.lib, self.threads, self.check = lib, threads, check
+        self.ob, self.oc = orig_box, orig_classify
+        self.rec = {"threads": threads, "check": check, "box_calls": 0, "box_pairs": 0, "classify_calls": 0,
+                    "classify_pairs": 0, "report_exact_rows": 0, "mismatches": 0, "first_diffs": [],
+                    "native_s": 0.0, "ref_s": 0.0, "ffi_bytes_in": 0, "ffi_bytes_out": 0}
+
+    def _bad(self, kind, detail):
+        self.rec["mismatches"] += 1
+        if len(self.rec["first_diffs"]) < _MAX_DIFFS:
+            self.rec["first_diffs"].append({"kind": kind, **detail})
+
+    def box_pairs(self, lo, hi, owner, brute=False):
+        if brute:
+            return self.ob(lo, hi, owner, brute=True)
+        t0 = time.perf_counter()
+        res = self.lib.box_pairs(lo, hi, owner)
+        self.rec["native_s"] += time.perf_counter() - t0
+        self.rec["box_calls"] += 1
+        self.rec["box_pairs"] += int(len(res))
+        self.rec["ffi_bytes_in"] += int(lo.nbytes + hi.nbytes + owner.nbytes)
+        self.rec["ffi_bytes_out"] += int(res.nbytes)
+        if self.check:
+            t0 = time.perf_counter()
+            ref = self.ob(lo, hi, owner)
+            self.rec["ref_s"] += time.perf_counter() - t0
+            if ref.shape != res.shape or not np.array_equal(ref, res):
+                self._bad("box_pairs", {"native": int(len(res)), "python": int(len(ref))})
+                return ref                                          # fail closed afterwards; keep running on reference
+        return res
+
+    def classify(self, A, B, t_v, stats):
+        t0 = time.perf_counter()
+        cls, lo, hi, flags, st = self.lib.classify_full(A, B, t_v, self.threads)
+        self.rec["classify_calls"] += 1
+        self.rec["classify_pairs"] += int(len(A))
+        self.rec["ffi_bytes_in"] += int(A.nbytes + B.nbytes)
+        self.rec["ffi_bytes_out"] += int(cls.nbytes + lo.nbytes + hi.nbytes + flags.nbytes)
+        stats["orient_fallbacks"] = stats.get("orient_fallbacks", 0) + int(st[4])
+        idx = np.flatnonzero(cls != 0)
+        if len(idx):
+            stats["height_fallbacks"] = stats.get("height_fallbacks", 0) + int(st[5])
+        rows = np.flatnonzero(flags & 1)
+        if len(rows):                                               # ill-conditioned reporting rows: Python exact path
+            self.rec["report_exact_rows"] += int(len(rows))
+            c2, l2, h2, _, _ = self.oc(A[rows], B[rows], t_v, {})
+            if not np.array_equal(c2, cls[rows]):
+                self._bad("classify_report_rows", {"rows": int(len(rows))})
+            lo[rows], hi[rows] = l2, h2
+        self.rec["native_s"] += time.perf_counter() - t0
+        if self.check:
+            t0 = time.perf_counter()
+            s2 = {}
+            rc, rl, rh, ri, _ = self.oc(A, B, t_v, s2)
+            self.rec["ref_s"] += time.perf_counter() - t0
+            for what, g, w in (("cls", cls, rc), ("lo", lo, rl), ("hi", hi, rh)):
+                # identical bits, except that +0.0 vs -0.0 (np.nanmin/nanmax tie order) is accepted: every consumer of
+                # lo/hi (min/max/abs/comparisons, v_to_mm -> int) is insensitive to the sign of zero. Counted, not hidden.
+                if g.tobytes() != w.tobytes():
+                    diff = np.flatnonzero((g.view(np.uint8).reshape(len(g), -1) !=
+                                           w.view(np.uint8).reshape(len(w), -1)).any(axis=1))
+                    real = diff[~(g[diff] == w[diff])] if what != "cls" else diff
+                    self.rec["signed_zero_only_diffs"] = self.rec.get("signed_zero_only_diffs", 0) + int(len(diff) - len(real))
+                    if len(real):
+                        self._bad("classify_" + what, {"first_row": int(real[0]), "native": repr(g[real[0]]),
+                                                       "python": repr(w[real[0]])})
+            if s2.get("height_fallbacks") != (int(st[5]) if len(idx) else None) or s2["orient_fallbacks"] != int(st[4]):
+                self._bad("classify_stats", {"python": s2, "native": [int(st[4]), int(st[5])]})
+        return cls, lo, hi, idx, None                              # callers of the gate never read the orient signs
+
+
+def gate_mode() -> str:
+    v = os.environ.get("O3E_NATIVE_GATE", "").strip().lower()
+    return v if v in ("accel", "shadow") else "off"
+
+
+def validate_accelerated(claims, crossings, frame, policy=OX.DEFAULT_POLICY, *, mode="accel", lib=None):
+    """mode 'accel': run the reference gate flow with native candidate sweep + classification (Python reference NOT
+    re-run; every native call is checked only by the unit/regression harness) and return its report.
+    mode 'shadow': same, plus per-call Python re-evaluation AND a full second reference validate(); returns the PYTHON
+    report and raises NativeDisagreement on any difference (fail closed). Returns (report, record)."""
+    rec = {"mode": mode, "native": False, "reason": None}
+    if lib is None:
+        lib, why = load_library()
+        if lib is None:
+            rec["reason"] = why
+            return OX.validate(claims, crossings, frame, policy), rec
+    o_box, o_cls = OX._box_pairs, OX._classify
+    acc = _Accel(lib, _threads(), mode == "shadow", o_box, o_cls)
+    OX._box_pairs, OX._classify = acc.box_pairs, acc.classify
+    try:
+        t0 = time.perf_counter()
+        fast = OX.validate(claims, crossings, frame, policy)
+        rec["accel_total_s"] = time.perf_counter() - t0
+    finally:
+        OX._box_pairs, OX._classify = o_box, o_cls
+    rec.update(native=True, library=lib.path, **{"accel": acc.rec})
+    if mode == "accel":
+        return fast, rec
+    from . import canon
+    ref = OX.validate(claims, crossings, frame, policy)
+    rec["mismatches"] = acc.rec["mismatches"]
+    rec["first_diffs"] = list(acc.rec["first_diffs"])
+    if canon.canonical_bytes(fast) != canon.canonical_bytes(ref):
+        rec["mismatches"] += 1
+        rec["first_diffs"].append({"kind": "report_bytes"})
+    path = os.environ.get("O3E_NATIVE_GATE_LOG")
+    if path:
+        with open(path, "a") as f:
+            f.write(json.dumps(rec, sort_keys=True) + "\n")
+    if rec["mismatches"]:
+        raise NativeDisagreement(rec)
+    return ref, rec

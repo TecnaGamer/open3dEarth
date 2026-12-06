@@ -142,3 +142,14 @@ gate 30-33 s, elevated/abutment 28 s of ~185 s CPU).
 Partition (26 s) and bridges stay GEOS-bound: reduce calls/tile-parallelise before considering Rust. Parallelism: the gate chunks are independent, so a
 2-thread native pass is possible (1.85x measured only on synthetic batches), but the 1-core compile has the larger lever in tile-parallel
 partition/terrain/gate (PERF-1 ESTIMATE ~2x at 4 cores).
+
+## Measurements: RUST-3 (2026-12-06) native candidate sweep + classification with bit-identical reporting
+Opt-in only (`O3E_NATIVE_GATE=accel|shadow`, default off); Python stays authoritative. Full acceptance/switchover plan: docs/NATIVE_SWITCHOVER.md.
+LOCAL-MEASURED (x86_64 Linux, 1 thread, nice 19, host load 3-4). New: `native/o3e-core/src/sweep.rs` (grid box sweep == `_box_pairs`, set AND order,
+vs STRtree and brute force; NaN/inf/inverted boxes are errors), `gate.rs::classify_full` (class + reported lo/hi bit-identical except sign of zero +
+the Python `stats` counters; ill-conditioned reporting rows flagged and recomputed by Python), FFI `o3e_box_pairs`, `o3e_gate_classify_full`
+(ABI v1 unchanged), `compiler/native_bridge.py::validate_accelerated`, tests `compiler/tests/test_rust3.py` (13), cargo 17.
+Candidate sweep Bergen: flat 604 k boxes 3.3 s -> 0.21 s, mixed 169 k 0.36 -> 0.02 s, equal set+order. Whole gate: Bergen 10.7 -> 3.8 s (2.8x),
+rot_int 35.7 -> 8.2 s (4.4x), report == release ownership.json, RSS 838 -> 817 / 1846 -> 1193 MiB, shadow 0 mismatches. Cross-platform vectors
+(848 k pairs + 9 box sets): Linux and Apple M1 identical FNV b62b632b8956ab0b, 0 mismatches (Windows not run). Next native target: the per-piece aggregation loop
+(~1/3 of the accelerated gate). Details, attribution, caveats: docs/NATIVE_SWITCHOVER.md.

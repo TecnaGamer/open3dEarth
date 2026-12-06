@@ -4,7 +4,7 @@
 //! C-contiguous for the stated number of elements; output buffers do not alias inputs. `n == 0` allows null pointers.
 #![allow(clippy::missing_safety_doc)]
 
-use crate::{canon, coords, gate, identity, predicates as pr, Status};
+use crate::{canon, coords, gate, identity, predicates as pr, sweep, Status};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 pub const ABI_VERSION: u32 = 1;
@@ -378,6 +378,44 @@ pub unsafe extern "C" fn o3e_gate_steep(a: *const i64, b: *const i64, n: usize, 
     guard(|| {
         let st = gate::steep_arrays(sl(a, 9 * n), sl(b, 9 * n), n, num, den, nthreads as usize, sl_mut(out, 3 * n))?;
         put_stats(stats, &st);
+        Ok(())
+    })
+}
+
+/// RUST-3 candidate sweep: closed-box intersection pairs of different owners, equal to `_box_pairs`. lo/hi are (n,dim)
+/// float64 (dim 2 or 3); owner (n,) int64. Pairs are written to `out` (cap,2) int64 sorted by (first, second); the
+/// total pair count is stored in `*count` even when it exceeds `cap` (then nothing is written: retry with a larger cap).
+#[no_mangle]
+pub unsafe extern "C" fn o3e_box_pairs(lo: *const f64, hi: *const f64, n: usize, dim: usize, owner: *const i64,
+                                       out: *mut i64, cap: usize, count: *mut u64) -> i32 {
+    guard(|| {
+        let v = sweep::box_pairs(sl(lo, n * dim), sl(hi, n * dim), dim, sl(owner, n))?;
+        *count = v.len() as u64;
+        if v.len() <= cap {
+            let o = sl_mut(out, 2 * v.len());
+            for (k, p) in v.iter().enumerate() {
+                o[2 * k] = p[0];
+                o[2 * k + 1] = p[1];
+            }
+        }
+        Ok(())
+    })
+}
+
+/// RUST-3: per pair of CCW triangles: class (0 none / 1 conflict / 2 up / 3 down), reported lo/hi (float64, bit-identical
+/// to the Python `_classify`; meaningful when class != 0 and flag bit0 == 0) and the Python-stats parity counters.
+/// `stats` (7 u64): pairs, overlapping, height_exact, steep_exact, orient_unc, height_unc, report_exact.
+#[no_mangle]
+pub unsafe extern "C" fn o3e_gate_classify_full(a: *const i64, b: *const i64, n: usize, t_v: i64, nthreads: u32,
+                                                cls: *mut i8, lo: *mut f64, hi: *mut f64, flags: *mut u8,
+                                                stats: *mut u64) -> i32 {
+    guard(|| {
+        let st = gate::classify_full_arrays(sl(a, 9 * n), sl(b, 9 * n), n, t_v, nthreads as usize, sl_mut(cls, n),
+                                            sl_mut(lo, n), sl_mut(hi, n), sl_mut(flags, n))?;
+        if !stats.is_null() {
+            std::slice::from_raw_parts_mut(stats, 7).copy_from_slice(&[st.pairs, st.overlapping, st.height_exact,
+                st.steep_exact, st.orient_unc, st.height_unc, st.report_exact]);
+        }
         Ok(())
     })
 }
