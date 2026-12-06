@@ -25,19 +25,8 @@ Source adapters (public data with recorded licence, version and checksum) -> obs
 - Not working or not started: complete bridges and tunnels, kerbs (fail the exact gate), marking topology from lane connectivity, water, planetary-scale tiling, other regions, any consumer integration.
 - Known limitations are tracked in `TASKS.md`, `BACKLOG.md`, `RISKS.md` and `docs/VALIDATION_BASELINE.md`. Measured numbers are single runs on one machine and are labelled as such (PUBLISHED / LOCAL-MEASURED / DEDUCED / ESTIMATE / HYPOTHESIS).
 
-### Rendered examples
-Renders of locally compiled output from the integrated build of commit `7c4350d` (Rotterdam release `500fce03…`, Bergen release `13a7374d…`), made with the inspection viewer, not a game or product. Trees appear only as trunk proxies here and bridge decks are incomplete: these frames show what exists today, flaws included. Data sources and attribution: `docs/DATA_LICENSING.md` (contains OpenStreetMap data (c) OpenStreetMap contributors, ODbL, and Dutch and Norwegian open government data).
-
-| | |
-|---|---|
-| ![Rotterdam oblique](docs/screens/int1/rot_02_oblique_SW.jpg) | ![Bergen oblique](docs/screens/int1/ber_02_oblique_SE.jpg) |
-| Rotterdam around the Erasmusbrug (oblique) | Bergen, Nygård/Fløyfjell (oblique) |
-| ![Street level](docs/screens/int1/rot_g01_street_trees.jpg) | ![Roofs and facades](docs/screens/int1/rot_g06_roof_facade_closeup.jpg) |
-| Street level: road, lamp posts, tree trunks | Building roofs and facades (partial roof detail, some demoted to flat) |
-| ![Bergen terrain](docs/screens/int1/ber_g02_terrain_slope_trees.jpg) | ![Bridge deck](docs/screens/int1/ber_07_bridge_deck_walk.jpg) |
-| Bergen terrain slope with tree trunks | Bergen bridge deck (reference-line model, one bridge) |
-| ![Kerbs](docs/screens/int1/rotkerbs_g03_kerb_footway_closeup.jpg) | ![Markings prototype](docs/screens/mark1/rotterdam_vasteland_top.png) |
-| Experimental kerb build (opt-in, has known regressions) | Prototype road markings (not yet in the compiler) |
+### Rendered examples (temporarily withdrawn)
+The earlier gallery of renders of locally compiled Rotterdam and Bergen output was **withdrawn on 2026-12-06** (decision X) while the redistribution obligations for renders of OpenStreetMap-derived data (ODbL, including the section 4.6 offer) are established. Removing the files from the current tree does **not** erase copies that were publicly visible earlier or remain in Git history; this repository does not claim otherwise. Local copies are preserved by the maintainers. See `docs/LICENSING_DECISION_SUMMARY.md` and `docs/GALLERY_WITHDRAWN.md`. Synthetic-fixture or independently verified compliant renders may replace them later.
 
 ## Development instructions
 Requirements: Linux, Python 3.14, packages pinned in `compiler/requirements.lock` (all permissively licensed, see `THIRD_PARTY.md`).
@@ -51,7 +40,7 @@ Geographic data is **not** in this repository. Acquisition scripts in `tools/acq
 ## Licensing and data attribution
 - **Software:** MIT (see `LICENSE`); it covers original source code and documentation in this repository only.
 - **Geographic data is licensed separately** and is never relicensed by this repository. See `docs/DATA_LICENSING.md` for per-source licences and attribution duties (e.g. AHN4 CC0, BGT/NWB CC0, 3D BAG and PDOK aerial imagery CC BY 4.0, AHN5 CC BY 4.0, NVDB NLOD 2.0, OpenStreetMap ODbL). Some licensing questions, notably how ODbL applies to compiled 3D packages, are unresolved, so compiled geographic products are not published.
-- Screenshots under `docs/screens/` are renderings of derived data and carry the attribution listed in `docs/DATA_LICENSING.md`.
+- Renders of compiled regional data are not currently published (see above). Any future render or compiled product must carry the attribution listed in `docs/DATA_LICENSING.md`; Kartverket (Høydedata) and AHN5 attribution are mandatory wherever that data contributes.
 - Third-party software notices: `THIRD_PARTY.md`.
 
 ## Contributing

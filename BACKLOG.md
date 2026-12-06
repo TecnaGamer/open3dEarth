@@ -86,3 +86,7 @@ Deep-Research prompts to the user only for consequential gaps (none pending). Ba
 | RUST-3 | Native box sweep + classify; switchover path (Python reference only); separate CPU/wall/RSS/copies/correctness | RUNNING 2026-12-06 | decision W |
 | DETAIL-1 | manhole + synthetic pothole experiment | RUNNING 2026-12-06 | decision W, V |
 | LIC-1 | Licensing decision summary: ODbL, Norwegian height data, AHN5 | RUNNING 2026-12-06 | decision W |
+| LIC-2 | Narrow ODbL questions from public docs: 4.6 method-of-alterations offer using reproducible compiler/pins/config/manifests; Collective Database guideline cross-references; Produced Work guideline for our products; Kartverket terms + exact Hoydedata products | RUNNING 2026-12-06 | decision X |
+| ATTR-1 | Auto-generate attribution + licensing manifests from compiler provenance records; mandatory Kartverket/AHN5 attribution enforcement in release | TODO | decision X; compiler/terms/registry.json |
+| LIC-3 | OSM-free demonstration region (alternative publication path, not a replacement) | TODO | decision X |
+| GAL-1 | Replace withdrawn gallery with synthetic-fixture or verified-compliant renders | TODO | docs/GALLERY_WITHDRAWN.md |
