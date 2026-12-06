@@ -90,3 +90,4 @@ Deep-Research prompts to the user only for consequential gaps (none pending). Ba
 | ATTR-1 | Auto-generate attribution + licensing manifests from compiler provenance records; mandatory Kartverket/AHN5 attribution enforcement in release | TODO | decision X; compiler/terms/registry.json |
 | LIC-3 | OSM-free demonstration region (alternative publication path, not a replacement) | TODO | decision X |
 | GAL-1 | Replace withdrawn gallery with synthetic-fixture or verified-compliant renders | TODO | docs/GALLERY_WITHDRAWN.md |
+| TERR-3-W | Observed carriageway width for Bergen: query NVDB Les API (types 583 'Vegbredde, historisk' attr 5556 and 838 'Vegbredde, beregnet'; kommune 4601, public NLOD 2.0, small download, record URL/date/sha256) and measure municipal coverage vs default 6.5 m; FKB-Veg/Bergen point cloud licences block redistribution (DR-1) | TODO (feeds TERR-3 S0) | research/reports/DR-1-norwegian-road-priors-and-width-sources.md |
