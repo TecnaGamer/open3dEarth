@@ -249,5 +249,121 @@ class TestMustStayRejected(unittest.TestCase):
             self.assertTrue(np.array_equal(fa.verts, fb.verts) and np.array_equal(fa.tris, fb.tris))
 
 
+def _plate_box(key, x0, y0, x1, y1, z, level=1):
+    V = np.array([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], float)
+    return SceneFeature("test.deck", key, "bridge_structure", Kind.INFERRED, V, np.array([[0, 1, 2], [0, 2, 3]]),
+                        {"level": level}, PROV)
+
+
+def _site_replacing(road, *keys):
+    return I.Site(site_id="s1", road=road, deck_level=1, replace={("test.deck", k) for k in keys}, piers=set(), prov=PROV)
+
+
+class TestBRG3bReview(unittest.TestCase):
+    """Fail-first fixtures of R-BRG3 (Codex): findings 1, 2, 3, 4 (connectivity), 5."""
+
+    # --- finding 1: every carved cell needs a surviving owner AFTER replanning
+    def test_f1_banded_building_dropped_by_replan_rejects(self):
+        b = _box("bld-b", "building", 20.0, 3.4, 26.0, 9.0, 1.0, 10.0)
+        b.attrs["building_split_parts"] = 2
+        feats, _, rep = _run([b], NEW)
+        self.assertEqual(len(rep["refline"]["groups"]), 0, "carved cells lost their owner")
+        self.assertIn("CARVED_CELL_OWNER_LOST", _codes(rep))
+        self.assertTrue(any(f.key == "bld-b" for f in feats))
+
+    def test_f1_21_prisms_all_listed(self):
+        bs = [_box(f"bld-{i:02d}", "building", 8.0 + 2.4 * i, 3.4, 9.5 + 2.4 * i, 9.0, 1.0, 10.0) for i in range(21)]
+        _, _, rep = _run(bs, NEW)
+        g = rep["refline"]["groups"]
+        self.assertEqual(len(g), 1, rep["refline"]["rejected"])
+        self.assertEqual(len(g[0]["carve"]["owners"]), 21)           # no cap: declared owners are complete
+
+    # --- finding 2: coverage from emitted deck tops, per member and per group
+    def test_f2_small_member_lost_in_big_group(self):
+        road = _road()
+        big = _plate_box("big", 60.0, -4.0, 140.0, 4.0, 5.0)
+        small = _plate_box("small", 100.0, 10.0, 102.0, 14.0, 5.0)           # 8 m2 outside the strip
+        site = _site_replacing(road, "big", "small")
+        _, _, rep = I.integrate([_terrain(), big, small], [], {}, [site], SceneFeature, NEW)
+        self.assertEqual(len(rep["refline"]["groups"]), 0)
+        self.assertIn("DECK_FOOTPRINT_NOT_OWNED", _codes(rep))
+
+    def test_f2_old_deck_covered_only_by_approach(self):
+        road = _road()
+        old = _plate_box("old", 20.0, -2.0, 30.0, 2.0, 3.0)                   # over the approach, not over the deck
+        site = _site_replacing(road, "old")
+        _, _, rep = I.integrate([_terrain(), old], [], {}, [site], SceneFeature, NEW)
+        self.assertEqual(len(rep["refline"]["groups"]), 0)
+        self.assertIn("DECK_FOOTPRINT_NOT_OWNED", _codes(rep))
+
+    def test_f2_gap_between_deck_sections(self):
+        road = _road()
+        L = road.ref.length
+        road.sections = [(0.0, 60.0, "road", 0, "a"), (60.0, 99.75, "deck", 1, "d1"), (99.75, 100.25, "road", 0, "m"),
+                         (100.25, 140.0, "deck", 1, "d2"), (140.0, L, "road", 0, "b")]
+        old = _plate_box("old", 60.0, -4.0, 140.0, 4.0, 5.0)
+        site = _site_replacing(road, "old")
+        _, _, rep = I.integrate([_terrain(), old], [], {}, [site], SceneFeature, NEW)
+        self.assertEqual(len(rep["refline"]["groups"]), 0, "4 m2 of old deck have no emitted replacement")
+        self.assertIn("DECK_FOOTPRINT_NOT_OWNED", _codes(rep))
+
+    # --- finding 3: a rejected attempt must not change the next attempt's inputs
+    def test_f3_retry_gives_same_verdict(self):
+        road = _road()
+        site = _site(road)
+        secs = list(road.sections)
+        feats = [_terrain(), _deck_plate(road, 150.0, 170.0)]
+        _, _, r1 = I.integrate(feats, [], {}, [site], SceneFeature, NEW)
+        self.assertEqual(road.sections, secs)
+        _, _, r2 = I.integrate(feats, [], {}, [site], SceneFeature, NEW)
+        self.assertEqual(len(r1["refline"]["groups"]), 0)
+        self.assertEqual(r1["refline"], r2["refline"])
+
+    # --- finding 4 (connectivity only): the emitted approach must stay one connected strip
+    def test_f4_disconnected_approach_rejected(self):
+        # a wall of buildings across the inner lateral cells plus two end walls cut the outer cells off the strip
+        wall = [_box("w1", "building", 26.0, 4.3, 44.0, 5.7, 1.0, 10.0), _box("w2", "building", 26.0, 4.3, 27.4, 11.7, 1.0, 10.0),
+                _box("w3", "building", 42.6, 4.3, 44.0, 11.7, 1.0, 10.0)]
+        _, _, rep = I.integrate([_terrain(box=(-20.0, -30.0, 230.0, 30.0))] + wall, [], {}, [_site(_road(w=12.0))],
+                                SceneFeature, NEW)
+        self.assertEqual(len(rep["refline"]["groups"]), 0, rep["refline"].get("groups"))
+        self.assertIn("APPROACH_DISCONNECTED", _codes(rep))
+
+    # --- finding 5: stable detail order before the cap; evaluated vs skipped rules
+    def test_f5_details_independent_of_feature_order(self):
+        road = _road()
+        plates = [_plate_box(f"p{i:02d}", 70.0 + 3 * i, -1.0, 71.5 + 3 * i, 1.0,
+                             float(road.z(np.array([70.75 + 3 * i]), np.array([0.0]))[0]) + 0.3) for i in range(21)]
+        outs = []
+        for order in (plates, plates[::-1]):
+            _, _, rep = I.integrate([_terrain()] + order, [], {}, [_site(_road())], SceneFeature, NEW)
+            r = rep["refline"]["rejected"][0]
+            outs.append((r["n_conflicts"], r["conflicts"]))
+        self.assertEqual(outs[0][0], 21)
+        self.assertEqual(outs[0], outs[1])
+
+    def test_f5_rules_evaluated_and_skipped_declared(self):
+        road = _road()
+        _, _, rep = _run([_deck_plate(road, 150.0, 170.0)], NEW)
+        r = rep["refline"]["rejected"][0]
+        self.assertIn("rules", r)
+        self.assertIn("GATE_WINDOW", r["rules"]["skipped"])
+        self.assertIn("CONTACT_OVER_LEVEL0_PRISM", r["rules"]["evaluated"])
+
+    def test_f5_folded_strip_declares_skips_and_codes(self):
+        ref = RefLine(np.c_[10.0 * np.cos(np.linspace(0, 3, 60)), 10.0 * np.sin(np.linspace(0, 3, 60))], tol_m=0.05)
+        L = ref.length
+        s = np.linspace(0, L, 60)
+        el = Spline1D.fit(s, np.full(len(s), 1.0), np.ones(len(s)), 0, L, 5.0, 1.0)
+        road = Road(ref, el, const_spline(0, L, 0.0), const_spline(0, L, 0.0), const_spline(0, L, 14.0),
+                    const_spline(0, L, 14.0), sections=[(0.0, 5.0, "road", 0, "a"), (5.0, 15.0, "deck", 1, "d"),
+                                                        (15.0, L, "road", 0, "b")])
+        _, _, rep = I.integrate([_terrain(box=(-40, -40, 40, 40))], [], {}, [_site(road)], SceneFeature, NEW)
+        r = rep["refline"]["rejected"][0]
+        self.assertIn("STRIP_FOLDS_IN_PLAN", r["conflict_codes"])
+        self.assertIn("GATE_WINDOW", r["rules"]["skipped"])
+        self.assertIn("DECK_FOOTPRINT_NOT_OWNED", r["rules"]["skipped"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -49,7 +49,12 @@ landing step at 0 by construction.
   its 594 m2 of deck were removed without an owner.
 - NL sites: a blank wvk takes the deck fit's own `axis_source` nwb:<id>, recorded as wvk_basis. Nothing is guessed
   from geometry.
-- `Params.cell_ownership = False` reproduces the REF-2 rule exactly. It is used only by the fail-first tests.
+- `Params.cell_ownership = False` is a FIXTURE COMPARATOR for the fail-first tests: it restores the REF-2 geometric
+  rejection rules (2D prism test, any prism truncation is a free end, no coverage rule) only. It does NOT reproduce REF-2
+  exactly: the register / reporting flow, the Dutch axis fallback (scene_sites) and the BRG-3b checks (Section below)
+  are shared. (R-BRG3 finding 6; the earlier "exactly" claim was too broad.) BRG-3 fixtures call integrate() directly
+  without the production gate; CARVE_ON_CENTRELINE, pier handling and coverage near the 2 % boundary are not covered
+  by fixtures (residual).
 
 ## Failure cases
 - Prism under the approach (tunnel, basement): a stack. Not carved, not a conflict. The gate judges the stack.
@@ -75,3 +80,33 @@ landing step at 0 by construction.
 - R2-05: building parts under decks (Erasmus south ramp) and refline deck width over buildings.
 - Approach width is INFERRED. Bergen uses the deck's Bredde for 60 m of approach (Floyfjell 28.4 m: 362 m2
   carved). An observed carriageway width source would shrink carving.
+
+## BRG-3b addendum (2026-12-05): repairs for R-BRG3 (CHANGES-REQUIRED). Labels: DEDUCED unless marked.
+One authoritative mechanism per finding; each replaces what is named.
+1. Carved-cell owner survives replanning. Invariant: a carved cell is owned by a prism that is still in the emitted
+   scene. Mechanism: `occupied_cells()` (the same predicate that carves) re-run in `carved_cells_without_owner()` on the
+   KEPT features after replan_band / replan_pier / drops; any carved cell with no occupying survivor rejects the group
+   with CARVED_CELL_OWNER_LOST (before the gate). Replaces: the owners list as proof (it was a pre-replan, capped
+   report). `carve.owners` is now complete (no 20 cap).
+2. Deck coverage from emitted tops. Invariant: every replaced elevated plan point is owned by an emitted DECK-section top.
+   Mechanism: `deck_coverage()` against the union of Road.strip over kind == "deck" rows (approach cells and rows
+   without triangles own no elevated deck). Bounds, all DECK_FOOTPRINT_NOT_OWNED with a `scope`: per replaced member
+   (> deck_cover_tol of the member), per group (> tol of the union), per pocket (an uncovered region, opened by 5 cm
+   to drop mesh slivers, larger than deck_cover_hole_m2 = 0.5 m2: a 0.5 m section gap is 0.6 % of a long group and
+   must still fail; 0.5 m2 equals prism_overlap_m2, ESTIMATE, not tuned on data). Replaces: the F-based, group-only
+   test. The report-only `old_not_covered_mm2` still uses F (kept unchanged so accepted-group bytes do not move).
+3. Local candidate state. Invariant: an attempt reads only the caller's inputs and writes nothing back. Mechanism:
+   integrate() works on `dataclasses.replace(site, road=copy.copy(road))`; truncate_approaches() assigns a new
+   sections list on that private Road. Replaces: in-place mutation of the caller's Road.sections (retry accepted
+   what the first attempt rejected). A same-station tie is declared (`reasons`), the rejecting reason wins.
+4. Prism predicate stays a SCREENING test (RESIDUAL, not fixed): clearance over the shared area and the prism's
+   vertical extent (a prism wholly above the road, roof/crown maxima outside the overlap) need a per-cell exact
+   height comparison; not small. Mitigation here: the exact gate remains the acceptance authority, and the emitted
+   approach must be one edge-connected strip per section (APPROACH_DISCONNECTED, `approach_connectivity()`).
+5. Stable register. Details are sorted by canonical JSON before the 20-cap (`_reject_record`), counts cover every
+   entry, and each rejected record carries `rules.evaluated` and `rules.skipped{rule: reason}` (a fold, a preflight
+   rejection or a post-replan rejection skips later rules; they are declared, not silently absent).
+6. REF-2 claim narrowed (see the switch bullet above).
+Failure cases added: restart/retry (same input -> same verdict); reversed feature order (same record); all prisms of
+a carve dropped (rejected); two attempts on one Road object.
+Acceptance: fixtures in compiler/tests/test_brg3.py::TestBRG3bReview, each failing before the change.
