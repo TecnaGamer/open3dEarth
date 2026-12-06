@@ -1,0 +1,15 @@
+# REG-3 final (Sonnet 5.5, 2026-12-06). HEAD 966d6a8 frozen at out/reg3/frozen; scripts chain.sh refcmp.py cmp.py valcmp2.py in /home/tecnagamer/open3dearth-data/out/reg3/. Nothing committed.
+Releases: Bergen a538dbd844310b8bb38dd601f3a430e38167bbd759b46442c6855a810368488c (vs REG-2 931b0e35); Rotterdam 4bdb5d503bd42b0798fc142050388ad9cd24ac2ab9dce6ba1147b4cef2b6b9a7 (vs 013a9aef).
+## Results (LOCAL-MEASURED)
+- Both regions: 9 base products (assets.glb, collision.o3col, features.arrow, instances.arrow, ledger, materials, ownership, provenance, visual.glb) plus markings.json per-file sha256 IDENTICAL to REG-2. Only bridges.json (single diff: /inputs/scene digest) and manifest.json differ.
+- Bergen refline: 1 accepted (bru703759791 Nonnekloppen; group report identical to REG-2 incl. conformed 225, edit_max 5096 mm, piers replanned 0 dropped {}), 10 rejected, conflict_codes identical to REG-2 for all 10. Zero CONFORM_INTO_FOREIGN / CONFORM_COLLAPSES_STACK / pier_under_contact hits. The only rejected-entry diff is rules.skipped gaining CONFORM_INTO_FOREIGN and CONFORM_COLLAPSES_STACK = "not_applicable".
+- Reason (DEDUCED from manifest): all 10 Bergen and both Rotterdam groups are rejected at preflight (no candidate scene built), before INV-6 runs. Only Nonnekloppen reached INV-6 and it has no conflict. So no K_A/K_B bridge (374, 376, 379, 381, 386 ...) is rejected for a new reason; each keeps its REG-2 code (FREE_END_AT_FOREIGN_STRUCTURE / DECK_DECK_OVERLAP / CONTACT_OVER_LEVEL0_PRISM). The 379 #3/#7 pier_under_contact expectation is not exercised.
+- Rotterdam: 0 accepted, 2 rejected (600676461 DECK_FOOTPRINT_NOT_OWNED x9; 600892247 CONTACT_OVER_LEVEL0_PRISM 1 + DECK_FOOTPRINT_NOT_OWNED 31), codes identical to REG-2; same skipped-rule diff only.
+- Validator: Bergen overall FAIL, 26 failing subchecks, same set, zero subchecks with different status or n_findings. Rotterdam overall FAIL, 22 failing, same set, zero deltas.
+- Nonnekloppen byte identity: the base files above are identical, so its output is byte-identical (the per-group baseline hash was never separately recorded).
+## Cost
+- Bergen compile: wall 329 s, CPU 240 s, RSS 1.59 GB (REG-2: 195 s / 174 s / 1.78 GB). Load was 15-25 (peer) during the run, so the +38% CPU is probably contention; not attributable to INV-6/7 without a quiet-machine rerun (H). Validate 74 s CPU 72 s.
+- Rotterdam compile: wall 1254 s, CPU 1097 s, RSS 2.67 GB (REG-2: 877 s CPU, 2.4 GB). Load fell from ~25 to 6 during the run. Validate 85 s, 2.18 GB. The CPU growth of ~25% and RSS +11% are unattributed; the new check only ran on 0-1 groups, so a rerun on a quiet machine is needed before blaming the code.
+## Conclusion
+S1 is behaviour-neutral on the real slices: no base-product change, no new accepted group, no validator delta. It also is not exercised by real data (preflight rejection precedes it), so INV-6/INV-7 stay validated by the synthetic tests only.
+Caveat: the K_A/K_B labels do not exist in the manifests (grep 0 hits); the answer is derived from the rule codes.
