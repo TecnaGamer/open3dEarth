@@ -20,6 +20,7 @@ import numpy as np
 import shapely
 
 from ...observations import Kind, Provenance, Relation, meet
+from ...ownership_exact import Policy
 from .build import runs
 from .core import Road
 
@@ -158,6 +159,16 @@ class Params:
     # than deck_cover_hole_m2 is lost deck too (a gap between deck sections stays below 2 % of a long group)
     deck_cover_hole_m2: float = 0.5
     deck_cover_open_m: float = 0.05
+    # BRG-4 S1 (compiler/real/DESIGN_BRG4.md INV-6): conformance is ownership-aware for EVERY group. A level-0 vertex
+    # that is conformed onto the bridge edge must not be pushed onto or through another surface (declared
+    # CONFORM_INTO_FOREIGN / CONFORM_COLLAPSES_STACK, rejected before the exact gate). False = previous behaviour
+    # (fail-first comparator). coincide_m is the exact gate's coincidence distance T (Policy), not a new constant.
+    conform_ownership: bool = True
+    coincide_m: float = Policy().coincide_mm / 1000.0
+    # BRG-4 S1 (INV-7): an INFERRED pier loses its premise where its exact top polygon overlaps the contact region C
+    # (withdrawn, declared pier_under_contact); its bearing is the minimum underside over the exact footprint.
+    # False = previous behaviour (5 sample points, no contact test).
+    pier_support_rule: bool = True
 
 
 def occupies(z_prism, z_ref, P: Params):
@@ -735,6 +746,94 @@ def conflicts(site: Site, M: dict, feats, top_idx: SurfaceIndex, P: Params) -> l
     return out
 
 
+class TriSet:
+    """Non-vertical triangles of tagged features inside a plan box (INV-6: who stands where). items: [(tag, V, T)]."""
+
+    def __init__(self, items, box):
+        x0, y0, x1, y1 = box
+        Ps, tags = [], []
+        for tag, V, T in items:
+            if not len(T):
+                continue
+            P = V[np.asarray(T, np.int64)]
+            k = (P[:, :, 0].max(1) >= x0) & (P[:, :, 0].min(1) <= x1) & (P[:, :, 1].max(1) >= y0) & \
+                (P[:, :, 1].min(1) <= y1) & (np.abs(_tri_normals_z(P)) > 1e-9)
+            if k.any():
+                Ps.append(P[k])
+                tags += [tag] * int(k.sum())
+        self.P = np.concatenate(Ps) if Ps else np.zeros((0, 3, 3))
+        self.tag = tags
+        self.poly = shapely.polygons(self.P[:, :, :2]) if len(self.P) else np.zeros(0, object)
+        self.tree = shapely.STRtree(self.poly) if len(self.P) else None
+
+
+def _stack_state(own, F: TriSet, own_tag, T: float) -> dict:
+    """{foreign tag: True if the surface of `own` (one triangle (3,3)) is within T of that foreign surface, or crosses it,
+    somewhere over their positive-area plan overlap}. The separation is linear on each convex overlap piece, so its
+    extremes are at the piece's vertices."""
+    out = {}
+    if F.tree is None:
+        return out
+    poly = shapely.polygons(own[:, :2])
+    for t in np.sort(F.tree.query(poly, predicate="intersects")):
+        tag = F.tag[t]
+        if tag == own_tag:
+            continue
+        ov = shapely.intersection(poly, F.poly[t])
+        if shapely.area(ov) <= 1e-9:                      # touching along a border / at a corner: adjacent, not competing
+            continue
+        q = shapely.get_coordinates(ov)
+        d = _plane_z(own, q) - _plane_z(F.P[t], q)
+        bad = bool(np.abs(d).min() <= T or (d.min() < 0.0 < d.max()))
+        out[tag] = out.get(tag, False) or bad
+    return out
+
+
+def conform_conflicts(results, F_before: TriSet, F_after: TriSet, P: Params) -> list:
+    """BRG-4 INV-6. results: [(tag, V2, T2, conformed points (k, 3) [x, y, z_new], z_old (k,))] of every cut level-0
+    feature. A conformed vertex is an edit; the edit is a conflict when, over the plan area of its incident triangles,
+    the feature's surface is within T of (or crosses) ANOTHER surface that it was not within T of (and did not cross)
+    before the edit. Coincidence that existed before the edit is not caused by the conformance (it stays the exact
+    gate's business). Foreign surfaces: every other feature of the scene as emitted (cut features after their own cut),
+    never the group's own new features. -> sorted register entries."""
+    T = P.coincide_m
+    pend = {r[0] for r in results}
+    agg = {}
+    for tag, V, Tr, cp, z_old in results:
+        if not len(cp):
+            continue
+        Tr = np.asarray(Tr, np.int64)
+        idx = {}
+        for k, (x, y, z) in enumerate(cp):
+            if abs(float(z) - float(z_old[k])) > 1e-9 and np.isfinite(z_old[k]):
+                idx[(float(x), float(y))] = float(z_old[k])
+        if not idx:
+            continue
+        vkey = [(float(a), float(b)) for a, b in V[:, :2]]
+        conf_v = np.array([k in idx for k in vkey])
+        tris = np.flatnonzero(conf_v[Tr].any(1))
+        entries = {}
+        for ti in tris:
+            after = V[Tr[ti]].copy()
+            before = after.copy()
+            for j, vi in enumerate(Tr[ti]):
+                if vkey[vi] in idx:
+                    before[j, 2] = idx[vkey[vi]]
+            sa = _stack_state(after, F_after, tag, T)
+            sb = _stack_state(before, F_before, tag, T)
+            for w, bad in sa.items():
+                if bad and not sb.get(w, False):
+                    e = entries.setdefault(w, {"vertices": set(), "edit": 0.0})
+                    for j, vi in enumerate(Tr[ti]):
+                        if vkey[vi] in idx:
+                            e["vertices"].add(vkey[vi])
+                            e["edit"] = max(e["edit"], abs(float(V[vi, 2]) - idx[vkey[vi]]))
+        for w, e in entries.items():
+            agg[(tag, w)] = {"code": "CONFORM_COLLAPSES_STACK" if w in pend else "CONFORM_INTO_FOREIGN", "feature": tag,
+                             "with": w, "vertices": len(e["vertices"]), "edit_max_mm": mm(e["edit"])}
+    return sorted(agg.values(), key=lambda c: (c["code"], c["feature"], c["with"]))
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # 4. emit
 # ---------------------------------------------------------------------------------------------------------------------
@@ -850,8 +949,37 @@ def replan_band(f, ceilings, gap, lattice=0.1):
     return V2, new - ztop
 
 
-def replan_pier(f, under: SurfaceIndex, gap):
-    """EDGE-1 bearing policy on the refline underside: head = floor_mm(min underside over the pier top) - gap."""
+def underside_min(under: SurfaceIndex, poly) -> float:
+    """Exact minimum of the (piecewise linear) underside over a plan polygon: the minimum of a linear function over each
+    convex piece (underside triangle x polygon) is at a vertex of the piece, i.e. at a polygon vertex, an underside
+    vertex inside the polygon, or an edge crossing. NaN where the polygon touches no underside."""
+    if under.tree is None:
+        return float("nan")
+    ti = under.tree.query(poly, predicate="intersects")
+    best = float("inf")
+    for t in np.sort(ti):
+        piece = shapely.intersection(shapely.polygons(under.P[t, :, :2]), poly)
+        if piece.is_empty:
+            continue
+        q = shapely.get_coordinates(piece)
+        best = min(best, float(_plane_z(under.P[t], q).min()))
+    return best if np.isfinite(best) else float("nan")
+
+
+def _plane_z(tri, xy):
+    """Height of the plane of one triangle (3, 3) at plan points xy (k, 2)."""
+    a, b, c = tri
+    d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+    l1 = ((b[1] - c[1]) * (xy[:, 0] - c[0]) + (c[0] - b[0]) * (xy[:, 1] - c[1])) / d
+    l2 = ((c[1] - a[1]) * (xy[:, 0] - c[0]) + (a[0] - c[0]) * (xy[:, 1] - c[1])) / d
+    return l1 * a[2] + l2 * b[2] + (1 - l1 - l2) * c[2]
+
+
+def replan_pier(f, under: SurfaceIndex, gap, C=None, exact=False):
+    """EDGE-1 bearing policy on the refline underside: head = floor_mm(min underside over the pier top) - gap.
+    exact (BRG-4 INV-7): the minimum is taken over the exact top polygon (not only 5 samples), and an INFERRED pier
+    whose top polygon overlaps the contact region C with positive area is withdrawn (pier_under_contact): the
+    placement rule put it only under an elevated deck, and there the deck touches ground."""
     V = f.verts
     ztop = V[:, 2].max()
     top = np.abs(V[:, 2] - ztop) < 1e-9
@@ -860,7 +988,17 @@ def replan_pier(f, under: SurfaceIndex, gap):
     u = under.bottom(pts)
     if np.isnan(u).any():
         return None, "pier_no_refline_underside"
-    head = math.floor(float(u.min()) * 1000.0) / 1000.0 - gap
+    zu = float(u.min())
+    if exact:
+        poly = shapely.convex_hull(shapely.multipoints(q))
+        if poly.geom_type == "Polygon" and poly.area > 1e-9:
+            if C is not None and not C.is_empty and f.kind == Kind.INFERRED and \
+                    shapely.area(shapely.intersection(poly, C)) > 1e-9:
+                return None, "pier_under_contact"
+            um = underside_min(under, poly)
+            if np.isfinite(um):
+                zu = min(zu, um)
+    head = math.floor(zu * 1000.0) / 1000.0 - gap
     zbase = V[:, 2].min()
     if head - zbase < 0.5:
         return None, "pier_too_short_under_refline"
@@ -871,7 +1009,7 @@ def replan_pier(f, under: SurfaceIndex, gap):
 
 RULES = ("FREE_END_AT_FOREIGN_STRUCTURE", "STRIP_FOLDS_IN_PLAN", "CARVE_ON_CENTRELINE", "APPROACH_DISCONNECTED",
          "DECK_DECK_OVERLAP", "CONTACT_OVER_LEVEL0_PRISM", "DECK_FOOTPRINT_NOT_OWNED", "CARVED_CELL_OWNER_LOST",
-         "GATE_WINDOW")
+         "CONFORM_INTO_FOREIGN", "CONFORM_COLLAPSES_STACK", "GATE_WINDOW")
 
 
 def _up_union(feats_like):
@@ -1055,6 +1193,7 @@ def integrate(feats, rels, report, sites, SF, P: Params = Params(), crossing_pro
         pending = []
         cbox = shapely.bounds(M["Ccut"]) if not M["Ccut"].is_empty else (0, 0, -1, -1)
         cut_n, cut_m2, edit_max, conf_n, conf_big = 0, 0.0, 0.0, 0, 0
+        cut_results = []                                       # INV-6: (tag, V2, T2, conformed points, their old z)
         for f in feats:
             k = (f.source_id, f.key)
             if k in site.replace:
@@ -1066,7 +1205,7 @@ def integrate(feats, rels, report, sites, SF, P: Params = Params(), crossing_pro
                         old_fp.append(shapely.union_all(shapely.polygons(Pt[up][:, :, :2])))
                 continue
             if k in site.piers:
-                V2, info = replan_pier(f, und, P.pier_gap_m)
+                V2, info = replan_pier(f, und, P.pier_gap_m, M["C"], P.pier_support_rule)
                 if V2 is None:
                     pier_rep["dropped"][info] = pier_rep["dropped"].get(info, 0) + 1
                     removed_keys.add(k)
@@ -1118,8 +1257,9 @@ def integrate(feats, rels, report, sites, SF, P: Params = Params(), crossing_pro
             cut_m2 += rem
             edit_max = max(edit_max, em)
             conf_n += nc
-            conf_big += int((np.abs(cp[:, 2] - SurfaceIndex([(f.verts, f.tris)], cbox, 0).top(cp[:, :2])) > 0.5).sum()) \
-                if len(cp) else 0
+            zo = SurfaceIndex([(f.verts, f.tris)], cbox, 0).top(cp[:, :2]) if len(cp) else np.zeros(0)
+            conf_big += int((np.abs(cp[:, 2] - zo) > 0.5).sum()) if len(cp) else 0
+            cut_results.append((f"{f.source_id}:{f.key}", V2, T2, cp, zo))
             a = dict(f.attrs, refline_cut_mm2=int(round(rem * 1e6)), refline_conform_max_mm=mm(em),
                      refline_owner=site.site_id)
             asr = tuple((n_, Kind.INFERRED if n_ == "height" and em > 5e-4 else k_) for n_, k_ in f.assertions)
@@ -1131,6 +1271,19 @@ def integrate(feats, rels, report, sites, SF, P: Params = Params(), crossing_pro
             else:
                 removed_keys.add((f.source_id, f.key))
         kept = [f for f in kept if f is not None]
+        if P.conform_ownership:
+            # BRG-4 INV-6: a conformed vertex must not be pushed onto / through another surface (declared, before the gate)
+            ev |= {"CONFORM_INTO_FOREIGN", "CONFORM_COLLAPSES_STACK"}
+            cc = conform_conflicts(
+                [r for r in cut_results if len(r[3])],
+                TriSet([(f"{f.source_id}:{f.key}", f.verts, f.tris) for f in others if not f.lines], bx),
+                TriSet([(f"{f.source_id}:{f.key}", f.verts, f.tris) for f in kept if not f.lines], bx), P) \
+                if any(len(r[3]) for r in cut_results) else []
+            if cc:
+                _reject_record(g, cc, ev, {"CARVED_CELL_OWNER_LOST": "needs the replanned scene", "GATE_WINDOW":
+                                           "preflight rejection: the declared conformance rule precedes the gate"})
+                rep["rejected"].append(g)
+                continue
         before_ids = {id(f) for f in feats}
         # exact T-junction removal: the conformed corner vertices become vertices of the refline top boundary
         cp_all = np.concatenate(conf_pts) if conf_pts else np.zeros((0, 3))

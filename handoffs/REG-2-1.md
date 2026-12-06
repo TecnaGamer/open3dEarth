@@ -1,0 +1,8 @@
+# REG-2 checkpoint 1 (HELD by coordinator at Rotterdam compile)
+Data: /home/tecnagamer/open3dearth-data/out/reg2/ (frozen = git archive HEAD 30f848c; chain.sh; chain.log; raw/; cmp.py; valcmp2.py).
+Bergen DONE (release 931b0e35f8ae..., rc 0): compile 195 s wall / 174 s CPU / 1.78 GB (old ~148 s CPU; load 5-7, nice 19, 2 threads); validate 71 s.
+- Base products (assets.glb, collision.o3col, features.arrow, instances.arrow, ledger, materials, ownership, provenance, visual.glb): per-file sha256 IDENTICAL to int3 7b87edd8. bridges.json, markings.json, manifest.json differ (expected: new derived code digests, per-value provenance; markings 11.62->12.09 MB; value_label_flags REPORTED-UNVERIFIED 5819->7526).
+- Validator: overall FAIL (same); failing subchecks 26 = 23 + 3 markings, identical set and per-subcheck finding counts (1627 total) to previous v3; markings FAIL (inside_road 1, direction 1, continuity 1 = previous 3 findings); bridge_records PASS (5 subchecks).
+- Manifest diffs: adapter code, derived code digests, config/refline digest, scene digest, refline rejected entries now carry approach_truncation + conflict_codes (new report keys). Accepted-group count/rejection codes: not yet extracted.
+Rotterdam: compile PID 4036085 (python) SIGSTOPped at STATE T by REG-2; flock holder PID 4036084, chain.sh PID 4026072 (waiting). Resume: kill -CONT 4036085. Then chain runs validate rot automatically.
+Remaining: Rotterdam compare (cmp.py, valcmp2.py vs int3/rot_c/releases/f0498192..., int3/raw/rot_v3_validate.validate_report.json), accepted refline groups, timing, final handoff REG-2-final.md. units()/K_A K_B: not in HEAD (S0 not implemented) -> not available; Nonnekloppen baseline hash not computed.
