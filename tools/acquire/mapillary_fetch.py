@@ -4,7 +4,7 @@
 The access token is typed at a hidden prompt, kept in memory, sent only as a header to graph.mapillary.com and never
 written or printed. Images are CC BY-SA 4.0 (Mapillary contributors): keep them in the data root, never commit them.
 
-Input: a JSON file {"lonlat": [[lon, lat], ...]} describing the route. Output (a new, empty directory):
+Input: a JSON file {"lonlat": [[lon, lat], ...]} describing the route. Output (new, or an earlier run to add to):
 manifest.json (every image found near the route, with date, heading, position, creator, sha256) and images/<id>.jpg.
 """
 import argparse
@@ -57,6 +57,22 @@ def query(bbox, token, depth=0, opener=_open):
     out = []
     for sub in ((w, s, mx, my), (mx, s, e, my), (w, my, mx, n), (mx, my, e, n)):
         out += query(sub, token, depth + 1, opener)
+    return out
+
+
+def cells(route, within_m, size_m=50.0):
+    """Small boxes covering the corridor. Asking for one large box can return only part of a busy area."""
+    lon0, lat0 = route[0]
+    dlon, dlat = size_m / (111320.0 * math.cos(math.radians(lat0))), size_m / 110540.0
+    reach = within_m + size_m * 0.75
+    xs, ys = [p[0] for p in route], [p[1] for p in route]
+    pad_x, pad_y = within_m / size_m * dlon, within_m / size_m * dlat
+    out = []
+    for i in range(int(math.ceil((max(xs) - min(xs) + 2 * pad_x) / dlon))):
+        for j in range(int(math.ceil((max(ys) - min(ys) + 2 * pad_y) / dlat))):
+            w, s = min(xs) - pad_x + i * dlon, min(ys) - pad_y + j * dlat
+            if distance_to_route((w + dlon / 2, s + dlat / 2), route) <= reach:
+                out.append((w, s, w + dlon, s + dlat))
     return out
 
 
@@ -129,28 +145,41 @@ def main(argv=None):
     a = ap.parse_args(argv)
     route = json.loads(Path(a.route).read_text())["lonlat"]
     out = Path(a.out)
-    if out.exists() and any(out.iterdir()):
-        sys.exit(f"{out} is not empty; pick another --out.")
-    pad_lat = a.within_m / 110540.0
-    pad_lon = a.within_m / (111320.0 * math.cos(math.radians(route[0][1])))
-    bbox = (min(p[0] for p in route) - pad_lon, min(p[1] for p in route) - pad_lat,
-            max(p[0] for p in route) + pad_lon, max(p[1] for p in route) + pad_lat)
+    if out.exists() and any(out.iterdir()) and not (out / "manifest.json").is_file():
+        sys.exit(f"{out} is not empty and is not an earlier download; pick another --out.")
     token = getpass.getpass("Mapillary client token (hidden, not saved): ").strip()
     if not token:
         sys.exit("No token typed.")
-    found = near_route(query(bbox, token), route, a.within_m)
+    boxes = cells(route, a.within_m)
+    records = []
+    for i, box in enumerate(boxes, 1):
+        records += query(box, token)
+        if i % 20 == 0:
+            print(f"  asked {i}/{len(boxes)} squares")
     del token
+    found = near_route(records, route, a.within_m)
     keep = thin(found, a.spacing_m)[:a.max_images]
+    panos = sum(bool(r.get("is_pano")) for r in found.values())
+    print(f"{panos} of them are 360 photos, {len(found) - panos} ordinary")
     print(f"{len(found)} photos within {a.within_m:.0f} m of the route; downloading {len(keep)}")
     (out / "images").mkdir(parents=True, exist_ok=True)
     got = 0
     for i, rec in enumerate(keep, 1):
-        sha = download(rec, out / "images" / f"{rec['id']}.jpg")
+        dest = out / "images" / f"{rec['id']}.jpg"
+        sha = hashlib.sha256(dest.read_bytes()).hexdigest() if dest.is_file() else download(rec, dest)
         if sha:
             found[rec["id"]]["sha256"] = sha
             got += 1
         if i % 100 == 0:
             print(f"  {i}/{len(keep)}")
+    for iid, r in found.items():                                    # keep images of an earlier run listed
+        dest = out / "images" / f"{iid}.jpg"
+        if "sha256" not in r and dest.is_file():
+            r["sha256"] = hashlib.sha256(dest.read_bytes()).hexdigest()
+    old = out / "manifest.json"
+    if old.is_file():
+        for r in json.loads(old.read_text())["images"]:
+            found.setdefault(r["id"], r)
     for r in found.values():
         r.pop("thumb_2048_url", None)
     (out / "manifest.json").write_text(json.dumps(
