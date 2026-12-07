@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import numpy as np
 import shapely
@@ -770,15 +771,10 @@ class NorwaySceneBuilder(SceneBuilder):
         return out
 
     # ---- composition -----------------------------------------------------------------------------------------------
-    def compose(self):
-        self.features, self.relations = [], []
+    def level0_setup(self):
+        """Level-0 candidates and the shared linework of the level-0 arrangement (bore floor layer, deck outlines,
+        terrain refinement lines); compose() partitions them (TERR-3-V3: tools re-plan the corridor through this)."""
         cands = self.cut_cands + self.pier_cands + self.building_cands() + self.road_cands + self.water_cands()
-        self.corridor, corr_lines = None, []
-        if corridor_v1.enabled(self.region):           # TERR-3-V1 (DESIGN_TERR3_V1.md): opt-in corridor slice
-            base = lambda x, y: SceneBuilder.ground_z(self, x, y)       # noqa: E731
-            cands, self.corridor, self.report["corridor_v1"] = corridor_v1.plan(self, cands, base)
-            box = shapely.box(*self.bbox)
-            corr_lines = [shapely.intersection(g, box) for g in self.corridor.lines()]
         # tunnel floor corridors join the SAME arrangement as a second layer: portal floors and bore floors then share
         # their boundary vertices exactly (no T-junction at the portal)
         box = shapely.box(*self.bbox)
@@ -797,9 +793,75 @@ class NorwaySceneBuilder(SceneBuilder):
         if self.P.get("terrain_mode", "grid") == "adaptive":     # M3-T refinement lines (DESIGN_M3T.md)
             self._terrain_lines, self.report["terrain_adaptive"] = terrain_adaptive.refine_lines(
                 self.field, self.P, [self.sea], outl)
-        self.L0 = self._partition(cands, layers=[[r[5] for r in self._bore_runs]],
-                                  extra_lines=outl + list(getattr(self, "_terrain_lines", [])) + corr_lines,
-                                  cell=terrain_adaptive.level0_cell(self.P))          # M3-T2 hook
+        self._l0_lines = outl + list(getattr(self, "_terrain_lines", []))
+        return cands
+
+    def partition_l0(self, cands, lines=()):
+        """TERR-3-V3 (DESIGN_TERR3_V1.md section 7): ONE level-0 partition as a delivered arrangement for
+        corridor_v1.judge, without lasting side effects (the report counter is restored; _adopt_l0 applies the chosen
+        one). items: {("piece", input, key) | ("tile", terrain tile key): (footprint, faces, receivable)}; receivable =
+        draped by the ground function and emitted by _road / _terrain_tiles (they read the receivers map)."""
+        box = shapely.box(*self.bbox)
+        dr = self.report["dropped"]
+        k_ = "trimmed_away_or_sliver"
+        before = dr.get(k_)
+        pieces = self._partition(cands, layers=[[r[5] for r in self._bore_runs]],
+                                 extra_lines=self._l0_lines + [shapely.intersection(g, box) for g in lines],
+                                 cell=terrain_adaptive.level0_cell(self.P))
+        delta = dr.get(k_, 0) - (before or 0)
+        if before is None:
+            dr.pop(k_, None)
+        else:
+            dr[k_] = before
+        items = {}
+        for p in pieces:
+            iid = ("piece", p.inp, p.rec.key)
+            if iid in items:                    # several pieces of one key: one item (merged)
+                g0, f0, r0 = items[iid]
+                items[iid] = (shapely.union(g0, p.geom), np.concatenate([f0, p.faces]), r0)
+            else:
+                items[iid] = (p.geom, p.faces, p.inp not in ("tunnel_cut", "building", "pier", "water"))
+        un = self._unowned
+        if len(un):
+            ti, tj = self._tile_ij(un)
+            xs, ys = self._tile_origins()
+            for a, b in sorted(set(zip(ti.tolist(), tj.tolist()))):
+                fi = np.flatnonzero((ti == a) & (tj == b))
+                key = f"terrain-tile:E{int(round(xs[a]))}N{int(round(ys[b]))}"
+                items[("tile", key)] = (shapely.coverage_union_all(un[fi]), un[fi], True)
+        return SimpleNamespace(items=items, state=(pieces, self._layer_faces, self._unowned, delta))
+
+    def _adopt_l0(self, state):
+        pieces, self._layer_faces, self._unowned, delta = state
+        if delta:
+            self.report["dropped"]["trimmed_away_or_sliver"] = self.report["dropped"].get("trimmed_away_or_sliver", 0) + delta
+        return pieces
+
+    def _tile_origins(self):
+        tile = self.P["terrain_tile_mm"] / 1000.0
+        x0, y0, x1, y1 = self.bbox
+        return np.arange(x0, x1 - 1e-6, tile), np.arange(y0, y1 - 1e-6, tile)
+
+    def _tile_ij(self, faces):
+        """Terrain tile index of every unowned face (by its point on surface); shared by _terrain_tiles and partition_l0."""
+        tile = self.P["terrain_tile_mm"] / 1000.0
+        x0, y0 = self.bbox[0], self.bbox[1]
+        reps = shapely.get_coordinates(shapely.point_on_surface(faces)) if len(faces) else np.zeros((0, 2))
+        ti = np.floor((reps[:, 0] - x0) / tile).astype(np.int64) if len(faces) else np.zeros(0, np.int64)
+        tj = np.floor((reps[:, 1] - y0) / tile).astype(np.int64) if len(faces) else np.zeros(0, np.int64)
+        return ti, tj
+
+    def compose(self):
+        self.features, self.relations = [], []
+        cands = self.level0_setup()
+        self.corridor = None
+        if corridor_v1.enabled(self.region):           # TERR-3-V1 (DESIGN_TERR3_V1.md): opt-in corridor slice
+            base = lambda x, y: SceneBuilder.ground_z(self, x, y)       # noqa: E731
+            cands, self.corridor, self.report["corridor_v1"] = corridor_v1.plan(self, cands, base)
+            self.L0 = self._adopt_l0(self.corridor.delivered.state)    # TERR-3-V3: the judged arrangement, adopted
+        else:
+            self.L0 = self._partition(cands, layers=[[r[5] for r in self._bore_runs]], extra_lines=self._l0_lines,
+                                      cell=terrain_adaptive.level0_cell(self.P))          # M3-T2 hook
         self._bore_faces = self._layer_faces[0] if self._layer_faces else []
         self.refine_landings()
         self.L0, self._unowned = self._drop_level0_under_at_grade(self.L0, self._unowned)
@@ -865,13 +927,12 @@ class NorwaySceneBuilder(SceneBuilder):
         b[:, 2] = SceneBuilder.ground_z(self, b[:, 0], b[:, 1])
         return SceneBuilder.shore_lift_mm(self, b)
 
-    def _corridor_receiving(self, v):
-        """TERR-3-V1 (R-TERR3V1 blocker 3): (stretch keys, extra inputs, extra steps) when the corridor law moves any
-        vertex of a surface that is not itself a treated road (terrain tile, footway, other road); None otherwise."""
+    def _corridor_receiving(self, iid):
+        """TERR-3-V3 (R-TERR3V2 finding 3): (stretch keys, extra inputs, extra steps) for a delivered level-0 item that
+        is not itself a treated road but whose footprint or heights the corridor changed (corridor_v1.judge compared the
+        delivered arrangement with the legacy one, so a surface that only shrank is included); None otherwise."""
         cv = getattr(self, "corridor", None)
-        if cv is None or not len(v):
-            return None
-        keys = cv.touching(np.asarray(v)[:, 0], np.asarray(v)[:, 1])
+        keys = (cv.receivers or {}).get(iid) if cv is not None else None
         if not keys:
             return None
         ev = {s.info.get("width_evidence", "OBSERVED") for s in cv.stretches if s.key in keys}
@@ -905,7 +966,7 @@ class NorwaySceneBuilder(SceneBuilder):
             if inferred:
                 attrs.update(width_evidence="INFERRED")
         else:
-            rc = self._corridor_receiving(v)               # R-TERR3V1 blocker 3: footway/road moved by a corridor ring
+            rc = self._corridor_receiving(("piece", p.inp, p.rec.key))     # TERR-3-V3: delivered receivers
             if rc:
                 prov = combine_prov(self.prov("nvdb_vegnett", sg), [self.dtm_prov] + rc[1],
                                     ("road-buffer-width@1", cell_step) + rc[2])
@@ -1128,9 +1189,7 @@ class NorwaySceneBuilder(SceneBuilder):
         tile = self.P["terrain_tile_mm"] / 1000.0
         x0, y0, x1, y1 = self.bbox
         faces = self._unowned                               # unowned faces of the SAME level-0 arrangement
-        reps = shapely.get_coordinates(shapely.point_on_surface(faces)) if len(faces) else np.zeros((0, 2))
-        ti = np.floor((reps[:, 0] - x0) / tile).astype(np.int64) if len(faces) else np.zeros(0, np.int64)
-        tj = np.floor((reps[:, 1] - y0) / tile).astype(np.int64) if len(faces) else np.zeros(0, np.int64)
+        ti, tj = self._tile_ij(faces)
         contrib = [self.osm_prov(), self.inputs["nvdb_vegnett"].provenance(), self.inputs["nvdb_tunnellop"].provenance()]
         nt = 0
         for j, ty in enumerate(np.arange(y0, y1 - 1e-6, tile)):
@@ -1147,7 +1206,7 @@ class NorwaySceneBuilder(SceneBuilder):
                       "z_shore_lift_max_mm": self.shore_lift_mm(v),
                       "parts": len(polys), "class_note": "DTM ground not owned by another level-0 feature"}
                 tp = combine_prov(self.dtm_prov, contrib, ("tile-minus-level0@1", cell_step))
-                rc = self._corridor_receiving(v)           # R-TERR3V1 blocker 3: tile moved by a corridor ring
+                rc = self._corridor_receiving(("tile", key))      # TERR-3-V3: delivered receivers
                 if rc:
                     ta.update(z_rule="dtm_field+corridor_v1_ring", corridor_v1=",".join(rc[0]))
                     tp = combine_prov(self.dtm_prov, contrib + rc[1], ("tile-minus-level0@1", cell_step) + rc[2])

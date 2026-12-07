@@ -167,24 +167,16 @@ class Eligibility(unittest.TestCase):
         from compiler import canon
         canon.canonical_bytes({"q": C._q(np.array([0.1, 0.25, -0.3]), 1e4, signed=True), "mm": C._mm(1.2345)})
 
-    def test_join_continuations_only_at_degree_two_nodes(self):
-        class Cd:
-            def __init__(self, key, parts):
-                self.key, self.data = key, {"parts": parts}
-        a = shapely.LineString([(0, 0), (50, 0)])
-        b = shapely.LineString([(50, 0), (100, 0)])
-        c = shapely.LineString([(100, 0), (150, 0)])
-        side = shapely.LineString([(100, 0), (100, 50)])            # third car road at x = 100: a real junction
-        cands = [(2, "road_car", Cd("a", [a]), None), (2, "road_car", Cd("b", [b]), None),
-                 (2, "road_car", Cd("c", [c]), None), (2, "road_car", Cd("s", [side]), None)]
-        widths = {0: (7.0, "x"), 1: (7.0, "x"), 2: (7.0, "x")}
-        rep = {}
-        units = C._units(cands, [0, 1, 2, 3], widths, dict(P, join_continuations=True), rep)
-        self.assertEqual(sorted(len(m) for m, _ in units), [1, 2])
-        self.assertEqual(rep["joined_continuations"], 1)
-        self.assertEqual(len(C._units(cands, [0, 1, 2, 3], widths, P, {})), 3)       # default: no joining
-        widths[1] = (7.5, "x")                                                       # different width: never joined
-        self.assertEqual(len(C._units(cands, [0, 1, 2, 3], widths, dict(P, join_continuations=True), {})), 3)
+    def test_join_continuations_refused(self):
+        """TERR-3-V3: join_continuations is removed (R-TERR3V2: merged members broke footprint ownership); a region
+        that still sets it fails instead of silently compiling something else."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            b = _fake_builder(tmp, (-50.0, -60.0, 200.0, 60.0), [_obj838(1, 1, 5.0)])
+            b.P["corridor_v1"]["join_continuations"] = True
+            with self.assertRaises(ValueError):
+                C.plan(b, [_car("A", 1, [(0.0, 0.0), (150.0, 0.0)], 2)], _parabola)
+        self.assertFalse(hasattr(C, "_units"))
 
     def test_disabled_by_default(self):
         self.assertFalse(C.enabled({"params": {}}))
@@ -199,7 +191,8 @@ def _fake_builder(tmp, bbox, objs838=()):
     tmp = Path(tmp)
     (tmp / "838.json").write_text(json.dumps({"vegobjekttype": {"id": 838}, "objekter": list(objs838)}))
     (tmp / "583.json").write_text(json.dumps({"vegobjekttype": {"id": 583}, "objekter": []}))
-    return SimpleNamespace(P={"corridor_v1": {}}, bbox=bbox, comps=[], tun=[],
+    from compiler.tests.test_terr3v3 import partition_fn
+    return SimpleNamespace(P={"corridor_v1": {}}, bbox=bbox, comps=[], tun=[], partition_l0=partition_fn(bbox),
                            inputs={"nvdb_width_838": SimpleNamespace(path=tmp / "838.json"),
                                    "nvdb_width_583": SimpleNamespace(path=tmp / "583.json")})
 
@@ -304,12 +297,17 @@ class ReviewBlockers(unittest.TestCase):
         self.assertEqual(ids, ["838:5#0"])
 
     def test_receiving_surfaces_reported(self):
-        """R-TERR3V1 blocker 3: surfaces whose vertices the corridor law moves must be identifiable (provenance)."""
-        s, f = make()
-        x = np.array([30.0, 30.0, -20.0])
-        y = np.array([s.hw + 0.5, 0.0, 0.0])
-        self.assertEqual(f.touching(x, y), ["k"])
-        self.assertEqual(f.touching(np.array([-20.0]), np.array([0.0])), [])
+        """R-TERR3V1 blocker 3 (TERR-3-V3 mechanism): the surfaces whose delivered heights the corridor moves are the
+        receivers judged on the delivered arrangement (a terrain tile under the ring here), never untouched ones."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            b = _fake_builder(tmp, (-50.0, -60.0, 200.0, 60.0), [_obj838(1, 1, 5.0)])
+            out, cf, rep = C.plan(b, [_car("A", 1, [(0.0, 0.0), (150.0, 0.0)], 2)], _parabola)
+            self.assertEqual(len(cf.stretches), 1, rep["rejected_mm"])
+            k = cf.stretches[0].key
+            self.assertTrue(any(i[0] == "tile" and v == [k] for i, v in cf.receivers.items()), cf.receivers)
+            self.assertNotIn(("piece", "road_car", "A"), [i for i, v in cf.receivers.items() if v != [k]])
+            self.assertEqual(rep["judge"]["rounds"], 1)
 
 
 if __name__ == "__main__":

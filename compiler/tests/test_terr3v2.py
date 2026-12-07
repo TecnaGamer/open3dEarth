@@ -24,30 +24,68 @@ def terrace(x, y, half=2.0, bank=1.0):
     return 20.0 + 0.05 * x + np.where(y > 0, bank, -bank) * over
 
 
-def dg(ground, w, length=60.0):
-    core = shapely.LineString([(0.0, 0.0), (length, 0.0)])
-    st = C.fit_stretch(core, w / 2.0, ground, P)
-    return C.displacement(core, w / 2.0, st, ground, 0.25)
+def run_plan(extra, ground, legacy_lanes=2):
+    """corridor_v1.plan on a fake builder (one 150 m car segment without width records) whose partition_l0 is the
+    real level-0 arrangement (test_terr3v3.partition_fn): the displacement decision is taken on delivered vertices."""
+    from compiler.tests.test_terr3v3 import partition_fn
+    tmp = Path(tempfile.mkdtemp())
+    for t in (838, 583):
+        (tmp / f"{t}.json").write_text(json.dumps({"vegobjekttype": {"id": t}, "objekter": []}))
+    bbox = (-50.0, -60.0, 200.0, 60.0)
+    b = SimpleNamespace(P={"corridor_v1": dict(extra)}, bbox=bbox, partition_l0=partition_fn(bbox),
+                        inputs={"nvdb_width_838": SimpleNamespace(path=tmp / "838.json"),
+                                "nvdb_width_583": SimpleNamespace(path=tmp / "583.json")}, comps=[], tun=[])
+    line = np.array([[0.0, 0.0, 20.0], [150.0, 0.0, 27.5]])
+    sg = SimpleNamespace(key="seg1", line=line, refs=[(1, 0.0, 1.0)],
+                         props={"lanes": legacy_lanes, "z_sentinel": False, "adresse": "Testveien", "vegsystemreferanse": "KV1"})
+    part = shapely.LineString(line[:, :2])
+    w = legacy_lanes * 3.25
+    g = shapely.buffer(part, w / 2.0)
+    cands = [(5, "road_car", Cand("seg1", {"seg": sg, "w": w, "wrule": "lanes(%d)x3250mm" % legacy_lanes, "mat": "asphalt",
+                                            "removed": [], "parts": [part]}), g)]
+    out, cf, rep = C.plan(b, cands, ground)
+    return out, cf, rep, g
+
+
+def fixed(mm):
+    return {"inferred_width": {"mode": "fixed", "total_mm": mm}}
 
 
 class Displacement(unittest.TestCase):
+    """TERR-3-V3: the INFERRED acceptance is the DELIVERED displacement (max |Z - G| over the delivered level-0 vertices
+    in the zone), judged after partition; the former sampled D_g check is gone."""
+
+    def reg(self, extra, ground):
+        out, cf, rep, g = run_plan(extra, ground)
+        e = [r for r in rep["dg_register"] if r["evidence"] == "INFERRED"]
+        self.assertEqual(len(e), 1, rep["dg_register"])
+        return e[0], cf, rep
+
     def test_terrace_width_decides(self):
-        """S0 reference (handoffs/TERR-3-S0-final.md): a 4.0 m strip on the 4.0 m terrace passes 0.30; a 6.5 m strip
-        reaches 1.25 m up the bank at its edge and fails. Fail-first: D_g == 0 would accept both."""
-        self.assertLess(float(dg(terrace, 4.0).max()), 0.30)
-        d65 = float(dg(terrace, 6.5).max())
-        self.assertGreater(d65, 0.30)
-        self.assertGreater(d65, 0.8)        # 1.25 m bank at the edge, partly absorbed by the plane fit (0.85)
+        """S0 reference: a 4.0 m strip on the 4.0 m terrace passes 0.30; a 6.5 m strip reaches up the bank at its
+        edge and fails. Fail-first: D == 0 would accept both."""
+        e, cf, rep = self.reg(fixed(4000), terrace)
+        self.assertEqual(e["decision"], "accepted")
+        self.assertLess(e["dg_max_mm"], 300)
+        e, cf, rep = self.reg({"inferred_width": {"mode": "lanes", "lane_mm": 3250}}, terrace)
+        self.assertEqual(e["decision"], "dg_exceeds_limit")
+        self.assertGreater(e["dg_max_mm"], 800)
+        self.assertFalse(cf.stretches)
 
     def test_edge_only_bank_is_caught(self):
-        """A 0.5 m step only in the outer 0.2 m of each side (outside the fit band, between fit stations' samples)."""
+        """A 0.5 m step only in the outer 0.2 m of each side (outside the fit band)."""
         def g(x, y):
             x, y = np.asarray(x, float), np.asarray(y, float)
             return 3.0 + 0.01 * x + np.where(np.abs(y) > 2.3, 0.5, 0.0)
-        self.assertGreater(float(dg(g, 5.0).max()), 0.45)
+        e, cf, rep = self.reg(fixed(5000), g)
+        self.assertEqual(e["decision"], "dg_exceeds_limit")
+        self.assertGreater(e["dg_max_mm"], 450)
 
     def test_plane_ground_is_zero(self):
-        self.assertLess(float(dg(lambda x, y: 1.0 + 0.03 * np.asarray(x) - 0.02 * np.asarray(y), 6.5).max()), 1e-6)
+        e, cf, rep = self.reg(fixed(5000), lambda x, y: 1.0 + 0.03 * np.asarray(x) - 0.02 * np.asarray(y))
+        self.assertEqual(e["decision"], "accepted")
+        self.assertEqual(e["dg_max_mm"], 0)
+        self.assertEqual(len(cf.stretches), 1)
 
 
 class Width(unittest.TestCase):
@@ -75,22 +113,7 @@ class Plan(unittest.TestCase):
     """corridor_v1.plan on a fake builder: one car segment, no width records, terrace ground."""
 
     def run_plan(self, extra):
-        tmp = Path(tempfile.mkdtemp())
-        for t in (838, 583):
-            (tmp / f"{t}.json").write_text(json.dumps({"vegobjekttype": {"id": t}, "objekter": []}))
-        Pp = {"corridor_v1": dict(extra)}
-        b = SimpleNamespace(P=Pp, bbox=(-50.0, -60.0, 200.0, 60.0),
-                            inputs={"nvdb_width_838": SimpleNamespace(path=tmp / "838.json"),
-                                    "nvdb_width_583": SimpleNamespace(path=tmp / "583.json")}, comps=[], tun=[])
-        line = np.array([[0.0, 0.0, 20.0], [150.0, 0.0, 27.5]])
-        sg = SimpleNamespace(key="seg1", line=line, refs=[(1, 0.0, 1.0)],
-                             props={"lanes": 2, "z_sentinel": False, "adresse": "Testveien", "vegsystemreferanse": "KV1"})
-        part = shapely.LineString(line[:, :2])
-        g = shapely.buffer(part, 3.25)
-        cands = [(5, "road_car", Cand("seg1", {"seg": sg, "w": 6.5, "wrule": "lanes(2)x3250mm", "mat": "asphalt",
-                                                "removed": [], "parts": [part]}), g)]
-        out, cf, rep = C.plan(b, cands, terrace)
-        return out, cf, rep, g
+        return run_plan(extra, terrace)
 
     def test_v1_config_unchanged(self):
         out, cf, rep, g = self.run_plan({})

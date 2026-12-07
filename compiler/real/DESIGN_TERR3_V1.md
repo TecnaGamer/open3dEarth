@@ -97,3 +97,88 @@ Bergen opt-in (run 4): exact gate PASS; no validator subcheck worse than out/reg
 treated 109.6 m (3 stretches, FV585); platform crossfall p50/p95 0.015/0.043 -> 0.006/0.023, area > 0.15 1.38 -> 0.14 m2;
 default region output byte-identical to reg4. join_continuations (155 m) worsened road_vs_source
 segments_below_cover_min 117 -> 118: kept off.
+
+## 7. TERR-3-V3 root-cause reassessment (Opus 5.5, 2026-12-07; second repair round, R-TERR3V2)
+Written before any code change. All R-TERR3V2 reproductions are fail-first tests in compiler/tests/test_terr3v3.py;
+on HEAD f7ca926 they fail as reported (LOCAL-MEASURED: delivered vertex (40, 1.875) displaced 360 mm with the planner
+register at 295; INFERRED bend footprint +0.0013 m2; join: owner at x = 80 is road A; footway shrunk 180 -> 90 m2 with no
+receiver entry; spiral accepted with a height jump at x = 30.3).
+
+**Coordinator hypothesis** (the planner accepts zones from predictions instead of judging the delivered result):
+CONFIRMED for findings 3, 4, 5, REJECTED as the cause of 1, scope for 2, reporting for 6 (DEDUCED from the code):
+| finding | what decided it on HEAD | kind of error |
+|---|---|---|
+| 4 displacement | `displacement()` samples a 0.25 m (s, t) lattice of the continuous platform | prediction; the delivered vertices are a different point set |
+| 3 extent-only provenance | `touching()` on the SURVIVING vertices of each emitted surface | prediction; a surface that only shrank (or vanished) has no surviving vertex in the zone |
+| 5 never wider | numeric cap `min(w, legacy w)` | prediction; the mitred platform is not inside the round-capped legacy buffer |
+| 1 spiral | `folds()` tests only NEIGHBOURING strips at |t| = R | an incomplete precondition: the height law itself is ill-defined where non-adjacent strips overlap; no delivered comparison would state it |
+| 2 join | `_units` gives every member the whole merged platform | broken ownership in an opt-in path that is off by default |
+| 6 statistics | drivable-only over-limit area | the metric hides slope that moves between classes |
+So the root cause is two-fold: (a) acceptance and provenance were derived from the planner's model of the result, not
+from the result; (b) the height law's domain condition was asserted by a necessary-but-not-sufficient check.
+
+**ONE authoritative step (replaces the sampled D_g decision, `touching`/vertex receivers, and the width cap as the only
+never-wider guarantee): `corridor_v1.judge`.** The compile partitions the level-0 candidates twice through the SAME
+scene partition routine: legacy (the unmodified candidates, no corridor lines: exactly the default path's arrangement) and
+corridor (planned footprints + zone outlines). `judge` compares the two DELIVERED arrangements item by item (pieces by
+(input, key), unowned remainder by terrain tile) and from that single comparison decides:
+- acceptance: an INFERRED stretch passes iff max |Z(v) - G(v)| over the delivered level-0 vertices v inside its zone
+  <= dg_max (300 mm). This replaces the sampler as a decision; the register reports the delivered maximum. OBSERVED (V1)
+  stretches are measured and reported, not limited (V1 rule unchanged).
+- rejection: `feature_set_change` (a level-0 item exists in one arrangement and not the other: a swallowed or a newly
+  created surface; fail closed instead of shipping a vanished surface without provenance); `inferred_widens` (an INFERRED
+  treated road delivered outside its legacy delivered footprint); `dg_exceeds_limit` (above).
+- re-composition: rejected stretches are removed, the existing footprint recheck runs again (a removed stretch restores a
+  legacy footprint), the corridor arrangement is rebuilt and judged again, until a round rejects nothing. Terminates: every
+  round that does not stop removes at least one stretch. With no stretch left the delivered arrangement IS the legacy one.
+- provenance: every receivable delivered item (draped ground: roads, footways, terrain tiles) whose footprint or any
+  vertex height differs from legacy is a receiver of exactly the stretches whose zones contain the change; the emitters
+  read this map (`CorridorField.receivers`) instead of testing vertices. Treated roads keep their own labels.
+- locality (I2 below) is checked, not assumed: a change outside every zone raises (compile fails), because the design has
+  no mechanism that could produce one.
+
+**Invariants (each a test, fail closed):**
+- I1 single-valued height law: the strip cells C_i = {d0_i >= 0, d1_i >= 0, |t_i| <= R} (convex quadrilaterals, corners
+  `CoreMap.point`) have pairwise disjoint interiors and their union is the zone (area equality to 1e-9 relative + 1 mm2).
+  Otherwise `strip_overlap` (replaces `strip_fold`, which only saw neighbours). Planner-side because it is a property of
+  the law, not of the delivery.
+- I2 locality: legacy and corridor arrangements differ (footprints, vertex heights) only inside zones. A difference
+  counts only if it survives a 1 mm erosion (snap rounding moves vertices by <= sqrt(2)/2 mm; a long edge bent to a hot
+  pixel makes a sliver thinner than that).
+  Refinement after the first Bergen run (LOCAL-MEASURED, V1 run 1: a 24.8 m stretch rejected `nonlocal_change`): the
+  unowned remainder is ONE surface binned into 100 m terrain tiles by face position; a TIN face straddling the tile line
+  N6733900 was split by a zone outline and 0.243 m2 moved to the neighbouring tile, while the remainder itself did not
+  change. So I2 / I3 judge the remainder as one item; each tile whose extent changed (re-binning included) is an extent
+  receiver of the zones within 2 mm of the change (a tile change with no zone next to it raises).
+- I3 feature set: no corridor creates or deletes a level-0 piece.
+- I4 displacement (INFERRED): as above, at the delivered vertices. DEDUCED residual: inside a triangle the delivered
+  surface is linear and G is bilinear per DTM cell; the same draping deviation exists in the legacy mesh.
+- I5 provenance: receivers = changed receivable items (I2 attribution), never "vertex in zone".
+- I6 never wider (INFERRED): the platform footprint is intersected with the legacy candidate (construction) and I6 is
+  re-checked on the delivered footprints by `judge`.
+
+**Scope cuts (instead of mechanisms):** `join_continuations` is removed; a region that sets it is refused (ValueError).
+The sampled `displacement()` is removed from decisions (it remains neither as a pre-filter nor as a second opinion).
+`touching()` and vertex-based receivers are removed. Planner-side rules that only REJECT stay (width eligibility, core
+trims, ring feasibility, I1, zone overlap, region edge, footprint recheck): they are construction preconditions; nothing
+is accepted before `judge` has seen the delivered result.
+
+**Owners / readers / writers.** Writer of the decision: `corridor_v1.plan` (calls `judge`); partition: the scene's
+`_partition` through `NorwaySceneBuilder._partition_l0` (snapshot wrapper: restores `report.dropped`, `_layer_faces`,
+`_unowned` so only the adopted arrangement leaves side effects); readers: `scene_no.compose` (adopts the last judged
+arrangement, no third partition), `_road` / `_terrain_tiles` (receivers), tools/eval (re-plans through the same entry).
+Default path: untouched (every hook behind `params.corridor_v1`; the tile-key helper is shared, measured byte-identical).
+
+**Failure cases.** Restored wider legacy polygon (recheck, unchanged); min-area release making a piece vanish or appear
+(I3); hot-pixel slivers (erosion); duplicate (input, key) pieces (merged per key); shore raise, at-grade deck drop and
+landing refinement run after the judgement: zones keep water/structure margins larger than their reach, so they cannot
+act inside a zone (DEDUCED, residual stated in the handoff); determinism: sorted keys, deterministic partition; cost: one
+extra partition per opt-in compile plus one per rejecting round (Bergen partition ~27 s, PERF-1) - default unaffected.
+
+**Statistics (finding 6).** tools/eval/terr3v3_compare.py reports the ALL-CLASS up-facing area over grade 0.15 as the
+headline (city-wide and per treated zone), drivable-only as secondary, and the drivable reduction not matched by an
+all-class reduction as `reclassified_out_of_drivable_over_0.15_m2`.
+
+**Acceptance.** test_terr3v3 fails on HEAD and passes after; test_terr3v1/v2 pass (fake builders gain the real
+partition); default Bergen product bytes == out/reg4 (manifest code digest aside); V1 and INFERRED profiles pass the exact
+gate; treated length and validator deltas before/after under the same validator version.

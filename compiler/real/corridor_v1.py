@@ -46,11 +46,13 @@ def enabled(region: dict) -> bool:
 # TERR-3-V2 experiment (opt-in; keys absent from DEFAULTS so a V1 region's config/report is unchanged):
 #   inferred_width: {"mode": "lanes", "lane_mm": 3250} | {"mode": "fixed", "total_mm": N}; applied ONLY to car parts
 #                   whose width resolution says no_observed_width; never wider than the legacy footprint; evidence INFERRED
-#   dg_max_mm:      ground-displacement limit for INFERRED stretches (parked design R-TERR3 0.3: 300 [E])
-#   dg_step_mm:     sampling step of the displacement check (along and across, edge included)
-#   dg_report_mm:   extra thresholds reported per stretch (metres of stations that would pass), not used to decide
+#   dg_max_mm:      limit on the DELIVERED displacement of an INFERRED stretch (TERR-3-V3: max |Z - G| over the delivered
+#                   level-0 vertices in its zone, decided by judge(); parked design R-TERR3 0.3: 300 [E])
 STEP_EVIDENCE_V2 = {"corridor-v2-width-inferred": "INFERS"}   # width from a design prior, never OBSERVED
-V2_DEFAULTS = {"dg_max_mm": 300, "dg_step_mm": 250, "dg_report_mm": [150, 300, 500]}
+V2_DEFAULTS = {"dg_max_mm": 300}
+REMOVED = {"join_continuations": "TERR-3-V3: merged members received the whole merged platform (broken ownership)",
+           "dg_step_mm": "TERR-3-V3: the sampled displacement check is replaced by the delivered-vertex judgement",
+           "dg_report_mm": "TERR-3-V3: the sampled displacement check is replaced by the delivered-vertex judgement"}
 
 
 def inferred_enabled(P: dict) -> bool:
@@ -76,21 +78,6 @@ def inferred_width(d: dict, spec: dict) -> tuple:
     else:
         raise ValueError("inferred_width.mode must be lanes or fixed")
     return round(min(w, lw), 3), src
-
-
-def displacement(core, hw, st, ground_fn, step) -> np.ndarray:
-    """Per-station ground displacement D(s) = max_t |P(s, t) - G(s, t)| over the WHOLE platform |t| <= hw (edges
-    included), stations every `step` m including both ends (between the 1 m fit stations: P is interpolated linearly as
-    in Stretch.eval). P = a + b t is the full-weight platform (stricter than the delivered w(s)-blended surface)."""
-    cm = CoreMap(core)
-    L = cm.L
-    s = np.linspace(0.0, L, max(2, int(np.ceil(L / step)) + 1))
-    tt = np.linspace(-hw, hw, max(3, 2 * int(np.ceil(hw / step)) + 1))
-    X = cm.point(np.repeat(s[:, None], len(tt), 1), np.broadcast_to(tt, (len(s), len(tt))))
-    G = ground_fn(X[..., 0].ravel(), X[..., 1].ravel()).reshape(len(s), len(tt))
-    a = np.interp(s, st.s, st.a)
-    b = np.interp(s, st.s, st.b)
-    return np.abs(a[:, None] + b[:, None] * tt[None, :] - G).max(1)
 
 
 def config(P: dict) -> dict:
@@ -270,13 +257,32 @@ class CoreMap:
             T[a:a + chunk] = t[k, i]
         return S, T
 
-    def folds(self, R) -> bool:
-        """True when two neighbouring strips overlap within |t| <= R (offset segment of non-positive length)."""
-        for t in (-R, R):
-            e = self.point(self.cum, np.full(len(self.cum), t))
-            if np.any(((e[1:] - e[:-1]) * self.tau).sum(1) <= 1e-6):
-                return True
-        return False
+    def cells(self, R) -> list:
+        """Strip cells C_i = {d0_i >= 0, d1_i >= 0, |t_i| <= R} as quadrilaterals (start -R, end -R, end +R, start +R);
+        None for a cell whose offset edge has non-positive length (neighbouring strips fold)."""
+        out = []
+        for i in range(len(self.len)):
+            v0, v1, tau, n, m0, m1 = self.v[i], self.v[i + 1], self.tau[i], self.nrm[i], self.m[i], self.m[i + 1]
+            c, ok = [], True
+            for t in (-R, R):
+                lam = -t * float(n @ m0) / float(tau @ m0)                   # start bisector on the offset line
+                mu = self.len[i] - t * float(n @ m1) / float(tau @ m1)       # end bisector on the offset line
+                ok &= mu - lam > 1e-6
+                c.append((v0 + t * n + lam * tau, v0 + t * n + mu * tau))
+            out.append(shapely.Polygon([c[0][0], c[0][1], c[1][1], c[1][0]]) if ok else None)
+        return out
+
+    def single_valued(self, R, zone) -> bool:
+        """I1 (TERR-3-V3, R-TERR3V2 finding 1): (s, t) is single-valued on the zone iff the strip cells are proper,
+        their interiors are pairwise disjoint (sum of areas == area of the union) and their union is the zone. The
+        former neighbour-only fold check missed non-adjacent strips (a spiral returning onto itself: 68.7 mm jump)."""
+        cs = self.cells(R)
+        if any(c is None or not c.is_valid for c in cs):
+            return False
+        u = shapely.union_all(cs)
+        tot = float(sum(c.area for c in cs))
+        tol = 1e-9 * tot + 1e-6
+        return abs(tot - u.area) <= tol and shapely.symmetric_difference(u, zone).area <= tol
 
 
 def mitre_buffer(core, r):
@@ -395,12 +401,10 @@ class CorridorField:
     def lines(self):
         return [shapely.boundary(s.zone) for s in self.stretches]
 
-    def touching(self, x, y) -> list:
-        """Sorted keys of the stretches whose zone contains any of the points (heights there follow the corridor law)."""
-        x, y = np.ravel(np.asarray(x, np.float64)), np.ravel(np.asarray(y, np.float64))
-        if not x.size:
-            return []
-        return sorted(s.key for s in self.stretches if shapely.contains_xy(s.zone, x, y).any())
+    # TERR-3-V3: set by plan() from judge(): receivers {delivered item id: sorted stretch keys} (provenance of every
+    # surface the corridor changed, extent-only changes included) and the adopted delivered arrangement.
+    receivers: dict = None
+    delivered: object = None
 
 
 # ---- planning inside the Norway scene builder ---------------------------------------------------------------------------
@@ -410,22 +414,34 @@ def _near(tree, geoms, probe, skip=()):
 
 
 def plan(b, cands, base_fn):
-    """Decide widths and corridor stretches; mutates eligible car-road candidates (observed width) and returns
-    (cands, CorridorField, report). Untreated roads are unchanged; every rejection is recorded with its metres."""
+    """Decide widths and corridor stretches; returns (cands, CorridorField, report). Untreated roads are unchanged; every
+    rejection is recorded with its metres.
+
+    TERR-3-V3 (DESIGN_TERR3_V1.md section 7): planner-side rules only REJECT (construction preconditions). Acceptance,
+    late rejection and provenance come from ONE comparison of the delivered level-0 arrangements (judge): b.partition_l0
+    (cands, extra_lines) -> object with .items {item id: (footprint, faces, receivable)} is the scene's own level-0
+    partition; it runs once on the unmodified candidates (legacy) and once per round on the planned ones, until a round
+    rejects nothing. The adopted arrangement is returned as CorridorField.delivered (no further partition needed)."""
     cfg = config(b.P)
+    for k in sorted(REMOVED):
+        if k in cfg:
+            raise ValueError("corridor_v1.%s is no longer supported (%s)" % (k, REMOVED[k]))
+    part_fn = getattr(b, "partition_l0", None)
+    if part_fn is None:
+        raise ValueError("corridor_v1.plan needs b.partition_l0: acceptance is judged on the delivered arrangement")
     box = shapely.box(*b.bbox)
     paths = [b.inputs[n].path for n in cfg["width_inputs"]]
     recs, wrep = load_width_records(paths)
     rep = {"version": VERSION, "config": {k: cfg[k] for k in sorted(cfg)}, "width_records": wrep,
            "rejected_mm": {}, "stretches": []}
     rej_m = {}
+    rej_st = {}
     inf = cfg.get("inferred_width") or None
     if inf:
         v2 = dict(V2_DEFAULTS)
         v2.update({k: cfg[k] for k in V2_DEFAULTS if k in cfg})
         rep["v2"] = {"inferred_width": inf, **v2, "width_evidence": "INFERRED"}
         rep["dg_register"] = []
-        rej_st = {}
 
     def reject(why, m, street=None):
         rej_m[why] = rej_m.get(why, 0.0) + m
@@ -433,8 +449,9 @@ def plan(b, cands, base_fn):
             e = rej_st.setdefault(street, {})
             e[why] = e.get(why, 0.0) + m
 
+    legacy_cands = list(cands)                 # the unmodified candidates: the default path's level-0 arrangement
     car = [i for i, c in enumerate(cands) if c[1] in ("road_car", "road_lane")]
-    widths, legacy, widths_inf, wids = {}, {}, {}, {}
+    widths, widths_inf, wids, pg = {}, {}, {}, {}
     for i in car:
         pr, role, cand, g = cands[i]
         d = cand.data
@@ -449,22 +466,19 @@ def plan(b, cands, base_fn):
         if why:
             if inf and why == "no_observed_width":           # TERR-3-V2: INFERRED width candidate (no polygon change yet)
                 widths_inf[i] = inferred_width(d, inf)
-                legacy[i] = (cands[i], {k: d[k] for k in ("w", "wrule")})
                 continue
             reject(why, plen)
             continue
         widths[i] = (w, src)
         wids[i] = ids
-        legacy[i] = (cands[i], {k: d[k] for k in ("w", "wrule")})
         cap = "round" if role in ("road_car", "road_lane") else "flat"
-        ng = shapely.intersection(shapely.buffer(shapely.multilinestrings(d["parts"]), w / 2.0, cap_style=cap), box)
-        d.update(w=w, wrule=f"{src}({int(round(w * 1000))}mm)", width_source=src)
-        cands[i] = (pr, role, cand, ng)
+        # provisional observed-width polygon: used ONLY to trim cores against neighbours (the candidate is not changed)
+        pg[i] = shapely.intersection(shapely.buffer(shapely.multilinestrings(d["parts"]), w / 2.0, cap_style=cap), box)
     rwmax = cfg["ring_max_mm"] / 1000.0
     geo = {}
     for c in cands:
         geo.setdefault(c[1], []).append(c[3])
-    car_geoms = np.array([cands[i][3] for i in car], dtype=object)
+    car_geoms = np.array([pg.get(i, cands[i][3]) for i in car], dtype=object)
     car_tree = shapely.STRtree(car_geoms)
     groups = []
     for roles, why, key in ((("building",), "building", "building_margin_mm"), (("water",), "water", "building_margin_mm"),
@@ -476,21 +490,21 @@ def plan(b, cands, base_fn):
     groups[2] = ("structure", "structure_margin_mm", np.array(list(groups[2][2]) + st_extra, dtype=object))
     trees = [(why, key, gs, shapely.STRtree(gs)) for why, key, gs in groups]
     ext = (b.P.get("refline_sites", {}).get("ext_mm", 0) / 1000.0) if b.P.get("refline_decks") else 0.0
-    stretches = []
+    stretches, own, owner, reg = [], {}, {}, {}
     pos = {i: j for j, i in enumerate(car)}
     W = {**widths, **widths_inf}
-    # observed-width units first (identical to V1), then INFERRED ones, so a V2 run never displaces a V1 stretch
-    units = _units(cands, car, widths, cfg, rep) + [([i], p) for i in sorted(widths_inf) for p in cands[i][2].data["parts"]]
-    reg = {}
-    for members, part in units:
-        w, src = W[members[0]]
-        inferred = members[0] in widths_inf
-        lead = cands[members[0]][2]
+    # observed-width parts first (identical to V1), then INFERRED ones, so a V2 run never displaces a V1 stretch.
+    # Every unit is ONE part of ONE segment (join_continuations removed: member ownership).
+    units = [(i, p) for i in sorted(widths) for p in cands[i][2].data["parts"]] + \
+        [(i, p) for i in sorted(widths_inf) for p in cands[i][2].data["parts"]]
+    for i, part in units:
+        w, src = W[i]
+        inferred = i in widths_inf
+        lead = cands[i][2]
         street = lead.data["seg"].props.get("adresse", "") if inferred else None
         hw = w / 2.0
         reach = hw + 2 * rwmax + cfg["junction_margin_mm"] / 1000.0
-        skip = {pos[i] for i in members}
-        obstacles = [(_near(car_tree, car_geoms, shapely.buffer(part, reach + 1.0), skip=skip), reach, "junction")]
+        obstacles = [(_near(car_tree, car_geoms, shapely.buffer(part, reach + 1.0), skip={pos[i]}), reach, "junction")]
         for why, key, gs, tree in trees:
             m = hw + rwmax + cfg[key] / 1000.0 + (ext if why == "structure" else 0.0)
             obstacles.append((_near(tree, gs, shapely.buffer(part, m + 1.0)), m, why))
@@ -504,199 +518,276 @@ def plan(b, cands, base_fn):
             st = fit_stretch(core, hw, base_fn, cfg)
             ent = None
             if inf:
-                D = displacement(core, hw, st, base_fn, rep["v2"]["dg_step_mm"] / 1000.0)
-                stp = core.length / max(len(D) - 1, 1)
                 ent = {"segment": lead.key, "adresse": lead.data["seg"].props.get("adresse", ""),
                        "evidence": "INFERRED" if inferred else "OBSERVED", "width_mm": _mm(w), "width_source": src,
-                       "length_mm": _mm(core.length), "dg_max_mm": _mm(D.max()), "dg_p95_mm": _mm(np.percentile(D, 95)),
-                       "station_pass_mm": {str(t): _mm(stp * float((D <= t / 1000.0 + 1e-9).sum()))
-                                           for t in rep["v2"]["dg_report_mm"]},
-                       "decision": "accepted"}
+                       "length_mm": _mm(core.length), "decision": "accepted"}
                 rep["dg_register"].append(ent)
-                if inferred and D.max() > rep["v2"]["dg_max_mm"] / 1000.0 + 1e-9:
-                    ent["decision"] = "dg_exceeds_limit"
-                    reject("dg_exceeds_limit", core.length, street)
-                    continue
+
+            def no(why_):
+                if ent:
+                    ent["decision"] = why_
+                reject(why_, core.length, street)
             rw, hmax = choose_ring(core, hw, st, base_fn, cfg)
             if rw is None:
-                if ent:
-                    ent["decision"] = "needs_retaining_wall"
-                reject("needs_retaining_wall", core.length, street)
+                no("needs_retaining_wall")
                 continue
             if inferred:                    # the ring must reach the legacy edge: the narrowed strip is conformed
-                need = float(legacy[members[0]][1]["w"]) / 2.0 - hw
+                need = float(lead.data["w"]) / 2.0 - hw
                 step = cfg["ring_step_mm"] / 1000.0
                 if need > rwmax + 1e-9:
-                    ent["decision"] = "narrowing_exceeds_ring"
-                    reject("narrowing_exceeds_ring", core.length, street)
+                    no("narrowing_exceeds_ring")
                     continue
                 if need > rw:
                     rw = float(np.ceil(need / step - 1e-9) * step)
             key = "%s#%d" % (lead.key, sum(1 for o in stretches if o.key.startswith(lead.key + "#")))
             s = Stretch(key, core, hw, rw, st, taper=cfg["taper_mm"] / 1000.0)
-            why_ = "strip_fold" if s.map.folds(hw + rw) else ("region_edge" if not shapely.within(s.zone, box) else None)
-            if why_:                        # (s, t) must be single-valued and the zone unclipped (continuity)
-                if ent:
-                    ent["decision"] = why_
-                reject(why_, core.length, street)
+            # I1: (s, t) single-valued on the whole zone (every pair of strips, not only neighbours); zone unclipped
+            why_ = "strip_overlap" if not s.map.single_valued(hw + rw, s.zone) else \
+                ("region_edge" if not shapely.within(s.zone, box) else None)
+            if why_:
+                no(why_)
                 continue
             if any(shapely.intersects(s.zone, o.zone) for o in stretches):
-                if ent:
-                    ent["decision"] = "zone_overlap"
-                reject("zone_overlap", core.length, street)
+                no("zone_overlap")
                 continue
             if ent:
                 ent["key"] = key
                 reg[key] = ent
             xy = s.map.point(st.s, np.zeros(st.s.shape))
-            segs = [cands[i][2].data["seg"] for i in members]
-            dist = np.stack([shapely.distance(shapely.linestrings(g.line[:, :2]), shapely.points(xy)) for g in segs])
-            zall = np.stack([CentreZ(g.line)(xy[:, 0], xy[:, 1]) for g in segs])
-            zc = zall[np.argmin(dist, 0), np.arange(len(xy))]
+            sg0 = lead.data["seg"]
+            zc = CentreZ(sg0.line)(xy[:, 0], xy[:, 1])
             grade = np.abs(np.diff(st.a) / np.maximum(np.diff(st.s), 1e-9))
-            sg0 = segs[0]
-            s.info = {"key": s.key, "segments": [cands[i][2].key for i in members], "length_mm": _mm(core.length),
+            s.info = {"key": s.key, "segments": [lead.key], "length_mm": _mm(core.length),
                       "width_mm": _mm(w), "width_source": src, "ring_mm": _mm(rw), "earthwork_h_max_mm": _mm(hmax),
                       "crossfall_abs_permyriad": _q(np.abs(st.b), 1e4), "grade_abs_permyriad": _q(grade, 1e4),
                       "fit_rmse_mm": _q(st.rmse, 1e3), "nvdb_z_minus_platform_mm": _q(zc - st.a, 1e3, signed=True),
                       "adresse": sg0.props.get("adresse", ""),
                       "vegsystemreferanse": sg0.props.get("vegsystemreferanse", "")}
             if not inferred:
-                s.info["width_record_ids"] = sorted({r for i in members for r in wids.get(i, [])})
+                s.info["width_record_ids"] = sorted(wids.get(i, []))
             if ent:
-                s.info.update(width_evidence=ent["evidence"], dg_max_mm=ent["dg_max_mm"])
+                s.info["width_evidence"] = ent["evidence"]
             stretches.append(s)
-            rep["stretches"].append(s.info)
-            for i in members:
-                cands[i][2].data.setdefault("corridor", []).append(s.key)
-    # Untreated segments keep the legacy footprint and width exactly (no scope bleed onto the legacy path). The cores
-    # were trimmed against the observed-width polygons; a legacy polygon can be wider, so every zone is re-checked
-    # against the FINAL car-road footprints, and a segment that loses its last stretch is restored as well.
-    def restore():
-        for i, (old, dw) in legacy.items():
-            if not cands[i][2].data.get("corridor") and cands[i] is not old:
-                cands[i][2].data.update(dw)
-                cands[i][2].data.pop("width_source", None)
-                cands[i][2].data.pop("corridor", None)
-                cands[i] = old
-    # R-TERR3V1 blocker 2: the recheck must see the footprints that actually reach the partition. Final footprints are
-    # recomputed after every restore, the index is rebuilt from them, and the loop repeats until no zone loses a stretch
-    # (removing a stretch restores a possibly wider legacy polygon that can hit another zone).
-    def final_footprint(i):
-        old, dw = legacy[i]
-        own = [x for x in stretches if x.key in (cands[i][2].data.get("corridor") or [])]
-        if not own:
-            return old[3]
-        # the observed/inferred width ONLY on the full-weight platform (core minus both tapers); the legacy footprint
-        # everywhere else. Where w(s) < 1 the surface is still partly the draped ground, so a widened strip there would
-        # be drivable bank (measured: +6.3 m2 over-limit in the first narrow run).
-        inner = [shapely.ops.substring(x.core, x.taper, x.core.length - x.taper) for x in own]
-        zone = shapely.union_all([mitre_buffer(c, x.hw + x.rw) for c, x in zip(inner, own)])
-        plat = shapely.union_all([mitre_buffer(c, x.hw) for c, x in zip(inner, own)])
-        return shapely.intersection(shapely.union(shapely.difference(old[3], zone), plat), box)
+            own.setdefault(i, []).append(s.key)
+            owner[s.key] = i
 
+    def drop(s, why):
+        e_ = reg.get(s.key)
+        if e_:
+            e_["decision"] = why
+        reject(why, s.core.length, e_["adresse"] if e_ and e_["evidence"] == "INFERRED" else None)
+        stretches.remove(s)
+        own[owner[s.key]].remove(s.key)
+
+    # Untreated segments keep the legacy footprint and width exactly. A treated segment owns its width ONLY on the
+    # full-weight platform (core minus both tapers; where w(s) < 1 the surface is partly draped ground, measured +6.3 m2
+    # over-limit when widened there); the legacy footprint everywhere else. An INFERRED platform is cut to the legacy
+    # candidate (I6: never wider, R-TERR3V2 finding 5: a mitred bend reached 0.0013 m2 past the round-capped buffer).
+    def final_footprint(i):
+        old = cands[i][3]
+        mine = [x for x in stretches if x.key in own.get(i, ())]
+        if not mine:
+            return old
+        inner = [shapely.ops.substring(x.core, x.taper, x.core.length - x.taper) for x in mine]
+        zone = shapely.union_all([mitre_buffer(c, x.hw + x.rw) for c, x in zip(inner, mine)])
+        plat = shapely.union_all([mitre_buffer(c, x.hw) for c, x in zip(inner, mine)])
+        if i in widths_inf:
+            plat = shapely.intersection(plat, old)
+        return shapely.intersection(shapely.union(shapely.difference(old, zone), plat), box)
+
+    # R-TERR3V1 blocker 2: every zone is re-checked against the FINAL car-road footprints (rebuilt after every removal:
+    # a removed stretch restores a possibly wider legacy polygon that can hit another zone) until nothing is removed.
+    def recheck():
+        while True:
+            final = {i: final_footprint(i) for i in car}
+            ftree = shapely.STRtree(np.array([final[i] for i in car], dtype=object))
+            gone = [s for s in stretches
+                    if any(car[int(k)] != owner[s.key] and shapely.intersects(s.zone, final[car[int(k)]])
+                           for k in ftree.query(s.zone))]
+            if not gone:
+                return final
+            for s in gone:
+                drop(s, "junction_recheck")
+
+    legacy_d = part_fn(legacy_cands, [])
+    rounds, verdict = 0, None
     while True:
-        restore()
-        final = [final_footprint(i) if i in legacy else cands[i][3] for i in car]
-        ftree = shapely.STRtree(np.array(final, dtype=object))
-        gone = []
-        for s in stretches:
-            own = {pos[i] for i in car if s.key in (cands[i][2].data.get("corridor") or [])}
-            hit = [int(k) for k in ftree.query(s.zone) if int(k) not in own]
-            if any(shapely.intersects(s.zone, final[k]) for k in hit):
-                gone.append(s)
-        if not gone:
+        final = recheck()
+        if not stretches:
+            delivered = legacy_d                # nothing treated: the delivered arrangement IS the legacy one
             break
-        for s in gone:
-            e_ = reg.get(s.key)
-            if e_:
-                e_["decision"] = "junction_recheck"
-            reject("junction_recheck", s.core.length, e_["adresse"] if e_ and e_["evidence"] == "INFERRED" else None)
-            stretches.remove(s)
-            rep["stretches"] = [x for x in rep["stretches"] if x["key"] != s.key]
-            for i in car:
-                c = cands[i][2].data.get("corridor")
-                if c and s.key in c:
-                    c.remove(s.key)
-    for j, i in enumerate(car):
-        if i not in legacy or not cands[i][2].data.get("corridor"):
+        out = list(cands)
+        for i in car:
+            if own.get(i):
+                out[i] = cands[i][:3] + (final[i],)
+        field = CorridorField(stretches, base_fn)
+        cur = part_fn(out, field.lines())
+        rounds += 1
+        treated = {("piece", cands[i][1], cands[i][2].key): i for i in car if own.get(i)}
+        verdict = judge(stretches, legacy_d.items, cur.items, field, base_fn, treated,
+                        {k for k, i in treated.items() if i in widths_inf}, owner,
+                        rep["v2"]["dg_max_mm"] / 1000.0 if inf else None, {s.key for s in stretches if owner[s.key] in widths_inf})
+        rep.setdefault("judge_rejections", []).extend(
+            dict(e, round=rounds) for e in verdict["evidence"])
+        rep["judge_rejections"].extend({"keys": [k], "reason": "dg_exceeds_limit", "round": rounds,
+                                        "dg_max_mm": _mm(verdict["dg_max"][k])}
+                                       for k, why in sorted(verdict["reject"].items()) if why == "dg_exceeds_limit")
+        for k, v in verdict["dg_max"].items():
+            if k in reg:                        # the register reports the DELIVERED maximum (also for judged rejections)
+                reg[k]["dg_max_mm"] = _mm(v)
+        if not verdict["reject"]:
+            delivered = cur
+            break
+        for s in [x for x in stretches if x.key in verdict["reject"]]:
+            drop(s, verdict["reject"][s.key])
+    for i in car:
+        if not own.get(i):
             continue
-        old, dw = legacy[i]
         pr, role, cand, _ = cands[i]
+        d = cand.data
+        lw = d["wrule"]
         if i in widths_inf:                 # TERR-3-V2: the INFERRED width applies on the full-weight platform only
-            cand.data.update(w=widths_inf[i][0], width_source=widths_inf[i][1], width_evidence="INFERRED")
-        cand.data["wrule"] = "%s(%dmm)@platform+%s" % (cand.data["width_source"], _mm(cand.data["w"]), dw["wrule"])
-        cands[i] = (pr, role, cand, final[j])
+            d.update(w=widths_inf[i][0], width_source=widths_inf[i][1], width_evidence="INFERRED")
+        else:
+            d.update(w=widths[i][0], width_source=widths[i][1])
+        d["wrule"] = "%s(%dmm)@platform+%s" % (d["width_source"], _mm(d["w"]), lw)
+        d["corridor"] = list(own[i])
+        cands[i] = (pr, role, cand, final[i])
+    field = CorridorField(stretches, base_fn)
+    field.receivers = verdict["receivers"] if verdict and stretches else {}
+    field.delivered = delivered
+    dg = verdict["dg_max"] if verdict and stretches else {}
+    for s in stretches:
+        s.info["delivered_dg_max_mm"] = _mm(dg.get(s.key, 0.0))
+        if s.key in reg:
+            reg[s.key]["dg_max_mm"] = _mm(dg.get(s.key, 0.0))
+        rep["stretches"].append(s.info)
+    rep["judge"] = {"rounds": rounds, "partitions": rounds + 1, "receivers": len(field.receivers),
+                    "receivers_by_kind": {k: sum(1 for r in field.receivers if r[0] == k)
+                                          for k in sorted({r[0] for r in field.receivers})}}
     if inf:
         rep["inferred_treated_mm"] = _mm(sum(s.core.length for s in stretches if s.info.get("width_evidence") == "INFERRED"))
         rep["inferred_width_segments"] = len(widths_inf)
-        rep["inferred_applied_segments"] = sum(1 for i in widths_inf if cands[i][2].data.get("corridor"))
+        rep["inferred_applied_segments"] = sum(1 for i in widths_inf if own.get(i))
         rep["inferred_part_mm"] = _mm(sum(p.length for i in widths_inf for p in cands[i][2].data["parts"]))
         rep["inferred_rejected_by_street_mm"] = {k: {w_: _mm(v) for w_, v in sorted(e.items())}
                                                  for k, e in sorted(rej_st.items())}
-    rep["width_applied_segments"] = sum(1 for i in widths if cands[i][2].data.get("corridor"))
+    rep["width_applied_segments"] = sum(1 for i in widths if own.get(i))
     rep["rejected_mm"] = {k: _mm(v) for k, v in sorted(rej_m.items())}
     rep["treated_mm"] = _mm(sum(s.core.length for s in stretches))
     rep["eligible_width_segments"] = len(widths)
     rep["car_segments"] = len(car)
     rep["car_part_mm"] = _mm(sum(p.length for i in car for p in cands[i][2].data["parts"]))
-    return cands, CorridorField(stretches, base_fn), rep
+    return cands, field, rep
 
 
-def _units(cands, car, widths, cfg, rep):
-    """(member car indices, line) units to trim and fit. Default: every part of every eligible segment alone. With
-    join_continuations: parts of eligible segments with the SAME width that meet end to end at a node where exactly two
-    car-road parts end (no third car road) are merged first, so only real junctions trim the core."""
-    units = [([i], p) for i in sorted(widths) for p in cands[i][2].data["parts"]]
-    if not cfg.get("join_continuations"):
-        return units
+# ---- the ONE authoritative step: delivered arrangement vs legacy arrangement (TERR-3-V3) ------------------------------
+SNAP_ERODE = 0.001      # m: a footprint difference that a 1 mm erosion removes is snap rounding (<= sqrt(2)/2 mm), not a change
+NEAR = 0.002            # m: attribution of a change at / just outside a zone outline to that zone
 
-    def key(c):
-        return (round(c[0], 2), round(c[1], 2))
-    deg = {}
-    for i in car:
-        for p in cands[i][2].data["parts"]:
-            c = shapely.get_coordinates(p)
-            for e in (c[0], c[-1]):
-                deg[key(e)] = deg.get(key(e), 0) + 1
-    par = list(range(len(units)))
 
-    def find(u):
-        while par[u] != u:
-            par[u] = par[par[u]]
-            u = par[u]
-        return u
-    ends = {}
-    for u, (m, p) in enumerate(units):
-        c = shapely.get_coordinates(p)
-        for e in (c[0], c[-1]):
-            ends.setdefault(key(e), []).append(u)
-    joins = 0
-    for k in sorted(ends):
-        us = ends[k]
-        if deg.get(k) == 2 and len(us) == 2 and us[0] != us[1] and \
-                abs(widths[units[us[0]][0][0]][0] - widths[units[us[1]][0][0]][0]) < 1e-6:
-            a, b = find(us[0]), find(us[1])
-            if a != b:
-                par[max(a, b)] = min(a, b)
-                joins += 1
-    groups = {}
-    for u in range(len(units)):
-        groups.setdefault(find(u), []).append(u)
-    out = []
-    for g in sorted(groups):
-        us = groups[g]
-        if len(us) == 1:
-            out.append(units[us[0]])
+def _diff_core(a, b):
+    """Eroded symmetric difference of two delivered footprints (None when they agree up to snap rounding)."""
+    if a is b or shapely.equals_exact(a, b, tolerance=0.0) or shapely.equals(a, b):
+        return None
+    d = shapely.symmetric_difference(a, b, grid_size=1e-3)
+    c = shapely.buffer(d, -SNAP_ERODE)
+    return None if c.is_empty or c.area <= 0.0 else c
+
+
+def judge(stretches, legacy, current, field, base_fn, treated, inferred_items, owner, dg_max, inferred_keys) -> dict:
+    """Compare the delivered level-0 arrangement `current` with the `legacy` one (items: {id: (footprint, faces,
+    receivable)}) and decide, from that single comparison:
+      reject {stretch key: reason}: feature_set_change (I3: an item exists in only one arrangement), nonlocal_change (I2:
+        a change outside every zone, attributed to the zones within NEAR of it), inferred_widens (I6), dg_exceeds_limit
+        (I4: INFERRED stretch whose delivered vertices in its zone move more than dg_max);
+      receivers {item id: sorted keys}: receivable items whose footprint or any vertex height differs (I5);
+      dg_max {key: max |Z - G| over the delivered vertices in the zone}.
+    Raises RuntimeError for a change no zone can explain (the design has no mechanism that could produce one)."""
+    zones = {s.key: s.zone for s in stretches}
+    keys = sorted(zones)
+    zarr = np.array([zones[k] for k in keys], dtype=object)
+    ztree = shapely.STRtree(zarr)
+    zu = shapely.union_all(zarr)
+    shapely.prepare(zu)
+    reject, recv = {}, {}
+
+    def near(g):
+        return sorted({keys[int(j)] for j in ztree.query(g, predicate="dwithin", distance=NEAR)})
+
+    evid = []
+
+    def rej(ks, why, what, g=None):
+        if not ks:
+            raise RuntimeError("corridor judge: %s at %s explained by no zone" % (why, what))
+        if g is not None:                       # evidence for the report: item, area and position of the change
+            c = shapely.centroid(g)
+            evid.append({"keys": list(ks), "reason": why, "item": list(what), "area_mm2": _mm(g.area * 1000.0),
+                         "at_mm": [_mm(c.x), _mm(c.y)] if not c.is_empty else []})
+        for k in ks:
+            reject.setdefault(k, why)
+    def tiles(items):
+        return {k: v for k, v in items.items() if k[0] == "tile"}
+    # The unowned remainder is ONE delivered surface binned into terrain tiles by face position. A face straddling a
+    # tile line that a zone outline splits can move to the neighbouring tile (measured on Bergen: 0.243 m2 at
+    # N6733900); the remainder itself is unchanged there. So I2 / I3 judge the remainder as one item, and every tile
+    # whose extent changed (re-binning included) is an extent receiver of the zones next to the change.
+    lt, ct = tiles(legacy), tiles(current)
+    lu = shapely.union_all([v[0] for v in lt.values()]) if lt else shapely.Polygon()
+    cu = shapely.union_all([v[0] for v in ct.values()]) if ct else shapely.Polygon()
+    c = _diff_core(lu, cu)
+    if c is not None:
+        out = shapely.difference(c, zu)
+        if not out.is_empty and out.area > 1e-9:                     # I2 on the remainder
+            rej(near(out), "nonlocal_change", ("remainder", "terrain"), out)
+    for iid in sorted(set(lt) | set(ct)):
+        a, b = lt.get(iid), ct.get(iid)
+        c = _diff_core(a[0], b[0]) if a is not None and b is not None else (a or b)[0]
+        if c is None:
             continue
-        merged = shapely.line_merge(shapely.multilinestrings([units[u][1] for u in us]))
-        mem = sorted({i for u in us for i in units[u][0]})
-        if merged.geom_type == "LineString":
-            out.append((mem, merged))
-        else:
-            out.extend(units[u] for u in us)
-    rep["joined_continuations"] = joins
-    return out
+        ks = near(c)
+        if not ks:
+            raise RuntimeError("corridor judge: tile %s changed with no zone next to the change" % (iid,))
+        recv.setdefault(iid, set()).update(ks)
+    for iid in sorted((set(legacy) | set(current)) - set(lt) - set(ct)):
+        a, b = legacy.get(iid), current.get(iid)
+        if a is None or b is None:                                   # I3: created or deleted by a corridor
+            rej(near((a or b)[0]), "feature_set_change", iid, (a or b)[0])
+            continue
+        c = _diff_core(a[0], b[0])
+        if c is None:
+            continue
+        out = shapely.difference(c, zu)
+        if not out.is_empty and out.area > 1e-9:                     # I2
+            rej(near(out), "nonlocal_change", iid, out)
+        ks = [keys[int(j)] for j in ztree.query(c, predicate="intersects")]
+        if iid in inferred_items and shapely.buffer(shapely.difference(b[0], a[0], grid_size=1e-3), -SNAP_ERODE).area > 0:
+            rej([k for k in keys if owner[k] == treated[iid]], "inferred_widens", iid, shapely.difference(b[0], a[0]))
+        if b[2] and ks:
+            recv.setdefault(iid, set()).update(ks)
+    # vertex heights: every delivered vertex inside a zone (outside zones Z == G by CorridorField.apply's construction)
+    hit = [iid for iid, it in current.items() if len(it[1]) and shapely.intersects(zu, it[0])]
+    dg = {k: 0.0 for k in keys}
+    if hit:
+        F = np.concatenate([current[iid][1] for iid in hit])
+        cnt = shapely.get_num_coordinates(F)
+        xy = shapely.get_coordinates(F)
+        fid = np.repeat(np.concatenate([np.full(len(current[iid][1]), n) for n, iid in enumerate(hit)]), cnt)
+        g = base_fn(xy[:, 0], xy[:, 1])
+        D = np.abs(field.apply(xy[:, 0], xy[:, 1], g) - g)
+        for k in keys:
+            m = shapely.contains_xy(zones[k], xy[:, 0], xy[:, 1])
+            if m.any():
+                dg[k] = float(D[m].max())
+                for n in np.unique(fid[m & (D > 0)]).tolist():
+                    if current[hit[n]][2]:
+                        recv.setdefault(hit[n], set()).add(k)
+        if dg_max is not None:
+            for k in sorted(inferred_keys):
+                if dg[k] > dg_max + 1e-9:
+                    reject.setdefault(k, "dg_exceeds_limit")
+    return {"reject": reject, "receivers": {k: sorted(v) for k, v in sorted(recv.items())}, "dg_max": dg,
+            "evidence": evid}
 
 
 class CentreZ:
