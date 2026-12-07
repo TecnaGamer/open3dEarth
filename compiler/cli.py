@@ -73,7 +73,23 @@ def main(argv=None) -> int:
     pk.add_argument("--out", required=True)
     pk.add_argument("--level", type=int, default=19)
     pk.add_argument("--unpack", action="store_true")
+    at = sub.add_parser("attribution", help="ATTR-1: write the attribution/licensing manifest of a region release "
+                                            "(outside the release; distribution status stays BLOCKED)")
+    at.add_argument("--release", required=True, help="release dir (manifest.json)")
+    at.add_argument("--region", required=True, help="region config JSON the release was compiled from")
+    at.add_argument("--data-root", default="/home/tecnagamer/open3dearth-data")
+    at.add_argument("--out", required=True)
     args = ap.parse_args(argv)
+    if args.cmd == "attribution":
+        from . import attribution
+        try:
+            doc = attribution.write(args.release, args.region, args.data_root, args.out)
+        except attribution.AttributionError as e:
+            print(json.dumps({"status": "ERROR", "error": "AttributionError", "detail": str(e)}, sort_keys=True))
+            return 2
+        print(json.dumps({"status": "OK", "distribution_status": doc["distribution_status"],
+                          "unresolved": [u["id"] for u in doc["unresolved"]]}, sort_keys=True))
+        return 0
     if args.cmd == "package":
         from . import delivery
         if args.unpack:
