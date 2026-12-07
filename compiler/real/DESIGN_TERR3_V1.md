@@ -25,11 +25,23 @@ longitudinal taper. Z is continuous and equals ground_z on the zone boundary and
 - what replaces what: inside zones the draped DTM height is replaced by the platform; nothing else changes.
 
 Platform P(s, t) = a(s) + b(s) t: per station (1 m), a least-squares plane z = a + b t + c ds fitted to G sampled on
-|t| <= 0.8 hw, |ds| <= 1 m (DTM = observed pavement; the outer 20 % is excluded because the 1 m raster blurs the edge,
-DESIGN_TERR3 0.2). a = measured centre elevation, b = measured crossfall. Linear interpolation between stations. No
+|t| <= 0.8 hw, |ds| <= 1 m (the outer 20 % is excluded because the 1 m raster blurs the edge, DESIGN_TERR3 0.2).
+a and b are INFERRED (R-TERR3V1): a local least-squares fit of the DTM, linearly interpolated between stations, is
+explicit local smoothing of an observation, not a measurement of the pavement; they are labelled fitted centre
+elevation and fitted crossfall. Linear interpolation between stations. No
 smoothing beyond the 2 m x 1.6 hw fit window, no grade or crossfall clamp. NVDB centreline Z is reported against a(s)
 (diagnostic), not used. Ring width rw per stretch = clamp(max |Z_edge - G_edge| / 0.667, 1, 4) m on a 0.5 m step
 (0.667 = 1:1.5 fill/cut PRIOR, N200 [E]); a stretch needing more is rejected (`needs_retaining_wall`).
+
+Coordinates (s, t) (R-TERR3V1 blocker 1, 2026-12-07): NOT nearest-point projection, which is discontinuous on the
+inside of a bend (measured: 20 mm platform / 16 mm ring jump at 5.7 deg). The plane is cut by the angle bisector at every
+interior core vertex (flat lines at the core ends); in the strip of segment i, t = signed distance to segment i's line and
+s = cum_i + L_i d0 / (d0 + d1) (d0, d1 = distances to the strip's start / end bisector). Bisector points are equidistant
+to both lines, so (s, t) is continuous; the contour |t| = r is exactly the MITRED buffer of the core, which is therefore
+the zone and platform outline. A core whose neighbouring strips fold within |t| <= hw + rw is rejected (`strip_fold`).
+Zones are never clipped by the region box (a clipped zone kept an active correction at the cut: 0.70 m step); cores keep
+hw + rw_max + 1 m from the box edge (`region_edge`). The ring width rule is a sampled-displacement PRIOR (|Z_edge -
+G_edge| / 0.667 at the stations), not a bound on the delivered ring slope.
 
 ## 2. Eligibility (narrow; everything else stays legacy with a recorded reason)
 Per NVDB car segment part (after the existing tunnel/deck/z-filter cuts):
@@ -46,7 +58,9 @@ surface is still partly draped ground, so a widened strip there is drivable bank
 in the 3 treated features at d = 3.4-3.8 m inside the tapers and on the draped ends). Outside the platform the legacy
 footprint is kept, minus the inner zone; every other segment, including width-eligible ones whose core was trimmed away, keeps
 its legacy polygon and lanes x 3.25 m width byte-for-byte. Zones are then re-checked against the FINAL car-road
-footprints (`junction_recheck`). [M] The first opt-in compile applied the observed width to all 76 width-eligible
+footprints (`junction_recheck`): R-TERR3V1 blocker 2 - the final footprints (after restore and the platform rewrite) are
+recomputed, a fresh index is built from them, and the check repeats until no stretch is removed (a removed stretch
+restores a possibly wider legacy polygon). [M] The first opt-in compile applied the observed width to all 76 width-eligible
 segments: 11 roads and 16 footways disappeared (wider car polygons swallowed neighbours), drivable area +11 000 m2,
 bridge_end_steps 15 -> 18, road_headroom 25 -> 30 (out/terr3v1/ber_v1_bleed). That scope bleed is what this rule removes.
 Option `join_continuations` (default off) merges eligible parts of equal width meeting end to end at a node where only two
@@ -57,7 +71,9 @@ No new owner type and no proof machinery: the EXISTING exact ownership gate (pip
 validators judge the delivered mesh. Treated road features: z_rule `corridor_v1_platform`, height kind INFERRED (z_kind
 already flags any vertex whose height differs from the field), provenance adds the width input and steps
 `corridor-v1-width@1`, `corridor-v1-platform@1` (INFERS). Terrain/footway vertices moved by the ring are INFERRED by the
-same rule. report.corridor_v1 lists every stretch (metres, width, rw, crossfall/grade stats) and every rejection reason
+same rule; R-TERR3V1 blocker 3: every terrain tile and untreated road/footway with a vertex inside a zone ships
+z_rule `dtm_field+corridor_v1_ring`, attr `corridor_v1` (stretch keys), the corridor steps and, when an OBSERVED-width
+stretch is involved, the width inputs. Each stretch records `width_record_ids` (winning NVDB records). report.corridor_v1 lists every stretch (metres, width, rw, crossfall/grade stats) and every rejection reason
 with metres.
 
 ## 4. Failure cases

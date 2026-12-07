@@ -865,6 +865,22 @@ class NorwaySceneBuilder(SceneBuilder):
         b[:, 2] = SceneBuilder.ground_z(self, b[:, 0], b[:, 1])
         return SceneBuilder.shore_lift_mm(self, b)
 
+    def _corridor_receiving(self, v):
+        """TERR-3-V1 (R-TERR3V1 blocker 3): (stretch keys, extra inputs, extra steps) when the corridor law moves any
+        vertex of a surface that is not itself a treated road (terrain tile, footway, other road); None otherwise."""
+        cv = getattr(self, "corridor", None)
+        if cv is None or not len(v):
+            return None
+        keys = cv.touching(np.asarray(v)[:, 0], np.asarray(v)[:, 1])
+        if not keys:
+            return None
+        ev = {s.info.get("width_evidence", "OBSERVED") for s in cv.stretches if s.key in keys}
+        cfg = corridor_v1.config(self.P)
+        ins = [self.inputs[n].provenance() for n in cfg["width_inputs"]] if "OBSERVED" in ev else []
+        steps = (("corridor-v1-width@1",) if "OBSERVED" in ev else ()) + \
+            (("corridor-v2-width-inferred@1",) if "INFERRED" in ev else ()) + ("corridor-v1-platform@1", "corridor-v1-ring@1")
+        return keys, ins, steps
+
     def _road(self, p, attrs, cell_step):
         d = p.rec.data
         sg = d["seg"]
@@ -878,12 +894,22 @@ class NorwaySceneBuilder(SceneBuilder):
         prov = combine_prov(self.prov("nvdb_vegnett", sg), [self.dtm_prov], ("road-buffer-width@1", cell_step))
         if d.get("width_source") or d.get("corridor"):        # TERR-3-V1 (opt-in only)
             cfg = corridor_v1.config(self.P)
-            steps = ("road-buffer-width@1", cell_step, "corridor-v1-width@1") + \
+            inferred = d.get("width_evidence") == "INFERRED"   # TERR-3-V2 experiment: design-prior width, no width input
+            steps = ("road-buffer-width@1", cell_step,
+                     "corridor-v2-width-inferred@1" if inferred else "corridor-v1-width@1") + \
                 (("corridor-v1-platform@1", "corridor-v1-ring@1") if d.get("corridor") else ())
-            prov = combine_prov(self.prov("nvdb_vegnett", sg), [self.dtm_prov] + [self.inputs[n].provenance()
-                                                                                  for n in cfg["width_inputs"]], steps)
+            ins = [] if inferred else [self.inputs[n].provenance() for n in cfg["width_inputs"]]
+            prov = combine_prov(self.prov("nvdb_vegnett", sg), [self.dtm_prov] + ins, steps)
             attrs.update(z_rule="corridor_v1_platform+dtm_field" if d.get("corridor") else "dtm_field",
                          corridor_v1=",".join(d.get("corridor", [])))
+            if inferred:
+                attrs.update(width_evidence="INFERRED")
+        else:
+            rc = self._corridor_receiving(v)               # R-TERR3V1 blocker 3: footway/road moved by a corridor ring
+            if rc:
+                prov = combine_prov(self.prov("nvdb_vegnett", sg), [self.dtm_prov] + rc[1],
+                                    ("road-buffer-width@1", cell_step) + rc[2])
+                attrs.update(z_rule="dtm_field+corridor_v1_ring", corridor_v1=",".join(rc[0]))
         self._add(None, sg.key, cls, Kind.INFERRED, v, t, attrs,
                   prov,
                   fp=p.geom, assertions=(("footprint", Kind.INFERRED), ("height", kind), ("surface", Kind.OBSERVED)))
@@ -1117,11 +1143,15 @@ class NorwaySceneBuilder(SceneBuilder):
                 v, t = meshing.drape_faces(faces[fi], self.ground_z)
                 kind, pm = self.z_kind(v, shore=True)
                 key = f"terrain-tile:E{int(round(tx))}N{int(round(ty))}"
-                self._add(None, key, "terrain", Kind.INFERRED, v, t,
-                          {"material": "ground", "z_rule": "dtm_field", "z_inferred_permille": pm, "level": 0,
-                           "z_shore_lift_max_mm": self.shore_lift_mm(v),
-                           "parts": len(polys), "class_note": "DTM ground not owned by another level-0 feature"},
-                          combine_prov(self.dtm_prov, contrib, ("tile-minus-level0@1", cell_step)), fp=g,
+                ta = {"material": "ground", "z_rule": "dtm_field", "z_inferred_permille": pm, "level": 0,
+                      "z_shore_lift_max_mm": self.shore_lift_mm(v),
+                      "parts": len(polys), "class_note": "DTM ground not owned by another level-0 feature"}
+                tp = combine_prov(self.dtm_prov, contrib, ("tile-minus-level0@1", cell_step))
+                rc = self._corridor_receiving(v)           # R-TERR3V1 blocker 3: tile moved by a corridor ring
+                if rc:
+                    ta.update(z_rule="dtm_field+corridor_v1_ring", corridor_v1=",".join(rc[0]))
+                    tp = combine_prov(self.dtm_prov, contrib + rc[1], ("tile-minus-level0@1", cell_step) + rc[2])
+                self._add(None, key, "terrain", Kind.INFERRED, v, t, ta, tp, fp=g,
                           assertions=(("footprint", Kind.INFERRED), ("height", kind), ("surface", Kind.OBSERVED)))
                 nt += 1
         self.report["terrain_tiles"] = nt

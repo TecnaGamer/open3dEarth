@@ -106,7 +106,7 @@ def step_effects(region: dict) -> dict:
     if m3v_instances.enabled(region):
         eff.update(m3v_instances.STEP_EVIDENCE)
     if corridor_v1.enabled(region):                       # TERR-3-V1: region switch params.corridor_v1
-        eff.update(corridor_v1.STEP_EVIDENCE)
+        eff.update(corridor_v1.step_evidence(region))   # + TERR-3-V2 inferred-width step when opted in
     return eff
 
 
