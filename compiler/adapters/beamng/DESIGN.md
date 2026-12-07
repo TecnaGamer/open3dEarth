@@ -115,6 +115,44 @@ adapter is imported as top-level package `beamng` with `compiler/adapters` (and 
 follow-up.
 
 ## 9. Not done / deferred
-LODs, streaming, AI navgraph (DecalRoads), traffic, ortho draping (hook only: ortho is used if present for ground
-classes is NOT implemented in this pass), facade textures beyond material tiling, `.cdae` binary cache (the game
+LODs, streaming, AI navgraph (DecalRoads), traffic, facade textures beyond material tiling, `.cdae` binary cache (the game
 writes it on first load).
+
+## 12. Aerial photo on ground and roofs (DEMO-6, opt-in `--ortho <data>/raw/ortho_rotterdam`)
+Without `--ortho` the build path is untouched (`drape is None`); the package is byte-identical to the build without
+this code (LOCAL-MEASURED on the reg4 Rotterdam build, handoffs/DEMO-6-final.md). Owner: `ortho.py`.
+
+- I7 One georeference: level/release-frame ENU -> RD New (EPSG:28992) is DERIVED from the release's own forward
+  path only: `compiler/real/geodesy.Converter` (its record must equal the manifest's `config.coordinate_conversion`,
+  else fail closed) + `LocalFrame.ecef_q_to_local`, least-squares cubic in (x, y) with z terms, validated on an
+  independent holdout grid (tolerance 2 mm). The adapter imports the geodesy authority (not geometry code) rather
+  than carrying a second RD<->ETRS89 implementation. Rotterdam: the frame is rotated -0.712 deg from the RD grid
+  (meridian convergence); a "subtract the origin" shortcut would misplace the photo by up to ~6 m at the slice edge.
+- I8 Ortho pixels: tiles are sha256-checked against the ortho manifest; .jgw = centre of the top-left pixel, cross-
+  checked against the manifest's corner geotransform. One bilinear sampler (`Ortho.sample`); texel/UV convention in
+  the `ortho.py` docstring (row 0 = north, Collada v up).
+- I9 Measured, not assumed: before anything is written, the photo is sampled through the delivered texture path and
+  correlated (edge gradient projected on the boundary normal) with the RELEASED carriageway/other-ground boundary
+  (kerb lines) in windows every 60 m along the route. Gate: |offset| <= 0.30 m (research/demo-3-assets.md section 8),
+  peak inside the +-2.4 m search, distinct peak, and edge normals in both directions (isotropy >= 0.1). Any failure
+  raises `OrthoError`: no package (a misregistered photo never ships).
+- I10 Collision and groundTypes untouched (I1 holds): only visual triangles change material; collision is built
+  from `collision.o3col` exactly as before. Tested: collision node triangles and groundType materials identical.
+- Surfaces (up-facing faces, n_z >= 0.7, only): footway (paving, red asphalt cycle paths), terrain (grass, soil,
+  paving, sand, shrub), road verge, unclassified ground: the photo shows their real layout and wear; at ground level
+  the ortho is accurate. Roofs of buildings NOT replaced by DEMO-4 meshes, each shifted by its own measured lean
+  (`roof_offset`: the ortho is not a true ortho, roofs lie up to ~5 m from their footprint, LOCAL-MEASURED);
+  a roof is photo-textured only if its outline is found (peak inside a search of 0.15 h + 1 m, distinct >= 1.5,
+  h <= 40 m); otherwise it keeps the CC0 roof. NOT: carriageway (asphalt + markings stay; the photo has parked
+  cars and shadows on it), water (boats, glint), bridge decks/piers and other elevated structures (lean,
+  research/demo-3-assets.md section 9), walls and kerb faces (planar top-down projection would smear), trees and
+  street furniture (instances).
+- Textures: one per 128 m level tile, window = tile + 32 m margin on each side (triangles are tiled by centroid;
+  measured overhang <= 20 m; a triangle outside its window or outside the photo is returned to its normal material
+  and counted). 2048 px (9.4 cm) when the window is within 64 m of the route lane, else 1024 px; `.color.png`
+  (the game cooks PNG colour maps as sRGB; `.color.jpg` rendered washed out in game, DEMO-5). Report:
+  `build_report.json` `ortho` (fit, registration, per-roof offsets, sizes, GPU upper bound).
+- Known artefacts (accepted, reported in the package README): tall buildings lean over the pavement in the photo
+  (facade and shadow painted on the ground beside them); parked bikes/cars and shadows on pavements.
+- Attribution "Luchtfoto 2025: Beeldmateriaal.nl, CC BY 4.0" is written into the package README. The photo and
+  every texture derived from it stay in the data root; never committed or published (repo is public).

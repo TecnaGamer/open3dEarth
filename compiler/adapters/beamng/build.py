@@ -16,6 +16,7 @@ from . import check as CK
 from . import dae as D
 from . import level as LV
 from . import mesh as M
+from . import ortho as OR
 from . import replace as RP
 from . import route as RT
 from .release import Release, ReleaseError
@@ -105,7 +106,7 @@ def _ribbon(run, width):
 
 
 def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=None,
-          level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print) -> dict:
+          level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print, ortho_root=None) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     rel = Release(rel_dir)
@@ -123,12 +124,14 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     col = Collector(tile_m)
     report = {"adapter": ADAPTER_VERSION, "target": TARGET_GAME, "release": rel.dir.name, "frame": rel.frame_digest,
               "level": level, "tile_m": tile_m, "texture_problems": tex.problems, "replaced_features": sorted(repl)}
+    drape = OR.Drape(rel, ortho_root, tile_m, rt["lane"], LV.ROOF_NZ, log) if ortho_root else None   # DESIGN.md 12
 
     # ---- visual ------------------------------------------------------------------------------------------------------
     skip = rel.instance_feature_ids() | set(repl)
     n_vis = 0
     for vm in rel.visual_meshes(skip):
-        _add_feature_visual(col, rel, tex, vm["material"], vm["P"], vm["T"], vm["N"])
+        T = drape.take(vm) if drape else vm["T"]
+        _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"])
         n_vis += 1
     n_inst = 0
     for im in rel.instance_meshes():
@@ -146,6 +149,15 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         col.add_visual(name, P, T, np.tile([0.0, 0.0, 1.0], (len(P), 1)))
         n_mark += 1
     log(f"visual: {n_vis} feature primitives, {n_inst} instance parts, {n_mark} marking runs")
+    if drape:
+        drape.verify(rt["s"])                       # measured alignment; raises before anything is written
+        for tx, ty, Pc, Nc, UVc in drape.parts():
+            name = f"o3e_v_photo_{_tile_name(tx, ty)}"
+            col.mat_info[name] = {"colour": [0.5, 0.5, 0.5], "roughness": 0.85, "metallic": 0.0, "set": None,
+                                  "wanted_set": None, "repeat": (1.0, 1.0), "o3e_id": "ortho", "emissive": False,
+                                  "double_sided": False, "photo": (tx, ty)}
+            col.visual[(tx, ty, name)].append((Pc, Nc, UVc))
+        log(f"ortho: {drape.counts}")
 
     # ---- collision (authority: collision.o3col, invariant I1) ----------------------------------------------------------
     V, T, phys, fid = rel.collision_soup()
@@ -184,7 +196,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
 
     # ---- materials + textures ----------------------------------------------------------------------------------------
     used_vis = sorted({k[2] for k in col.visual})
-    mats_json, tex_used = {}, {}
+    mats_json, tex_used, photo_tex = {}, {}, {}
     for name in used_vis:
         mi = col.mat_info[name]
         maps = None
@@ -200,6 +212,14 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(data)
             maps = {"baseColorMap": f"/{lvl_rel}/art/o3e/textures/replaced/{p.name}"}
+        elif mi.get("photo"):
+            data, px, cov = drape.texture(*mi["photo"])
+            p = lvl / "art/o3e/textures/photo" / f"{name}_b.color.png"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+            maps = {"baseColorMap": f"/{lvl_rel}/art/o3e/textures/photo/{p.name}"}
+            photo_tex[name] = {"px": px, "covered": round(cov, 4), "bytes": len(data),
+                               "window_m": list(OR.window_of(*mi["photo"], tile_m))}
         mats_json[name] = LV.material_json(name, mi["colour"], mi["roughness"], mi["metallic"], maps,
                                            emissive=mi["emissive"])
     for name, gt in sorted(col_mats.items()):
@@ -208,6 +228,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     report["materials"] = {n: {"o3e_id": col.mat_info[n]["o3e_id"], "texture_set": col.mat_info[n]["set"],
                                "wanted_set": col.mat_info[n]["wanted_set"],
                                "repeat_m": list(col.mat_info[n]["repeat"])} for n in used_vis}
+    if drape:
+        report["ortho"] = drape.report(photo_tex)
     report["texture_sets_used"] = {k: {"licence": tex.get(k)["licence"], "source": tex.get(k)["source_page"],
                                        "asset_id": tex.get(k)["asset_id"]} for k in sorted(tex_used)}
 
@@ -253,7 +275,9 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
 
     pos, ok = on_ground(SPAWN_S_M, SPAWN_LIFT_M)
     h = RT.heading_at(lane, s, SPAWN_S_M)
-    spawn = {"name": "spawn_route_start", "position": pos, "rotationMatrix": LV.rot_rows([h[0], h[1], 0.0]),
+    spawn = {"name": "spawn_route_start", "position": pos,
+             # a BeamNG vehicle faces the spawn object's -Y (measured in game 2026-12-07), so +Y points backwards
+             "rotationMatrix": LV.rot_rows([-h[0], -h[1], 0.0]),
              "heading_xy": [round(float(h[0]), 5), round(float(h[1]), 5)], "on_collision": ok}
     cams = []
     for i, f in enumerate(spec["cameras"]):
@@ -345,8 +369,7 @@ def _readme(level, spawn, cams, rt, rep, report) -> str:
              "- Nothing else is needed: no terrain, no external assets (sky uses engine defaults).", "",
              "## Spawn and route",
              f"- Spawn point `{spawn['name']}` at {spawn['position']} (level metres, x east, y north, z up), facing "
-             f"{spawn['heading_xy']} (route direction). HYPOTHESIS: the car faces the spawn sphere's +Y; if it spawns "
-             "backwards, turn around - please report which.",
+             f"{spawn['heading_xy']} (route direction). Please report if the car does not face along the route.",
              f"- Route: {rt['s'][-1]:.0f} m, " + " - ".join(dict.fromkeys(sg['name'] for sg in rt['segments'])) + ". "
              "Drive in the right lane (two-way streets) or the centre (one-way). The red line in the level preview "
              "is the route.", "",
@@ -366,6 +389,23 @@ def _readme(level, spawn, cams, rt, rep, report) -> str:
              "| cam | s (m) | position x, y, z | direction x, y, z |", "|---|---|---|---|"]
     for c in cams:
         lines.append(f"| {c['name']} | {c['s_m']} | {c['position']} | {c['direction']} |")
+    if "ortho" in report:
+        o = report["ortho"]
+        g = o["registration"]
+        lines += ["", "## Aerial photo (DEMO-6, opt-in `--ortho`)",
+                  f"- **{o['attribution']}** (licence: {o['licence']}). This attribution must stay with the package.",
+                  f"- On: up-facing faces of {', '.join(o['surfaces']['ground'])}; roofs of non-replaced buildings "
+                  f"whose roof outline could be located in the photo ({o['counts']['roof_buildings_photo']} buildings; "
+                  f"{o['counts']['roof_buildings_kept']} keep the CC0 roof). NOT on the carriageway (asphalt and "
+                  "markings stay), water, bridges, walls, kerb faces, trees or street furniture.",
+                  f"- Measured alignment (kerb lines vs photo, {g['n_windows']} windows along the route): offset "
+                  f"{g['offset_m']} m (east, north), tolerance {g['tolerance_m']} m. Roofs are shifted by their own "
+                  "measured lean (the photo is not a true ortho); tall buildings lean onto the pavement in the photo "
+                  "(facades and shadows painted on the ground near them are expected). Parked bikes, cars and "
+                  "shadows are part of the photo.",
+                  f"- {len(o['textures'])} photo textures (PNG, {o['window']['px_near']} px near the route, "
+                  f"{o['window']['px_far']} px elsewhere); GPU upper bound "
+                  f"{o['texture_gpu_bytes_estimate'] / 2**20:.0f} MiB if loaded uncompressed (ESTIMATE)."]
     lines += ["", "## Offline package check (this machine, before any game run)",
               f"- References: {'OK' if rep.get('references_ok') else 'FAILED: ' + '; '.join(rep.get('errors', [])[:5])}",
               f"- Route collision: {r.get('length_m')} m, wheel lines {r.get('wheel_offsets_m')} m, every "

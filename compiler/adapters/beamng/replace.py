@@ -47,12 +47,14 @@ def load_index(index_path, frame_digest) -> list:
     return out
 
 
-def cookable_png(data, cap=1024):
+def cookable_png(data, cap=None):
     """Re-encode an atlas as a PNG with power-of-two sides (UVs are normalised, so they stay valid). The game's texture
     cooker takes `.color.png` and treats it as sRGB; the `.color.jpg` atlases of the first facade package were not
     cooked and rendered washed out in game (cause DEDUCED: read as linear data)."""
     from PIL import Image
     im = Image.open(io.BytesIO(data))
+    if cap is None:          # large buildings have large atlases: 1024 would blur them four times, so they keep 2048
+        cap = 2048 if max(im.size) > 2048 else 1024
     size = tuple(min(cap, 1 << max(2, round(np.log2(n)))) for n in im.size)
     out = io.BytesIO()
     im.convert("RGB").resize(size, Image.LANCZOS).save(out, "PNG", compress_level=6)

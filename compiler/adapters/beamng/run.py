@@ -2,7 +2,7 @@
 
   <venv python> -I -B compiler/adapters/beamng/run.py build --release <release dir> --out <data>/out/demo2 \
       [--route compiler/adapters/beamng/routes/rotterdam_demo2.json] [--materials <data>/raw/materials] \
-      [--replacements <data>/out/demo4/index.json] [--no-zip]
+      [--replacements <data>/out/demo4/index.json] [--ortho <data>/raw/ortho_rotterdam] [--no-zip]
   <venv python> -I -B compiler/adapters/beamng/run.py check --package <out>/package --route <out>/route.json
 """
 import argparse
@@ -26,6 +26,7 @@ def main(argv=None):
     b.add_argument("--route", default=str(HERE / "routes" / "rotterdam_demo2.json"))
     b.add_argument("--materials", default=None)
     b.add_argument("--replacements", default=None)
+    b.add_argument("--ortho", default=None, help="opt-in (DEMO-6): aerial photo root with manifest.json + tiles")
     b.add_argument("--level", default="o3e_rotterdam_demo2")
     b.add_argument("--no-zip", action="store_true")
     c = sub.add_parser("check")
@@ -33,7 +34,8 @@ def main(argv=None):
     c.add_argument("--route", default=None)
     a = ap.parse_args(argv)
     if a.cmd == "build":
-        rep = B.build(a.release, a.out, a.route, a.materials, a.replacements, a.level, write_zip=not a.no_zip)
+        rep = B.build(a.release, a.out, a.route, a.materials, a.replacements, a.level, write_zip=not a.no_zip,
+                      ortho_root=a.ortho)
         return 0 if rep["check"]["references_ok"] else 2
     rep = CK.check_package(a.package, a.route)
     print(json.dumps({k: v for k, v in rep.items() if k != "route"}, indent=1, default=str))
