@@ -53,6 +53,11 @@ CARRIAGEWAY = {"asphalt", "bike_path", "transit_lane", "parking", "rail_bed"}
 SINK_MM = 500                 # proxy base below the anchor (slopes up to ~70 deg over a 0.17 m radius stay closed)
 EDGE_MARGIN_MM = 2000
 CLEAR_MM = 300                # trunk surface to building/structure/deck footprint clearance
+# KERB-2: min plan gap between a PHYSICAL proxy and a kerb wall (class "kerb", vertical quads with no plan area, so the
+# footprint hit test in Ground.excluded can never see them). The exact gate needs > T = 50 mm between steep faces; the
+# proxy-proxy precedent PROXY_GAP_MM is reused (a representation limit, not a semantic clearance).
+KERB_CLEAR_MM = PROXY_GAP_MM
+RELOCATABLE = ("on_carriageway", "near_kerb")    # site reasons that try a nearby site before dropping
 RELOC_MAX_MM = 3000
 RELOC_STEP_MM = 500
 POLE_DIAMETER_MM = 160        # ESTIMATE (BNE citylamps collision post 0.28 m wide; generic steel mast 0.13-0.2 m)
@@ -130,6 +135,26 @@ class Ground:
                 self.x.append(rec)
         self.gb = np.array([r[2:6] for r in self.g]) if self.g else np.zeros((0, 4))
         self.xb = np.array([r[2:6] for r in self.x]) if self.x else np.zeros((0, 4))
+        # KERB-2: kerb walls as plan segments (each vertical triangle -> its longest plan edge); empty without kerbs
+        segs = []
+        for f in feats:
+            if f.cls != "kerb" or getattr(f, "lines", False) or not len(f.tris):
+                continue
+            tri = np.asarray(f.verts, np.float64)[np.asarray(f.tris, np.int64).reshape(-1, 3)][:, :, :2]
+            e = np.stack([tri[:, [0, 1]], tri[:, [0, 2]], tri[:, [1, 2]]], axis=1)          # (m, 3 edges, 2, 2)
+            k = np.argmax(np.hypot(*(e[:, :, 0] - e[:, :, 1]).transpose(2, 0, 1)), axis=1)
+            segs.append(e[np.arange(len(e)), k])
+        self.kerb_tree = None
+        if segs:
+            import shapely
+            self.kerb_tree = shapely.STRtree(shapely.linestrings(np.concatenate(segs)))
+
+    def near_kerb(self, px, py, d):
+        """True if a kerb wall's plan segment lies within d of (px, py) (exact distance, not a ring sample)."""
+        if self.kerb_tree is None:
+            return False
+        import shapely
+        return len(self.kerb_tree.query(shapely.Point(px, py), predicate="dwithin", distance=d)) > 0
 
     @staticmethod
     def _hit(tri, px, py):
@@ -176,8 +201,9 @@ def _ring(x, y, r, n=8):
     return [(x, y)] + [(x + r * math.cos(2 * math.pi * k / n), y + r * math.sin(2 * math.pi * k / n)) for k in range(n)]
 
 
-def _site(G, x, y, r_m, allow_carriageway=False):
-    """(ground feature, z, reason) for a trunk of radius r_m at (x, y); reason None = admissible."""
+def _site(G, x, y, r_m, allow_carriageway=False, physical=True):
+    """(ground feature, z, reason) for a trunk of radius r_m at (x, y); reason None = admissible. KERB-2: a PHYSICAL
+    proxy closer than KERB_CLEAR_MM to a kerb wall is "near_kerb" (relocatable like "on_carriageway")."""
     for px, py in _ring(x, y, r_m + CLEAR_MM / 1000.0):
         ex = G.excluded(px, py)
         if ex:
@@ -189,6 +215,8 @@ def _site(G, x, y, r_m, allow_carriageway=False):
         return None, None, "on_water"
     if _mat(gf) in CARRIAGEWAY and not allow_carriageway:
         return gf, z, "on_carriageway"
+    if physical and G.near_kerb(x, y, r_m + KERB_CLEAR_MM / 1000.0):
+        return gf, z, "near_kerb"
     return gf, z, None
 
 
@@ -318,7 +346,7 @@ def apply(builder, feats, rels, report, data_root):
         dbh = trunk_diameter_mm(h, crown)
         gf, zg, why = _site(G, x, y, dbh / 2000.0)
         moved = 0
-        if why == "on_carriageway":
+        if why in RELOCATABLE:
             best = None
             rmax = min(RELOC_MAX_MM, crown // 2)
             for rr in range(RELOC_STEP_MM, rmax + 1, RELOC_STEP_MM):
@@ -332,7 +360,7 @@ def apply(builder, feats, rels, report, data_root):
                 if best:
                     break
             if best is None:
-                drop("tree_on_carriageway_no_site")
+                drop(f"tree_{why}_no_site")
                 continue
             x, y, gf, zg, moved = best[0], best[1], best[2], best[3], best[4]
             rep["relocated"] += 1
@@ -569,22 +597,23 @@ def _emit_registry(c, veg_inp, finputs, region, G, cw, bb, emit, drop, rep, chm=
         r_mm = SIGN_POST_MM[0]
     else:                                # bench
         h, h_ev, r_mm = BENCH_H_MM, "PROCEDURAL", 600
-    gf, zg, why = _site(G, x, y, r_mm / 2000.0)
+    physical = cls in ("tree", "streetlight", "pole")       # sign / bench are VISUAL-ONLY line features
+    gf, zg, why = _site(G, x, y, r_mm / 2000.0, physical=physical)
     moved = 0
-    if why == "on_carriageway":
+    if why in RELOCATABLE:
         best = None
         for rr in range(RELOC_STEP_MM, RELOC_MAX_MM + 1, RELOC_STEP_MM):
             for k in range(16):
                 a = 2 * math.pi * k / 16
                 nx_, ny_ = x + rr / 1000.0 * math.cos(a), y + rr / 1000.0 * math.sin(a)
-                g2, z2, w2 = _site(G, nx_, ny_, r_mm / 2000.0)
+                g2, z2, w2 = _site(G, nx_, ny_, r_mm / 2000.0, physical=physical)
                 if w2 is None:
                     best = (nx_, ny_, g2, z2, rr)
                     break
             if best:
                 break
         if best is None:
-            drop(f"registry_{cls}_on_carriageway_no_site")
+            drop(f"registry_{cls}_{why}_no_site")
             return
         x, y, gf, zg, moved = best
         rep["relocated"] += 1

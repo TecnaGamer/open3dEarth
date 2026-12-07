@@ -196,3 +196,35 @@ Residuals versus the default (kerbs off), so kerbs are NOT in the default config
 
 Group majority (and pand-edge merging) turns 29026 observed-kerb vertices flush in k3. Kerb length: 16.1 km (k1) ->
 7.9 km (k3).
+
+## KERB-2. Kerb regressions: root causes and the default decision (2026-12-07; details handoffs/KERB-2-final.md)
+Experiments (LOCAL-MEASURED, Rotterdam, committed rotterdam_slice1_int3.json + kerbs=dtm, band 250 / blend 750 mm,
+HEAD 7351bc1, one compile each, quiet machine): base = REG-3 release 4bdb5d50; flush = same code with every kerb group
+forced flush (two-domain ground alone, no walls); kfix = kerbs + the instance fix below.
+- RC1 (blocker): kerbs on the INTEGRATED config fail the exact gate (3 DOUBLE_OWNERSHIP steep: tree|kerb x2,
+  streetlight|kerb on one kerb feature). instances._site excluded sites by plan point-in-triangle hits; a vertical kerb
+  wall has no plan area, so a BGT lamp post 3 cm from the kerb line and two AHN trees straddled it. FIXED: ONE rule in
+  _site, "near_kerb" = exact plan distance to any kerb wall segment < r + KERB_CLEAR_MM (= PROXY_GAP_MM 100 mm > T),
+  relocatable like "on_carriageway" (tree and registry paths), PHYSICAL proxies only. Without kerb features the rule
+  never fires: default Rotterdam products byte-identical to REG-3 (all 11 product files; manifest differs only by code
+  digests). Cost in the kerb build: +4 relocated, 2 trees dropped (tree_near_kerb_no_site).
+- RC2 (most of the "kerb regressions"): the flush build, which has NO kerb wall and NO kerb height, already shows
+  landing_steps FAIL (67 mm), ground_under_elevated 29.6 -> 53.7 m2, centreline 54 -> 61, elevated_internal 17 -> 20,
+  nonmanifold 5 -> 7, sunk buildings 4 -> 5 (and the improvements drivable_slope 142 -> 49, road_road 4 -> 1). They come
+  from the two-domain ground (KerbTinField) being a SECOND global terrain model: per-domain void fill (NW bridge node:
+  G_C 3.12 m, G_R 5.38 m, default 5.45 m; synthetic fixture: |G_C - G_R| = 3.0 m at void nodes), per-domain grading
+  (landing point: default 6.70, G_R 6.11 m), and ground_z choosing G_C by membership in the carriageway SOURCE union
+  rather than by the emitted owner (probe: 111 rest/unowned vertices inside it disagree with their drape, max 1.1 m;
+  snapped carriage vertices just outside it, max 112 mm).
+  Two shared-void-fill repairs (both TINs bound to one fill where neither domain is observed) were measured and
+  REVERTED: sunk 5 -> 1 and bridge-end grade breaks 48 -> 37/39, but centreline 65 -> 73/76, drivable_slope 49 ->
+  148/128 features, landing unchanged. Third repair round on this mechanism (M3-T3, M3-K, KERB-2) -> root-cause
+  reassessment instead of more patches: kerbs should be a LOCAL edit of the one default ground (observed kerb groups
+  only, inside their band), not a replacement of the ground by two global TINs. Invariant kept as an expected-failure
+  test (test_kerb2.SharedVoidFill).
+- RC3 (holes_below_floor 273 -> 6906): validator plan-union artefact, not holes: 6387 of 6891 below-floor rings lie
+  within 1 mm of a kerb wall, median width 1.6 um (the two sides of a kerb edge differ in z, so their local-frame plan
+  coordinates differ by micrometres; DEDUCED). Counted below the hole floor, never a FAIL.
+- RC4 (centreline +4 beyond flush): 26 lines get new grade breaks; at every worst break a footway / verge lies within
+  0.6 m (NWB lines sampled across kerb/band edges; no crossing data).
+Decision recommended: kerbs stay OPT-IN (not default). Default output unchanged.
