@@ -44,3 +44,6 @@ OSM stays; compiler MIT; ODbL accepted for qualifying derived databases; other d
 1. Next milestone: one recognisable, drivable Rotterdam street in BeamNG. TERR-3 generalisation, further Rust migration and bridge-junction work are PARKED. Only defects that show up on the demo route get fixed.
 2. The exact ownership gate may block only on physical (collidable) surfaces, and real contact (e.g. a pier bearing under a deck) may be declared explicitly. This is a design change: write it down and review it before touching the gate; no other loosening is authorised. Replaces the earlier "never edit ownership_exact/policy" coordinator rule for this scope only.
 3. Open-weight models published by companies, run locally, are acceptable under "local or custom". No hosted AI service in the generator. Invented detail stays labelled.
+
+## AB (2026-12-07, user: "You can use the facade textures")
+Rotterdam's textured city model may be used in the PRIVATE local demo, in answer to the coordinator's question "may I use these textures in the private demo on your machines, with nothing published or committed". The licence is NOT cleared (research/demo-1-rotterdam-textures.md): no textures, derived meshes, packages or screenshots are published or committed. This does not authorise contacting the city.
