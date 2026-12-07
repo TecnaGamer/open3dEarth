@@ -27,6 +27,7 @@ def main(argv=None):
     b.add_argument("--materials", default=None)
     b.add_argument("--replacements", default=None)
     b.add_argument("--ortho", default=None, help="opt-in (DEMO-6): aerial photo root with manifest.json + tiles")
+    b.add_argument("--ortho-roofs-only", action="store_true", help="with --ortho: no photo on the ground (blurry from a car)")
     b.add_argument("--trees", action="store_true",
                    help="opt-in (DEMO-7): procedural leaf-card trees (INVENTED appearance) at the released trees")
     b.add_argument("--level", default="o3e_rotterdam_demo2")
@@ -37,7 +38,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.cmd == "build":
         rep = B.build(a.release, a.out, a.route, a.materials, a.replacements, a.level, write_zip=not a.no_zip,
-                      ortho_root=a.ortho, trees=a.trees)
+                      ortho_root=a.ortho, ortho_ground=not a.ortho_roofs_only, trees=a.trees)
         return 0 if rep["check"]["references_ok"] else 2
     rep = CK.check_package(a.package, a.route)
     print(json.dumps({k: v for k, v in rep.items() if k != "route"}, indent=1, default=str))

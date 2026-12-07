@@ -412,6 +412,14 @@ class Demo6Build(unittest.TestCase):
         self.assertEqual(roof_hits, roof_total, "every roof look-up point shows the (displaced) roof")
         self.assertGreaterEqual(roof_total, 8)
 
+    def test_roofs_only_leaves_the_ground_alone(self):
+        with mock.patch.object(OR, "release_forward", lambda rel: (forward, RD_BBOX, "synthetic")):
+            rep = B.build(self.rel, self.tmp / "roofs", self.tmp / "route.json", None, log=lambda *a: None,
+                          write_zip=False, ortho_root=self.ortho, ortho_ground=False)
+        self.assertEqual(rep["ortho"]["counts"]["ground_tris"], 0)
+        self.assertEqual(rep["ortho"]["surfaces"]["ground"], [])
+        self.assertTrue(rep["ortho"]["registration"]["pass"])
+
     def test_misregistered_photo_refuses_to_build(self):
         bad = make_ortho(self.tmp / "ortho_bad", claim_shift=(1.0, 0.0))
         with mock.patch.object(OR, "release_forward", lambda rel: (forward, RD_BBOX, "synthetic")):

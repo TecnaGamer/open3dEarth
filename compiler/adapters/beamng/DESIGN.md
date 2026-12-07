@@ -157,6 +157,9 @@ this code (LOCAL-MEASURED on the reg4 Rotterdam build, handoffs/DEMO-6-final.md)
 - Attribution "Luchtfoto 2025: Beeldmateriaal.nl, CC BY 4.0" is written into the package README. The photo and
   every texture derived from it stay in the data root; never committed or published (repo is public).
 
+`--ortho-roofs-only` keeps the photo off the ground: in game (2026-12-07) it was flat and blurry from driver height,
+worse than the paving materials. This is the demo default.
+
 ## 13. Procedural trees (DEMO-7, opt-in `--trees`)
 Without `--trees` the build path is untouched (`trees=False`; trees.py is never called, tested with the module made
 to raise); the package is byte-identical to the build without this code (LOCAL-MEASURED on the reg4 Rotterdam build,

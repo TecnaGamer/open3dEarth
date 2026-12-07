@@ -512,7 +512,8 @@ class Drape:
     textured correctly (outside the photo, outside their tile's window, roof not measurable) are returned to the
     normal material path and counted; nothing is silently mis-textured."""
 
-    def __init__(self, rel, ortho_root, tile_m, lane, roof_nz, log=print):
+    def __init__(self, rel, ortho_root, tile_m, lane, roof_nz, log=print, ground=True):
+        self.ground = ground                 # False: roofs only (ground edges are still used to check alignment)
         self.ortho = Ortho(ortho_root)
         fwd, bbox, label = release_forward(rel)
         self.rdmap = RDMap.fit(fwd, bbox, label=label)
@@ -552,6 +553,8 @@ class Drape:
         if kind == "ground":
             self.reg_tris.append(C)
             self.reg_labels.append(np.full(len(C), 2, np.uint8))
+            if not self.ground:
+                return T
         else:
             h = float(C[:, :, 2].max() - P[:, 2].min())
             r = roof_offset(self.rdmap, self.ortho, C, float(C[:, :, 2].mean()), h)
@@ -633,7 +636,7 @@ class Drape:
                 "gsd_m": self.ortho.gsd, "source_digest": self.ortho.digest, "local_to_rd": self.rdmap.record,
                 "registration": self.registration, "counts": self.counts,
                 "area_m2": {k: round(v, 1) for k, v in self.area.items()}, "area_by_class_m2": self.by_class,
-                "surfaces": {"ground": sorted(f"{c}/{m}" for c, m in PHOTO_GROUND),
+                "surfaces": {"ground": sorted(f"{c}/{m}" for c, m in PHOTO_GROUND) if self.ground else [],
                              "roof_classes": sorted(PHOTO_ROOF_CLASSES), "up_faces_only_nz_min": self.roof_nz},
                 "roofs": roofs, "textures": textures,
                 "texture_gpu_bytes_estimate": sum(texture_bytes_estimate(t["px"]) for t in textures.values()),

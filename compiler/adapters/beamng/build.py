@@ -107,7 +107,7 @@ def _ribbon(run, width):
 
 
 def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=None,
-          level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print, ortho_root=None,
+          level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print, ortho_root=None, ortho_ground=True,
           trees=False) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -126,7 +126,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     col = Collector(tile_m)
     report = {"adapter": ADAPTER_VERSION, "target": TARGET_GAME, "release": rel.dir.name, "frame": rel.frame_digest,
               "level": level, "tile_m": tile_m, "texture_problems": tex.problems, "replaced_features": sorted(repl)}
-    drape = OR.Drape(rel, ortho_root, tile_m, rt["lane"], LV.ROOF_NZ, log) if ortho_root else None   # DESIGN.md 12
+    drape = OR.Drape(rel, ortho_root, tile_m, rt["lane"], LV.ROOF_NZ, log, ortho_ground) if ortho_root else None   # DESIGN.md 12
 
     # ---- visual ------------------------------------------------------------------------------------------------------
     skip = rel.instance_feature_ids() | set(repl)
@@ -442,7 +442,7 @@ def _readme(level, spawn, cams, rt, rep, report) -> str:
         g = o["registration"]
         lines += ["", "## Aerial photo (DEMO-6, opt-in `--ortho`)",
                   f"- **{o['attribution']}** (licence: {o['licence']}). This attribution must stay with the package.",
-                  f"- On: up-facing faces of {', '.join(o['surfaces']['ground'])}; roofs of non-replaced buildings "
+                  f"- On: up-facing faces of {', '.join(o['surfaces']['ground']) or 'no ground surfaces (roofs only)'}; roofs of non-replaced buildings "
                   f"whose roof outline could be located in the photo ({o['counts']['roof_buildings_photo']} buildings; "
                   f"{o['counts']['roof_buildings_kept']} keep the CC0 roof). NOT on the carriageway (asphalt and "
                   "markings stay), water, bridges, walls, kerb faces, trees or street furniture.",
