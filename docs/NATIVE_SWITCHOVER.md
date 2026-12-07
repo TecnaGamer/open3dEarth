@@ -19,6 +19,18 @@ default Python gate, whose cache entry and action key are byte-identical to befo
 RUST-3 symbols raise `NativeUnavailable` before any cache lookup; kernels are bound per call (`_bound_validate`, a private copy of the
 module's function globals: `ownership_exact` is never patched, concurrent calls are isolated); shadow also compares the exact-reporting
 flag mask with a mask derived independently from the reference (`expected_report_mask`).
+RUST-3c (reviews/R-RUST3b.md; invariants, tests in `compiler/tests/test_rust3c.py`): (I1) the `Engine` is a frozen snapshot and the
+ONLY source of mode/check/library/threads/log destination/bridge digest for both `variant()` and execution; nothing is read from the
+environment after `engine()` (O3E_NATIVE_THREADS must be 1 or 2, else an error); (I2) every non-default call ends in `_fail_closed`: any
+native/Python difference observed in any mode (RUST-2 observation, accel incl. a class difference on its Python reporting-fallback rows,
+shadow) raises `NativeDisagreement`, so no cache entry is written; (I3) gate-kernel ABI v2: every buffer is (pointer, element count), the
+count is the size of the array passed, shapes come from one Python table (`_ABI`, `_PRED_ROWS`, `_STATS_LEN`) and Rust re-derives and
+checks every count (BadShape); predicate output rows can no longer be chosen by the caller; (I4) `.github/workflows/tests.yml` job
+`native` builds the library + runner and runs the native suites with `O3E_REQUIRE_NATIVE=1` (NOT yet run: needs a maintainer trigger).
+Reporting bound: validated against exact rational candidate heights (5,954 overlapping sliver rows incl. 610 unflagged rows within 4x below
+and 547 flagged rows within 4x above `_REPORT_ERR_V`; observed error <= 0.33 x the FE bound; worst unflagged reported extremum 3,839 V
+< 2^14). DEDUCED: the FE bound omits the quotient rounding |q| u (1 + u) <= 2^-7 V for |q| < 2^46, so the reporting guarantee is
+`_REPORT_ERR_V + 2^-7` V; making it exactly `_REPORT_ERR_V` needs an `ownership_exact` change (not done: file frozen for this task).
 
 | release | python (wall / user / sys s) | accel (wall / user / sys s) | speedup | peak RSS MiB py -> accel | report == release ownership.json |
 |---|---|---|---|---|---|
@@ -79,7 +91,7 @@ C. Resources (measured separately; see section 8 for the method)
  3. FFI copies are reported: bytes crossing per run (Bergen: 267 MB in, 56 MB out for classify/sweep, rot_int 1.24 GB in / 280 MB out), the
     gathered A/B arrays are the main avoidable copy (index-form kernel exists in RUST-2; the hook interface of the unchanged Python flow forces the gather).
 D. Maintainability
- 1. `cargo test` + `compiler/tests/test_rust{2,3,3b}.py` + the differential harness run in the standard test entry point; CI sets
+ 1. `cargo test` + `compiler/tests/test_rust{2,3,3b,3c}.py` + the differential harness run in the standard test entry point; CI sets
     `O3E_REQUIRE_NATIVE=1`, which turns a missing library or vector runner into a test failure instead of a skip. No `unsafe` outside the
     FFI boundary: CORRECTION (R-RUST3) the RUST-3 text claimed gate.rs had none, but it split output buffers with a raw-pointer `SendPtr`;
     RUST-3b replaced that by `chunks_mut` jobs, so sweep.rs, gate.rs and predicates.rs contain no `unsafe` (grep-checked).

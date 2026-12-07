@@ -1,10 +1,13 @@
 # Deliberately minimal: manual or pull-request only, no scheduled runs, no data downloads.
 # Runs only tests that need no geographic data (synthetic fixtures). Real-region tests need local data and are run by maintainers locally.
+# Job `native` (RUST-3c, docs/NATIVE_SWITCHOVER.md CI criterion): builds native/o3e-core (lib + vector runner) from the locked
+# lockfile (cargo fetches the locked crates; no geographic data) and runs the native suites with O3E_REQUIRE_NATIVE=1, so a
+# missing library/runner FAILS instead of skipping. Not run locally (RUST-3c: unverified until a maintainer triggers it).
 name: synthetic-tests
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["compiler/**", ".github/workflows/tests.yml"]
+    paths: ["compiler/**", "native/**", "tools/native/**", ".github/workflows/tests.yml"]
 permissions:
   contents: read
 concurrency:
@@ -25,5 +28,34 @@ jobs:
           O3E_TEST_TMP: ${{ runner.temp }}
         run: |
           for p in test_compile test_crash test_coordinates test_edge1 test_identity_obs test_m0_fix test_m0_s1 test_m1_fix test_ownership test_ownership_exact test_planetary test_product_formats test_validate test_validate2 test_rev1 test_rev2 test_geodesy test_ref1 test_ref2 test_mark1 test_mark2 test_m3k test_m3t test_m3t2 test_m3t3 test_m3v test_m3v2 test_m3b2 test_m3b3 test_brg1 test_brg2 test_m2a test_m2c test_real; do
+            python -I -B -m unittest discover -s compiler/tests -t . -p "$p.py" || exit 1
+          done
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/rust-target
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -r compiler/requirements.lock
+      - name: Rust toolchain version (preinstalled on the runner)
+        run: rustc --version && cargo --version
+      - name: Build o3e-core (release, locked; cdylib + vector runner)
+        working-directory: native
+        run: cargo build --release --locked -j 2 --lib --examples
+      - name: Rust unit tests
+        working-directory: native
+        run: cargo test --release --locked -j 2
+      - name: Native suites (a missing library or runner is a failure, never a skip)
+        env:
+          O3E_REQUIRE_NATIVE: "1"
+          O3E_NATIVE_LIB: ${{ runner.temp }}/rust-target/release/libo3e_core.so
+          O3E_RUST3VEC: ${{ runner.temp }}/rust-target/release/examples/rust3vec
+          O3E_TEST_TMP: ${{ runner.temp }}
+        run: |
+          for p in test_rust2 test_rust3 test_rust3b test_rust3c; do
             python -I -B -m unittest discover -s compiler/tests -t . -p "$p.py" || exit 1
           done

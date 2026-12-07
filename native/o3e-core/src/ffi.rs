@@ -1,13 +1,15 @@
 //! Coarse batch C ABI (cdylib). One call per batch, never per point/feature. All functions return an i32 Status
 //! (0 = OK). Panics never cross the boundary: they are caught and mapped to Overflow (wide-int overflow) or Panic.
 //! Pointer contract: see "buffer contract" below (null/alignment/length/aliasing are checked per call; liveness,
-//! initialization and exclusivity are the caller's obligations). `n == 0` allows null pointers.
+//! initialization and exclusivity are the caller's obligations). A count of 0 allows a null pointer.
+//! ABI v2 (RUST-3c): every gate-kernel buffer is passed with its element count, which must equal the count the kernel
+//! derives from the problem size (`sized`, BadShape otherwise); RUST-1 functions keep the v1 argument lists.
 #![allow(clippy::missing_safety_doc)]
 
 use crate::{canon, coords, gate, identity, predicates as pr, sweep, Status};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2; // v2 (RUST-3c): gate kernels take an element count per buffer
 pub const DIGEST_LEN: usize = 71; // "sha256:" + 64 lowercase hex
 
 fn guard(f: impl FnOnce() -> Result<(), Status>) -> i32 {
@@ -312,31 +314,32 @@ fn ratio_ok(num: i64, den: i64) -> bool {
 }
 
 /// Exact signs, out layout (rows, n) like the Python _filtered output. a, b: (n, 3, 3) int64 V coordinates.
+/// ABI v2: every buffer carries its element count, checked against the count derived here: a_len = 9n, b_len = 9n for
+/// the kinds that take b (else 0), params_len = the kind's parameter count, out_len = pred_rows(kind) * n.
 #[no_mangle]
-pub unsafe extern "C" fn o3e_pred_signs(kind: u32, a: *const i64, b: *const i64, n: usize, params: *const i64,
-                                        nparams: usize, out: *mut i8) -> i32 {
+pub unsafe extern "C" fn o3e_pred_signs(kind: u32, a: *const i64, a_len: usize, b: *const i64, b_len: usize, n: usize,
+                                        params: *const i64, params_len: usize, out: *mut i8, out_len: usize) -> i32 {
     guard(|| {
         let rows = pred_rows(kind).ok_or(Status::BadArgument)?;
         let needs_b = matches!(kind, PRED_PAIR_STEEP | PRED_ORIENTS | PRED_HEIGHTS);
         let m9 = mul(9, n)?;
-        let sb = if needs_b { span(b, m9)? } else { (0, 0) };
-        no_alias(&[span(out as *const i8, mul(rows, n)?)?], &[span(a, m9)?, sb, span(params, nparams)?])?;
+        let want_p = match kind {
+            PRED_FLAT | PRED_PAIR_STEEP => 2,
+            PRED_HEIGHTS => 1,
+            PRED_TILT => 4,
+            _ => 0,
+        };
+        let no = mul(rows, n)?;
+        no_alias(&[sized(out as *const i8, out_len, no)?],
+                 &[sized(a, a_len, m9)?, sized(b, b_len, if needs_b { m9 } else { 0 })?,
+                   sized(params, params_len, want_p)?])?;
         let av = sl(a, m9)?;
         pr::check_tris(av)?;
         let bv = if needs_b { sl(b, m9)? } else { &[][..] };
         if needs_b {
             pr::check_tris(bv)?;
         }
-        let p = sl(params, nparams)?;
-        let want = match kind {
-            PRED_FLAT | PRED_PAIR_STEEP => 2,
-            PRED_HEIGHTS => 1,
-            PRED_TILT => 4,
-            _ => 0,
-        };
-        if p.len() != want {
-            return Err(Status::BadArgument);
-        }
+        let p = sl(params, want_p)?;
         match kind {
             PRED_FLAT | PRED_PAIR_STEEP if !ratio_ok(p[0], p[1]) => return Err(Status::BadArgument),
             PRED_HEIGHTS if !(p[0] > -pr::C_LIMIT && p[0] < pr::C_LIMIT) => return Err(Status::BadArgument),
@@ -344,7 +347,7 @@ pub unsafe extern "C" fn o3e_pred_signs(kind: u32, a: *const i64, b: *const i64,
                 || !(0..1 << 49).contains(&p[2]) || !(0..1 << 51).contains(&p[3]) => return Err(Status::BadArgument),
             _ => {}
         }
-        let o = sl_mut(out, rows * n)?;
+        let o = sl_mut(out, no)?;
         for i in 0..n {
             let ta = pr::tri_at(av, i);
             let signs: Vec<i8> = match kind {
@@ -357,6 +360,9 @@ pub unsafe extern "C" fn o3e_pred_signs(kind: u32, a: *const i64, b: *const i64,
                 PRED_ORIENT => vec![pr::orient(&ta[0], &ta[1], &ta[2]).sign()],
                 _ => unreachable!(),
             };
+            if signs.len() != rows {
+                return Err(Status::BadShape); // the row table and the expression list disagree: never write past
+            }
             for (r, s) in signs.into_iter().enumerate() {
                 o[r * n + i] = s;
             }
@@ -388,70 +394,87 @@ pub unsafe extern "C" fn o3e_classify(a: *const i64, b: *const i64, n: usize, t_
     })
 }
 
-/// Optional stats output of `k` u64 (null: not written).
-fn stats_span(stats: *mut u64, k: usize) -> Result<(usize, usize), Status> {
-    if stats.is_null() {
-        Ok((0, 0))
-    } else {
-        span(stats as *const u64, k)
-    }
-}
+// ---- gate kernels, ABI v2 (RUST-3c) ---------------------------------------------------------------------------------
+// Every buffer is (pointer, element count stated by the caller = its allocation). The kernel derives the count it needs
+// from the problem size (n, m, dim, kind) and the fixed stats lengths below; `sized` rejects any difference (BadShape)
+// before a span/slice is formed, so an inconsistent caller can never expose an undersized buffer.
+pub const STATS_RUST2: usize = 4; // pairs, overlapping, height_exact, steep_exact
+pub const STATS_FULL: usize = 7; //  + orient_unc, height_unc, report_exact
 
-unsafe fn put_stats(out: *mut u64, vals: &[u64]) -> Result<(), Status> {
-    if !out.is_null() {
-        sl_mut(out, vals.len())?.copy_from_slice(vals);
+/// Checked span of a buffer whose stated element count must equal the derived one.
+fn sized<T>(p: *const T, len: usize, want: usize) -> Result<(usize, usize), Status> {
+    if len != want {
+        return Err(Status::BadShape);
     }
-    Ok(())
+    span(p, len)
 }
 
 /// RUST-2 gate kernel: classes of n CCW triangle pairs (a[i], b[i]); 0 none / 1 conflict / 2 up / 3 down.
-/// float filter + exact 512-bit fallback; `stats` (nullable) receives 4 u64: pairs, overlapping, height_exact, steep_exact.
+/// float filter + exact 512-bit fallback; `stats` receives 4 u64: pairs, overlapping, height_exact, steep_exact.
+/// Counts: a_len = b_len = 9n, out_len = n, stats_len = 4.
 #[no_mangle]
-pub unsafe extern "C" fn o3e_gate_classify(a: *const i64, b: *const i64, n: usize, t_v: i64, nthreads: u32,
-                                           out: *mut i8, stats: *mut u64) -> i32 {
+pub unsafe extern "C" fn o3e_gate_classify(a: *const i64, a_len: usize, b: *const i64, b_len: usize, n: usize, t_v: i64,
+                                           nthreads: u32, out: *mut i8, out_len: usize, stats: *mut u64,
+                                           stats_len: usize) -> i32 {
     guard(|| {
         let m9 = mul(9, n)?;
-        no_alias(&[span(out as *const i8, n)?, stats_span(stats, 4)?], &[span(a, m9)?, span(b, m9)?])?;
+        no_alias(&[sized(out as *const i8, out_len, n)?, sized(stats as *const u64, stats_len, STATS_RUST2)?],
+                 &[sized(a, a_len, m9)?, sized(b, b_len, m9)?])?;
         let st = gate::classify_arrays(sl(a, m9)?, sl(b, m9)?, n, t_v, nthreads as usize, sl_mut(out, n)?)?;
-        put_stats(stats, &[st.pairs, st.overlapping, st.height_exact, st.steep_exact])
+        sl_mut(stats, STATS_RUST2)?.copy_from_slice(&[st.pairs, st.overlapping, st.height_exact, st.steep_exact]);
+        Ok(())
     })
 }
 
 /// RUST-2 gate kernel, no gather: pairs (n,2) int64 indices into tris (m,3,3) CCW triangles.
+/// Counts: tris_len = 9m, pairs_len = 2n, out_len = n, stats_len = 4.
 #[no_mangle]
-pub unsafe extern "C" fn o3e_gate_classify_idx(tris: *const i64, m: usize, pairs: *const i64, n: usize, t_v: i64,
-                                               nthreads: u32, out: *mut i8, stats: *mut u64) -> i32 {
+pub unsafe extern "C" fn o3e_gate_classify_idx(tris: *const i64, tris_len: usize, m: usize, pairs: *const i64,
+                                               pairs_len: usize, n: usize, t_v: i64, nthreads: u32, out: *mut i8,
+                                               out_len: usize, stats: *mut u64, stats_len: usize) -> i32 {
     guard(|| {
         let (m9, n2) = (mul(9, m)?, mul(2, n)?);
-        no_alias(&[span(out as *const i8, n)?, stats_span(stats, 4)?], &[span(tris, m9)?, span(pairs, n2)?])?;
+        no_alias(&[sized(out as *const i8, out_len, n)?, sized(stats as *const u64, stats_len, STATS_RUST2)?],
+                 &[sized(tris, tris_len, m9)?, sized(pairs, pairs_len, n2)?])?;
         let st = gate::classify_indexed(sl(tris, m9)?, sl(pairs, n2)?, t_v, nthreads as usize, sl_mut(out, n)?)?;
-        put_stats(stats, &[st.pairs, st.overlapping, st.height_exact, st.steep_exact])
+        sl_mut(stats, STATS_RUST2)?.copy_from_slice(&[st.pairs, st.overlapping, st.height_exact, st.steep_exact]);
+        Ok(())
     })
 }
 
 /// RUST-2 gate kernel: steep-pair route per pair: out (n,3) int8 = [near-parallel 0/1, sign(dot), project-along-x 0/1].
+/// Counts: a_len = b_len = 9n, out_len = 3n, stats_len = 4.
 #[no_mangle]
-pub unsafe extern "C" fn o3e_gate_steep(a: *const i64, b: *const i64, n: usize, num: i64, den: i64, nthreads: u32,
-                                        out: *mut i8, stats: *mut u64) -> i32 {
+pub unsafe extern "C" fn o3e_gate_steep(a: *const i64, a_len: usize, b: *const i64, b_len: usize, n: usize, num: i64,
+                                        den: i64, nthreads: u32, out: *mut i8, out_len: usize, stats: *mut u64,
+                                        stats_len: usize) -> i32 {
     guard(|| {
         let (m9, n3) = (mul(9, n)?, mul(3, n)?);
-        no_alias(&[span(out as *const i8, n3)?, stats_span(stats, 4)?], &[span(a, m9)?, span(b, m9)?])?;
+        no_alias(&[sized(out as *const i8, out_len, n3)?, sized(stats as *const u64, stats_len, STATS_RUST2)?],
+                 &[sized(a, a_len, m9)?, sized(b, b_len, m9)?])?;
         let st = gate::steep_arrays(sl(a, m9)?, sl(b, m9)?, n, num, den, nthreads as usize, sl_mut(out, n3)?)?;
-        put_stats(stats, &[st.pairs, st.overlapping, st.height_exact, st.steep_exact])
+        sl_mut(stats, STATS_RUST2)?.copy_from_slice(&[st.pairs, st.overlapping, st.height_exact, st.steep_exact]);
+        Ok(())
     })
 }
 
 /// RUST-3 candidate sweep: closed-box intersection pairs of different owners, equal to `_box_pairs`. lo/hi are (n,dim)
-/// float64 (dim 2 or 3); owner (n,) int64. Pairs are written to `out` (cap,2) int64 sorted by (first, second); the
-/// total pair count is stored in `*count` (required, non-null, also for n == 0) even when it exceeds `cap` (then nothing
-/// is written: retry with a larger cap).
+/// float64 (dim 2 or 3); owner (n,) int64. Pairs are written to `out` ((out_len/2),2) int64 sorted by (first, second);
+/// the total pair count is stored in `count[0]` (required, also for n == 0) even when it exceeds the capacity
+/// out_len/2 (then nothing is written: retry with a larger buffer).
+/// Counts: lo_len = hi_len = n*dim, owner_len = n, out_len even (capacity in pairs = out_len/2), count_len = 1.
 #[no_mangle]
-pub unsafe extern "C" fn o3e_box_pairs(lo: *const f64, hi: *const f64, n: usize, dim: usize, owner: *const i64,
-                                       out: *mut i64, cap: usize, count: *mut u64) -> i32 {
+pub unsafe extern "C" fn o3e_box_pairs(lo: *const f64, lo_len: usize, hi: *const f64, hi_len: usize, n: usize,
+                                       dim: usize, owner: *const i64, owner_len: usize, out: *mut i64, out_len: usize,
+                                       count: *mut u64, count_len: usize) -> i32 {
     guard(|| {
         let nd = mul(n, dim)?;
-        no_alias(&[span(out as *const i64, mul(2, cap)?)?, span(count as *const u64, 1)?],
-                 &[span(lo, nd)?, span(hi, nd)?, span(owner, n)?])?;
+        if out_len % 2 != 0 {
+            return Err(Status::BadShape);
+        }
+        let cap = out_len / 2;
+        no_alias(&[sized(out as *const i64, out_len, out_len)?, sized(count as *const u64, count_len, 1)?],
+                 &[sized(lo, lo_len, nd)?, sized(hi, hi_len, nd)?, sized(owner, owner_len, n)?])?;
         let cnt = one(count)?;
         let v = sweep::box_pairs(sl(lo, nd)?, sl(hi, nd)?, dim, sl(owner, n)?)?;
         *cnt = v.len() as u64;
@@ -468,19 +491,23 @@ pub unsafe extern "C" fn o3e_box_pairs(lo: *const f64, hi: *const f64, n: usize,
 
 /// RUST-3: per pair of CCW triangles: class (0 none / 1 conflict / 2 up / 3 down), reported lo/hi (float64, bit-identical
 /// to the Python `_classify`; meaningful when class != 0 and flag bit0 == 0) and the Python-stats parity counters.
-/// `stats` (7 u64, nullable): pairs, overlapping, height_exact, steep_exact, orient_unc, height_unc, report_exact.
-/// Outputs (cls, lo, hi, flags: n each; stats) must not overlap each other or the inputs (checked -> BadArgument).
+/// `stats` (7 u64): pairs, overlapping, height_exact, steep_exact, orient_unc, height_unc, report_exact.
+/// Counts: a_len = b_len = 9n, cls/lo/hi/flags_len = n, stats_len = 7. Outputs must not overlap each other or the
+/// inputs (checked -> BadArgument).
 #[no_mangle]
-pub unsafe extern "C" fn o3e_gate_classify_full(a: *const i64, b: *const i64, n: usize, t_v: i64, nthreads: u32,
-                                                cls: *mut i8, lo: *mut f64, hi: *mut f64, flags: *mut u8,
-                                                stats: *mut u64) -> i32 {
+pub unsafe extern "C" fn o3e_gate_classify_full(a: *const i64, a_len: usize, b: *const i64, b_len: usize, n: usize,
+                                                t_v: i64, nthreads: u32, cls: *mut i8, cls_len: usize, lo: *mut f64,
+                                                lo_len: usize, hi: *mut f64, hi_len: usize, flags: *mut u8,
+                                                flags_len: usize, stats: *mut u64, stats_len: usize) -> i32 {
     guard(|| {
         let m9 = mul(9, n)?;
-        no_alias(&[span(cls as *const i8, n)?, span(lo as *const f64, n)?, span(hi as *const f64, n)?,
-                   span(flags as *const u8, n)?, stats_span(stats, 7)?], &[span(a, m9)?, span(b, m9)?])?;
+        no_alias(&[sized(cls as *const i8, cls_len, n)?, sized(lo as *const f64, lo_len, n)?,
+                   sized(hi as *const f64, hi_len, n)?, sized(flags as *const u8, flags_len, n)?,
+                   sized(stats as *const u64, stats_len, STATS_FULL)?], &[sized(a, a_len, m9)?, sized(b, b_len, m9)?])?;
         let st = gate::classify_full_arrays(sl(a, m9)?, sl(b, m9)?, n, t_v, nthreads as usize, sl_mut(cls, n)?,
                                             sl_mut(lo, n)?, sl_mut(hi, n)?, sl_mut(flags, n)?)?;
-        put_stats(stats, &[st.pairs, st.overlapping, st.height_exact, st.steep_exact, st.orient_unc, st.height_unc,
-                           st.report_exact])
+        sl_mut(stats, STATS_FULL)?.copy_from_slice(&[st.pairs, st.overlapping, st.height_exact, st.steep_exact,
+                                                     st.orient_unc, st.height_unc, st.report_exact]);
+        Ok(())
     })
 }

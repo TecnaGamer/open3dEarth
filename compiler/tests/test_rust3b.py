@@ -246,7 +246,7 @@ class Isolation(unittest.TestCase):
 # ---- F4: FFI contract -------------------------------------------------------------------------------------------------
 class _MockDll:
     """Stands in for the CDLL: records every call's pointer arguments; checks outputs are zero on entry."""
-    o3e_abi_version = staticmethod(lambda: 1)
+    o3e_abi_version = staticmethod(lambda: NB.ABI_VERSION)
 
     def __init__(self):
         self.calls = []
@@ -263,9 +263,9 @@ class _MockDll:
             def __call__(self, *args):
                 snap = None
                 if name == "o3e_gate_classify_full":       # outputs as seen on entry (buffers are freed afterwards)
-                    n = args[2]
+                    n = args[4]                              # ABI v2: (a, a_len, b, b_len, n, t_v, thr, cls, ...)
                     snap = [list((ct * n).from_address(p.value)) for p, ct in
-                            zip(args[5:9], (C.c_int8, C.c_double, C.c_double, C.c_uint8))]
+                            zip(args[7:14:2], (C.c_int8, C.c_double, C.c_double, C.c_uint8))]
                 dll.calls.append((name, args, snap))
                 return 0
         return Fn()
@@ -295,7 +295,7 @@ class FfiContract(unittest.TestCase):
         lib.classify_full(np.zeros((0, 3, 3), np.int64), np.zeros((0, 3, 3), np.int64), T_V)
         lib.box_pairs(self._misaligned(np.zeros((3, 2))), np.ones((3, 2)), np.arange(3))
         lib.box_pairs(np.zeros((0, 2)), np.zeros((0, 2)), np.zeros(0, np.int64))        # empty sweep: count non-null
-        lib.classify(A, A, T_V); lib.steep(A, A, 1, 2); lib.pred(0, 3, A, None, [])
+        lib.classify(A, A, T_V); lib.steep(A, A, 1, 2); lib.pred(0, A, None, [])
         lib.classify_idx(A, np.array([[0, 1]]), T_V)
         self.assertEqual(len(m.calls), 8)
         for name, args, _ in m.calls:
@@ -304,7 +304,7 @@ class FfiContract(unittest.TestCase):
                     self.assertIsNotNone(a.value, name)
                     self.assertEqual(a.value % 8, 0, name)
         name, args, snap = m.calls[0]                    # classify_full outputs initialized (zero) on entry
-        self.assertEqual(snap, [[0] * args[2]] * 4)
+        self.assertEqual(snap, [[0] * args[4]] * 4)
 
     def test_shapes_lengths_and_dtypes_are_rejected_before_the_call(self):
         lib, m = self._mock()
@@ -330,32 +330,42 @@ class FfiContract(unittest.TestCase):
         code = r"""
 import ctypes as C, sys
 import numpy as np
-lib = C.CDLL(sys.argv[1]); P = C.c_void_p
-f = lib.o3e_gate_classify_full; f.restype = C.c_int32
-f.argtypes = [P, P, C.c_size_t, C.c_int64, C.c_uint32, P, P, P, P, P]
-g = lib.o3e_box_pairs; g.restype = C.c_int32; g.argtypes = [P, P, C.c_size_t, C.c_size_t, P, P, C.c_size_t, P]
+sys.path.insert(0, sys.argv[2])
+from compiler import native_bridge as NB
+lib = C.CDLL(sys.argv[1])
+for nm in ("o3e_gate_classify_full", "o3e_box_pairs"):
+    fn = getattr(lib, nm); fn.argtypes, fn.restype = NB._SIGS[nm], C.c_int32
+f, g = lib.o3e_gate_classify_full, lib.o3e_box_pairs
 A = np.zeros((2, 3, 3), np.int64); A[:, 1, 0] = 1; A[:, 2, 1] = 1
 c, fl = np.zeros(2, np.int8), np.zeros(2, np.uint8); lo, hi = np.zeros(2), np.zeros(2); st = np.zeros(7, np.uint64)
 p = lambda a: a.ctypes.data
 raw = np.zeros(200, np.uint8)
 mis = raw[1:1 + A.nbytes].view(np.int64); mis[:] = A.ravel()
+def F(a, b, n, t, outs, la=18, lb=18, lo_=2):
+    o = []
+    for x, k in zip(outs, (lo_, lo_, lo_, lo_, 7)):
+        o += [x, k]
+    return f(a, la, b, lb, n, t, 1, *o)
+OUT = [p(c), p(lo), p(hi), p(fl), p(st)]
 res = {}
-res["ok"] = f(p(A), p(A), 2, 3, 1, p(c), p(lo), p(hi), p(fl), p(st))
-res["null_in"] = f(None, p(A), 2, 3, 1, p(c), p(lo), p(hi), p(fl), p(st))
-res["null_out"] = f(p(A), p(A), 2, 3, 1, None, p(lo), p(hi), p(fl), p(st))
-res["misaligned"] = f(mis.ctypes.data, p(A), 2, 3, 1, p(c), p(lo), p(hi), p(fl), p(st))
-res["alias_out_in"] = f(p(A), p(A), 2, 3, 1, p(c), A.ctypes.data, p(hi), p(fl), p(st))
-res["alias_out_out"] = f(p(A), p(A), 2, 3, 1, p(c), p(lo), p(lo), p(fl), p(st))
-res["overflow_n"] = f(p(A), p(A), (1 << 64) // 9 + 1, 3, 1, p(c), p(lo), p(hi), p(fl), p(st))
-res["t_max_ok"] = f(p(A), p(A), 2, (1 << 45) - 1, 1, p(c), p(lo), p(hi), p(fl), p(st))
-res["t_limit"] = f(p(A), p(A), 2, 1 << 45, 1, p(c), p(lo), p(hi), p(fl), p(st))
-res["empty_null_ok"] = f(None, None, 0, 3, 1, None, None, None, None, None)
+res["ok"] = F(p(A), p(A), 2, 3, OUT)
+res["null_in"] = F(None, p(A), 2, 3, OUT)
+res["null_out"] = F(p(A), p(A), 2, 3, [None] + OUT[1:])
+res["misaligned"] = F(mis.ctypes.data, p(A), 2, 3, OUT)
+res["alias_out_in"] = F(p(A), p(A), 2, 3, [p(c), A.ctypes.data, p(hi), p(fl), p(st)])
+res["alias_out_out"] = F(p(A), p(A), 2, 3, [p(c), p(lo), p(lo), p(fl), p(st)])
+big = (1 << 64) // 9 + 1
+res["overflow_n"] = F(p(A), p(A), big, 3, OUT, la=big * 9 % (1 << 64), lb=big * 9 % (1 << 64), lo_=big)
+res["t_max_ok"] = F(p(A), p(A), 2, (1 << 45) - 1, OUT)
+res["t_limit"] = F(p(A), p(A), 2, 1 << 45, OUT)
+res["empty_null_ok"] = F(None, None, 0, 3, [None, None, None, None, p(st)], la=0, lb=0, lo_=0)
+res["null_stats"] = F(p(A), p(A), 2, 3, OUT[:4] + [None])
 cnt = np.zeros(1, np.uint64); out = np.zeros((4, 2), np.int64); b = np.zeros((0, 2))
-res["box_null_count"] = g(p(b), p(b), 0, 2, p(np.zeros(0, np.int64)), p(out), 4, None)
-res["box_empty_ok"] = g(None, None, 0, 2, None, p(out), 4, p(cnt))
+res["box_null_count"] = g(p(b), 0, p(b), 0, 0, 2, p(np.zeros(0, np.int64)), 0, p(out), 8, None, 1)
+res["box_empty_ok"] = g(None, 0, None, 0, 0, 2, None, 0, p(out), 8, p(cnt), 1)
 print(res)
 """
-        r = subprocess.run([sys.executable, "-I", "-B", "-c", code, LIB.path], capture_output=True, text=True,
+        r = subprocess.run([sys.executable, "-I", "-B", "-c", code, LIB.path, str(REPO)], capture_output=True, text=True,
                            timeout=120)
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])
         res = eval(r.stdout.strip().splitlines()[-1])                                   # noqa: S307 (own output)
@@ -364,7 +374,8 @@ print(res)
         self.assertEqual(res["t_max_ok"], 0)
         self.assertEqual(res["empty_null_ok"], 0)
         self.assertEqual(res["box_empty_ok"], 0)
-        for k in ("null_in", "null_out", "misaligned", "alias_out_in", "alias_out_out", "t_limit", "box_null_count"):
+        for k in ("null_in", "null_out", "misaligned", "alias_out_in", "alias_out_out", "t_limit", "box_null_count",
+                  "null_stats"):
             self.assertEqual(res[k], BAD_ARG, k)
         self.assertEqual(res["overflow_n"], BAD_SHAPE)
 

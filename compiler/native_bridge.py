@@ -1,9 +1,14 @@
 """RUST-2/RUST-3: opt-in native execution of the exact ownership gate (docs/NATIVE_STRATEGY.md, docs/NATIVE_SWITCHOVER.md).
 
 The Python gate (ownership_exact.validate) is the reference and, by default, the only engine. ONE entry point selects the
-engine for a gate call: `engine()` takes a snapshot of the configuration (mode, check level, loaded library, threads) and
-that snapshot both executes the call (`Engine.validate`) and identifies it for caching (`Engine.variant()`), so the
-ownership action cache can never serve a verdict produced by another engine (RUST-3b, reviews/R-RUST3.md finding 1).
+engine for a gate call: `engine()` takes an immutable snapshot (`Engine`) of the configuration (mode, check level, loaded
+library, threads, log destination, bridge digest) and that snapshot is the ONLY source of those values both for executing
+the call (`Engine.run`/`validate`) and for identifying it in the cache (`Engine.variant()`): nothing is read from the
+environment after the snapshot (RUST-3c I1), so the ownership action cache can never serve a verdict produced by another
+engine (RUST-3b, reviews/R-RUST3.md finding 1; reviews/R-RUST3b.md finding 1).
+Fail closed (RUST-3c I2): every non-default call ends in `_fail_closed`: ANY native/Python difference the call observed,
+in any mode (observation, accel incl. its reporting-fallback rows, shadow), raises NativeDisagreement; a raising call
+returns no report, so Builder.run writes no cache entry for it.
 
 Engines (env O3E_NATIVE_GATE = off | accel | shadow; unknown values are an error):
   * off (default): the Python gate. Optional RUST-2 observation (env O3E_NATIVE_GATE_CHECK = off | 1 | decision | full):
@@ -24,15 +29,18 @@ concurrent calls (any mix of off / accel / shadow / check) cannot observe each o
 
 FFI boundary (`_Lib`): every array is validated before the call (dtype kind, ndim, shape, equal lengths, index range),
 converted to an owned C-contiguous aligned buffer, outputs are zero-initialized numpy arrays, no pointer is null (empty
-arrays use a static aligned dummy), and the Rust side re-checks null/alignment/length/aliasing (native/o3e-core/src/ffi.rs
-"buffer contract").
+arrays use a static aligned dummy). ABI v2 (RUST-3c I3): every gate-kernel buffer is passed as (pointer, element count)
+from ONE layout table (`_ABI`); the count is the .size of the array passed, output shapes come from the problem size and
+_PRED_ROWS/_STATS_LEN only, and Rust re-derives every count and rejects a difference (BadShape) before forming a slice;
+it also re-checks null/alignment/length/aliasing (native/o3e-core/src/ffi.rs "buffer contract").
 
-Env: O3E_NATIVE_LIB overrides the library path; O3E_NATIVE_THREADS (default 1, max 2 by project rules);
-O3E_NATIVE_GATE_LOG = path to append one JSON record per call.
+Env (read only by `engine()`): O3E_NATIVE_LIB overrides the library path; O3E_NATIVE_THREADS = 1 (default) or 2 (project
+rule; other values are an error); O3E_NATIVE_GATE_LOG = path to append one JSON record per non-default call.
 """
 from __future__ import annotations
 
 import ctypes as C
+import dataclasses
 import hashlib
 import json
 import os
@@ -46,12 +54,14 @@ import numpy as np
 from . import ownership_exact as OX
 
 DEFAULT_LIB = "/home/tecnagamer/open3dearth-data/build/rust-target/release/libo3e_core.so"
-ABI_VERSION = 1
+ABI_VERSION = 2                                   # RUST-3c: every gate-kernel buffer carries its element count
 _STATUS = ["OK", "NON_FINITE", "NOT_REPRESENTABLE", "OUT_OF_DOMAIN", "OUT_OF_EXTENT", "BAD_SHAPE", "BAD_ARGUMENT",
            "OVERFLOW", "PARSE", "NON_CANONICAL", "CHAIN_BROKEN", "BUFFER_TOO_SMALL", "PANIC"]
-_PRED = {"_expr_nonzero": (0, 3), "_expr_flat": (1, 1), "_expr_pair_steep": (2, 4), "_expr_orients": (3, 18),
-         "_expr_tilt_exclusion": (5, 2)}
-_PRED_ORIENT = (6, 1)
+# exact-predicate kinds (ffi.rs PRED_*): output rows per kind, and which kinds take a second triangle array
+_PRED_ROWS = {0: 3, 1: 1, 2: 4, 3: 18, 4: 15, 5: 2, 6: 1}
+_PRED_NEEDS_B = frozenset({2, 3, 4})
+_PRED = {"_expr_nonzero": 0, "_expr_flat": 1, "_expr_pair_steep": 2, "_expr_orients": 3, "_expr_tilt_exclusion": 5}
+_PRED_ORIENT = 6
 _P = C.c_void_p
 _MAX_DIFFS = 20
 MODES = ("off", "accel", "shadow")
@@ -59,6 +69,30 @@ LEVELS = ("off", "decision", "full")
 _CAP_SYMBOLS = {"rust2": ("o3e_gate_classify", "o3e_gate_classify_idx", "o3e_gate_steep", "o3e_pred_signs"),
                 "rust3": ("o3e_box_pairs", "o3e_gate_classify_full")}
 _DUMMY = np.zeros(1, np.float64)                  # non-null, 8-byte aligned pointer for empty buffers (never read)
+
+# ---- FFI layout: ONE table for the gate kernels (RUST-3c, reviews/R-RUST3b.md finding 4) -----------------------------
+# "buf" = (pointer, element count). The count passed is ALWAYS the .size of the array object passed (never recomputed
+# from a caller argument); output arrays are allocated here from the problem size and _PRED_ROWS/_STATS_LEN; the Rust side
+# re-derives every count from n / m / dim / kind and rejects any difference (BadShape) before forming a slice.
+_STATS_LEN = {"o3e_gate_classify": 4, "o3e_gate_classify_idx": 4, "o3e_gate_steep": 4, "o3e_gate_classify_full": 7}
+_ABI = {"o3e_gate_classify": ("buf", "buf", "size", "i64", "u32", "buf", "buf"),           # a b n t_v thr out stats
+        "o3e_gate_classify_idx": ("buf", "size", "buf", "size", "i64", "u32", "buf", "buf"),  # tris m pairs n ...
+        "o3e_gate_steep": ("buf", "buf", "size", "i64", "i64", "u32", "buf", "buf"),       # a b n num den thr out st
+        "o3e_pred_signs": ("u32", "buf", "buf", "size", "buf", "buf"),                     # kind a b n params out
+        "o3e_box_pairs": ("buf", "buf", "size", "size", "buf", "buf", "buf"),              # lo hi n dim owner out count
+        "o3e_gate_classify_full": ("buf", "buf", "size", "i64", "u32", "buf", "buf", "buf", "buf", "buf")}
+_CT = {"size": [C.c_size_t], "i64": [C.c_int64], "u32": [C.c_uint32], "buf": [_P, C.c_size_t]}
+_SIGS = {n: [t for k in spec for t in _CT[k]] for n, spec in _ABI.items()}
+
+
+def _buffer_lengths(name, args) -> list:
+    """The element counts of a flattened argument tuple of `name` (diagnostics/tests)."""
+    out, i = [], 0
+    for k in _ABI[name]:
+        if k == "buf":
+            out.append(int(args[i + 1]))
+        i += len(_CT[k])
+    return out
 
 
 class NativeDisagreement(RuntimeError):
@@ -80,9 +114,12 @@ def _sha256_file(path) -> str:
     return h.hexdigest()
 
 
+_BRIDGE_DIGEST = "sha256:" + _sha256_file(__file__)     # the source as imported (not re-read later; RUST-3c I1)
+
+
 def bridge_digest() -> str:
     """Identity of this marshalling/comparison code (part of every non-default engine identity)."""
-    return "sha256:" + _sha256_file(__file__)
+    return _BRIDGE_DIGEST
 
 
 # ---- FFI marshalling -------------------------------------------------------------------------------------------------
@@ -128,19 +165,13 @@ class _Lib:
         if lib.o3e_abi_version() != ABI_VERSION:
             raise OSError("o3e-core ABI mismatch")
         self.caps = set()
-        sigs = {"o3e_gate_classify": [_P, _P, C.c_size_t, C.c_int64, C.c_uint32, _P, _P],
-                "o3e_gate_classify_idx": [_P, C.c_size_t, _P, C.c_size_t, C.c_int64, C.c_uint32, _P, _P],
-                "o3e_gate_steep": [_P, _P, C.c_size_t, C.c_int64, C.c_int64, C.c_uint32, _P, _P],
-                "o3e_pred_signs": [C.c_uint32, _P, _P, C.c_size_t, _P, C.c_size_t, _P],
-                "o3e_box_pairs": [_P, _P, C.c_size_t, C.c_size_t, _P, _P, C.c_size_t, _P],
-                "o3e_gate_classify_full": [_P, _P, C.c_size_t, C.c_int64, C.c_uint32, _P, _P, _P, _P, _P]}
         for cap, names in _CAP_SYMBOLS.items():
             try:
                 fns = {n: getattr(lib, n) for n in names}
             except AttributeError:
                 continue                                  # capability absent: its modes are unavailable
             for n, f in fns.items():
-                f.argtypes = sigs[n]
+                f.argtypes = _SIGS[n]
                 f.restype = C.c_int32
             self.caps.add(cap)
         if not self.caps:
@@ -157,12 +188,32 @@ class _Lib:
         if rc != 0:
             raise RuntimeError(f"native {what}: status {_STATUS[rc] if 0 <= rc < len(_STATUS) else rc}")
 
+    def _call(self, name, *args):
+        """Call `name` with arguments in _ABI order; a "buf" argument is a numpy array and becomes (pointer, .size)."""
+        spec = _ABI[name]
+        if len(args) != len(spec):
+            raise TypeError(f"{name}: {len(args)} arguments for layout {spec}")
+        flat = []
+        for k, a in zip(spec, args):
+            if k == "buf":
+                if not (isinstance(a, np.ndarray) and a.flags.c_contiguous and a.flags.aligned):
+                    raise TypeError(f"{name}: buffer argument must be a C-contiguous aligned array")
+                flat += [_p(a), a.size]
+            else:
+                flat.append(int(a))
+        self._chk(getattr(self.lib, name)(*flat), name[4:])
+
+    @staticmethod
+    def _threads(threads):
+        if threads not in (1, 2):
+            raise ValueError(f"threads={threads!r}: expected 1 or 2")
+        return threads
+
     def classify(self, A, B, t_v, threads=1):
         A, B = _pairs_in(A, B)
         out = np.zeros(len(A), np.int8)
-        st = np.zeros(4, np.uint64)
-        self._chk(self.lib.o3e_gate_classify(_p(A), _p(B), len(A), int(t_v), threads, _p(out), _p(st)),
-                  "gate_classify")
+        st = np.zeros(_STATS_LEN["o3e_gate_classify"], np.uint64)
+        self._call("o3e_gate_classify", A, B, len(A), t_v, self._threads(threads), out, st)
         return out, st
 
     def classify_idx(self, tris, pairs, t_v, threads=1):
@@ -171,17 +222,15 @@ class _Lib:
         if len(pairs) and (pairs.min() < 0 or pairs.max() >= len(tris)):
             raise ValueError("pairs: index out of range")
         out = np.zeros(len(pairs), np.int8)
-        st = np.zeros(4, np.uint64)
-        self._chk(self.lib.o3e_gate_classify_idx(_p(tris), len(tris), _p(pairs), len(pairs), int(t_v), threads,
-                                                 _p(out), _p(st)), "gate_classify_idx")
+        st = np.zeros(_STATS_LEN["o3e_gate_classify_idx"], np.uint64)
+        self._call("o3e_gate_classify_idx", tris, len(tris), pairs, len(pairs), t_v, self._threads(threads), out, st)
         return out, st
 
     def steep(self, A, B, num, den, threads=1):
         A, B = _pairs_in(A, B)
         out = np.zeros((len(A), 3), np.int8)
-        st = np.zeros(4, np.uint64)
-        self._chk(self.lib.o3e_gate_steep(_p(A), _p(B), len(A), int(num), int(den), threads, _p(out), _p(st)),
-                  "gate_steep")
+        st = np.zeros(_STATS_LEN["o3e_gate_steep"], np.uint64)
+        self._call("o3e_gate_steep", A, B, len(A), num, den, self._threads(threads), out, st)
         return out, st
 
     def classify_full(self, A, B, t_v, threads=1):
@@ -190,9 +239,8 @@ class _Lib:
         n = len(A)
         cls, flags = np.zeros(n, np.int8), np.zeros(n, np.uint8)
         lo, hi = np.zeros(n), np.zeros(n)
-        st = np.zeros(7, np.uint64)
-        self._chk(self.lib.o3e_gate_classify_full(_p(A), _p(B), n, int(t_v), threads, _p(cls), _p(lo), _p(hi),
-                                                  _p(flags), _p(st)), "gate_classify_full")
+        st = np.zeros(_STATS_LEN["o3e_gate_classify_full"], np.uint64)
+        self._call("o3e_gate_classify_full", A, B, n, t_v, self._threads(threads), cls, lo, hi, flags, st)
         return cls, lo, hi, flags, st
 
     def box_pairs(self, lo, hi, owner):
@@ -210,21 +258,32 @@ class _Lib:
         cap = max(16, 8 * n)
         for _ in range(2):
             out = np.zeros((cap, 2), np.int64)
-            self._chk(self.lib.o3e_box_pairs(_p(lo), _p(hi), n, dim, _p(owner), _p(out), cap, _p(cnt)), "box_pairs")
+            self._call("o3e_box_pairs", lo, hi, n, dim, owner, out, cnt)
             k = int(cnt[0])
             if k <= cap:
                 return out[:k]
             cap = k
         raise RuntimeError("native box_pairs: capacity protocol violated")
 
-    def pred(self, kind, rows, A, B, params):
+    def pred(self, kind, A, B, params):
+        """Exact signs (rows, n) of predicate `kind`; rows come from _PRED_ROWS (the caller cannot choose a size).
+        B is required for the kinds in _PRED_NEEDS_B and must be None otherwise."""
+        if kind not in _PRED_ROWS:
+            raise ValueError(f"unknown predicate kind {kind!r}")
         A = _in(A, np.int64, "A", (3, 3))
-        Bc = A if B is None else _in(B, np.int64, "B", (3, 3))
-        if len(Bc) != len(A):
-            raise ValueError(f"A and B lengths differ: {len(A)} != {len(Bc)}")
+        if kind in _PRED_NEEDS_B:
+            if B is None:
+                raise ValueError(f"predicate kind {kind} needs B")
+            Bc = _in(B, np.int64, "B", (3, 3))
+            if len(Bc) != len(A):
+                raise ValueError(f"A and B lengths differ: {len(A)} != {len(Bc)}")
+        else:
+            if B is not None:
+                raise ValueError(f"predicate kind {kind} takes no B")
+            Bc = np.zeros((0, 3, 3), np.int64)
         prm = _in(np.asarray(params, np.int64).reshape(-1), np.int64, "params")
-        out = np.zeros((rows, len(A)), np.int8)
-        self._chk(self.lib.o3e_pred_signs(kind, _p(A), _p(Bc), len(A), _p(prm), len(prm), _p(out)), "pred_signs")
+        out = np.zeros((_PRED_ROWS[kind], len(A)), np.int8)
+        self._call("o3e_pred_signs", kind, A, Bc, len(A), prm, out)
         return out
 
 
@@ -266,11 +325,20 @@ def gate_mode() -> str:
                    {"": "off", "off": "off", "accel": "accel", "shadow": "shadow"})
 
 
-def _threads() -> int:
+def _check_threads(v) -> int:
+    """1 or 2 (project rule: at most 2 threads); anything else is an error (no silent clamping)."""
     try:
-        return max(1, min(2, int(os.environ.get("O3E_NATIVE_THREADS", "1"))))
+        t = int(str(v).strip())
     except ValueError:
-        return 1
+        t = 0
+    if t not in (1, 2):
+        raise ValueError(f"O3E_NATIVE_THREADS={v!r}: expected 1 or 2")
+    return t
+
+
+def _threads_from_env() -> int:
+    raw = os.environ.get("O3E_NATIVE_THREADS")
+    return 1 if raw is None or not raw.strip() else _check_threads(raw)
 
 
 # ---- per-call kernel binding (no module patching) ----------------------------------------------------------------------
@@ -367,62 +435,66 @@ class _Observer:
         params = []
         if fn.__name__ in _PRED:
             label = fn.__name__
-            kind, rows = _PRED[label]
+            kind = _PRED[label]
         elif "_expr_flat" in names:
             label = "_expr_flat"
-            kind, rows = _PRED[label]
+            kind = _PRED[label]
             params = [free["num_f"], free["den_f"]]
         elif "_expr_tilt_exclusion" in names:
             label = "_expr_tilt_exclusion"
-            kind, rows = _PRED[label]
+            kind = _PRED[label]
             params = [free["D"], free["Rn"], free["P1"], free["P2"]]
         elif "_orient" in names and len(arrays) == 1:
             label = "_orient"
-            kind, rows = _PRED_ORIENT
+            kind = _PRED_ORIENT
         else:
             self.rec["compared"]["unhandled_predicate_batches"] = self.rec["compared"].get(
                 "unhandled_predicate_batches", 0) + 1
             return
         if len(arrays[0]) == 0:
             return
-        got = self.lib.pred(kind, rows, arrays[0], arrays[1] if len(arrays) > 1 else None, params)
+        if (kind in _PRED_NEEDS_B) != (len(arrays) > 1):             # unexpected batch shape: fail closed
+            self.rec["mismatches"] += 1
+            self.rec["first_diffs"].append({"kind": "hook", "problem": f"{label}: {len(arrays)} arrays"})
+            return
+        got = self.lib.pred(kind, arrays[0], arrays[1] if kind in _PRED_NEEDS_B else None, params)
         self._diff("pred" + label, got.T, out.T)
 
 
-def _log(rec):
-    path = os.environ.get("O3E_NATIVE_GATE_LOG")
+def _write_log(path, rec):
     if path:
         with open(path, "a") as f:
             f.write(json.dumps(rec, sort_keys=True, default=str) + "\n")
 
 
-def validate_crosschecked(claims, crossings, frame, policy=OX.DEFAULT_POLICY, *, level=None, lib=None, log=None):
-    """Run the authoritative Python gate; if requested and available, cross-check every batch natively.
-    Returns (report, record). The report is exactly what ownership_exact.validate returns. Raises NativeDisagreement
-    (fail closed) when any compared item differs. A missing library skips the observation (recorded in the record)."""
-    level = level or level_from_env()
-    rec = {"level": level, "native": False, "reason": None}
-    if level == "off":
+def _fail_closed(rec):
+    """THE disagreement rule (RUST-3c I2): a record with any mismatch, whichever engine/mode/path produced it, raises.
+    Engine.run applies it to every non-default call before returning, so a disagreeing call never returns a report
+    (and Builder.run therefore never writes a cache entry for it)."""
+    if rec.get("mismatches"):
+        raise NativeDisagreement(rec)
+
+
+def _observe(eng, claims, crossings, frame, policy):
+    """RUST-2 observation for engine `eng` (mode off, check != off): the Python gate with every batch re-evaluated
+    natively. A library absent at snapshot time skips the observation (recorded in the record)."""
+    rec = {"level": eng.check, "native": False, "reason": eng.reason, "mismatches": 0, "first_diffs": []}
+    if eng.lib is None:
         return OX.validate(claims, crossings, frame, policy), rec
-    if lib is None:
-        lib, why = load_library(need="rust2")
-        if lib is None:
-            rec["reason"] = why
-            return OX.validate(claims, crossings, frame, policy), rec
-    lib.require("rust2")
-    obs = _Observer(lib, level, _threads())
+    obs = _Observer(eng.lib, eng.check, eng.threads)
     run = _bound_validate({"_classify": obs.wrap_classify(OX._classify),
                            "_filtered": obs.wrap_filtered(OX._filtered)})
     report = run(claims, crossings, frame, policy)
-    rec.update(native=True, library=lib.path, **obs.rec)
-    if log:
-        with open(log, "a") as f:
-            f.write(json.dumps(rec, sort_keys=True) + "\n")
-    else:
-        _log(rec)
-    if rec["mismatches"]:
-        raise NativeDisagreement(rec)
+    rec.update(native=True, library=eng.lib.path, **obs.rec)
     return report, rec
+
+
+def validate_crosschecked(claims, crossings, frame, policy=OX.DEFAULT_POLICY, *, level=None, lib=None, log=None):
+    """Run the authoritative Python gate; if requested and available, cross-check every batch natively.
+    Returns (report, record). The report is exactly what ownership_exact.validate returns. Raises NativeDisagreement
+    (fail closed) when any compared item differs. A missing library skips the observation (recorded in the record).
+    Thin wrapper: one engine snapshot (mode off, check `level`) runs the call."""
+    return engine(mode="off", check=level, lib=lib, log=log).run(claims, crossings, frame, policy)
 
 
 # ---- RUST-3: accelerated gate (native candidate sweep + native classification with bit-identical reporting) ----------
@@ -542,93 +614,115 @@ class _Accel:
         return cls, lo, hi, idx, None                              # callers of the gate never read the orient signs
 
 
-def validate_accelerated(claims, crossings, frame, policy=OX.DEFAULT_POLICY, *, mode="accel", lib=None):
-    """mode 'accel': run the reference gate flow with native candidate sweep + classification (Python reference NOT
-    re-run; every native call is checked only by the unit/regression harness) and return its report.
-    mode 'shadow': same, plus per-call Python re-evaluation AND a full second reference validate(); returns the PYTHON
-    report and raises NativeDisagreement on any difference (fail closed). Returns (report, record).
-    Native execution is REQUIRED: no library / no RUST-3 kernels -> NativeUnavailable."""
-    if mode not in ("accel", "shadow"):
-        raise ValueError(f"mode {mode!r}: expected 'accel' or 'shadow'")
-    if lib is None:
-        lib, why = load_library(need="rust3")
-        if lib is None:
-            raise NativeUnavailable(f"O3E_NATIVE_GATE={mode} requires the native gate: {why}")
-    lib.require("rust3")
-    rec = {"mode": mode, "native": True, "reason": None, "library": lib.path,
-           "library_sha256": getattr(lib, "identity", {}).get("sha256")}
-    acc = _Accel(lib, _threads(), mode == "shadow")
+def _accelerate(eng, claims, crossings, frame, policy):
+    """accel/shadow for engine `eng`: the reference gate flow with the native candidate sweep + classification bound
+    for this call. Every comparison the call performs (accel: reporting-fallback rows re-evaluated in Python; shadow:
+    every native output + a full second reference run) is counted in rec["mismatches"]; Engine.run fails closed on it.
+    Returns (report, record): accel the accelerated report, shadow the PYTHON report."""
+    shadow = eng.mode == "shadow"
+    rec = {"mode": eng.mode, "native": True, "reason": None, "library": eng.lib.path,
+           "library_sha256": getattr(eng.lib, "identity", {}).get("sha256"), "threads": eng.threads}
+    acc = _Accel(eng.lib, eng.threads, shadow)
     run = _bound_validate({"_box_pairs": acc.box_pairs, "_classify": acc.classify})
     t0 = time.perf_counter()
     fast = run(claims, crossings, frame, policy)
     rec["accel_total_s"] = time.perf_counter() - t0
     rec["accel"] = acc.rec
-    if mode == "accel":
+    rec["mismatches"] = acc.rec["mismatches"]
+    rec["first_diffs"] = list(acc.rec["first_diffs"])
+    if not shadow:
         return fast, rec
     from . import canon
     ref = OX.validate(claims, crossings, frame, policy)          # the unmodified module: pure reference
-    rec["mismatches"] = acc.rec["mismatches"]
-    rec["first_diffs"] = list(acc.rec["first_diffs"])
     if canon.canonical_bytes(fast) != canon.canonical_bytes(ref):
         rec["mismatches"] += 1
         rec["first_diffs"].append({"kind": "report_bytes"})
-    _log(rec)
-    if rec["mismatches"]:
-        raise NativeDisagreement(rec)
     return ref, rec
 
 
-# ---- the one engine selection --------------------------------------------------------------------------------------------
-class Engine:
-    """Immutable snapshot of the gate engine for one or more gate calls. `variant()` is the cache identity of every
-    verdict this engine produces; `validate()` produces it. Built only by `engine()`."""
+def validate_accelerated(claims, crossings, frame, policy=OX.DEFAULT_POLICY, *, mode="accel", lib=None):
+    """mode 'accel': run the reference gate flow with native candidate sweep + classification and return its report;
+    rows the native kernel sends to the exact reporting path are re-evaluated in Python and any class difference there
+    fails closed (RUST-3c). mode 'shadow': same, plus per-call Python re-evaluation AND a full second reference
+    validate(); returns the PYTHON report. Any difference raises NativeDisagreement. Returns (report, record).
+    Native execution is REQUIRED: no library / no RUST-3 kernels -> NativeUnavailable. Thin wrapper over one engine."""
+    if mode not in ("accel", "shadow"):
+        raise ValueError(f"mode {mode!r}: expected 'accel' or 'shadow'")
+    return engine(mode=mode, lib=lib).run(claims, crossings, frame, policy)
 
-    def __init__(self, mode, check, lib, threads, reason):
-        self.mode, self.check, self.lib, self.threads, self.reason = mode, check, lib, threads, reason
+
+# ---- the one engine selection --------------------------------------------------------------------------------------------
+@dataclasses.dataclass(frozen=True, eq=False)
+class Engine:
+    """Immutable snapshot of the gate engine (RUST-3c I1): the ONLY source of mode, observation level, library, thread
+    count and log destination for both the cache identity (`variant()`) and execution (`run()`/`validate()`); nothing
+    is read from the environment after `engine()` built it. Built only by `engine()`."""
+    mode: str
+    check: str
+    lib: object                   # the loaded library object (identity hashed at load), None for the default engine
+    threads: int | None           # None for the default engine (never reads O3E_NATIVE_THREADS)
+    reason: str | None            # why an observation library is absent (observation skipped)
+    log: str | None               # O3E_NATIVE_GATE_LOG at snapshot time
+    bridge: str | None            # bridge code digest at snapshot time (non-default engines)
+
+    @property
+    def is_default(self) -> bool:
+        return self.mode == "off" and self.check == "off"
 
     def variant(self):
         """None for the default Python gate (cache entries and action keys unchanged); otherwise everything that
         produced or verified the verdict: mode, observation level, native library identity (sha256 of the loaded file,
         ABI, capabilities; None when an observation was requested but the library is absent), bridge code digest,
-        native thread count."""
-        if self.mode == "off" and self.check == "off":
+        native thread count -- all from this snapshot."""
+        if self.is_default:
             return None
         return {"schema": "o3e.gate-engine", "schema_version": 1, "gate": self.mode, "check": self.check,
-                "native": None if self.lib is None else dict(self.lib.identity), "bridge": bridge_digest(),
+                "native": None if self.lib is None else dict(self.lib.identity), "bridge": self.bridge,
                 "threads": self.threads}
 
+    def run(self, claims, crossings, frame, policy=OX.DEFAULT_POLICY):
+        """(report, record). Non-default engines: one log record per call, then fail closed on any mismatch."""
+        if self.is_default:
+            return OX.validate(claims, crossings, frame, policy), {"mode": "off", "level": "off", "native": False,
+                                                                   "reason": None, "mismatches": 0}
+        fn = _observe if self.mode == "off" else _accelerate
+        report, rec = fn(self, claims, crossings, frame, policy)
+        _write_log(self.log, rec)
+        _fail_closed(rec)
+        return report, rec
+
     def validate(self, claims, crossings, frame, policy=OX.DEFAULT_POLICY):
-        if self.mode == "off":
-            if self.check == "off":
-                return OX.validate(claims, crossings, frame, policy)
-            if self.lib is None:                                # observation requested, library absent at snapshot
-                _log({"level": self.check, "native": False, "reason": self.reason})
-                return OX.validate(claims, crossings, frame, policy)
-            return validate_crosschecked(claims, crossings, frame, policy, level=self.check, lib=self.lib)[0]
-        return validate_accelerated(claims, crossings, frame, policy, mode=self.mode, lib=self.lib)[0]
+        return self.run(claims, crossings, frame, policy)[0]
 
 
-def engine(mode=None, check=None, lib=None) -> Engine:
-    """Snapshot the engine (arguments override the env). accel/shadow: the library must load and export the RUST-3
-    kernels, else NativeUnavailable (raised BEFORE any cache lookup, so a warm cache cannot hide it)."""
+_DEFAULT_ENGINE = Engine("off", "off", None, None, None, None, None)
+
+
+def engine(mode=None, check=None, lib=None, threads=None, log=None) -> Engine:
+    """Snapshot the engine (arguments override the env; this is the only place the O3E_NATIVE_* variables are read).
+    accel/shadow: the library must load and export the RUST-3 kernels, else NativeUnavailable (raised BEFORE any cache
+    lookup, so a warm cache cannot hide it). The default engine (off/off) reads nothing else."""
     mode = gate_mode() if mode is None else _strict("mode", mode, {m: m for m in MODES})
-    check = level_from_env() if check is None else _strict("check", check, {lv: lv for lv in LEVELS})
     if mode != "off":
         check = "off"                                           # accel/shadow carry their own comparison
+    else:
+        check = level_from_env() if check is None else _strict("check", check, {lv: lv for lv in LEVELS})
+    if mode == "off" and check == "off":
+        return _DEFAULT_ENGINE
+    threads = _threads_from_env() if threads is None else _check_threads(threads)
+    log = (os.environ.get("O3E_NATIVE_GATE_LOG") or None) if log is None else str(log)
+    reason = None
+    if mode != "off":
         if lib is None:
             lib, why = load_library(need="rust3")
             if lib is None:
                 raise NativeUnavailable(f"O3E_NATIVE_GATE={mode} requires the native gate: {why}")
         lib.require("rust3")
-        return Engine(mode, check, lib, _threads(), None)
-    if check == "off":
-        return Engine(mode, check, None, _threads(), None)
-    reason = None
-    if lib is None:
+    elif lib is None:
         lib, reason = load_library(need="rust2")
     else:
         lib.require("rust2")
-    return Engine(mode, check, lib, _threads(), reason)
+    return Engine(mode, check, lib, threads, reason, log, bridge_digest())
 
 
 def validate(claims, crossings, frame, policy=OX.DEFAULT_POLICY):

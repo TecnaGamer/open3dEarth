@@ -108,8 +108,8 @@ class CrossCheck(unittest.TestCase):
             NB.validate_crosschecked(*F.steep_flat_straddle(), F.FRAME, level="decision", lib=BadSteep())
 
         class BadPred(Bad):
-            def pred(self, kind, rows, A, B, params):
-                out = LIB.pred(kind, rows, A, B, params).copy()
+            def pred(self, kind, A, B, params):
+                out = LIB.pred(kind, A, B, params).copy()
                 if out.size:
                     out[0, 0] = -2
                 return out

@@ -39,13 +39,13 @@ for _name, _args in {
     "o3e_array_digest": [C.c_uint8, C.c_size_t, _P, C.c_size_t, _P, C.c_size_t, _P],
     "o3e_authority_valid": [_P, C.c_size_t], "o3e_format_fid": [_P, C.c_size_t, C.c_int64, _P, C.c_size_t, _P],
     "o3e_genesis_head": [_P, C.c_size_t, _P], "o3e_ledger_chain": [_P, C.c_size_t, _P, C.c_size_t, _P],
-    "o3e_pred_signs": [C.c_uint32, _P, _P, C.c_size_t, _P, C.c_size_t, _P],
+    "o3e_pred_signs": [C.c_uint32, _P, C.c_size_t, _P, C.c_size_t, C.c_size_t, _P, C.c_size_t, _P, C.c_size_t],  # ABI v2
     "o3e_classify": [_P, _P, C.c_size_t, C.c_int64, _P],
 }.items():
     _f = getattr(_lib, _name)
     _f.argtypes, _f.restype = _args, C.c_int32
 _lib.o3e_abi_version.restype = C.c_uint32
-assert _lib.o3e_abi_version() == 1, "o3e-core ABI mismatch"
+assert _lib.o3e_abi_version() == 2, "o3e-core ABI mismatch"
 
 
 def _arr(a, dtype) -> np.ndarray:
@@ -235,8 +235,9 @@ def pred_signs(kind: str, A: np.ndarray, B: np.ndarray = None, params=()) -> np.
     n = len(a)
     b = _arr(B, np.int64) if B is not None else np.zeros((0, 3, 3), np.int64)
     p = np.asarray(params, np.int64)
-    out = np.empty((rows, n), np.int8)
-    _check(_lib.o3e_pred_signs(code, _ptr(a), _ptr(b), n, _ptr(p), p.size, _ptr(out)), f"pred_signs[{kind}]")
+    out = np.zeros((rows, n), np.int8)              # ABI v2: every buffer with its element count (checked natively)
+    _check(_lib.o3e_pred_signs(code, _ptr(a), a.size, _ptr(b), b.size, n, _ptr(p), p.size, _ptr(out), out.size),
+           f"pred_signs[{kind}]")
     return out
 
 
