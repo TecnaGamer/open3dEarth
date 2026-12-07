@@ -1,0 +1,225 @@
+{
+ "name": "rotterdam_slice1",
+ "bbox_rd_mm": [
+  92300000,
+  435400000,
+  93300000,
+  436400000
+ ],
+ "inputs": {
+  "ahn4_dtm": {
+   "path": "raw/ahn4-dtm/rotterdam_slice1/dtm_05m.tif",
+   "source_id": "nl.ahn4.dtm05",
+   "kind": "raster"
+  },
+  "bgt_wegdeel": {
+   "path": "raw/bgt/rotterdam_slice1/wegdeel.geojson",
+   "source_id": "nl.bgt.wegdeel",
+   "kind": "bgt"
+  },
+  "bgt_ondersteunendwegdeel": {
+   "path": "raw/bgt/rotterdam_slice1/ondersteunendwegdeel.geojson",
+   "source_id": "nl.bgt.ondersteunendwegdeel",
+   "kind": "bgt"
+  },
+  "bgt_begroeidterreindeel": {
+   "path": "raw/bgt/rotterdam_slice1/begroeidterreindeel.geojson",
+   "source_id": "nl.bgt.begroeidterreindeel",
+   "kind": "bgt"
+  },
+  "bgt_onbegroeidterreindeel": {
+   "path": "raw/bgt/rotterdam_slice1/onbegroeidterreindeel.geojson",
+   "source_id": "nl.bgt.onbegroeidterreindeel",
+   "kind": "bgt"
+  },
+  "bgt_waterdeel": {
+   "path": "raw/bgt/rotterdam_slice1/waterdeel.geojson",
+   "source_id": "nl.bgt.waterdeel",
+   "kind": "bgt"
+  },
+  "bgt_pand": {
+   "path": "raw/bgt/rotterdam_slice1/pand.geojson",
+   "source_id": "nl.bgt.pand",
+   "kind": "bgt"
+  },
+  "bgt_overbruggingsdeel": {
+   "path": "raw/bgt/rotterdam_slice1/overbruggingsdeel.geojson",
+   "source_id": "nl.bgt.overbruggingsdeel",
+   "kind": "bgt"
+  },
+  "bgt_kunstwerkdeel_vlak": {
+   "path": "raw/bgt/rotterdam_slice1/kunstwerkdeel_vlak.geojson",
+   "source_id": "nl.bgt.kunstwerkdeel_vlak",
+   "kind": "bgt"
+  },
+  "bgt_scheiding_vlak": {
+   "path": "raw/bgt/rotterdam_slice1/scheiding_vlak.geojson",
+   "source_id": "nl.bgt.scheiding_vlak",
+   "kind": "bgt"
+  },
+  "bgt_overigbouwwerk": {
+   "path": "raw/bgt/rotterdam_slice1/overigbouwwerk.geojson",
+   "source_id": "nl.bgt.overigbouwwerk",
+   "kind": "bgt"
+  },
+  "bgt_tunneldeel": {
+   "path": "raw/bgt/rotterdam_slice1/tunneldeel.geojson",
+   "source_id": "nl.bgt.tunneldeel",
+   "kind": "bgt"
+  },
+  "nwb_wegvakken": {
+   "path": "raw/nwb/rotterdam_slice1/wegvakken.geojson",
+   "source_id": "nl.nwb.wegvakken",
+   "kind": "nwb"
+  },
+  "3dbag_pand": {
+   "path": "raw/3dbag/rotterdam_slice1/pand_pages.jsonl",
+   "source_id": "nl.3dbag.pand",
+   "kind": "3dbag"
+  },
+  "deck_fits": {
+   "path": "derived/pointcloud/rotterdam_slice1/deck_fits.json",
+   "source_id": "nl.ahn4.deckfit",
+   "kind": "deck_obs",
+   "sha256": "2812dda457f3d69117cdd8b4a76fe0d44007a1ef9c0d429d27309ab54b560194"
+  },
+  "veg_obs": {
+   "path": "derived/m3v2/rotterdam_slice1/vegetation.json",
+   "source_id": "nl.ahn4.canopy",
+   "kind": "veg_obs",
+   "sha256": "9e750a908bc005fd5258990cb2de91a6d1eb5570f78200c0c46d7f4332d59481"
+  },
+  "furn_bgt_vegetatieobject": {
+   "path": "raw/bgt-m3v2/rotterdam_slice1/vegetatieobject_punt.geojson",
+   "source_id": "nl.bgt.vegetatieobject_punt",
+   "kind": "furn_obs",
+   "sha256": "9ed4a449022131ceb01d958058cb72add4bbc0fe844c2ca3f76c5b1839763357"
+  },
+  "furn_bgt_paal": {
+   "path": "raw/bgt-m3v2/rotterdam_slice1/paal.geojson",
+   "source_id": "nl.bgt.paal",
+   "kind": "furn_obs",
+   "sha256": "614e640dd42cec1d5c39b47584ce9906968787735bb536647c9f5d88ad342ab6"
+  },
+  "furn_bgt_straatmeubilair": {
+   "path": "raw/bgt-m3v2/rotterdam_slice1/straatmeubilair.geojson",
+   "source_id": "nl.bgt.straatmeubilair",
+   "kind": "furn_obs",
+   "sha256": "50b97870e5c7b75f0d964dddea841ba1a6f671ea729f6f229b7e2229b15f904b"
+  },
+  "furn_bgt_bord": {
+   "path": "raw/bgt-m3v2/rotterdam_slice1/bord.geojson",
+   "source_id": "nl.bgt.bord",
+   "kind": "furn_obs",
+   "sha256": "1d84a94c07bf529130488df76401675c74ac9303ca9e69d126e8a62dacb08615"
+  }
+ },
+ "params": {
+  "drape_cell_mm": 2000,
+  "road_grading_window_cells": 3,
+  "water_level_nap_mm": 0,
+  "level_rise_mm": 4000,
+  "ramp_slope_permille": 50,
+  "deck_thickness_mm": 800,
+  "min_gap_mm": 300,
+  "pier_top_gap_mm": 51,
+  "default_building_height_mm": 9000,
+  "min_building_height_mm": 2500,
+  "min_area_mm2": 500000,
+  "deck_joint_mm": 5,
+  "deck_station_mm": 500,
+  "deck_blend_min_mm": 10000,
+  "deck_max_landing_step_mm": 1000,
+  "deck_obs_clamp_report_mm": 300,
+  "deck_taper_permille": 60,
+  "deck_taper_max_mm": 5000,
+  "building_deck_band_mm": 1000,
+  "terrain_mode": "adaptive",
+  "terrain_mesh": "tin",
+  "terrain_fine_cell_mm": 500,
+  "terrain_max_error_mm": 100,
+  "terrain_crease_deg": 35,
+  "terrain_deck_margin_mm": 0,
+  "walkable_class": true,
+  "deck_clamp_ref": "cell",
+  "kerbs": "off",
+  "kerb_min_mm": 40,
+  "kerb_max_mm": 250,
+  "kerb_default_mm": 83,
+  "kerb_obs_reach_mm": 1000,
+  "kerb_gate_min_mm": 51,
+  "kerb_blend_mm": 1000,
+  "kerb_wall_clear_mm": 60,
+  "refline_decks": true,
+  "refline_gap_mm": 200,
+  "refline_sites": {
+   "plan_tol_mm": 100,
+   "sites": [
+    {
+     "id": "erasmus",
+     "wvk": "600892247",
+     "others": [],
+     "group": "deckgrp-710e805d5ce2c018",
+     "ext_mm": 80000,
+     "width": "transport",
+     "wmax_mm": 30000
+    },
+    {
+     "id": "dcd5",
+     "wvk": "",
+     "group": "deckgrp-dcd5e7b65e855f8b"
+    }
+   ]
+  },
+  "instances": true,
+  "instances_procedural_lamps": false,
+  "instances_furniture": true,
+  "instances_laz_tiles": [
+   "cache/tools1/dl-ahn4t-37HN1_08/37HN1_08.LAZ",
+   "cache/pc1/dl-ahn4t-37HN1_03/37HN1_03.LAZ",
+   "cache/pc1/dl-ahn4t-37HN1_09/37HN1_09.LAZ",
+   "cache/m3v2/dl-ahn4t-37HN1_04/37HN1_04.LAZ"
+  ],
+  "building_detail": "lod22"
+ },
+ "param_notes": {
+  "pier_top_gap_mm": "construction (EDGE-1): bearing. Physically the pier head bears on the deck (gap 0), but the exact gate makes two flat surfaces within T = 50 mm one surface (DOUBLE_OWNERSHIP; back-to-back is allowed for steep pairs only; LOCAL-MEASURED: gap 0 failed the Bergen gate, min |dz| 7 mm). 51 = T + 1 mm, the closest admissible flat separation: top = lowest deck-underside vertex over the footprint - 51 mm, floored to the mm, not rounded to the 2T lattice. Values >= 2T keep the M2-a/b lattice rule. Was 200: a void, no bearing (VAL-2 pier_tops 0.21-0.42 m)",
+  "deck_taper_permille": "construction (M2-c): max growth rate of the deck/road step along a deck outline away from a landing run (ramp grade; 0.6 m -> 36 mm); the run end no longer switches hard",
+  "deck_taper_max_mm": "ESTIMATE (M2-c): max length of a landing taper along the outline",
+  "building_deck_band_mm": "construction (M2-c): a pand with no single admissible top under decks is split into prism parts per band of admissible top (floored to this band)",
+  "water_level_nap_mm": "PROCEDURAL/ESTIMATE: Nieuwe Maas is tidal; no gauge data ingested; fixed NAP+0.0 m",
+  "level_rise_mm": "ESTIMATE: metres of rise per BGT relatieveHoogteligging step (BGT has order only, no metric height)",
+  "ramp_slope_permille": "ESTIMATE: deck ramp gradient from landings",
+  "deck_thickness_mm": "ESTIMATE: bridge slab thickness used for the underside",
+  "min_gap_mm": "compiler-guaranteed vertical gap between stacked surfaces (declared as crossing min clearance)",
+  "default_building_height_mm": "PROCEDURAL default for buildings without a 3D BAG match (kind INFERRED)",
+  "deck_station_mm": "construction (M2-b): outline station spacing for landing heights; stations also include every ring vertex, grid crossing and level-0 node on the outline",
+  "deck_joint_mm": "construction clearance (M2-a): deck outline inset along at-grade landing zones, an expansion joint; >> V-up tilt x height (exact gate wedge rule); not a gate tolerance",
+  "deck_blend_min_mm": "ESTIMATE: minimum length of the INFERRED blend between observed deck heights, rule heights and landing roads (PC-1 spec: >= 10 m at ramp_slope)",
+  "deck_max_landing_step_mm": "PC-1 rule: a deck end whose road/deck height difference exceeds this is an elevated end (no landing blend), reported",
+  "deck_obs_clamp_report_mm": "PC-1 spec: a safety clamp moving an observed deck vertex by more than this is reported (datum or ground conflict)",
+  "terrain_mode": "M3-T switch: 'adaptive' = source-resolution field (DESIGN_M3T.md); absent/'grid' = M2 uniform 2 m field",
+  "terrain_mesh": "M3-T2/M3-T3 default (decision P): 'tin' = greedy error-bounded TIN of the DTM nodes is the ground surface (DESIGN_M3T2.md)",
+  "terrain_fine_cell_mm": "M3-T: node spacing = DTM resolution (pixel centres)",
+  "terrain_max_error_mm": "M3-T2 construction bound: |delivered draped mesh - raw DTM| <= this at every observed pixel centre (eps 250 fails the Rotterdam exact gate)",
+  "terrain_crease_deg": "M3-T visual only: glb normals average faces within this angle",
+  "terrain_deck_margin_mm": "M3-T2: 0 with the TIN (no accuracy exception next to decks)",
+  "deck_clamp_ref": "M3-T3: 'cell' = per-2 m-cell deck clamp reference (M2 rule); 'continuous' = bilinear corner-max majorant (removes the 0499 deck slivers but makes an abutment wall coincide with a steep footway triangle: exact gate ERROR, LOCAL-MEASURED)",
+  "walkable_class": "M3-T3 / decision P: footways, sidewalks, cycle paths, stairs = class footway (walkable, not drivable)",
+  "kerbs": "M3-T3: 'off' in this default (exact-gate residual: steep boundary slivers coincide with kerb faces, handoffs/M3-T3-final.md); 'dtm' = two-domain ground (carriageway | rest TINs) and explicit kerb walls where the DTM observes a step (DESIGN_M3T3.md)",
+  "kerb_min_mm": "M3-T3 declared kerb range lower bound (below: flush, one height)",
+  "kerb_max_mm": "M3-T3 declared kerb range upper bound (= validator walk_step_max_m 0.25; above: not a kerb, welded and reported)",
+  "kerb_default_mm": "M3-T3: INFERRED kerb height at footway edges without DTM support on both sides (LOCAL-MEASURED median of observed Rotterdam kerbs, M3-T2 kerb_evidence)",
+  "kerb_obs_reach_mm": "M3-T3: kerb height is OBSERVED only with an observed node of each domain within this distance",
+  "kerb_gate_min_mm": "M3-T3 representation limit of the exact gate (T + 1 mm, as pier_top_gap_mm): a kerb is >= this or absent; each connected carriageway|rest boundary is all-kerb or all-flush (no taper), decided by the observed majority",
+  "kerb_blend_mm": "M3-T3: kerb/flush heights are realised by LOWERING the higher side (deck clearance bounds stay valid), tapered to 0 over this distance from the boundary (INFERRED edit near kerbs)",
+  "kerb_wall_clear_mm": "M3-T3: no kerb face within this of a building / pier outline (gate: same-facing steep faces closer than T are one surface; the facade closes the step)",
+  "derived_products": "INT-3 (compiler/real/DESIGN_INT3.md): post-gate derived products; outside the scene key.",
+  "profile_osm_free": "LIC-3: rotterdam_slice1_int3 without OpenStreetMap: no furn_osm input and no markings product (the NL lane markings read lane counts, turns, speeds and junction nodes from OSM only; BGT/NWB on disk carry no lane count). All other inputs and params unchanged. The normal OSM-enabled profile is not replaced."
+ },
+ "derived_products": {
+  "bridge_records": {
+   "enabled": true
+  }
+ }
+}
