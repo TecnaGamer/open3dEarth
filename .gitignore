@@ -59,3 +59,4 @@ credentials*
 .idea/
 .DS_Store
 *.log
+compiler/tests/terr3/fixtures/*.npz
