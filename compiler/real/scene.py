@@ -1169,15 +1169,100 @@ class SceneBuilder:
         d = v[:, 2] - self.field.sample(v[:, 0], v[:, 1])
         return max(0, int(np.ceil(float(d.max()) * 1000.0 - 1e-6)))
 
+    def _plan_level0_structures(self):
+        """Plan every level-0 building and pier top (deck meshes must already be emitted: deck_ceiling).
+
+        QUAL-1 invariant: every level-0 arrangement face is emitted by exactly one owner. A pier that cannot be built
+        (pier_no_headroom) is removed from level 0 and its faces are RELEASED to the owner the partition would have
+        chosen without it (_release_level0), never left unowned (it was: a 1.66 m^2 shaft with no surface at any
+        level inside a Rotterdam pand, where a BGT pijler at relatieveHoogteligging >= 1 had precedence -1).
+        Piers are planned first so a receiving building is planned on its final footprint. Returns {id(piece): plan}
+        and sets self._wall_levels."""
+        L0 = self.levels.get(0, [])
+        plans, self._wall_levels, dropped = {}, {}, []
+        for p in L0:
+            if p.inp == "bgt_overbruggingsdeel":
+                plan = self._plan_pier(p)
+                if plan is None:
+                    dropped.append(p)
+                else:
+                    plans[id(p)] = plan
+        if dropped:
+            self._release_level0(dropped)
+            L0 = self.levels.get(0, [])
+        for p in L0:
+            if p.inp == "bgt_pand":
+                plan = self._plan_building(p)
+                if plan is None:
+                    plan = self._plan_building_bands(p)          # M2-c: never silently dropped
+                    if plan is None:
+                        self.report["dropped"]["building_no_admissible_top"] = \
+                            self.report["dropped"].get("building_no_admissible_top", 0) + 1
+                if plan is not None:
+                    plans[id(p)] = plan
+        for p in L0:
+            plan = plans.get(id(p))
+            if plan is None:
+                continue
+            for part in plan.get("parts", [plan]):
+                ring = np.concatenate(meshing.rings_of(part.get("geom", p.geom)))
+                kx, ky = meshing.lattice_key(ring[:, 0], ring[:, 1])
+                for k in zip(kx.tolist(), ky.tolist()):
+                    self._wall_levels.setdefault(k, set()).update((part["base"], part["top"]))
+        self._wall_levels = {k: sorted(v) for k, v in self._wall_levels.items()}
+        return plans
+
+    def _release_level0(self, dropped):
+        """Remove `dropped` level-0 pieces and hand each of their faces to the next owner by the partition's own rule
+        (meshing._membership: lowest rank whose source polygon covers more than half of the face) among the remaining
+        level-0 pieces, in level-0 order (= precedence order); faces no remaining source covers join the unowned
+        remainder (emitted as ground_unclassified). Faces are moved unchanged (same arrangement, so every boundary
+        vertex stays shared with its neighbours). Recorded in report['released_level0']."""
+        gone = {id(p) for p in dropped}
+        keep = [p for p in self.levels.get(0, []) if id(p) not in gone]
+        faces = [p.faces for p in dropped if p.faces is not None and len(p.faces)]
+        faces = np.concatenate(faces) if faces else np.zeros(0, dtype=object)
+        src = np.array([p.src if p.src is not None else p.geom for p in keep], dtype=object)
+        owner = meshing._membership(src, faces) if len(keep) and len(faces) else np.full(len(faces), -1, np.int64)
+        rec = self.report.setdefault("released_level0", [])
+        for p in dropped:
+            rec.append([p.inp, p.rec.key, int(round(float(shapely.area(p.faces).sum()) * 1e6))
+                        if p.faces is not None and len(p.faces) else 0])
+        touched_water = False
+        for j in sorted(set(owner.tolist())):
+            fs = faces[owner == j]
+            if j < 0:
+                rest = self.unowned.get(0, np.zeros(0, dtype=object))
+                self.unowned[0] = np.concatenate([rest, fs])
+                self._unowned = self.unowned[0]
+                rec.append(["unowned", "", int(round(float(shapely.area(fs).sum()) * 1e6))])
+                touched_water |= bool(self.water_union.intersects(shapely.union_all(fs).buffer(1e-3)))
+                continue
+            q = keep[j]
+            q.faces = np.concatenate([q.faces, fs]) if q.faces is not None else fs
+            q.geom = shapely.coverage_union_all(q.faces)
+            q.trimmed_m2 = max(0.0, (q.src.area if q.src is not None else q.geom.area) - q.geom.area)
+            rec.append([q.inp, q.rec.key, int(round(float(shapely.area(fs).sum()) * 1e6))])
+            if q.inp in WATER_INPUTS:
+                touched_water = True
+            elif q.inp not in STRUCTURE_INPUTS:
+                touched_water |= bool(self.water_union.intersects(shapely.union_all(fs).buffer(1e-3)))
+        self.levels[0] = keep
+        if touched_water:
+            # water outline / shore keys are derived from the level-0 pieces (build_ground): recompute them
+            water = [p.geom for p in keep if p.inp == "bgt_waterdeel"]
+            self.water_union = shapely.union_all(np.array(water, dtype=object)) if water else shapely.Polygon()
+            shapely.prepare(self.water_union)
+            self.set_shore([p for p in keep if p.inp == "bgt_waterdeel"],
+                           [p for p in keep if p.inp not in ("bgt_waterdeel", "bgt_pand", "bgt_overbruggingsdeel")],
+                           self.wl)
+
     def compose(self):
         self.features = []
         self.relations = []
         dtm_prov = self.inputs["ahn4_dtm"].provenance(steps=(TERRAIN_VERSION,))
         bbox_geom = shapely.box(*self.bbox)
         bbox_ring = shapely.boundary(bbox_geom)
-        L0 = self.levels.get(0, [])
-        piers = [p for p in L0 if p.inp == "bgt_overbruggingsdeel"]
-        pier_union = shapely.union_all(np.array([p.geom for p in piers], dtype=object)) if piers else shapely.Polygon()
         cell_step = f"drape-cell-{self.P['drape_cell_mm']}mm@1"
         # elevated levels FIRST: their emitted meshes bound every level-0 structure under them (deck_ceiling)
         self._deck_meshes, self._deck_index = [], None
@@ -1188,24 +1273,10 @@ class SceneBuilder:
                 for f in self.features[n0:]:
                     self._deck_meshes.append((f.verts, f.tris, f.cls == "bridge_structure"))
         # buildings and piers: plan tops first, then emit walls split at every neighbour's levels (conforming corners)
-        plans, self._wall_levels = {}, {}
-        for p in L0:
-            if p.inp in ("bgt_pand", "bgt_overbruggingsdeel"):
-                plan = self._plan_building(p) if p.inp == "bgt_pand" else self._plan_pier(p)
-                if plan is None and p.inp == "bgt_pand":
-                    plan = self._plan_building_bands(p)          # M2-c: never silently dropped
-                    if plan is None:
-                        self.report["dropped"]["building_no_admissible_top"] = \
-                            self.report["dropped"].get("building_no_admissible_top", 0) + 1
-                if plan is None:
-                    continue
-                plans[id(p)] = plan
-                for part in plan.get("parts", [plan]):
-                    ring = np.concatenate(meshing.rings_of(part.get("geom", p.geom)))
-                    kx, ky = meshing.lattice_key(ring[:, 0], ring[:, 1])
-                    for k in zip(kx.tolist(), ky.tolist()):
-                        self._wall_levels.setdefault(k, set()).update((part["base"], part["top"]))
-        self._wall_levels = {k: sorted(v) for k, v in self._wall_levels.items()}
+        plans = self._plan_level0_structures()
+        L0 = self.levels.get(0, [])                      # a dropped pier is no longer a level-0 piece (QUAL-1)
+        piers = [p for p in L0 if p.inp == "bgt_overbruggingsdeel"]
+        pier_union = shapely.union_all(np.array([p.geom for p in piers], dtype=object)) if piers else shapely.Polygon()
         # M3-B: LoD2.2 roofs for eligible building blocks (region param building_detail; compiler/real/buildings_detail.py)
         self._detail = buildings_detail.plan_scene_nl(self, L0, plans) if self.P.get("building_detail") == "lod22" else {}
         # level 0 draped / flat surfaces

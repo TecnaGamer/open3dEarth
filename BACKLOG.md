@@ -109,3 +109,6 @@ Deep-Research prompts to the user only for consequential gaps (none pending). Ba
 
 - LIC-3 (concretised 2026-12-07, decision Z): OSM-free Rotterdam compile profile from Dutch national datasets (BGT, NWB, AHN, 3DBAG); normal profile unchanged. Purposes: simpler path to a distributable showcase; test reconstruction without OSM.
 - ATTR-2 (later): from provenance generate attribution + licensing manifests, required data-access offers and distribution eligibility reports; keep the needed fields/contracts now, no legal automation.
+
+- VAL-1 (after TERR-3-V1 reports): fix two validator measurement errors found by QUAL-1 (docs/VALIDATOR_TRIAGE.md): (a) plumb walls lean d/R in the ENU frame, counted as ground/road holes; (b) road_vs_source does not mask NVDB z=-999999. Thresholds unchanged; fail-first tests must show real holes are still caught; Codex review before accepting.
+- DET-1: Bergen markings.json differs with thread count (868 values off by 1 quantum, 1 vs 2 threads); determinism bug.
