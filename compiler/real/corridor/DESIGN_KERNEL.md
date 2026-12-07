@@ -163,4 +163,23 @@ instead of being declared. Each patch moved the failure somewhere else. The repa
 - **S0 expected-fails:** the honest current-path and rule-text reds are unchanged.
 
 ## 11. Performance (LOCAL-MEASURED; see handoffs/TERR-3-S1a-3-final.md for the run conditions)
-BENCH_PLACEHOLDER
+Synthetic 1 km corridor (200 reference rows, half widths 3.25 m, crossfall -0.025) over a 10 080-triangle PL baseline
+(2.5 m grid), ground 0.05-0.2 m below the platform. Pure Python, nice 19, machine load average 14-30 from other
+processes (not mine).
+
+| step | run 1 (global face liveness) | run 2 (localised dead zones, final code) |
+|---|---|---|
+| Platform build | 0.01 s | n/a |
+| Platform.problems() (796 tris, exact overlap) | 0.35 s | n/a |
+| D_g + support decide (exact) | 4.15 s, SUPPORTED, D_g 0.1069 m | n/a |
+| envelope solve (402 edges) | 528 s; one corner seam escalated, one edge removed, the whole face un-barriered, ALL 402 edges escalated and then declared | no result: the process printed nothing (buffered stdout) and ended after 5 h 42 min CPU; outcome unknown |
+| one verification round (402 edges, before any escalation) | 134 s (separate probe) | |
+
+**Conclusion (LOCAL-MEASURED / DEDUCED):**
+- The exact kernel is correct on the test fixtures. It is NOT usable at corridor scale yet.
+- About 0.33 s per edge per round in Fractions.
+- Escalation rounds cascade from genuine first-order corner seams.
+- Slice 2 is blocked on:
+  - (a) a float filter with a rigorous error bound and an exact fallback;
+  - (b) a corner and run-closing rule so that exact corner seams do not cascade;
+  - (c) caching walks across rounds.
