@@ -156,3 +156,37 @@ this code (LOCAL-MEASURED on the reg4 Rotterdam build, handoffs/DEMO-6-final.md)
   (facade and shadow painted on the ground beside them); parked bikes/cars and shadows on pavements.
 - Attribution "Luchtfoto 2025: Beeldmateriaal.nl, CC BY 4.0" is written into the package README. The photo and
   every texture derived from it stay in the data root; never committed or published (repo is public).
+
+## 13. Procedural trees (DEMO-7, opt-in `--trees`)
+Without `--trees` the build path is untouched (`trees=False`; trees.py is never called, tested with the module made
+to raise); the package is byte-identical to the build without this code (LOCAL-MEASURED on the reg4 Rotterdam build,
+handoffs/DEMO-7-final.md). Owner: `trees.py`.
+
+- I11 Released facts only: per tree instance the anchor, yaw, per-axis scale and the released asset's crown (foliage
+  part bounds) and trunk (bark part bounds), scaled exactly like `Release.instance_meshes`, plus the crown class from
+  the asset name (round / columnar / spreading / conifer). Everything else is INVENTED DETAIL and labelled so in the
+  package README and `build_report.json` `trees`: trunk taper and lean, branches, leaf cards, leaf texture, colours.
+  A tree whose asset lacks a foliage or bark part keeps its released parts (counted, never dropped).
+- I12 Collision unchanged (I1): tree collision is the released `feature-proxy` in collision.o3col; only visual
+  triangles of tree instances are replaced. Tested: collision nodes identical with and without `--trees`.
+- I13 Determinism: per-tree randomness from sha256("o3e-demo7-tree:" + feature_id) (numpy PCG64); the leaf atlas
+  from a fixed seed. Same release + same texture inputs -> byte-identical package.
+- Geometry: trunk = 8-sided tapered tube from the released trunk bottom into the crown; 3-7 four-sided branches
+  (+ one fork each on crowns >= 1.5 m radius) ending at ~0.8 of the crown ellipsoid; leaf cards = quads of side
+  0.6-0.9 x crown radius (0.7-2.8 m) covering ~3.2 x the crown surface (16-100 cards per tree), 25% filling the
+  interior with a darker cell; cards never rise above the released crown top by more than 0.15 card. Card normals
+  point out of the crown ellipsoid (lit as a volume, not as flat planes).
+- Two-sided by geometry: every card is written twice (both windings, same normals). This avoids depending on a
+  `doubleSided` material flag and on how the engine lights back faces (both unverified for 0.40). Cost: 4 triangles
+  per card.
+- Material `o3e_v_tree_leaves`: `baseColorMap` = 2048 px RGBA `.color.png` (2 x 2 cells: two sunlit leaf sprays, one
+  darker interior spray, one needle spray), binary alpha with colour bled into transparent texels; `opacityMap` =
+  the same alpha as `.data.png`; Material-level `alphaTest: true`, `alphaRef: 110`. HYPOTHESES (field names from
+  Torque3D/BeamNG material conventions, not verified against 0.40; the game folder is out of scope): alpha test from
+  these fields, alpha kept when the game cooks the PNG, `opacityMap` accepted. Failure is visible (square cards),
+  and the README asks the tester to report it. Mip erosion of alpha at distance is a known risk (not controllable
+  from the package).
+- Leaf sprites: the CC0 LeafSet024 leaves (`raw/materials/foliage`, colour + opacity, both sha256-checked against the
+  manifest) composed procedurally into sprays; otherwise procedural leaf shapes (reported). Bark: the existing
+  `o3e_v_bark` material (CC0 Bark014) with cylindrical UVs.
+- Not done: LODs/imposters (every tree is full detail at any distance), seasonal colour, species.

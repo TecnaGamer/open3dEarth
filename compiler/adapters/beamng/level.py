@@ -70,6 +70,8 @@ class TextureSets:
     def __init__(self, root):
         self.root = Path(root) if root else None
         self.sets, self.problems = {}, []
+        self.extra_files = {}             # (set, kind) -> (path, manifest sha256) for kinds outside MAP_SUFFIX; NOT
+        #                                   verified here (callers verify), so the default package is unchanged
         man = self.root / "manifest.json" if self.root else None
         if not man or not man.is_file():
             self.problems.append(f"no texture manifest at {man}")
@@ -79,6 +81,7 @@ class TextureSets:
             files, ok = {}, True
             for kind, rec in sorted(m.get("files", {}).items()):
                 if kind not in MAP_SUFFIX:
+                    self.extra_files[(m["name"], kind)] = (self.root / rec["file"], rec.get("sha256"))
                     continue
                 p = self.root / rec["file"]
                 if not p.is_file():
@@ -133,7 +136,7 @@ def write_textures(tex: TextureSets, set_name: str, out_dir: Path, rel_dir: str)
 
 
 def material_json(name, colour_linear, roughness, metallic, maps=None, ground_type=None, double_sided=False,
-                  emissive=False) -> dict:
+                  emissive=False, alpha_ref=None) -> dict:
     st = {"baseColorFactor": [round(float(c), 6) for c in colour_linear] + [1.0],
           "roughnessFactor": round(float(roughness), 4), "metallicFactor": round(float(metallic), 4)}
     if maps:
@@ -145,6 +148,9 @@ def material_json(name, colour_linear, roughness, metallic, maps=None, ground_ty
          "Stages": [st, {}, {}, {}], "version": 1.5, "materialTag0": "beamng", "materialTag1": "open3dearth"}
     if double_sided:
         m["doubleSided"] = True
+    if alpha_ref is not None:          # DEMO-7 leaf cards. HYPOTHESIS: Material-level alphaTest/alphaRef (Torque3D
+        m["alphaTest"] = True          # field names, 0..255), alpha from the baseColorMap alpha channel; unverified
+        m["alphaRef"] = int(alpha_ref)  # in game
     if ground_type:
         m["groundType"] = ground_type
     return m

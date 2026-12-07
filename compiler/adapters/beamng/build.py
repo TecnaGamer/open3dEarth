@@ -19,6 +19,7 @@ from . import mesh as M
 from . import ortho as OR
 from . import replace as RP
 from . import route as RT
+from . import trees as TR
 from .release import Release, ReleaseError
 
 ADAPTER_VERSION = "o3e-beamng-adapter@1"
@@ -106,7 +107,8 @@ def _ribbon(run, width):
 
 
 def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=None,
-          level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print, ortho_root=None) -> dict:
+          level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print, ortho_root=None,
+          trees=False) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     rel = Release(rel_dir)
@@ -133,8 +135,32 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         T = drape.take(vm) if drape else vm["T"]
         _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"])
         n_vis += 1
+    made_trees = set()
+    if trees:                                      # DESIGN.md 13: invented appearance, released placement/size/class
+        maker = TR.TreeMaker()
+        col.mat_info[TR.LEAF_MATERIAL] = {"colour": [0.12, 0.2, 0.06], "roughness": 0.8, "metallic": 0.0,
+                                          "set": None, "wanted_set": None, "repeat": (1.0, 1.0),
+                                          "o3e_id": "procedural.tree_leaves", "emissive": False,
+                                          "double_sided": False, "trees": True}
+        acc = {"wood": [], "leaves": []}
+        for fid, parts in TR.tree_meshes(rel, maker):
+            made_trees.add(fid)
+            for k in acc:
+                acc[k].append(parts[k])
+        for k in ("wood", "leaves"):
+            if acc[k]:
+                name = _register(col, rel, tex, "o3e.mat.bark", False) if k == "wood" else TR.LEAF_MATERIAL
+                o = np.cumsum([0] + [len(a[0]) for a in acc[k]])[:-1]
+                col.add_visual(name, np.concatenate([a[0] for a in acc[k]]),
+                               np.concatenate([a[1] + oo for a, oo in zip(acc[k], o)]),
+                               np.concatenate([a[2] for a in acc[k]]), np.concatenate([a[3] for a in acc[k]]))
+        report["trees"] = dict(maker.stats, style=TR.STYLE_VERSION, appearance="INVENTED (procedural); position, "
+                               "yaw, height, crown radii and crown class from the release")
+        log(f"trees: {maker.stats}")
     n_inst = 0
     for im in rel.instance_meshes():
+        if im["feature_id"] in made_trees:
+            continue
         _add_feature_visual(col, rel, tex, im["material"], im["P"], im["T"], im["N"])
         n_inst += 1
     n_mark = 0
@@ -212,6 +238,9 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(data)
             maps = {"baseColorMap": f"/{lvl_rel}/art/o3e/textures/replaced/{p.name}"}
+        elif mi.get("trees"):
+            maps, report["trees"]["atlas"] = _write_tree_atlas(tex, lvl / "art/o3e/textures/trees",
+                                                               f"/{lvl_rel}/art/o3e/textures/trees")
         elif mi.get("photo"):
             data, px, cov = drape.texture(*mi["photo"])
             p = lvl / "art/o3e/textures/photo" / f"{name}_b.color.png"
@@ -221,7 +250,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
             photo_tex[name] = {"px": px, "covered": round(cov, 4), "bytes": len(data),
                                "window_m": list(OR.window_of(*mi["photo"], tile_m))}
         mats_json[name] = LV.material_json(name, mi["colour"], mi["roughness"], mi["metallic"], maps,
-                                           emissive=mi["emissive"])
+                                           emissive=mi["emissive"], alpha_ref=TR.ALPHA_REF if mi.get("trees") else None)
     for name, gt in sorted(col_mats.items()):
         mats_json[name] = LV.material_json(name, (0.5, 0.5, 0.5), 0.9, 0.0, None, ground_type=gt)
     (lvl / "art/o3e/main.materials.json").write_text(json.dumps(mats_json, indent=2, sort_keys=True) + "\n")
@@ -327,6 +356,25 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     return report
 
 
+def _write_tree_atlas(tex, out_dir: Path, pkg_dir: str):
+    """Leaf atlas (RGBA .color.png, power of two) + the same alpha as an opacity .data.png. Leaf sprites come from the
+    CC0 foliage set only if its colour AND opacity files match the manifest sha256; otherwise procedural leaves."""
+    import hashlib
+    from PIL import Image
+    s = tex.get("foliage")
+    op = tex.extra_files.get(("foliage", "opacity"))
+    ok = bool(s and op and op[0].is_file() and hashlib.sha256(op[0].read_bytes()).hexdigest() == op[1])
+    rgba, src = TR.leaf_atlas(s["files"]["color"] if ok else None, op[0] if ok else None)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(rgba, "RGBA").save(out_dir / "tree_leaves_b.color.png", format="PNG", compress_level=6)
+    Image.fromarray(rgba[:, :, 3], "L").save(out_dir / "tree_leaves_o.data.png", format="PNG", compress_level=6)
+    info = {"px": int(rgba.shape[0]), "source": src, "alpha_ref": TR.ALPHA_REF,
+            "coverage": round(float((rgba[:, :, 3] > 0).mean()), 4),
+            "licence": (s["licence"] + " " + s["source_page"]) if ok else "procedural (open3dearth)"}
+    return {"baseColorMap": f"{pkg_dir}/tree_leaves_b.color.png",
+            "opacityMap": f"{pkg_dir}/tree_leaves_o.data.png"}, info
+
+
 def _zip(root: Path, dst: Path):
     files = sorted(p for p in root.rglob("*") if p.is_file())
     with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
@@ -406,6 +454,23 @@ def _readme(level, spawn, cams, rt, rep, report) -> str:
                   f"- {len(o['textures'])} photo textures (PNG, {o['window']['px_near']} px near the route, "
                   f"{o['window']['px_far']} px elsewhere); GPU upper bound "
                   f"{o['texture_gpu_bytes_estimate'] / 2**20:.0f} MiB if loaded uncompressed (ESTIMATE)."]
+    if "trees" in report:
+        t = report["trees"]
+        at = t.get("atlas", {})
+        lines += ["", "## Trees (DEMO-7, opt-in `--trees`): INVENTED APPEARANCE",
+                  f"- {t['trees']} released street trees are drawn as procedural trees ({t['style']}): tapered trunk, "
+                  "a few branches and alpha-tested leaf cards. Only position, yaw, height, crown radii and crown "
+                  "class (round / columnar / spreading / conifer) come from the release; trunk taper, branches, leaf "
+                  "cards, leaf colour and species look are made up (seeded by the tree id) and say nothing about the "
+                  "real tree. Collision is unchanged (the released trunk proxy).",
+                  f"- Leaf texture: {at.get('source')}, {at.get('px')} px RGBA PNG; leaf licence: {at.get('licence')}.",
+                  f"- Triangles: {t['leaf_tris']} leaf + {t['wood_tris']} wood = {t['leaf_tris'] + t['wood_tris']} "
+                  f"({(t['leaf_tris'] + t['wood_tris']) / max(t['trees'], 1):.0f} per tree, max {t['max_tris']}); "
+                  "every leaf card is emitted with both windings (no doubleSided flag needed).",
+                  "- UNVERIFIED in game (HYPOTHESES): the material's `alphaTest`/`alphaRef` fields and the "
+                  "`opacityMap` stage field. If crowns show as solid square green cards, alpha testing is not "
+                  "honoured; if trees thin out or vanish with distance, the game's mipmaps erode the leaf alpha. "
+                  "Please report either with a screenshot."]
     lines += ["", "## Offline package check (this machine, before any game run)",
               f"- References: {'OK' if rep.get('references_ok') else 'FAILED: ' + '; '.join(rep.get('errors', [])[:5])}",
               f"- Route collision: {r.get('length_m')} m, wheel lines {r.get('wheel_offsets_m')} m, every "
