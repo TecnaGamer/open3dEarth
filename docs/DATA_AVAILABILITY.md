@@ -16,14 +16,20 @@ true to the real place. Missing data lowers accuracy, never finish: no blank wal
    (the evidence classes of decision V).
 5. No pipeline step may require a source that only one country or city has.
 
+## What counts as input
+Lidar and other point clouds, 3D scans and city models, aerial and satellite imagery, street photography, elevation
+models, OSM and related community data, national and municipal registers, and data a user supplies for their own area
+(photos, scans, survey files). Anything found is a candidate; it is used when its licence allows the intended use
+(private build or distribution are recorded separately) and it passes the layer's quality check.
+
 ## Ladders (best first)
 | Layer | Rungs |
 |---|---|
-| Ground height | national lidar; global elevation model (Copernicus GLO-30, about 30 m) |
+| Ground height | user or local survey; national lidar; global elevation model (Copernicus GLO-30, about 30 m) |
 | Roads | surveyed carriageway outlines; OSM centreline with width tags; OSM centreline with width by road class |
-| Building shape | lidar roof model; footprint with height or floor count; footprint with height inferred from surroundings |
-| Walls | cleared photo mesh; street photos; generated facade by age, use and height |
-| Roofs | aerial photo; generated roof by shape and region |
+| Building shape | 3D scan or city model; lidar roof model; footprint with height or floor count; footprint with height inferred from surroundings |
+| Walls | user 3D scan; cleared photo mesh; street photos; generated facade by age, use and height |
+| Roofs | aerial photo; satellite imagery (colour and type only); generated roof by shape and region |
 | Trees | surveyed tree register; canopy heights from lidar; OSM; rule-based planting |
 | Street details | national large-scale topography; OSM; street photos; rules by road class |
 
