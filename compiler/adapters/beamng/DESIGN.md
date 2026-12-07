@@ -101,12 +101,11 @@ smoothing of collision). Synthetic tests show the check DETECTS a deliberate hol
 a missing texture and a dangling shapeName. In-game load/drive is outside this task (coordinator arranges it).
 
 ## 10. Building replacement hook (DEMO-4)
-`replace.py`, enabled only by `--replacements <data>/out/demo4/index.json`. Contract: `{"frame": <release frame
-digest>, "buildings": {<feature_id>: {"glb": <path relative to index>}}}`; each GLB in the release frame with the
-release's glTF axes, no node transforms. For each listed feature the released visual node AND its collision surface
-are dropped and the GLB triangles become both (groundType of the dropped surface). This is the only exception to I1,
-explicit per feature, refused on a frame mismatch. Texture images embedded in the GLB (baseColorTexture) are written
-into the package; TEXCOORD_0 is kept (v flipped to Collada). Not used for the first package.
+`replace.py`, enabled only by `--replacements <data>/out/demo4/index.json` (the producer's own index; format in the
+`replace.py` docstring). Only groups marked usable are read; GLB sha256, release frame and feature ids are checked.
+For every feature of a group the released visual node AND collision surface are dropped and the group's GLB triangles
+become both. This is the only exception to I1. Atlases are resampled to power-of-two sides (need unconfirmed).
+A package built with the Rotterdam index holds uncleared city textures: private, never publish (decision AB).
 
 ## 11. Import note
 `compiler/adapters.py` (source-adapter module) owns the import name `compiler.adapters`; a

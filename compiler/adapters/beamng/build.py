@@ -18,7 +18,7 @@ from . import level as LV
 from . import mesh as M
 from . import replace as RP
 from . import route as RT
-from .release import Release
+from .release import Release, ReleaseError
 
 ADAPTER_VERSION = "o3e-beamng-adapter@1"
 TARGET_GAME = "BeamNG.drive 0.40.6 (0.40.6.0.312033)"
@@ -115,7 +115,11 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     rt = RT.resolve(spec, RT.centerlines(feats["features"], rel.frame))
     log(f"route {spec['level_route_id']}: {rt['s'][-1]:.1f} m, {len(rt['segments'])} segments")
     tex = LV.TextureSets(materials_root)
-    repl = RP.load_index(replacements_index, rel.frame_digest) if replacements_index else {}
+    groups = RP.load_index(replacements_index, rel.frame_digest) if replacements_index else []
+    repl = {f for fids, _ in groups for f in fids}
+    unknown = repl - {f["feature_id"] for f in feats["features"]}
+    if unknown:
+        raise ReleaseError(f"replacement index names features the release lacks: {sorted(unknown)[:5]}")
     col = Collector(tile_m)
     report = {"adapter": ADAPTER_VERSION, "target": TARGET_GAME, "release": rel.dir.name, "frame": rel.frame_digest,
               "level": level, "tile_m": tile_m, "texture_problems": tex.problems, "replaced_features": sorted(repl)}
@@ -157,8 +161,9 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         col.add_collision(name, V[T[sel]])
     # replaced buildings: their GLB is both visual and collision (declared exception, replace.py)
     repl_gt = {}
-    for f, g in repl.items():
-        gt = LV.GROUND_TYPE.get(str(phys[fid == f][0]) if (fid == f).any() else "concrete", "ASPHALT")
+    for fids, g in groups:
+        sel = np.isin(fid, list(fids))
+        gt = LV.GROUND_TYPE.get(str(phys[sel][0]) if sel.any() else "concrete", "ASPHALT")
         for k, rm in enumerate(RP.meshes(g)):
             name = "o3e_r_" + rm["material"].replace("-", "_")
             col.mat_info[name] = {"colour": list(rm["colour"]), "roughness": rm["roughness"],

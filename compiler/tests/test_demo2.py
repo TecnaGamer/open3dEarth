@@ -387,7 +387,10 @@ class Demo2(unittest.TestCase):
         PB, TB = _box(10, 30, 12, 30, 1.12, 25.0)                 # taller than the released 15 m box
         (d / "b.glb").write_bytes(_glb([("b", [(PB, TB, 0)])], [{"name": "brick", "pbrMetallicRoughness":
                                                                  {"baseColorFactor": [0.5, 0.2, 0.1, 1]}}]))
-        (d / "index.json").write_text(json.dumps({"frame": FD, "buildings": {"f-bld-1": {"glb": "b.glb"}}}))
+        sha = hashlib.sha256((d / "b.glb").read_bytes()).hexdigest()
+        group = {"file": "b.glb", "sha256": sha, "usable": True, "feature_ids": ["f-bld-1"]}
+        rejected = {"file": "absent.glb", "sha256": sha, "usable": False, "feature_ids": ["f-other"]}
+        (d / "index.json").write_text(json.dumps({"frame_digest": FD, "groups": [group, rejected]}))
         rep = B.build(self.rel, self.tmp / "out_repl", self.tmp / "route.json", None, d / "index.json",
                       log=lambda *a: None, write_zip=False)
         self.assertEqual(rep["check"]["errors"], [])
@@ -396,7 +399,7 @@ class Demo2(unittest.TestCase):
         zmax_col = max(float((nd["tris"][:, :, 2]).max()) for f in pkg.rglob("*.dae")
                        for nd in D.read_dae(f)["nodes"] if nd["name"] == D.COLLISION_NODE)
         self.assertAlmostEqual(zmax_col, 25.0, places=3)
-        bad = dict(json.loads((d / "index.json").read_text()), frame="sha256:" + "0" * 64)
+        bad = dict(json.loads((d / "index.json").read_text()), frame_digest="sha256:" + "0" * 64)
         (d / "bad.json").write_text(json.dumps(bad))
         with self.assertRaises(ValueError):
             B.build(self.rel, self.tmp / "out_bad", self.tmp / "route.json", None, d / "bad.json",

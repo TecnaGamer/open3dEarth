@@ -1,16 +1,19 @@
 """Hook: replace whole buildings by externally produced meshes (DEMO-4) - visual AND collision together.
 
-Contract expected from the producer (`<out>/demo4/index.json`; DESIGN.md section 10):
-  {"frame": "<sha256 frame digest of the release>",
-   "buildings": {"<feature_id>": {"glb": "<path relative to index.json>"}, ...}}
-Each GLB is in the release's local frame with the release's glTF axes (x, y, z) = ENU (e, u, -n), metres. Primitives
-may carry TEXCOORD_0 and a baseColorTexture (embedded PNG/JPEG); they are kept as given. The replaced feature's
-visual node and its collision surface are dropped; the GLB triangles become both its visual and its collision
-(groundType of the dropped surface). This is a DECLARED exception to invariant I1 for listed features only.
-Not used for the first DEMO-2 package.
+Contract = the producer's index (appearance_rdam.py, `<out>/demo4/index.json`; DESIGN.md section 10):
+  {"frame_digest": "<sha256 frame digest of the release>",
+   "groups": [{"file": "<GLB path relative to index.json>", "sha256": "<hex of the GLB>", "usable": bool,
+               "feature_ids": ["<feature_id>", ...]}, ...]}
+Only groups with `usable` exactly true are used. Each GLB is in the release's local frame with the release's glTF
+axes (x, y, z) = ENU (e, u, -n), metres; a node may carry a translation (nothing else). Primitives may carry
+TEXCOORD_0 and a baseColorTexture (embedded PNG/JPEG). The visual node and collision surface of EVERY feature of a
+group are dropped; the group's GLB triangles become both its visual and its collision. This is a DECLARED exception
+to invariant I1 for listed features only.
 """
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 from pathlib import Path
 
@@ -19,32 +22,61 @@ import numpy as np
 from .release import ReleaseError, accessor, gl_to_enu, read_glb
 
 
-def load_index(index_path, frame_digest) -> dict:
+def load_index(index_path, frame_digest) -> list:
+    """-> [(feature_ids tuple, GLB path)] for the usable groups, in file order of their GLB names."""
     p = Path(index_path)
     doc = json.loads(p.read_text())
-    if doc.get("frame") != frame_digest:
-        raise ReleaseError(f"{p}: frame {doc.get('frame')} differs from the release frame {frame_digest}")
-    out = {}
-    for fid, rec in sorted(doc.get("buildings", {}).items()):
-        g = (p.parent / rec["glb"]).resolve()
+    if doc.get("frame_digest") != frame_digest:
+        raise ReleaseError(f"{p}: frame {doc.get('frame_digest')} differs from the release frame {frame_digest}")
+    if not isinstance(doc.get("groups"), list):
+        raise ReleaseError(f"{p}: no group list")
+    out, seen = [], set()
+    for rec in sorted(doc["groups"], key=lambda r: r["file"]):
+        if rec.get("usable") is not True:
+            continue
+        g = (p.parent / rec["file"]).resolve()
         if not g.is_file():
-            raise ReleaseError(f"{p}: {fid}: {rec['glb']} missing")
-        out[fid] = g
+            raise ReleaseError(f"{p}: {rec['file']} missing")
+        if hashlib.sha256(g.read_bytes()).hexdigest() != rec.get("sha256"):
+            raise ReleaseError(f"{p}: {rec['file']} differs from its recorded sha256")
+        fids = tuple(rec.get("feature_ids") or ())
+        if not fids or seen & set(fids):
+            raise ReleaseError(f"{p}: {rec['file']}: empty or repeated feature ids")
+        seen |= set(fids)
+        out.append((fids, g))
     return out
+
+
+def power_of_two(data, mime, cap=2048):
+    """Resample an atlas to the nearest power-of-two sides (UVs are normalised, so they stay valid). Whether the game
+    needs this is unconfirmed; it is done so the first in-game load is not spent on it."""
+    from PIL import Image
+    im = Image.open(io.BytesIO(data))
+    size = tuple(min(cap, 1 << max(2, round(np.log2(n)))) for n in im.size)
+    if size == im.size:
+        return data, mime
+    out = io.BytesIO()
+    im.convert("RGB").resize(size, Image.LANCZOS).save(out, "JPEG", quality=92)
+    return out.getvalue(), "image/jpeg"
 
 
 def meshes(glb_path):
     """Yield dict(material, colour (r,g,b) linear, image (bytes, mime) or None, P (n,3) ENU, T (m,3), N or None,
-    UV (n,2) or None) per triangle primitive, node transforms ignored only if absent (non-identity -> error)."""
+    UV (n,2) or None) per triangle primitive. A node translation is applied; any other node transform is an error."""
     g, b = read_glb(glb_path)
+    shift = {}
     for node in g.get("nodes", []):
-        if any(k in node for k in ("matrix", "rotation", "scale", "translation")):
-            raise ReleaseError(f"{glb_path}: node transforms are not supported (bake them into positions)")
+        if any(k in node for k in ("matrix", "rotation", "scale", "children")):
+            raise ReleaseError(f"{glb_path}: only node translations are supported")
+        if "mesh" in node:
+            if node["mesh"] in shift:
+                raise ReleaseError(f"{glb_path}: a mesh is used by two nodes")
+            shift[node["mesh"]] = gl_to_enu(np.array([node.get("translation", [0.0, 0.0, 0.0])], float))[0]
     for mi, mesh in enumerate(g.get("meshes", [])):
         for pi, prim in enumerate(mesh["primitives"]):
             if prim.get("mode", 4) != 4:
                 continue
-            P = gl_to_enu(accessor(g, b, prim["attributes"]["POSITION"]))
+            P = gl_to_enu(accessor(g, b, prim["attributes"]["POSITION"])) + shift.get(mi, 0.0)
             T = accessor(g, b, prim["indices"]).reshape(-1, 3) if "indices" in prim else \
                 np.arange(len(P)).reshape(-1, 3)
             N = gl_to_enu(accessor(g, b, prim["attributes"]["NORMAL"])) if "NORMAL" in prim["attributes"] else None
@@ -56,7 +88,8 @@ def meshes(glb_path):
             if "baseColorTexture" in pbr:
                 img = g["images"][g["textures"][pbr["baseColorTexture"]["index"]]["source"]]
                 v = g["bufferViews"][img["bufferView"]]
-                image = (b[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]], img.get("mimeType", ""))
+                image = power_of_two(b[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]],
+                                     img.get("mimeType", ""))
             if UV is not None:
                 UV = np.stack([UV[:, 0], 1.0 - UV[:, 1]], axis=1)   # glTF v down -> Collada v up
             yield {"material": f"{Path(glb_path).stem}_{mi}_{pi}", "colour": colour, "image": image,
