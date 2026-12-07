@@ -33,7 +33,8 @@ class Scene:
 
 
 # ---- validation -------------------------------------------------------------------------------------------------------
-def validate_scene(sc: Scene) -> list:
+def validate_records(sc) -> list:
+    """Checks that do not depend on the parent's shape (shared with detail/parent.py)."""
     errs = []
     ids = {}
     for d in list(sc.potholes) + list(sc.placements):
@@ -53,16 +54,14 @@ def validate_scene(sc: Scene) -> list:
     for i, ds in ids.items():
         if len(ds) > 1:
             errs.append(("DUPLICATE_DETAIL_ID", i))
-    W, Hh = sc.extent()
     for p in sc.potholes:
         if not (0 < p.floor_radius_mm < p.radius_mm and p.depth_mm > 0 and p.rim_width_mm > 0 and p.rim_height_mm >= 0):
             errs.append(("PARAM_RANGE", p.id))
-        x0, y0, x1, y1 = p.bbox_q()
-        if x0 < CELL or y0 < CELL or x1 > W - CELL or y1 > Hh - CELL:
-            errs.append(("OUT_OF_PARENT", p.id))
     for a in sc.placements:
         if a.asset_id not in M.ASSETS:
             errs.append(("UNKNOWN_ASSET", a.id))
+        elif (a.recess_mm > 0) != (M.ASSETS[a.asset_id]["collision"] == "OWN_SURFACE") or a.recess_mm < 0:
+            errs.append(("RECESS_DEPTH", a.id))
     # conflicts: pothole vs pothole influence discs, asset footprint vs pothole influence disc
     discs = [(p.id, *p.centre_q(), p.influence_q()) for p in sc.potholes]
     for a in sc.placements:
@@ -73,6 +72,19 @@ def validate_scene(sc: Scene) -> list:
             (ia, xa, ya, ra), (ib, xb, yb, rb) = discs[i], discs[j]
             if (xa - xb) ** 2 + (ya - yb) ** 2 < (ra + rb) ** 2:
                 errs.append(("DETAIL_CONFLICT", tuple(sorted((ia, ib)))))
+    return errs
+
+
+def validate_scene(sc: Scene) -> list:
+    errs = validate_records(sc)
+    W, Hh = sc.extent()
+    for p in sc.potholes:
+        x0, y0, x1, y1 = p.bbox_q()
+        if x0 < CELL or y0 < CELL or x1 > W - CELL or y1 > Hh - CELL:
+            errs.append(("OUT_OF_PARENT", p.id))
+    for a in sc.placements:
+        if a.asset_id in M.ASSETS and M.ASSETS[a.asset_id]["collision"] == "OWN_SURFACE":
+            errs.append(("RECESS_UNSUPPORTED", a.id))          # the flat lattice cannot cut the parent: use parent.py
     return errs
 
 

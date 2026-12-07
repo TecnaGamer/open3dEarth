@@ -153,7 +153,9 @@ def asset_mesh(radius_mm: int):
 
 
 ASSETS = {"o3e.asset.manhole_cover_600@1": {"radius_mm": 300, "class": "road_furniture", "content": "VISUAL_ONLY",
-                                            "collision": "PARENT_SURFACE"}}
+                                            "collision": "PARENT_SURFACE"},
+          "o3e.asset.manhole_cover_600_recessed@1": {"radius_mm": 300, "class": "road_furniture", "content": "PHYSICAL",
+                                                     "collision": "OWN_SURFACE"}}
 
 
 def asset_digest(asset_id: str) -> str:
@@ -175,6 +177,7 @@ class Placement:
     basis: str = ""
     source: dict | None = None
     kind: str = "asset"
+    recess_mm: int = 0        # > 0 only for OWN_SURFACE assets: the parent is cut and the instance sits this far below it
 
     @property
     def id(self) -> str:
