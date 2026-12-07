@@ -39,3 +39,8 @@ Hillside road width: derive from Kartverket public point cloud where licence all
 
 ## Z (2026-12-07, user, requirements/USER_DIRECTIVE_2026-12-07_odbl_continue.md)
 OSM stays; compiler MIT; ODbL accepted for qualifying derived databases; other data keeps its licences; national sources not dropped to simplify licensing. NLOD 2.0 x ODbL stays UNRESOLVED (not incompatible). OSM-free Rotterdam profile added (normal profile unchanged). Provenance must keep what later attribution/licensing manifests, access offers and eligibility reports need; no elaborate legal automation now. TERR-3 RESUMES (supersedes the park in decision Y), plus bridges, Rust, detailed geometry. Affected public geographic releases stay blocked.
+
+## AA (2026-12-07, user; answers to research/direction-review-2026-12-07/SYNTHESIS.md "Decisions for the owner": "1 yes / 2 yes / 3 yes")
+1. Next milestone: one recognisable, drivable Rotterdam street in BeamNG. TERR-3 generalisation, further Rust migration and bridge-junction work are PARKED. Only defects that show up on the demo route get fixed.
+2. The exact ownership gate may block only on physical (collidable) surfaces, and real contact (e.g. a pier bearing under a deck) may be declared explicitly. This is a design change: write it down and review it before touching the gate; no other loosening is authorised. Replaces the earlier "never edit ownership_exact/policy" coordinator rule for this scope only.
+3. Open-weight models published by companies, run locally, are acceptable under "local or custom". No hosted AI service in the generator. Invented detail stays labelled.

@@ -115,3 +115,4 @@ Deep-Research prompts to the user only for consequential gaps (none pending). Ba
 
 - DET-2 DONE (2026-12-07 ~1:30 PM EST): compile_region runs under the DET-1 BLAS pin (2 threads). >=3 threads and other BLAS builds remain out of scope.
 - RUST-6 (precondition for native default, S3): gate input as canonical immutable bytes decoded by both engines. RUST-5 object snapshot reverted after R-RUST5 CHANGES-REQUIRED (scope cut, 2026-12-07). Not started.
+- DEMO (decision AA, 2026-12-07): DEMO-1 Rotterdam textured model check; DEMO-2 BeamNG export adapter + 400-800 m route; DEMO-3 CC0 materials + aerial photo for the slice; then trees, facades, drive test with fixed street cameras. PARKED: TERR-3 (V3 wound down), RUST-6, BRG-4/junctions, DETAIL.
