@@ -47,3 +47,6 @@ OSM stays; compiler MIT; ODbL accepted for qualifying derived databases; other d
 
 ## AB (2026-12-07, user: "You can use the facade textures")
 Rotterdam's textured city model may be used in the PRIVATE local demo, in answer to the coordinator's question "may I use these textures in the private demo on your machines, with nothing published or committed". The licence is NOT cleared (research/demo-1-rotterdam-textures.md): no textures, derived meshes, packages or screenshots are published or committed. This does not authorise contacting the city.
+
+## AC (2026-12-07, user, requirements/USER_DIRECTIVE_2026-12-07_data_availability.md)
+The generator must cope with different data availability and quality. Use the best data available for each location; where there is less, still produce a photorealistic world, with lower geographic accuracy. Design note: docs/DATA_AVAILABILITY.md.
