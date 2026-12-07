@@ -131,6 +131,28 @@ class PlumbWalls(unittest.TestCase):
         self.assertAlmostEqual(bad["measured"]["border_uncovered_m2"], 5e-4 * 5, delta=3e-4)
 
 
+class ReviewResiduals(unittest.TestCase):
+    """R-VAL1."""
+    def test_edges_too_long_to_reproject_are_refused(self):
+        far = surface(shapely.box(6000, 0, 7500, 10))
+        with self.assertRaisesRegex(ValueError, "geodetic_plan"):
+            coverage.run(scene([F("g", "terrain", far)]), POL)
+
+    def test_up_facing_cutoff_is_measured_from_plumb_everywhere(self):
+        """A wall just over / just under the 1 degree cutoff is classified the same at the origin and 6 km out."""
+        for shift, expected in ((0.54, "PASS"), (0.50, "FAIL")):          # 1.03 / 0.95 degrees over 30 m
+            for x0 in (0.0, -6000.0):
+                with self.subTest(shift=shift, x0=x0):
+                    outer = shapely.box(x0 - 15, -10, x0 + 15, 20)
+                    slot = shapely.box(x0, 0, x0 + 0.02, W)
+                    V = np.array([(x0, 0, 0), (x0, W, 0), (x0 + shift, W, H), (x0 + shift, 0, H)], float)
+                    T = np.array([[0, 1, 2], [0, 2, 3]])
+                    if np.cross(V[1] - V[0], V[2] - V[0])[2] < 0:
+                        T = T[:, [0, 2, 1]]
+                    r = holes([F("g", "terrain", surface(outer.difference(slot))), F("w", "bank_wall", (V, T))])
+                    self.assertEqual(r["status"], expected, r["measured"])
+
+
 class NvdbHeightSentinel(unittest.TestCase):
     X, Y = -31393.3, 6733369.119             # EPSG:25833, Bergen
 

@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from ..coordinates import Q
 from .sources import GRS80_A, GRS80_F, ToFrame
 
 
@@ -21,6 +22,7 @@ def geodetic_plan(scene):
         if rec is None or not len(scene.V):
             return scene
         to = ToFrame(rec, None)
+        _check_chords(scene)
         p = to.origin + scene.V @ to.basis                          # ECEF
         e2 = GRS80_F * (2 - GRS80_F)
         r = np.hypot(p[:, 0], p[:, 1])
@@ -36,6 +38,21 @@ def geodetic_plan(scene):
         V[:, :2] = ((foot - to.origin) @ to.basis.T)[:, :2]
         scene._cache["geodetic_plan"] = replace(scene, V=V, _cache={})
     return scene._cache["geodetic_plan"]
+
+
+def _check_chords(scene):
+    """geodetic_plan moves vertices and keeps edges straight. A straight 3D edge of length L sags L^2/8R below the
+    ellipsoid, so at distance d from the origin its true plan image bows by L^2 d / 8R^2 (R-VAL1: a 1.5 km edge hides a
+    ~25 um slit). Refuse to measure when that could reach half a product quantum (compiled edges: ~90 m at <1 km)."""
+    if not len(scene.T):
+        return
+    P = scene.V[scene.T]
+    L = float(np.linalg.norm(P - np.roll(P, 1, axis=1), axis=2).max())
+    d = float(np.hypot(scene.V[:, 0], scene.V[:, 1]).max())
+    bow = L * L * d / (8 * GRS80_A ** 2)
+    if bow > Q / 2:
+        raise ValueError(f"geodetic_plan: edge {L:.0f} m at {d:.0f} m from origin bows {bow * 1e6:.1f} um in plan; "
+                         "subdivide before measuring")
 
 
 def weld(scene):
