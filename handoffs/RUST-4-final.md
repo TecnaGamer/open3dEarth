@@ -39,9 +39,10 @@ unless stated. Raw: /home/tecnagamer/open3dearth-data/out/rust4/.
   all skipped (no direct entry) / import error under O3E_REQUIRE_NATIVE=1 (out/rust4/failfirst_old_code.log).
 - Rust mutants (tools/native/rust4_mutants.py, out/rust4/mutants.json): 20/23 DETECTED (2 only by cargo unit tests:
   v_to_mm ties, quotient ties). Survivors: `orient_key_presence` and `pair_steep_order` EQUIVALENT (DEDUCED: flat => N_h != 0
-  so `_ccw` never drops an F x F pair; pair-steep predicate symmetric); `tilt_counts_x_only` = CORPUS GAP (no row where
-  the tilt X sign is certified but X^2 - P1P2|N|^4 is not; Y = 0 has no integer solution, near-zero needs a constructed
-  approximation) -> residual. Round 1 (out/rust4/mutants_round1.*) had 9 survivors; targeted tests + unit tests added.
+  so `_ccw` never drops an F x F pair; pair-steep predicate symmetric); `tilt_counts_x_only` = CORPUS GAP at RUST-4 time
+  (no row where the tilt X sign is certified but X^2 - P1P2|N|^4 is not). CORRECTED in RUST-4b: the claim "Y = 0 has no
+  integer solution" was WRONG (R-RUST4): Y = 0 exactly for [(0,0,0),(4,0,3),(0,4,0)] with both ratios (1,5), and a
+  default-policy row is [(0,0,0),(484414080,0,781560583),(0,1,0)]; both are now fixtures. Round 1 (out/rust4/mutants_round1.*) had 9 survivors; targeted tests + unit tests added.
 - Real claims: docs/NATIVE_SWITCHOVER.md section 0 table. Bergen 9.2 s -> 0.91 s (10.1x), RSS 840 -> 394 MiB; Rotterdam
   30.4-32.4 s -> 2.64-2.70 s (11.6x), RSS 1847 -> 682 MiB; report == release ownership.json in every run; shadow 0
   mismatches; 2 threads 0.71 / 2.08 s. (int1 replication chain STOPPED by me after 2 int1 runs: the shared lock was saturated by other agents; partial
@@ -59,3 +60,30 @@ Files: native/o3e-core/src/{validate.rs (new), ffi.rs, gate.rs, predicates.rs, l
 compiler/tests/{test_rust4.py (new), test_rust2.py, test_rust3.py, test_rust3b.py, test_rust3c.py},
 tools/native/{rust4_mutants.py (new), rust2_gate.py, rust3_gate.py, rust3_variants.py (deleted)},
 .github/workflows/tests.yml, docs/NATIVE_SWITCHOVER.md, handoffs/RUST-4-{design,1,2,final}.md.
+
+
+## RUST-4b (reviews/R-RUST4.md CHANGES-REQUIRED; NOT committed)
+Root rule (one mechanism, compiler/native_bridge.py): the native entry admits ONLY inputs whose reference semantics it
+implements, by exact type, and every FFI buffer is type-checked against ONE table before the unsafe call; anything
+else -> NativeUnsupported (now a TypeError and ValueError subclass), never a report.
+- B1 (MaskedArray / ndarray subclasses): `_marshal` requires `type(x) is np.ndarray` for positions (native-order int64),
+  triangles (integer) and basis (native-order float64), and copies every array into an owned aligned buffer
+  (value-preserving); MaskedArray/subclass views -> refused. Claims/Crossings must be exactly Claim/Crossing (no
+  overridden attributes or __eq__), ids exactly str, values exactly int.
+- B2 (Policy subclass overriding t_v): `type(policy) is Policy` with exact-int ratios / str back_to_back.
+- B3 (undersized backing buffer): `_ABI` now carries the element dtype of every buffer (i8*/u8*/b1*/B1*/f8*); `_call`
+  checks exact ndarray, dtype, native byte order, C-contiguity and alignment for EVERY kernel and the direct gate.
+- Fail-first (out/rust4/failfirst_rust4b.log, HEAD b88206a + new tests): 6 of 8 new tests fail on HEAD (B1, B2, B3,
+  unaligned origin, same-path reload, reference-at-import); the 2 passing are corpus additions (tilt fixtures, on-disk
+  reference mock). With the fix: test_rust4 24 OK; test_rust2 3 / test_rust3 10 (1 skip) / test_rust3b 16 (1 skip) /
+  test_rust3c 12 OK; real Bergen claims still admitted, accel report == release ownership.json (0.92 s).
+- Residuals fixed: Codex tilt fixtures (Admission.test_tilt_fallback_fixtures_codex: tilt_fallbacks = 1, bytes equal);
+  `load_library` re-hashes the configured path and reloads when its bytes changed (same path); the reference digest is
+  captured at bridge import and must equal the on-disk digest and the library pin (in-place checkout after import ->
+  NativeUnavailable; DEDUCED residual window: ownership_exact imported long before native_bridge and edited in between);
+  unaligned origin arrays are copied (no longer refused); origin component -2^63 (reference np.abs wraps) ->
+  NativeUnsupported; ffi.rs documents that early BAD_SHAPE/BAD_ARGUMENT leave the output scalars untouched.
+- Mutants (out/rust4/mutants_rust4b.json, runner now also runs Admission): tilt_counts_x_only DETECTED by the Codex
+  fixture -> 21/23 detected; the 2 survivors are the argued-equivalent orient_key_presence and pair_steep_order.
+- Pipeline warm-cache rollback (Rotterdam slice, off/shadow/accel/off/shadow) with the new admission: OK, 157 s
+  (out/rust4/warm_cache_pipeline_rust4b.log). Library binary not rebuilt (only an ffi.rs comment changed).

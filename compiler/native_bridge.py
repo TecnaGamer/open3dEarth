@@ -72,18 +72,25 @@ _DUMMY = np.zeros(1, np.float64)                  # non-null, 8-byte aligned poi
 # from a caller argument); output arrays are allocated here from the problem size and _PRED_ROWS/_STATS_LEN; the Rust side
 # re-derives every count from n / m / dim / kind and rejects any difference (BadShape) before forming a slice.
 _STATS_LEN = {"o3e_gate_classify": 4, "o3e_gate_classify_idx": 4, "o3e_gate_steep": 4, "o3e_gate_classify_full": 7}
-_ABI = {"o3e_gate_classify": ("buf", "buf", "size", "i64", "u32", "buf", "buf"),           # a b n t_v thr out stats
-        "o3e_gate_classify_idx": ("buf", "size", "buf", "size", "i64", "u32", "buf", "buf"),  # tris m pairs n ...
-        "o3e_gate_steep": ("buf", "buf", "size", "i64", "i64", "u32", "buf", "buf"),       # a b n num den thr out st
-        "o3e_pred_signs": ("u32", "buf", "buf", "size", "buf", "buf"),                     # kind a b n params out
-        "o3e_box_pairs": ("buf", "buf", "size", "size", "buf", "buf", "buf"),              # lo hi n dim owner out count
-        "o3e_gate_classify_full": ("buf", "buf", "size", "i64", "u32", "buf", "buf", "buf", "buf", "buf"),
+_ABI = {"o3e_gate_classify": ("i8*", "i8*", "size", "i64", "u32", "b1*", "u8*"),       # a b n t_v thr out stats
+        "o3e_gate_classify_idx": ("i8*", "size", "i8*", "size", "i64", "u32", "b1*", "u8*"),  # tris m pairs n ...
+        "o3e_gate_steep": ("i8*", "i8*", "size", "i64", "i64", "u32", "b1*", "u8*"),   # a b n num den thr out st
+        "o3e_pred_signs": ("u32", "i8*", "i8*", "size", "i8*", "b1*"),                 # kind a b n params out
+        "o3e_box_pairs": ("f8*", "f8*", "size", "size", "i8*", "i8*", "u8*"),          # lo hi n dim owner out count
+        "o3e_gate_classify_full": ("i8*", "i8*", "size", "i64", "u32", "b1*", "f8*", "f8*", "B1*", "u8*"),
         # RUST-4 direct gate: origin basis policy n_claims pos pos_off tri tri_off cstr cstr_off n_x xstr xstr_off xclear
         # threads counters out_ptr out_len
-        "o3e_gate_validate": ("buf", "buf", "buf", "size", "buf", "buf", "buf", "buf", "buf", "buf", "size", "buf",
-                              "buf", "buf", "u32", "buf", "ref", "ref"),
-        "o3e_gate_reference": ("buf",)}
-_CT = {"size": [C.c_size_t], "i64": [C.c_int64], "u32": [C.c_uint32], "buf": [_P, C.c_size_t], "ref": [_P]}
+        "o3e_gate_validate": ("i8*", "f8*", "i8*", "size", "i8*", "u8*", "i8*", "u8*", "B1*", "u8*", "size", "B1*",
+                              "u8*", "i8*", "u32", "u8*", "ref", "ref"),
+        "o3e_gate_reference": ("B1*",)}
+# buffer element types ("<kind><bytes>*"): i = int, u = uint64, b = int8, B = uint8, f = float64. RUST-4b (R-RUST4 #3):
+# `_call` checks that every buffer is EXACTLY np.ndarray (no subclass), of this dtype in NATIVE byte order, C-contiguous
+# and aligned, before the unsafe call; anything else -> NativeUnsupported. The Rust side derives the element size from
+# the type it reads, so a wrong dtype with the right element count could otherwise expose an undersized buffer.
+_BUF_DTYPES = {"i8*": np.dtype(np.int64), "u8*": np.dtype(np.uint64), "b1*": np.dtype(np.int8),
+               "B1*": np.dtype(np.uint8), "f8*": np.dtype(np.float64)}
+_CT = {"size": [C.c_size_t], "i64": [C.c_int64], "u32": [C.c_uint32], "ref": [_P],
+       **{k: [_P, C.c_size_t] for k in _BUF_DTYPES}}
 _VALIDATE_COUNTERS = ("flat_pairs", "flat_overlapping", "steep_routed", "steep_classified", "report_exact_rows",
                       "clearance_rows")
 _SIGS = {n: [t for k in spec for t in _CT[k]] for n, spec in _ABI.items()}
@@ -93,7 +100,7 @@ def _buffer_lengths(name, args) -> list:
     """The element counts of a flattened argument tuple of `name` (diagnostics/tests)."""
     out, i = [], 0
     for k in _ABI[name]:
-        if k == "buf":
+        if k in _BUF_DTYPES:
             out.append(int(args[i + 1]))
         i += len(_CT[k])
     return out
@@ -111,7 +118,7 @@ class NativeUnavailable(RuntimeError):
     a library implementing another reference than the imported ownership_exact)."""
 
 
-class NativeUnsupported(ValueError):
+class NativeUnsupported(TypeError, ValueError):
     """The input is outside the native gate's domain (RUST-4 R5); raised before native execution (fail closed)."""
 
 
@@ -229,15 +236,20 @@ class _Lib:
             raise RuntimeError(f"native {what}: status {_STATUS[rc] if 0 <= rc < len(_STATUS) else rc}")
 
     def _call(self, name, *args):
-        """Call `name` with arguments in _ABI order; a "buf" argument is a numpy array and becomes (pointer, .size)."""
+        """Call `name` with arguments in _ABI order; a buffer argument is a numpy array checked against its _ABI element
+    type (see _BUF_DTYPES) and becomes (pointer, .size)."""
         spec = _ABI[name]
         if len(args) != len(spec):
             raise TypeError(f"{name}: {len(args)} arguments for layout {spec}")
         flat = []
-        for k, a in zip(spec, args):
-            if k == "buf":
-                if not (isinstance(a, np.ndarray) and a.flags.c_contiguous and a.flags.aligned):
-                    raise TypeError(f"{name}: buffer argument must be a C-contiguous aligned array")
+        for i, (k, a) in enumerate(zip(spec, args)):
+            if k in _BUF_DTYPES:
+                want = _BUF_DTYPES[k]
+                if not (type(a) is np.ndarray and a.dtype == want and a.dtype.isnative and a.flags.c_contiguous
+                        and a.flags.aligned and a.ctypes.data % want.alignment == 0):
+                    raise NativeUnsupported(
+                        f"{name}: argument {i} must be an exact, C-contiguous, aligned, native-order {want} ndarray; got "
+                        f"{type(a).__name__} {getattr(a, 'dtype', None)}")
                 flat += [_p(a), a.size]
             elif k == "ref":
                 if not isinstance(a, (C.c_void_p, C.c_size_t)):
@@ -364,6 +376,12 @@ def load_library(path=None, need=None):
     p = str(path or os.environ.get("O3E_NATIVE_LIB", DEFAULT_LIB))
     with _LIB_LOCK:
         lib = _LIB if _LIB is not None and _LIB.path == p else None
+        if lib is not None:                             # RUST-4b: same path, different bytes -> load the new bytes
+            try:
+                if _sha256_file(p) != lib.identity["sha256"]:
+                    lib = None
+            except OSError as e:
+                return None, f"native library unavailable ({p}): {e}"
         if lib is None:
             try:
                 lib = _LIB = _Lib(p)
@@ -468,41 +486,64 @@ def _blob(parts):
     return data, off
 
 
+def _exact_int(v, what):
+    if type(v) is not int or not _I64[0] <= v <= _I64[1]:
+        _unsupported(f"{what} must be an int (exact type) in int64, got {type(v).__name__}")
+    return v
+
+
 def _marshal(claims, crossings, frame, policy) -> dict:
-    """Pack one gate call into the flat arrays of `o3e_gate_validate`. Only TYPE marshalling happens here (no verdict,
-    no domain check of values: those are native); anything that cannot be represented faithfully -> NativeUnsupported."""
-    if not isinstance(policy, OX.Policy):
-        _unsupported(f"policy must be an ownership_exact.Policy, got {type(policy).__name__}")
-    pol = []
-    for v in (policy.coincide_mm, *policy.theta_f_cos2, *policy.alpha_sin2):
-        if type(v) is not int or not _I64[0] <= v <= _I64[1]:
-            _unsupported(f"policy value {v!r}")
-        pol.append(v)
-    if policy.back_to_back not in ("ALLOWED", "ERROR"):
+    """Pack one gate call into the flat arrays of `o3e_gate_validate`. RUST-4b ADMISSION RULE (reviews/R-RUST4.md): the
+    native entry accepts only inputs whose reference semantics it implements, by EXACT type: Policy, Claim and Crossing
+    themselves (no subclass can override t_v, attributes or __eq__), str ids, int values, and plain np.ndarray (no
+    subclass such as MaskedArray, whose reference semantics differ) of native-order int64 positions / integer
+    triangles / float64 basis. Every array is COPIED into an owned, aligned, C-contiguous buffer of the ABI dtype (value
+    preserving). Only type marshalling happens here (no verdict, no value domain check: those are native); anything
+    outside the rule -> NativeUnsupported, never a report."""
+    if type(policy) is not OX.Policy:
+        _unsupported(f"policy must be exactly ownership_exact.Policy, got {type(policy).__name__}")
+    pol = [_exact_int(policy.coincide_mm, "policy.coincide_mm")]
+    for name in ("theta_f_cos2", "alpha_sin2"):
+        r = getattr(policy, name)
+        if type(r) not in (tuple, list) or len(r) != 2:
+            _unsupported(f"policy.{name} must be a (num, den) tuple")
+        pol += [_exact_int(v, f"policy.{name}") for v in r]
+    if type(policy.back_to_back) is not str or policy.back_to_back not in ("ALLOWED", "ERROR"):
         _unsupported(f"policy.back_to_back {policy.back_to_back!r}")
     pol.append(1 if policy.back_to_back == "ERROR" else 0)
-    origin = np.asarray(frame.origin_q, np.int64)                # the reference's own conversion (raises the same way)
+    oq = frame.origin_q
+    if type(oq) in (tuple, list):
+        if len(oq) != 3 or any(type(v) is not int for v in oq):
+            _unsupported("frame.origin_q must be 3 ints")
+    elif not (type(oq) is np.ndarray and oq.dtype.kind == "i" and oq.shape == (3,)):
+        _unsupported(f"frame.origin_q must be a tuple of 3 ints or a (3,) integer ndarray, got {type(oq).__name__}")
+    origin = np.array(oq, np.int64)                              # the reference's conversion (raises the same way)
+    if int(origin.min()) == _I64[0]:                             # reference: np.abs wraps at int64 min (accepts it)
+        _unsupported("frame.origin_q component -2^63 (the reference's np.abs check wraps)")
     basis = frame.basis
-    if origin.shape != (3,):
-        _unsupported(f"frame.origin_q shape {origin.shape}")
-    if not (isinstance(basis, np.ndarray) and basis.dtype == np.float64 and basis.shape == (3, 3)):
-        _unsupported("frame.basis must be a (3,3) float64 array")
+    if not (type(basis) is np.ndarray and basis.dtype == np.float64 and basis.dtype.isnative and basis.shape == (3, 3)):
+        _unsupported("frame.basis must be an exact (3,3) native-order float64 ndarray")
     pos, tri, pos_off, tri_off, cstr = [], [], [0], [0], []
     for c in claims:
+        if type(c) is not OX.Claim:
+            _unsupported(f"claims must be exactly ownership_exact.Claim, got {type(c).__name__}")
         cstr += [_utf8(c.owner, "owner"), _utf8(c.feature_class, "feature_class")]
         p, t = c.positions_q, c.triangles
-        if not (isinstance(p, np.ndarray) and p.dtype == np.int64 and p.ndim == 2 and p.shape[1:] == (3,)):
-            _unsupported(f"positions_q of {c.owner!r} must be an (n,3) int64 array")
-        if not (isinstance(t, np.ndarray) and t.dtype.kind in "iu" and t.ndim == 2 and t.shape[1:] == (3,)):
-            _unsupported(f"triangles of {c.owner!r} must be an (m,3) integer array")
+        if not (type(p) is np.ndarray and p.dtype == np.int64 and p.dtype.isnative and p.ndim == 2
+                and p.shape[1:] == (3,)):
+            _unsupported(f"positions_q of {c.owner!r} must be an exact (n,3) native-order int64 ndarray")
+        if not (type(t) is np.ndarray and t.dtype.kind in "iu" and t.ndim == 2 and t.shape[1:] == (3,)):
+            _unsupported(f"triangles of {c.owner!r} must be an exact (m,3) integer ndarray")
         if t.dtype.kind == "u" and t.dtype.itemsize == 8:          # values >= 2^63 are out of range either way
             t = np.where(t > np.uint64(_I64[1]), np.uint64(_I64[1]), t)
-        pos.append(np.ascontiguousarray(p).reshape(-1))
-        tri.append(t.astype(np.int64).reshape(-1))
+        pos.append(np.array(p, np.int64).reshape(-1))
+        tri.append(np.array(t, np.int64).reshape(-1))            # value-preserving (byte order / width)
         pos_off.append(pos_off[-1] + p.size)
         tri_off.append(tri_off[-1] + t.size)
     xstr, xclear = [], []
     for x in crossings:
+        if type(x) is not OX.Crossing:
+            _unsupported(f"crossings must be exactly ownership_exact.Crossing, got {type(x).__name__}")
         xstr += [_utf8(x.over, "crossing.over"), _utf8(x.under, "crossing.under"),
                  _utf8(x.relation_id, "crossing.relation_id")]
         v = x.min_clearance_mm
@@ -512,7 +553,7 @@ def _marshal(claims, crossings, frame, policy) -> dict:
     cs, co = _blob(cstr)
     xs, xo = _blob(xstr)
     cat = (lambda a: np.concatenate(a).astype(np.int64, copy=False) if a else np.zeros(0, np.int64))
-    return {"origin": np.ascontiguousarray(origin), "basis": np.ascontiguousarray(basis).reshape(-1),
+    return {"origin": origin, "basis": np.array(basis, np.float64).reshape(-1),
             "policy": np.asarray(pol, np.int64), "n_claims": len(claims), "pos": cat(pos),
             "pos_off": np.asarray(pos_off, np.uint64), "tri": cat(tri), "tri_off": np.asarray(tri_off, np.uint64),
             "cstr": cs, "cstr_off": co, "n_x": len(crossings), "xstr": xs, "xstr_off": xo,
@@ -641,9 +682,18 @@ class Engine:
 _DEFAULT_ENGINE = Engine("off", None, None, None, None)
 
 
+_REFERENCE_AT_IMPORT = OX.validator_digest()     # digest of ownership_exact.py as imported with this bridge (RUST-4b)
+
+
 def _require_direct(lib):
+    """RUST-4 R4 + RUST-4b: the library's pinned reference must equal BOTH the reference digest captured at import and
+    the file now on disk; a differing on-disk file (in-place checkout after import) means the imported code is not the
+    pinned one or the library is stale -> NativeUnavailable (fail closed)."""
     lib.require("rust4")
     want = OX.validator_digest()
+    if want != _REFERENCE_AT_IMPORT:
+        raise NativeUnavailable(f"ownership_exact.py changed on disk since import ({_REFERENCE_AT_IMPORT} -> {want}): "
+                                "restart the process before using the native gate (RUST-4b)")
     if lib.reference_digest != want:
         raise NativeUnavailable(f"native library {lib.path} implements ownership_exact {lib.reference_digest}, the "
                                 f"imported reference is {want}: rebuild/re-port the native gate (RUST-4 R4)")

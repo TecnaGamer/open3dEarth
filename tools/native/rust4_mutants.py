@@ -105,7 +105,7 @@ def main():
         shutil.copyfile(tgt / "release" / "libo3e_core.so", lib)
         env = dict(os.environ, O3E_NATIVE_LIB=str(lib), O3E_REQUIRE_NATIVE="1")
         r = subprocess.run([PY, "-I", "-B", "-m", "unittest", "discover", "-s", "compiler/tests", "-t", ".", "-p",
-                            "test_rust4.py", "-k", "DirectParity"], cwd=REPO, env=env, capture_output=True, text=True,
+                            "test_rust4.py", "-k", "DirectParity", "-k", "Admission"], cwd=REPO, env=env, capture_output=True, text=True,
                            timeout=1200)
         failed = [ln.split("(")[0].split(":", 1)[1].strip() for ln in r.stderr.splitlines()
                   if ln.startswith(("FAIL:", "ERROR:"))]

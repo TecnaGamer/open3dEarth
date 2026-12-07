@@ -538,8 +538,10 @@ fn strs<'a>(blob: &'a [u8], off: &[usize]) -> Result<Vec<&'a str>, Status> {
 /// positions (int64, 3 per vertex) with `pos_off` (n_claims + 1 element offsets), triangles (int64 vertex indices local
 /// to the claim, 3 per triangle) with `tri_off`; strings are UTF-8 in `cstr` (owner_i, class_i interleaved; 2n + 1
 /// byte offsets) and `xstr` (over, under, relation per crossing; 3 n_x + 1 offsets); `xclear` int64 clearances (mm).
-/// On OK, `*out_ptr`/`*out_len` receive a library-owned buffer with the report bytes (free it with o3e_buffer_free);
-/// on any other status they are null/0. `counters` (6 u64): informational work counters (validate::Counters).
+/// On OK, `*out_ptr`/`*out_len` receive a library-owned buffer with the report bytes (free it with o3e_buffer_free).
+/// On any other status there is no buffer: once the argument spans and aliasing are validated the two outputs are set
+/// to null/0 before anything else; a BAD_SHAPE/BAD_ARGUMENT detected before that point leaves them UNTOUCHED, so the
+/// caller must initialise them (native_bridge passes c_void_p() = null and c_size_t() = 0) (R-RUST4 nit). `counters` (6 u64): informational work counters (validate::Counters).
 /// Status: OUT_OF_EXTENT = frame origin outside |o| < 2^62 (the reference raises ValueError), OUT_OF_DOMAIN = frame
 /// matrix outside |M| <= 2^12, BAD_ARGUMENT = invalid policy / invalid UTF-8 / an input on which the reference raises.
 #[no_mangle]

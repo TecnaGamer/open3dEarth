@@ -20,7 +20,10 @@ ports (`o3e_gate_reference` = sha256 of ownership_exact.py); a different importe
 outside the native domain (non-str ids, non-int64 positions, non-int clearances, |M| > 2^12) -> NativeUnsupported before
 execution. R-RUST3c identity residuals closed: `variant()` returns a deep copy (schema_version 2, `entry: direct`, library
 identity incl. the pinned reference); the library is dlopen'ed from a private content-addressed copy, so the keyed digest
-is always the digest of the executing bytes. Sections 1-8 below describe the RUST-3 hook design (history) unless noted.
+is always the digest of the executing bytes. RUST-4b (reviews/R-RUST4.md): admission by EXACT type (Policy, Claim,
+Crossing, str, int, plain np.ndarray; MaskedArray/subclasses refused), every FFI buffer checked against the dtype column of
+`_ABI` (exact ndarray, dtype, native order, contiguity, alignment), same-path library reload, reference digest pinned at
+import. Sections 1-8 below describe the RUST-3 hook design (history) unless noted.
 RUST-4 real claims (LOCAL-MEASURED 2026-12-07, Linux x86_64, nice 19, one measurement per process under /tmp/o3e-heavy.lock,
 load 1.1-2.7; harness tools/native/rust3_gate.py, raw out/rust4/raw/*.json; correctness is its own column):
 
