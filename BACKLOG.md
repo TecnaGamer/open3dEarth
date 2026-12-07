@@ -113,4 +113,4 @@ Deep-Research prompts to the user only for consequential gaps (none pending). Ba
 - VAL-1 (after TERR-3-V1 reports): fix two validator measurement errors found by QUAL-1 (docs/VALIDATOR_TRIAGE.md): (a) plumb walls lean d/R in the ENU frame, counted as ground/road holes; (b) road_vs_source does not mask NVDB z=-999999. Thresholds unchanged; fail-first tests must show real holes are still caught; Codex review before accepting.
 - DET-1: Bergen markings.json differs with thread count (868 values off by 1 quantum, 1 vs 2 threads); determinism bug.
 
-- DET-2 (after TERR-3-V2 frees pipeline_real): pin BLAS threads for the whole compile (scene solves refline/core.py, refline/build.py, pointcloud.py are also thread-dependent; >=3 threads untested). Until then build releases with OPENBLAS_NUM_THREADS=2.
+- DET-2 DONE (2026-12-07 ~1:30 PM EST): compile_region runs under the DET-1 BLAS pin (2 threads). >=3 threads and other BLAS builds remain out of scope.

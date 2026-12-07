@@ -32,6 +32,7 @@ from . import scene_refline
 from . import corridor_v1                                # TERR-3-V1: params.corridor_v1 (DESIGN_TERR3_V1.md)
 from .assets import instances as m3v_instances          # M3-V: region switch params.instances (DESIGN_M3V.md)
 from .markings import release as mk_release              # INT-3: derived_products.markings (DESIGN_INT3.md)
+from .markings import blas                              # DET-1/2: BLAS thread count is part of a release
 from .bridges import release as br_release               # INT-3: derived_products.bridge_records
 
 SCENE_MAGIC = b"O3ESCN\x00\x01"
@@ -317,6 +318,7 @@ def scene_key_inputs(region, inputs, frame, conv) -> dict:
     return k
 
 
+@blas.pinned()                                          # DET-2: scene solves (refline, pointcloud) too
 def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e-default", on_commit=None) -> dict:
     out = Path(out)
     region = load_region(region_path)

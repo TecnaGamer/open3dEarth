@@ -11,6 +11,7 @@ import numpy as np
 
 from ..real.markings import blas
 from ..real.markings import release as R
+from ..real import pipeline_real
 from ..real.refline.core import RefLine
 
 
@@ -72,6 +73,24 @@ class Uncontrollable(unittest.TestCase):
         with mock.patch.object(blas, "controls", lambda: None), self.assertWarns(RuntimeWarning):
             with blas.pinned():
                 pass
+
+
+@unittest.skipIf(blas.controls() is None, "no controllable BLAS in this numpy build")
+class WholeCompilePinned(unittest.TestCase):
+    """DET-2: every solve reached from compile_region runs at the pinned count, and the ambient count comes back."""
+    def test_compile_region_is_pinned(self):
+        get, put = blas.controls()
+        self.addCleanup(put, get())
+        put(1)
+        seen = []
+
+        def stop(_path):
+            seen.append(get())
+            raise KeyError("stop")
+        with mock.patch.object(pipeline_real, "load_region", stop), self.assertRaises(KeyError):
+            pipeline_real.compile_region("unused", "unused")
+        self.assertEqual(seen, [blas.PINNED_THREADS])
+        self.assertEqual(get(), 1)
 
 
 if __name__ == "__main__":
