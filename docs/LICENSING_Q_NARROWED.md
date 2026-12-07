@@ -166,3 +166,6 @@ D6. Whether to approach Kartverket (project-level restriction, WCS licence) and 
 - Geonorge catalogue API records: 0f0a0f38-00c4-4213-a9e5-2d861dc4abb0, e36ea427-13a1-4d7c-be82-977068dfc3e3, f297e948-8a34-4e6c-9740-54b3a657f8d5, 35e66707-942c-4aa2-9945-d769c2aeba35, 311782b2-26fe-4d1d-93e9-c90b45d5bd8b, 03dc2612-16a0-4c7f-a83d-65566207ce89 (https://kartkatalog.geonorge.no/api/getdata/<uuid>); WCS GetCapabilities of `wcs.geonorge.no/skwms1/wcs.hoyde-dtm-nhm-25833`
 - CC BY 4.0 legal code https://creativecommons.org/licenses/by/4.0/legalcode.en ; NLOD 2.0 https://data.norge.no/nlod/en/2.0
 - Method note: first pass via a summarising fetch tool (quotes capped at 125 characters, one summary reported an unrelated "XPPT" instruction block, ignored; the raw Kartverket HTML contained none), then exact text taken from plain GET of the raw HTML. Not read: CC official compatibility statement for ODbL (no such page found), OSMF LWG minutes, mailing lists, case law.
+
+## Owner note 2026-12-07 (decision Z)
+NLOD 2.0 section 9 names several compatible licences; ODbL is not named and the list is not exhaustive (owner statement). NLOD x ODbL compatibility is UNRESOLVED, not incompatible.

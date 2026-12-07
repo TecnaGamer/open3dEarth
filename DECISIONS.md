@@ -36,3 +36,6 @@ determinism contract per subsystem; content-addressing scheme; hosting/CDN; proj
 
 ## Y (2026-12-07, user, requirements/USER_DIRECTIVE_2026-12-07_overnight.md)
 Hillside road width: derive from Kartverket public point cloud where licence allows (labelled derived; unsupported stays legacy). If the TERR-3 kernel fails review again: park TERR-3, switch to BRG/KERB/RUST/ATTR work. No release-byte-changing gate shortcut.
+
+## Z (2026-12-07, user, requirements/USER_DIRECTIVE_2026-12-07_odbl_continue.md)
+OSM stays; compiler MIT; ODbL accepted for qualifying derived databases; other data keeps its licences; national sources not dropped to simplify licensing. NLOD 2.0 x ODbL stays UNRESOLVED (not incompatible). OSM-free Rotterdam profile added (normal profile unchanged). Provenance must keep what later attribution/licensing manifests, access offers and eligibility reports need; no elaborate legal automation now. TERR-3 RESUMES (supersedes the park in decision Y), plus bridges, Rust, detailed geometry. Affected public geographic releases stay blocked.

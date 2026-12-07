@@ -106,3 +106,6 @@ Deep-Research prompts to the user only for consequential gaps (none pending). Ba
 
 - RUST native gate PARKED at c9af2d8 (opt-in; Python authoritative). R-RUST3c residuals: variant() returns a mutable capability list; library path rebinding can key a new digest with the old handle; shadow skips the height-counter compare when no rows overlap; quotient-rounding term not in the reporting bound. Third round: do not patch the hook design further; next step is the direct native entry point (pre-S3), which removes the hooking.
 - QUAL-1 (2026-12-07): triage every failing validator subcheck (Bergen 26, Rotterdam 22) by root cause; fix the highest-value ones that do not depend on TERR-3.
+
+- LIC-3 (concretised 2026-12-07, decision Z): OSM-free Rotterdam compile profile from Dutch national datasets (BGT, NWB, AHN, 3DBAG); normal profile unchanged. Purposes: simpler path to a distributable showcase; test reconstruction without OSM.
+- ATTR-2 (later): from provenance generate attribution + licensing manifests, required data-access offers and distribution eligibility reports; keep the needed fields/contracts now, no legal automation.
