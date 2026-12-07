@@ -1,0 +1,381 @@
+"""Build a BeamNG level package from one released build (DESIGN.md). Writes only under the given output directory,
+first into a temporary sibling, then renames (no partial package is ever left as the result).
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import zipfile
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+from . import check as CK
+from . import dae as D
+from . import level as LV
+from . import mesh as M
+from . import replace as RP
+from . import route as RT
+from .release import Release
+
+ADAPTER_VERSION = "o3e-beamng-adapter@1"
+TARGET_GAME = "BeamNG.drive 0.40.6 (0.40.6.0.312033)"
+MARKING_LIFT_M = 0.02            # visual-only lift of painted markings above the delivered surface (no z-fighting)
+SPAWN_S_M = 6.0                  # spawn this far along the lane path
+SPAWN_LIFT_M = 0.5
+
+
+def _tile_name(tx, ty):
+    f = lambda v: f"m{-v}" if v < 0 else str(v)
+    return f"t_{f(tx)}_{f(ty)}"
+
+
+class Collector:
+    """Visual triangles grouped by (tile, BeamNG material); collision triangles by (tile, groundType material)."""
+
+    def __init__(self, tile_m):
+        self.tile_m = tile_m
+        self.visual = defaultdict(list)       # (tx, ty, mat) -> [(Pc, Nc, UVc)]
+        self.collision = defaultdict(list)    # (tx, ty, mat) -> [Pc]
+        self.mat_info = {}                    # mat -> dict(colour, roughness, metallic, set, repeat, kind)
+
+    def add_visual(self, mat, P, T, N=None, UV=None):
+        if not len(T):
+            return
+        Pc = P[T]
+        Nc = M.corner_normals(P, T, N)
+        UVc = UV[T] if UV is not None else None
+        tiles = M.tile_of(P, T, self.tile_m)
+        if UVc is None:
+            UVc = M.corner_uvs(P, T, self.mat_info[mat]["repeat"])
+        for key in np.unique(tiles, axis=0):
+            sel = np.all(tiles == key, axis=1)
+            self.visual[(int(key[0]), int(key[1]), mat)].append((Pc[sel], Nc[sel], UVc[sel]))
+
+    def add_collision(self, mat, Pc):
+        if not len(Pc):
+            return
+        tiles = np.floor(Pc.mean(axis=1)[:, :2] / self.tile_m).astype(np.int64)
+        for key in np.unique(tiles, axis=0):
+            sel = np.all(tiles == key, axis=1)
+            self.collision[(int(key[0]), int(key[1]), mat)].append(Pc[sel])
+
+
+def _register(col: Collector, rel: Release, tex: LV.TextureSets, o3e_id: str, up: bool):
+    key, set_name = LV.material_key(o3e_id, up)
+    name = LV.visual_material_name(key)
+    if name not in col.mat_info:
+        d = rel.material_defs.get(o3e_id)
+        if d is None:
+            raise ValueError(f"material {o3e_id} not in materials.json")
+        pbr = d["pbr"]
+        s = tex.get(set_name)
+        rep = s["repeat_m"] if s and s["repeat_m"] else (d["uv_tile_mm"] / 1000.0,) * 2
+        col.mat_info[name] = {"colour": [c / 1e6 for c in pbr["base_color_factor_ppm"][:3]],
+                              "roughness": pbr["roughness_permille"] / 1000.0,
+                              "metallic": pbr["metallic_permille"] / 1000.0, "set": set_name if s else None,
+                              "wanted_set": set_name, "repeat": tuple(rep), "o3e_id": o3e_id,
+                              "emissive": o3e_id == "o3e.mat.lamp_emissive", "double_sided": False}
+    return name
+
+
+def _add_feature_visual(col, rel, tex, o3e_id, P, T, N):
+    fn, _ = M.face_normals(P, T)
+    up = fn[:, 2] >= LV.ROOF_NZ
+    for flag in (False, True):
+        sel = up == flag
+        if sel.any():
+            col.add_visual(_register(col, rel, tex, o3e_id, flag), P, T[sel], N)
+
+
+def _ribbon(run, width):
+    d = np.diff(run[:, :2], axis=0)
+    d = d / np.maximum(np.linalg.norm(d, axis=1)[:, None], 1e-12)
+    t = np.vstack([d[:1], d[:-1] + d[1:], d[-1:]])
+    t = t / np.maximum(np.linalg.norm(t, axis=1)[:, None], 1e-12)
+    left = np.stack([-t[:, 1], t[:, 0], np.zeros(len(t))], axis=1) * (width / 2.0)
+    base = run + np.array([0.0, 0.0, MARKING_LIFT_M])
+    P = np.concatenate([base + left, base - left])                   # L_i then R_i
+    n = len(run)
+    i = np.arange(n - 1)
+    T = np.concatenate([np.stack([i, n + i, i + 1], axis=1), np.stack([n + i, n + i + 1, i + 1], axis=1)])
+    return P, T
+
+
+def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=None,
+          level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print) -> dict:
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rel = Release(rel_dir)
+    log(f"release {rel.dir.name[:12]} frame {rel.frame_digest[:20]}")
+    feats = rel.features()
+    spec = RT.load_spec(route_file)
+    rt = RT.resolve(spec, RT.centerlines(feats["features"], rel.frame))
+    log(f"route {spec['level_route_id']}: {rt['s'][-1]:.1f} m, {len(rt['segments'])} segments")
+    tex = LV.TextureSets(materials_root)
+    repl = RP.load_index(replacements_index, rel.frame_digest) if replacements_index else {}
+    col = Collector(tile_m)
+    report = {"adapter": ADAPTER_VERSION, "target": TARGET_GAME, "release": rel.dir.name, "frame": rel.frame_digest,
+              "level": level, "tile_m": tile_m, "texture_problems": tex.problems, "replaced_features": sorted(repl)}
+
+    # ---- visual ------------------------------------------------------------------------------------------------------
+    skip = rel.instance_feature_ids() | set(repl)
+    n_vis = 0
+    for vm in rel.visual_meshes(skip):
+        _add_feature_visual(col, rel, tex, vm["material"], vm["P"], vm["T"], vm["N"])
+        n_vis += 1
+    n_inst = 0
+    for im in rel.instance_meshes():
+        _add_feature_visual(col, rel, tex, im["material"], im["P"], im["T"], im["N"])
+        n_inst += 1
+    n_mark = 0
+    for mid, colour, width, run in rel.marking_runs():
+        name = f"o3e_v_marking_{colour if colour in LV.MARKING_COLOURS else 'white'}"
+        if name not in col.mat_info:
+            col.mat_info[name] = {"colour": list(LV.MARKING_COLOURS.get(colour, LV.MARKING_COLOURS["white"])),
+                                  "roughness": 0.6, "metallic": 0.0, "set": None, "wanted_set": None,
+                                  "repeat": (1.0, 1.0), "o3e_id": "o3e.mat.road_marking", "emissive": False,
+                                  "double_sided": False}
+        P, T = _ribbon(run, width)
+        col.add_visual(name, P, T, np.tile([0.0, 0.0, 1.0], (len(P), 1)))
+        n_mark += 1
+    log(f"visual: {n_vis} feature primitives, {n_inst} instance parts, {n_mark} marking runs")
+
+    # ---- collision (authority: collision.o3col, invariant I1) ----------------------------------------------------------
+    V, T, phys, fid = rel.collision_soup()
+    keep = ~np.isin(phys, list(LV.NO_COLLISION_PHYSICS)) & ~np.isin(fid, list(repl))
+    report["collision_excluded"] = {"water_surface_tris": int(np.isin(phys, list(LV.NO_COLLISION_PHYSICS)).sum()),
+                                    "replaced_tris": int(np.isin(fid, list(repl)).sum())}
+    gts = np.array([LV.GROUND_TYPE.get(p, "ASPHALT") for p in phys])
+    col_mats = {}
+    for gt in sorted(set(gts[keep])):
+        name = LV.collision_material_name(gt)
+        col_mats[name] = gt
+        sel = keep & (gts == gt)
+        col.add_collision(name, V[T[sel]])
+    # replaced buildings: their GLB is both visual and collision (declared exception, replace.py)
+    repl_gt = {}
+    for f, g in repl.items():
+        gt = LV.GROUND_TYPE.get(str(phys[fid == f][0]) if (fid == f).any() else "concrete", "ASPHALT")
+        for k, rm in enumerate(RP.meshes(g)):
+            name = "o3e_r_" + rm["material"].replace("-", "_")
+            col.mat_info[name] = {"colour": list(rm["colour"]), "roughness": rm["roughness"],
+                                  "metallic": rm["metallic"], "set": None, "wanted_set": None, "repeat": (4.0, 4.0),
+                                  "o3e_id": "replacement", "emissive": False, "double_sided": False,
+                                  "image": rm["image"]}
+            col.add_visual(name, rm["P"], rm["T"], rm["N"], rm["UV"])
+            cname = LV.collision_material_name(gt)
+            col_mats[cname] = gt
+            col.add_collision(cname, rm["P"][rm["T"]])
+
+    tmp = out_dir / f".tmp-build-{os.getpid()}"
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    lvl_rel = f"levels/{level}"
+    lvl = tmp / "package" / lvl_rel
+    (lvl / "art/o3e/tiles").mkdir(parents=True)
+
+    # ---- materials + textures ----------------------------------------------------------------------------------------
+    used_vis = sorted({k[2] for k in col.visual})
+    mats_json, tex_used = {}, {}
+    for name in used_vis:
+        mi = col.mat_info[name]
+        maps = None
+        if mi.get("set"):
+            if mi["set"] not in tex_used:
+                tex_used[mi["set"]] = LV.write_textures(tex, mi["set"], lvl / "art/o3e/textures" / mi["set"],
+                                                        f"/{lvl_rel}/art/o3e/textures/{mi['set']}")
+            maps = tex_used[mi["set"]]
+        elif mi.get("image"):
+            data, mime = mi["image"]
+            ext = ".png" if "png" in mime else ".jpg"
+            p = lvl / "art/o3e/textures/replaced" / f"{name}_b.color{ext}"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+            maps = {"baseColorMap": f"/{lvl_rel}/art/o3e/textures/replaced/{p.name}"}
+        mats_json[name] = LV.material_json(name, mi["colour"], mi["roughness"], mi["metallic"], maps,
+                                           emissive=mi["emissive"])
+    for name, gt in sorted(col_mats.items()):
+        mats_json[name] = LV.material_json(name, (0.5, 0.5, 0.5), 0.9, 0.0, None, ground_type=gt)
+    (lvl / "art/o3e/main.materials.json").write_text(json.dumps(mats_json, indent=2, sort_keys=True) + "\n")
+    report["materials"] = {n: {"o3e_id": col.mat_info[n]["o3e_id"], "texture_set": col.mat_info[n]["set"],
+                               "wanted_set": col.mat_info[n]["wanted_set"],
+                               "repeat_m": list(col.mat_info[n]["repeat"])} for n in used_vis}
+    report["texture_sets_used"] = {k: {"licence": tex.get(k)["licence"], "source": tex.get(k)["source_page"],
+                                       "asset_id": tex.get(k)["asset_id"]} for k in sorted(tex_used)}
+
+    # ---- tiles -------------------------------------------------------------------------------------------------------
+    colours = {n: tuple(col.mat_info[n]["colour"]) for n in used_vis}
+    colours.update({n: (0.5, 0.5, 0.5) for n in col_mats})
+    tile_keys = sorted({k[:2] for k in col.visual} | {k[:2] for k in col.collision})
+    tiles, tstats = [], {"visual_tris": 0, "collision_tris": 0, "geometries": 0, "max_tuples": 0, "max_bytes": 0}
+    for tx, ty in tile_keys:
+        o = np.array([tx * tile_m, ty * tile_m, 0.0])
+        vis = []
+        for (a, b, mname), parts in sorted(col.visual.items()):
+            if (a, b) != (tx, ty):
+                continue
+            Pc = np.concatenate([p[0] for p in parts]) - o
+            vis.append((mname, Pc, np.concatenate([p[1] for p in parts]), np.concatenate([p[2] for p in parts])))
+        coll = [(mname, np.concatenate(parts) - o) for (a, b, mname), parts in sorted(col.collision.items())
+                if (a, b) == (tx, ty)]
+        xml, st = D.tile_dae(vis, coll, colours)
+        name = _tile_name(tx, ty)
+        (lvl / "art/o3e/tiles" / f"{name}.dae").write_text(xml, newline="\n")
+        tiles.append({"name": f"o3e_{name}", "shape": f"/{lvl_rel}/art/o3e/tiles/{name}.dae",
+                      "position": [int(o[0]), int(o[1]), 0]})
+        for k in ("visual_tris", "collision_tris", "geometries"):
+            tstats[k] += st[k]
+        tstats["max_tuples"] = max(tstats["max_tuples"], st["max_tuples"])
+        tstats["max_bytes"] = max(tstats["max_bytes"], len(xml))
+    report["tiles"] = dict(tstats, count=len(tiles))
+    log(f"tiles: {len(tiles)}; visual {tstats['visual_tris']} tris, collision {tstats['collision_tris']} tris")
+
+    # ---- route data: spawn + 10 cameras on the delivered collision -----------------------------------------------------
+    allc = np.concatenate([np.concatenate(v) for v in col.collision.values()])
+    keepc = CK.corridor_filter(allc, rt["lane"], 8.0)
+    ground = CK.Ground(allc[keepc])
+    lane, s = rt["lane"], rt["s"]
+
+    def on_ground(si, lift):
+        xy = np.array([np.interp(si, s, lane[:, 0]), np.interp(si, s, lane[:, 1])])
+        zr = float(np.interp(si, s, lane[:, 2]))
+        z, _, _ = ground.floor(xy[None, :], zr)
+        zz = float(z[0]) if np.isfinite(z[0]) else zr
+        return [round(float(xy[0]), 3), round(float(xy[1]), 3), round(zz + lift, 3)], bool(np.isfinite(z[0]))
+
+    pos, ok = on_ground(SPAWN_S_M, SPAWN_LIFT_M)
+    h = RT.heading_at(lane, s, SPAWN_S_M)
+    spawn = {"name": "spawn_route_start", "position": pos, "rotationMatrix": LV.rot_rows([h[0], h[1], 0.0]),
+             "heading_xy": [round(float(h[0]), 5), round(float(h[1]), 5)], "on_collision": ok}
+    cams = []
+    for i, f in enumerate(spec["cameras"]):
+        si = float(f) * float(s[-1])
+        p, ok = on_ground(si, RT.EYE_HEIGHT_M)
+        hd = RT.heading_at(lane, s, si)
+        cams.append({"name": f"o3e_cam{i + 1:02d}", "s_m": round(si, 2), "fraction": f, "position": p,
+                     "direction": [round(float(hd[0]), 5), round(float(hd[1]), 5), 0.0],
+                     "rotationMatrix": LV.rot_rows([hd[0], hd[1], 0.0]), "eye_height_m": RT.EYE_HEIGHT_M,
+                     "on_collision": ok})
+    for rel_path, text in LV.scene_tree(level, tiles, spawn, cams).items():
+        p = lvl / rel_path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, newline="\n")
+    preview = f"{level}_preview.jpg"
+    _preview(allc, rt["lane"], lvl / preview)
+    (lvl / "info.json").write_text(LV.info_json(level, spawn["name"], int(tile_m * max(1, len({k[0] for k in tile_keys}))),
+                                                preview), newline="\n")
+
+    route_doc = {"level_route_id": spec["level_route_id"], "segments": rt["segments"],
+                 "length_m": round(float(s[-1]), 2), "lane_offset_m": spec["lane_offset_m"],
+                 "lane": np.round(lane, 3).tolist(), "s": np.round(s, 3).tolist(), "spawn": spawn,
+                 "frame": rel.frame_digest, "coordinates": "level = release-frame ENU metres (x east, y north, z up)"}
+    (tmp / "route.json").write_text(json.dumps(route_doc) + "\n")
+    (tmp / "cameras.json").write_text(json.dumps({"target": TARGET_GAME, "eye_height_m": RT.EYE_HEIGHT_M,
+                                                  "cameras": cams}, indent=1) + "\n")
+
+    # ---- check, zip, README, atomic swap -----------------------------------------------------------------------------
+    rep = CK.check_package(tmp / "package", tmp / "route.json")
+    report["check"] = rep
+    (tmp / "check_report.json").write_text(json.dumps(rep, indent=1, default=str) + "\n")
+    (tmp / "build_report.json").write_text(json.dumps(report, indent=1, default=str) + "\n")
+    if write_zip:
+        _zip(tmp / "package", tmp / f"{level}.zip")
+    (tmp / "README.md").write_text(_readme(level, spawn, cams, rt, rep, report), newline="\n")
+    for child in ("package", f"{level}.zip", "route.json", "cameras.json", "check_report.json", "build_report.json",
+                  "README.md"):
+        dst = out_dir / child
+        if dst.is_dir():
+            shutil.rmtree(dst)
+        elif dst.exists():
+            dst.unlink()
+        if (tmp / child).exists():
+            os.replace(tmp / child, dst)
+    shutil.rmtree(tmp)
+    log(f"check: references_ok={rep['references_ok']} route pass={rep.get('route', {}).get('pass')}")
+    return report
+
+
+def _zip(root: Path, dst: Path):
+    files = sorted(p for p in root.rglob("*") if p.is_file())
+    with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for p in files:
+            zi = zipfile.ZipInfo(p.relative_to(root).as_posix(), date_time=(1980, 1, 1, 0, 0, 0))
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0o644 << 16
+            z.writestr(zi, p.read_bytes())
+
+
+def _preview(col_tris, lane, path, px=512):
+    from PIL import Image, ImageDraw
+    colours = {}
+    lo = col_tris[:, :, :2].reshape(-1, 2).min(axis=0)
+    hi = col_tris[:, :, :2].reshape(-1, 2).max(axis=0)
+    sc = (px - 1) / max(float((hi - lo).max()), 1.0)
+    im = Image.new("RGB", (px, px), (30, 60, 100))
+    dr = ImageDraw.Draw(im)
+    n = np.cross(col_tris[:, 1] - col_tris[:, 0], col_tris[:, 2] - col_tris[:, 0])[:, 2]
+    order = np.argsort(col_tris[:, :, 2].mean(axis=1))
+    for i in order:
+        if n[i] <= 0:
+            continue
+        z = float(col_tris[i, :, 2].mean())
+        g = int(np.clip(90 + z * 6, 60, 240))
+        pts = [((x - lo[0]) * sc, (hi[1] - y) * sc) for x, y in col_tris[i, :, :2]]
+        dr.polygon(pts, fill=colours.get(g, (g, g, g)))
+    dr.line([((x - lo[0]) * sc, (hi[1] - y) * sc) for x, y in lane[:, :2]], fill=(230, 40, 40), width=3)
+    im.save(path, format="JPEG", quality=85)
+
+
+def _readme(level, spawn, cams, rt, rep, report) -> str:
+    r = rep.get("route", {})
+    lines = [f"# {level}: open3dearth DEMO-2 BeamNG test package", "",
+             f"Target game: {TARGET_GAME}. Generated by `compiler/adapters/beamng` ({ADAPTER_VERSION}) from release "
+             f"`{report['release'][:16]}...` (Rotterdam reg4 slice). Local test build: compiled geography, NOT for "
+             "publication or distribution.", "",
+             "## Install for a test", f"- `{level}.zip` holds `levels/{level}/...` (mod-zip layout). Place it where "
+             "the tester normally puts mod zips; the level appears as \"Open3DEarth Rotterdam street demo (DEMO-2)\".",
+             "- Nothing else is needed: no terrain, no external assets (sky uses engine defaults).", "",
+             "## Spawn and route",
+             f"- Spawn point `{spawn['name']}` at {spawn['position']} (level metres, x east, y north, z up), facing "
+             f"{spawn['heading_xy']} (route direction). HYPOTHESIS: the car faces the spawn sphere's +Y; if it spawns "
+             "backwards, turn around - please report which.",
+             f"- Route: {rt['s'][-1]:.0f} m, " + " - ".join(dict.fromkeys(sg['name'] for sg in rt['segments'])) + ". "
+             "Drive in the right lane (two-way streets) or the centre (one-way). The red line in the level preview "
+             "is the route.", "",
+             "## What to look at",
+             "- Wheel contact: no falling through, no invisible bumps > 3 cm on the route (offline check below).",
+             "- Junctions (Westplein, Westerstraat/Maasstraat, Willemsplein), buildings both sides, street trees with "
+             "crowns, the Maas and the Erasmusbrug from Willemskade, road markings, kerbs.",
+             "- Materials: CC0 textures where present (asphalt, paving, grass, facades, roofs); flat colours elsewhere. "
+             "Report anything black, pink, mirror-like or stretched (normal-map convention and colour space are "
+             "HYPOTHESES).",
+             "- Water is visual only (not collidable): driving into the Maas falls through by design.",
+             "- Outside the 1 km slice there is nothing (no terrain); that is expected.", "",
+             "## Camera views wanted (10, driver eye height "
+             f"{RT.EYE_HEIGHT_M} m above the delivered collision)",
+             "Also present in the level as CameraBookmarks `o3e_cam01`..`o3e_cam10` (rotationMatrix rows = camera "
+             "X, Y, Z axes; Y = view direction). Horizontal view along the route, about 60-70 deg horizontal FOV.", "",
+             "| cam | s (m) | position x, y, z | direction x, y, z |", "|---|---|---|---|"]
+    for c in cams:
+        lines.append(f"| {c['name']} | {c['s_m']} | {c['position']} | {c['direction']} |")
+    lines += ["", "## Offline package check (this machine, before any game run)",
+              f"- References: {'OK' if rep.get('references_ok') else 'FAILED: ' + '; '.join(rep.get('errors', [])[:5])}",
+              f"- Route collision: {r.get('length_m')} m, wheel lines {r.get('wheel_offsets_m')} m, every "
+              f"{r.get('sample_step_m')} m: gaps {len(r.get('gaps', []))} samples in {len(r.get('gap_runs', []))} runs, "
+              f"steps > {r.get('step_limit_m')} m: {len(r.get('steps', []))}, down-facing-only {r.get('down_only')}. "
+              "Details: `check_report.json`.",
+              "- Wheels on a non-asphalt ground type (NOT gated; verge/paving under the lane path, i.e. the route line "
+              "leaves the delivered carriageway): " + ("; ".join(
+                  f"{q['offset_m']:+.1f} m line s {q['s_from']}-{q['s_to']} m {q['ground_type']} at ({q['x']}, {q['y']})"
+                  for q in r.get("non_asphalt_runs", []) if q["s_to"] - q["s_from"] >= 1.0) or "none") + ".",
+              f"- Tiles {report['tiles']['count']}, visual {report['tiles']['visual_tris']} tris, collision "
+              f"{report['tiles']['collision_tris']} tris; largest DAE {report['tiles']['max_bytes'] / 1e6:.1f} MB "
+              "(the game converts each DAE to .cdae on first load; first load may take a while).",
+              "", "## Please report back",
+              "Level loads (yes/no, load time), spawn orientation, any fall-through or hard bump (camera nearest + "
+              "what you hit), frame rate at cam03 and cam06, screenshots from the 10 cameras, and the game log lines "
+              "mentioning `o3e`.", ""]
+    return "\n".join(lines)

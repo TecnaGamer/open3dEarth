@@ -1,0 +1,9 @@
+{
+  "level_route_id": "rotterdam_demo2_willemskade",
+  "release_hint": "reg4 Rotterdam slice (bbox_rd_mm 92300000 435400000 93300000 436400000)",
+  "description": "Veerkade - Westplein - Westerstraat - Maasstraat - Willemskade (Maas quay, Erasmusbrug view) - Willemsplein - Zalmstraat - Gedempte Zalmhaven - Zalmhaven. Chosen by route.search over NWB RB segments without decks: 400-800 m, legal one-way direction, junctions, trees, buildings, water within 30 m.",
+  "segments": ["185271020", "185271019", "185271021", "185272037", "185271005", "600361095", "601724966", "601724965", "185272009", "600409704", "600409703", "600409706"],
+  "lane_offset_m": 1.6,
+  "cameras": [0.02, 0.12, 0.22, 0.32, 0.42, 0.52, 0.62, 0.72, 0.82, 0.92],
+  "evidence": "segment IDs are NWB wegvakken source keys (no coordinates kept in the repository); lane offset 1.6 m is an ESTIMATE (half of a 3.2 m urban lane)"
+}
