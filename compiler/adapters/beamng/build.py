@@ -19,6 +19,7 @@ from . import mesh as M
 from . import ortho as OR
 from . import replace as RP
 from . import route as RT
+from . import street as ST
 from . import trees as TR
 from .release import Release, ReleaseError
 
@@ -108,7 +109,7 @@ def _ribbon(run, width):
 
 def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=None,
           level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print, ortho_root=None, ortho_ground=True,
-          trees=False) -> dict:
+          trees=False, street=None) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     rel = Release(rel_dir)
@@ -127,6 +128,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     report = {"adapter": ADAPTER_VERSION, "target": TARGET_GAME, "release": rel.dir.name, "frame": rel.frame_digest,
               "level": level, "tile_m": tile_m, "texture_problems": tex.problems, "replaced_features": sorted(repl)}
     drape = OR.Drape(rel, ortho_root, tile_m, rt["lane"], LV.ROOF_NZ, log, ortho_ground) if ortho_root else None   # DESIGN.md 12
+    sd = ST.Street(rel, street, rt["lane"], rt["s"], log) if street else None                        # DESIGN.md 14
 
     # ---- visual ------------------------------------------------------------------------------------------------------
     skip = rel.instance_feature_ids() | set(repl)
@@ -136,6 +138,17 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"])
         n_vis += 1
     made_trees = set()
+    if sd:                                         # DESIGN.md 14: photo-observed pollards, INVENTED framework
+        wood, leaves = [], []
+        for fid, m in sd.pollard_meshes(leaves=trees):
+            made_trees.add(fid)
+            wood.append(m["wood"])
+            if m["leaves"] is not None:
+                leaves.append(m["leaves"])
+        sd.report.setdefault("pollards", {})["drawn"] = len(made_trees)
+        if wood:
+            m = ST._merge(wood)
+            col.add_visual(_register(col, rel, tex, "o3e.mat.bark", False), *m)
     if trees:                                      # DESIGN.md 13: invented appearance, released placement/size/class
         maker = TR.TreeMaker()
         col.mat_info[TR.LEAF_MATERIAL] = {"colour": [0.12, 0.2, 0.06], "roughness": 0.8, "metallic": 0.0,
@@ -143,7 +156,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
                                           "o3e_id": "procedural.tree_leaves", "emissive": False,
                                           "double_sided": False, "trees": True}
         acc = {"wood": [], "leaves": []}
-        for fid, parts in TR.tree_meshes(rel, maker):
+        for fid, parts in TR.tree_meshes(rel, maker, skip=made_trees):
             made_trees.add(fid)
             for k in acc:
                 acc[k].append(parts[k])
@@ -154,6 +167,9 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
                 col.add_visual(name, np.concatenate([a[0] for a in acc[k]]),
                                np.concatenate([a[1] + oo for a, oo in zip(acc[k], o)]),
                                np.concatenate([a[2] for a in acc[k]]), np.concatenate([a[3] for a in acc[k]]))
+        if sd and leaves:
+            m = ST._merge(leaves)
+            col.add_visual(TR.LEAF_MATERIAL, *m)
         report["trees"] = dict(maker.stats, style=TR.STYLE_VERSION, appearance="INVENTED (procedural); position, "
                                "yaw, height, crown radii and crown class from the release")
         log(f"trees: {maker.stats}")
@@ -212,6 +228,20 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
             cname = LV.collision_material_name(gt)
             col_mats[cname] = gt
             col.add_collision(cname, rm["P"][rm["T"]])
+
+    if sd:                                         # DESIGN.md 14: rails, wires, arms (visual only, after collision)
+        allc0 = np.concatenate([np.concatenate(v) for v in col.collision.values()])
+        g0 = CK.Ground(allc0[CK.corridor_filter(allc0, rt["lane"], ST.CORRIDOR_M + 10.0)])
+        for name, part in sorted(sd.tracks(g0).items()):
+            if part is None:
+                continue
+            colour, rough, metal = ST.COLOURS[name]
+            col.mat_info[name] = {"colour": list(colour), "roughness": rough, "metallic": metal, "set": None,
+                                  "wanted_set": None, "repeat": (1.0, 1.0), "o3e_id": "procedural.street",
+                                  "emissive": False, "double_sided": False}
+            col.add_visual(name, *part[:3])
+        report["street"] = sd.report
+        log(f"street: {sd.report.get('tracks')} pollards {sd.report.get('pollards')}")
 
     tmp = out_dir / f".tmp-build-{os.getpid()}"
     if tmp.exists():
@@ -335,7 +365,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
                                                   "cameras": cams}, indent=1) + "\n")
 
     # ---- check, zip, README, atomic swap -----------------------------------------------------------------------------
-    rep = CK.check_package(tmp / "package", tmp / "route.json")
+    rep = CK.check_package(tmp / "package", tmp / "route.json", obstruction=sd is not None)
     report["check"] = rep
     (tmp / "check_report.json").write_text(json.dumps(rep, indent=1, default=str) + "\n")
     (tmp / "build_report.json").write_text(json.dumps(report, indent=1, default=str) + "\n")
@@ -471,6 +501,31 @@ def _readme(level, spawn, cams, rt, rep, report) -> str:
                   "`opacityMap` stage field. If crowns show as solid square green cards, alpha testing is not "
                   "honoured; if trees thin out or vanish with distance, the game's mipmaps erode the leaf alpha. "
                   "Please report either with a screenshot."]
+    if "street" in report:
+        st = report["street"]
+        tk, pl = st.get("tracks", {}), st.get("pollards", {})
+        ob = r.get("obstruction", {})
+        lines += ["", "## Street details (DEMO-9, opt-in `--street`)",
+                  f"- Tram rails: {tk.get('runs', 0)} track runs, {tk.get('track_m', 0)} m of track within "
+                  f"{ST.CORRIDOR_M:.0f} m of the route. Positions: BGT `spoor` track centrelines (Kadaster / PDOK, CC0); "
+                  "gauge 1435 mm and overhead contact line from OSM tram-way tags (c) OpenStreetMap contributors, "
+                  "ODbL. Rail head, groove and lip widths are ESTIMATES. Rails are paint-like strips "
+                  f"{ST.RAIL_LIFT_M * 100:.1f} cm above the road surface and have NO collision: they cannot be felt.",
+                  f"- Overhead contact wires: {tk.get('wire_m', 0)} m, one per track at an ESTIMATED "
+                  f"{ST.WIRE_H_M} m above the rails (straight, no stagger or sag). Cantilever arms ({tk.get('arms', 0)}) "
+                  "only on released streetlights standing "
+                  f"{ST.ARM_MIN_M}-{ST.ARM_MAX_M} m from a wired track and tall enough: that these lamp posts carry the "
+                  "wire is a HYPOTHESIS, and the arm shape is INVENTED. No open data places the dedicated catenary "
+                  "poles seen in street photos, so they are absent and some wire spans hang without visible support.",
+                  f"- Pollarded trees: {pl.get('drawn', 0)} of {pl.get('observed', 0)} trees the street photos show "
+                  "as pruned (pollarded) are drawn as a knobbed framework (INVENTED shape; position, height and crown "
+                  "size from the release). Which trees are pollarded is a PHOTO OBSERVATION (Mapillary images "
+                  f"{', '.join(pl.get('images', []))}, CC BY-SA 4.0); no photo pixels are in this package.",
+                  f"- Lane clearance check: no collision within +-{ob.get('half_width_m')} m of the lane path between "
+                  f"{ob.get('z_from_m')} and {ob.get('z_to_m')} m above the road: "
+                  f"{'pass' if ob.get('pass') else 'FAILED: ' + str(ob.get('hits', [])[:3])}.",
+                  "- Not done: bollards (no open data near the route), litter bins and bike racks (sparse OSM points "
+                  "only), dedicated catenary poles and span wires (no open data)."]
     lines += ["", "## Offline package check (this machine, before any game run)",
               f"- References: {'OK' if rep.get('references_ok') else 'FAILED: ' + '; '.join(rep.get('errors', [])[:5])}",
               f"- Route collision: {r.get('length_m')} m, wheel lines {r.get('wheel_offsets_m')} m, every "

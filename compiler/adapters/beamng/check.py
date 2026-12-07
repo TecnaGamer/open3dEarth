@@ -193,6 +193,75 @@ def route_collision(ground: Ground, route: dict) -> dict:
     return out
 
 
+CLEAR_HALF_W_M = 1.1          # car half width 0.95 m + margin, either side of the lane path (DEMO-9)
+CLEAR_LO_M = 0.25             # above the lane floor: kerbs (~0.12 m) are the floor check's business, not this one
+CLEAR_HI_M = 2.3              # car/van roof + margin; overhead wires and bridges are higher
+CLEAR_STEP_M = 0.1            # triangle sampling pitch
+CLEAR_LANE_STEP_M = 0.25
+
+
+def route_obstruction(tris, labels, ground: Ground, route: dict) -> dict:
+    """Collision triangles inside the vehicle envelope along the lane path: |lateral| <= CLEAR_HALF_W_M and
+    CLEAR_LO_M..CLEAR_HI_M above the delivered floor under the lane (nearest lane sample). Every triangle is sampled
+    on a barycentric grid of pitch <= CLEAR_STEP_M (vertices included), so thin poles and large walls are both found."""
+    from .route import resample
+    lane = np.asarray(route["lane"], np.float64)
+    s = np.asarray(route["s"], np.float64)
+    L, ss = resample(lane, s, CLEAR_LANE_STEP_M)
+    zf, _, _ = sample_line(ground, L, float(lane[0, 2]))
+    ok = np.isfinite(zf)
+    zf = np.interp(np.arange(len(zf)), np.nonzero(ok)[0], zf[ok]) if ok.any() else L[:, 2]
+    out = {"half_width_m": CLEAR_HALF_W_M, "z_from_m": CLEAR_LO_M, "z_to_m": CLEAR_HI_M, "hits": [], "pass": True}
+    tris = np.asarray(tris, np.float64).reshape(-1, 3, 3)
+    cand = np.nonzero(corridor_filter(tris, L, CLEAR_HALF_W_M + 0.5, cell=1.0))[0]
+    if not len(cand):
+        out["candidates"] = 0
+        return out
+    # coarse prefilter: triangle z range against the floor near its centroid (ground/kerb triangles drop out here)
+    _, k = _nearest(tris[cand].mean(axis=1)[:, :2], L[:, :2])
+    zt = tris[cand][:, :, 2]
+    cand = cand[(zt.max(axis=1) >= zf[k] + CLEAR_LO_M - 0.3) & (zt.min(axis=1) <= zf[k] + CLEAR_HI_M + 0.3)]
+    out["candidates"] = int(len(cand))
+    hits = []
+    for ti in cand:
+        a, b, c = tris[ti]
+        e = max(np.linalg.norm(b - a), np.linalg.norm(c - a), np.linalg.norm(c - b))
+        n = int(min(max(np.ceil(e / CLEAR_STEP_M), 1), 400))
+        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1))
+        m = (i + j) <= n
+        u, v = i[m] / n, j[m] / n
+        P = a + u[:, None] * (b - a) + v[:, None] * (c - a)
+        lo, hi = tris[ti, :, :2].min(axis=0) - 3.0, tris[ti, :, :2].max(axis=0) + 3.0
+        near = np.nonzero(np.all((L[:, :2] >= lo) & (L[:, :2] <= hi), axis=1))[0]
+        if not len(near):
+            continue
+        d, kk = _nearest(P[:, :2], L[near, :2])
+        kk = near[kk]
+        h = P[:, 2] - zf[kk]
+        inside = (d <= CLEAR_HALF_W_M) & (h >= CLEAR_LO_M) & (h <= CLEAR_HI_M) & (kk > 0) & (kk < len(L) - 1)
+        if inside.any():
+            q = int(np.nonzero(inside)[0][np.argmin(d[inside])])
+            hits.append({"s_m": round(float(ss[kk[q]]), 2), "x": round(float(P[q, 0]), 2), "y": round(float(P[q, 1]), 2),
+                         "lateral_m": round(float(d[q]), 3), "above_floor_m": round(float(h[q]), 3),
+                         "ground_type": str(labels[ti]) if labels is not None else ""})
+    hits.sort(key=lambda h: (h["s_m"], h["x"], h["y"]))
+    out["hits"] = hits
+    out["pass"] = not hits
+    return out
+
+
+def _nearest(pts, ref, chunk=2048):
+    d = np.empty(len(pts))
+    idx = np.empty(len(pts), np.int64)
+    for i in range(0, len(pts), chunk):
+        q = pts[i:i + chunk]
+        dd = ((q[:, None, :] - ref[None, :, :]) ** 2).sum(axis=2)
+        k = dd.argmin(axis=1)
+        idx[i:i + chunk] = k
+        d[i:i + chunk] = np.sqrt(dd[np.arange(len(q)), k])
+    return d, idx
+
+
 def _runs(gaps):
     """Collapse per-sample gaps into runs per wheel line: [{offset_m, s_from, s_to, n}]."""
     runs = []
@@ -214,8 +283,9 @@ def _resolve(pkg: Path, ref: str) -> Path:
     return pkg / ref.lstrip("/")
 
 
-def check_package(pkg, route_file=None, load_collision=True) -> dict:
-    """pkg: the package root (holds levels/<name>/). -> report dict with "errors" (empty = references OK)."""
+def check_package(pkg, route_file=None, load_collision=True, obstruction=False) -> dict:
+    """pkg: the package root (holds levels/<name>/). -> report dict with "errors" (empty = references OK).
+    obstruction=True (DEMO-9, opt-in so earlier reports stay byte-identical) also gates on route_obstruction."""
     pkg = Path(pkg)
     errors, notes = [], []
     levels = sorted(p for p in (pkg / "levels").iterdir() if p.is_dir()) if (pkg / "levels").is_dir() else []
@@ -302,6 +372,10 @@ def check_package(pkg, route_file=None, load_collision=True) -> dict:
             keep = corridor_filter(allt, np.asarray(route["lane"]), 8.0)
             ground = Ground(allt[keep], alll[keep])
             rep["route"] = route_collision(ground, route)
+            if obstruction:
+                ob = route_obstruction(allt, alll, ground, route)
+                rep["route"]["obstruction"] = ob
+                rep["route"]["pass"] = rep["route"]["pass"] and ob["pass"]
         else:
             errors.append("no collision meshes in the package")
     rep["references_ok"] = not errors

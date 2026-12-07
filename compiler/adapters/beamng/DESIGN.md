@@ -193,3 +193,29 @@ handoffs/DEMO-7-final.md). Owner: `trees.py`.
   manifest) composed procedurally into sprays; otherwise procedural leaf shapes (reported). Bark: the existing
   `o3e_v_bark` material (CC0 Bark014) with cylindrical UVs.
 - Not done: LODs/imposters (every tree is full detail at any distance), seasonal colour, species.
+
+## 14. Street details (DEMO-9, opt-in `--street <street_details.json>`)
+Without `--street` the build path is untouched (`street=None`: street.py and the clearance check are never called,
+tested with both made to raise); the package is byte-identical to the build without this code. Owner: `street.py`.
+
+- I14 Positions from open vector data only, declared in ONE spec file (kind `o3e-street-details@1`, kept in the data
+  root, never committed): every source has a sha256 that must match (fail closed) and is parsed as JSON only.
+  Tracks = BGT `spoor` centrelines (current objects: `eind_registratie` empty; `relatieve_hoogteligging` 0;
+  `functie` tram/sneltram), RD New -> level through `ortho.release_forward` (I7, exact forward, no fit). Rail gauge
+  and electrification come from the OSM tram-way tags in the same spec (`gauge=1435`, `electrified=contact_line`);
+  another gauge refuses the build, no contact line means no wires. OSM geometry is not used.
+- I15 Visual only: rails, wires, arms and pollards add visual triangles; collision is never touched (I1), so rails
+  cannot create a bump. Rails are flat strips lifted 2.5 cm above the delivered collision floor (sampled every 0.5 m
+  along each rail line with `check.sample_line`; no strip across a floor jump > 0.2 m).
+- I16 Photo observations are data, not pixels: which trees are pollarded is recorded in the spec with Mapillary image
+  ids (CC BY-SA 4.0) and RD positions; trees are matched to released tree instances within `match_radius_m`
+  (unmatched are counted). No Mapillary pixel enters the package.
+- Labels: rail head/groove/lip widths and the 5.9 m wire height are ESTIMATES; that released streetlights 1.4-4.5 m
+  from a wired track and tall enough carry a cantilever arm is a HYPOTHESIS; arm, dropper and pollard shapes are
+  INVENTED. No open data places the dedicated catenary poles or span wires seen in photos (BGT has no class for them
+  here; OSM has none in the corridor), so they are absent.
+- Lane clearance check (`check.route_obstruction`, gated only when `obstruction=True`, which `--street` sets): no
+  delivered collision triangle within +-1.1 m of the lane path between 0.25 m and 2.3 m above the floor under the
+  lane. Each candidate triangle is sampled on a barycentric grid of pitch <= 0.1 m (vertices included), so walls with
+  no vertex in the envelope are found. Synthetic tests: bollard, wall, low beam detected; side pole, kerb, wire not.
+- Determinism: pollard randomness from sha256("o3e-demo9-pollard:" + feature_id); everything else is geometric.

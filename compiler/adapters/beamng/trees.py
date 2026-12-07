@@ -417,7 +417,7 @@ def leaf_atlas(color_path=None, opacity_path=None, px=ATLAS_PX):
 
 
 # ---- release -> per-material tree meshes ---------------------------------------------------------------------------
-def tree_meshes(rel, maker=None):
+def tree_meshes(rel, maker=None, skip=frozenset()):
     """Yield (feature_id, {"wood": ..., "leaves": ...}) for every released tree instance whose asset has a foliage
     and a bark part (others are counted in maker.stats["skipped_no_dims"]; the caller keeps their released parts, so
     nothing silently disappears). Anchor, yaw, per-axis scale and the asset's crown/trunk bounds are the released
@@ -430,7 +430,7 @@ def tree_meshes(rel, maker=None):
     names = {a["asset_id"]: a.get("name", "") for a in rel.instances.get("assets", [])}
     anchors = rel.frame.ecef_q_to_local(np.array([r["anchor_q"] for r in rows], np.int64))
     for r, a in zip(rows, anchors):
-        if r["class"] != "tree":
+        if r["class"] != "tree" or r["feature_id"] in skip:       # skip: drawn by another style (DEMO-9 pollards)
             continue
         parts = assets.get(r["asset_id"])          # unknown asset: left to Release.instance_meshes (fails closed)
         dims = released_dims(parts, np.array(r["scale_ppm"], np.float64) / 1e6) if parts else None
