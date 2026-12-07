@@ -191,3 +191,9 @@ faults and voluntary/involuntary context switches via getrusage, load before and
 by `_Accel.rec["ffi_bytes_in/out"]` (shadow/accel records). Raw: /home/tecnagamer/open3dearth-data/out/rust3/{raw,*.json}. Method rule:
 a CPU difference is attributed to contention only if user CPU of the same work differs between repeats under different load, or the involuntary
 context-switch/`perf stat` counters show it; here repeats under constant load 3-4 vary < 5 %.
+
+## Scope of the parity claim (coordinator, 2026-12-07, after R-RUST4b)
+Parity is claimed for inputs the compiler itself produces: plain lists/tuples of exact Claim/Crossing records, plain arrays,
+the standard frame and policy. Hostile in-process Python objects (stateful list subclasses, getters with side effects,
+hand-built buffer views) are NOT in scope: such a caller can also patch the reference. Before S3 (native as default) the
+entry point must take one immutable plain-data snapshot of all inputs and validate that snapshot (R-RUST4b residuals).
