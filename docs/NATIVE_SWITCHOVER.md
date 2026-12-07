@@ -5,6 +5,36 @@ Status: PROPOSAL for the user/coordinator. Nothing here changes the production d
 Directive: requirements/USER_DIRECTIVE_2026-12-06_terr3_foundation.md ("use Python as a reference during migration, rather than
 maintaining two permanent production implementations").
 
+## 0. RUST-4 (2026-12-07): DIRECT native entry point; the hook path is gone
+Design note handoffs/RUST-4-design.md, evidence handoffs/RUST-4-final.md. `accel`/`shadow` now run ONE native call,
+`o3e_gate_validate` (native/o3e-core/src/validate.rs): the whole `ownership_exact.validate` (domain checks, V transform,
+degenerate/flat classes, both sweeps, classification, per-owner-pair aggregation, mixed phase, verdicts, crossings and
+clearance, exact correctly-rounded reporting quotients) returning the report as the bytes of
+`json.dumps(report, ensure_ascii=False, separators=(",", ":"))`. No Python gate code runs in `accel` (tested by making every
+ownership_exact function raise). `shadow` compares those bytes with the reference report BYTE FOR BYTE (plus canonical
+bytes) and fails closed; the per-stage hook comparisons of RUST-3 no longer exist, so every stats counter and key presence
+is compared by construction (closes R-RUST3c "height counter skipped without overlaps"). Removed: `_bound_validate`,
+`_Accel`, the RUST-2 `_Observer` and `O3E_NATIVE_GATE_CHECK` (a set value is now an error pointing to shadow),
+`tools/native/rust3_variants.py`. The batch kernels stay for tools/vector tests only. The library pins the reference it
+ports (`o3e_gate_reference` = sha256 of ownership_exact.py); a different imported reference -> NativeUnavailable. Inputs
+outside the native domain (non-str ids, non-int64 positions, non-int clearances, |M| > 2^12) -> NativeUnsupported before
+execution. R-RUST3c identity residuals closed: `variant()` returns a deep copy (schema_version 2, `entry: direct`, library
+identity incl. the pinned reference); the library is dlopen'ed from a private content-addressed copy, so the keyed digest
+is always the digest of the executing bytes. Sections 1-8 below describe the RUST-3 hook design (history) unless noted.
+RUST-4 real claims (LOCAL-MEASURED 2026-12-07, Linux x86_64, nice 19, one measurement per process under /tmp/o3e-heavy.lock,
+load 1.1-2.7; harness tools/native/rust3_gate.py, raw out/rust4/raw/*.json; correctness is its own column):
+
+| release (REG-4) | python wall / user / sys s | direct accel 1 thr wall / user / sys s | speedup | 2 thr wall | peak RSS MiB python -> accel (start 246-254) | report == release ownership.json | shadow |
+|---|---|---|---|---|---|---|---|
+| Bergen ber 3caa (767 k tris) | 9.19, 9.23 / 8.9 / 0.3 | 0.90, 0.94, 0.92 / 0.9 / 0.02 | 10.1x | 0.71 | 840 -> 394 | yes (all runs) | 0 mismatches, 10.2 s |
+| Rotterdam rot da55 (1.37 M) | 30.4, 32.4 / 25.7-26.3 / 4.7-6.0 | 2.64, 2.70, 2.66 / 2.6 / 0.03-0.06 | 11.6x | 2.08 | 1847 -> 682 | yes (all runs) | 0 mismatches, 31.8 s |
+Same work for the RUST-3 hook accel was 3.8 s (Bergen) / 8.2 s (rot_int). Minor faults python 221-224 k / 0.81-1.06 M vs accel
+41-43 k / 43-54 k. User CPU tracks wall (single thread), so the gain is work, not contention. 2 threads: wall -21..-22 %, user
+unchanged (only the per-pair stages are parallel; sweeps, aggregation and JSON are serial). Bytes into the FFI: 34 MB (Bergen),
+58 MB (Rotterdam) of int64 claim arrays (vs 267 MB / 1.24 GB gathered pair arrays in RUST-3); out: the report (1.1 MB / 0.86 MB).
+Exact reporting rows on real data: 0. Pipeline warm-cache rollback (Rotterdam slice, off -> shadow -> accel -> off -> shadow):
+OK, one release digest (out/rust4/warm_cache_pipeline.log).
+
 ## 1. Where we are (LOCAL-MEASURED, Linux x86_64, 1 thread, nice 19, shared host load 3-4 on 16 cores)
 `compiler/native_bridge.py::validate_accelerated` runs the UNCHANGED Python gate flow (claims -> V transform -> flat/steep masks ->
 aggregation -> verdicts -> report) with two replaced stages: (1) candidate generation `_box_pairs` -> `o3e_box_pairs`
@@ -116,9 +146,8 @@ F. Isolation: no shared mutable gate state: concurrent off/accel/shadow calls in
 - S2 shadow in production: production compiles run `accel` for the result and a Python shadow re-run on a sample (every release candidate:
   100 %, interactive builds: >= 1 in N, N proposed 5); a mismatch fails the build (no silent fallback). Exit: >= 4 weeks / >= 20 releases
   or, in a compressed schedule, >= 10 releases across at least Bergen, Rotterdam and one new area, 0 mismatches; terrain/TERR-3 ownership inputs included.
-- Before S3 (R-RUST3): a DIRECT native entry point (today `accel` still runs the Python gate flow with two native kernels bound per
-  call, so "native authoritative" would still execute Python aggregation/verdict code), and a decision on recording the engine in the
-  release (provenance) — that is a release-byte change, not taken (user decision: no release-byte changes in RUST-3b).
+- Before S3 (R-RUST3): a DIRECT native entry point -- DONE in RUST-4 (section 0; pending review). Still open: a decision on
+  recording the engine in the release (provenance) -- a release-byte change, not taken (user decision: no release-byte changes).
 - S3 native authoritative: `accel` is the default; Python reference is removed from the production import graph; `shadow`/reference runs only in
   CI, release audits (100 % of releases that are published) and on demand. The report records `engine: native`, library version/hash,
   and the reference-audit result. DECISIONS.md entry + review ACCEPT required.

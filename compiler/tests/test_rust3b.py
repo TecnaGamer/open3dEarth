@@ -110,12 +110,11 @@ class CacheVariant(unittest.TestCase):
 
 @unittest.skipIf(LIB is None, f"native library not built: {WHY}")
 class EngineIdentity(unittest.TestCase):
-    def test_variant_distinguishes_mode_check_level_and_library_digest(self):
-        off = NB.engine(mode="off", check="off")
+    def test_variant_distinguishes_mode_and_library_digest(self):
+        off = NB.engine(mode="off")
         self.assertIsNone(off.variant())
-        vs = [NB.engine(mode=m, check=c, lib=LIB).variant() for m, c in (("accel", "off"), ("shadow", "off"),
-                                                                      ("off", "decision"), ("off", "full"))]
-        self.assertEqual(len({canon.digest_obj(v) for v in vs}), 4)
+        vs = [NB.engine(mode=m, lib=LIB).variant() for m in ("accel", "shadow")]
+        self.assertEqual(len({canon.digest_obj(v) for v in vs}), 2)
         for v in vs:
             self.assertEqual(v["native"]["sha256"], LIB.identity["sha256"])
             self.assertTrue(v["bridge"].startswith("sha256:"))
@@ -145,44 +144,40 @@ class RequiredNative(unittest.TestCase):
 
     @unittest.skipIf(LIB is None, f"native library not built: {WHY}")
     def test_symbol_capabilities_are_checked_per_mode(self):
-        class Rust2Only:                                 # an ABI v1 RUST-2 library: no RUST-3 symbols
+        class NoDirect:                                  # an ABI v2 RUST-3 library: no RUST-4 direct gate
             def __init__(self, dll):
                 self._dll = dll
 
             def __getattr__(self, k):
-                if k in ("o3e_box_pairs", "o3e_gate_classify_full"):
+                if k in NB._CAP_SYMBOLS["rust4"]:
                     raise AttributeError(k)
                 return getattr(self._dll, k)
-        lib2 = NB._Lib(LIB.path, dll=Rust2Only(C.CDLL(LIB.path)))
-        self.assertEqual(sorted(lib2.caps), ["rust2"])
-        rep, rec = NB.validate_crosschecked(*F.party_walls(), F.FRAME, level="decision", lib=lib2)
-        self.assertTrue(rec["native"])                   # RUST-2 cross-check still works with a RUST-2 library
-        self.assertEqual(rec["mismatches"], 0)
-        with self.assertRaises(NB.NativeUnavailable):
-            NB.validate_accelerated(*F.party_walls(), F.FRAME, mode="shadow", lib=lib2)
-        with self.assertRaises(NB.NativeUnavailable):
-            NB.engine(mode="accel", lib=lib2)
+        lib3 = NB._Lib(LIB.path, dll=NoDirect(C.CDLL(LIB.loaded_path or LIB.path)))
+        self.assertEqual(sorted(lib3.caps), ["rust2", "rust3"])
+        for mode in ("accel", "shadow"):
+            with self.assertRaises(NB.NativeUnavailable):
+                NB.validate_accelerated(*F.party_walls(), F.FRAME, mode=mode, lib=lib3)
+            with self.assertRaises(NB.NativeUnavailable):
+                NB.engine(mode=mode, lib=lib3)
 
 
 # ---- F3: isolation ----------------------------------------------------------------------------------------------------
 class _Counting:
-    """Library wrapper counting classify_full/box_pairs calls; optionally blocks the first classify_full call."""
+    """Library wrapper counting direct-gate calls; optionally blocks the first call; `mutate` alters the report bytes."""
 
-    def __init__(self, lib, gate=None):
-        self._lib, self.calls, self.gate, self.entered = lib, 0, gate, threading.Event()
+    def __init__(self, lib, gate=None, mutate=None):
+        self._lib, self.calls, self.gate, self.entered, self.mutate = lib, 0, gate, threading.Event(), mutate
         self.path, self.identity, self.caps = lib.path, lib.identity, lib.caps
+        self.reference_digest = lib.reference_digest
 
-    def classify_full(self, *a, **k):
+    def validate(self, *a, **k):
         self.calls += 1
         if self.gate is not None:
             self.entered.set()
             if not self.gate.wait(60):
                 raise RuntimeError("test gate timeout")
-        return self._lib.classify_full(*a, **k)
-
-    def box_pairs(self, *a, **k):
-        self.calls += 1
-        return self._lib.box_pairs(*a, **k)
+        data, cnt = self._lib.validate(*a, **k)
+        return (self.mutate(data) if self.mutate else data), cnt
 
     def __getattr__(self, k):
         return getattr(self._lib, k)
@@ -194,7 +189,7 @@ class Isolation(unittest.TestCase):
         claims, xs = F.r03_coplanar_2cm()
         solo = _Counting(LIB)
         _, rec_solo = NB.validate_accelerated(claims, xs, F.FRAME, mode="shadow", lib=solo)
-        self.assertGreater(solo.calls, 0)
+        self.assertEqual(solo.calls, 1)
         gate = threading.Event()
         lib = _Counting(LIB, gate)
         box = {}
@@ -213,19 +208,17 @@ class Isolation(unittest.TestCase):
             n0 = lib.calls
             with _Env(O3E_NATIVE_GATE=None, O3E_NATIVE_GATE_CHECK=None):
                 off = NB.validate(claims, xs, F.FRAME)
-            self.assertEqual(lib.calls, n0, "an off call reached the shadow call's native kernels")
+            self.assertEqual(lib.calls, n0, "an off call reached the shadow call's native library")
             self.assertEqual(canon.canonical_bytes(off), canon.canonical_bytes(OX.validate(claims, xs, F.FRAME)))
         finally:
             gate.set()
             t.join(120)
         self.assertNotIn("e", box, box.get("e"))
-        rec = box["r"][1]
-        for k in ("box_calls", "box_pairs", "classify_calls", "classify_pairs"):
-            self.assertEqual(rec["accel"][k], rec_solo["accel"][k], k)
+        self.assertEqual(box["r"][1]["counters"], rec_solo["counters"])
 
-    def test_concurrent_shadow_calls_keep_their_own_kernels(self):
+    def test_concurrent_shadow_calls_keep_their_own_libraries(self):
         claims, xs = F.r03_coplanar_2cm()
-        good, bad = _Counting(LIB), _Mut(LIB, "cls")
+        good, bad = _Counting(LIB), _Counting(LIB, mutate=lambda b: b.replace(b'"status":"', b'"status":"X', 1))
         out = {}
 
         def run(name, lib):
@@ -233,7 +226,7 @@ class Isolation(unittest.TestCase):
                 out[name] = NB.validate_accelerated(claims, xs, F.FRAME, mode="shadow", lib=lib)
             except NB.NativeDisagreement as e:
                 out[name] = e
-        ts = [threading.Thread(target=run, args=(n, l)) for n, l in (("good", good), ("bad", bad)) for _ in range(1)]
+        ts = [threading.Thread(target=run, args=(n, l)) for n, l in (("good", good), ("bad", bad))]
         for t in ts:
             t.start()
         for t in ts:
@@ -399,9 +392,11 @@ print(res)
         A, okA = OX._ccw(A, {}, "x"); B, okB = OX._ccw(B, {}, "x")
         A, B = A[okA & okB], B[okA & okB]
         for t in (0, 1, T_V, OX.mm_to_v(OX.MAX_POLICY_MM), VL - 1):
-            acc = NB._Accel(LIB, 1, True)
-            acc.classify(A, B, t, {})
-            self.assertEqual(acc.rec["mismatches"], 0, (t, acc.rec["first_diffs"]))
+            c, lo, hi, fl, st = LIB.classify_full(A, B, t)
+            pc, pl, ph, _, _ = OX._classify(A, B, t, {})
+            self.assertTrue(np.array_equal(c, pc), t)
+            ok = (fl & 1) == 0
+            self.assertTrue(np.array_equal(lo[ok], pl[ok]) and np.array_equal(hi[ok], ph[ok]), t)
         with self.assertRaises(RuntimeError):
             LIB.classify_full(A, B, VL)
         lo = rng.integers(0, 40, size=(400, 2)).astype(float); hi = lo + 5; ow = rng.integers(0, 7, size=400)
@@ -413,102 +408,8 @@ print(res)
         self.assertTrue(np.array_equal(np.lexsort((got[:, 1], got[:, 0])), np.arange(len(got))))
 
 
-# ---- F5 / F6: mutations through the public shadow entry ----------------------------------------------------------------
-class _Mut:
-    """A wrong native library: one deliberate defect of kind `kind` per affected call."""
-
-    def __init__(self, lib, kind):
-        self._lib, self.kind, self.applied = lib, kind, 0
-        self.path, self.identity, self.caps = lib.path, lib.identity, lib.caps
-
-    def classify_full(self, A, B, t_v, threads=1):
-        c, lo, hi, fl, st = (x.copy() for x in self._lib.classify_full(A, B, t_v, threads))
-        nz = np.flatnonzero(c != 0)
-        k = self.kind
-        if k in ("cls", "lo", "hi", "flag_over") and not len(nz):
-            return c, lo, hi, fl, st
-        if k == "cls":
-            c[nz[0]] = 1 + c[nz[0]] % 3
-        elif k == "lo":
-            lo[nz[0]] = np.nextafter(lo[nz[0]], np.inf)
-        elif k == "hi":
-            hi[nz[0]] = np.nextafter(hi[nz[0]], -np.inf)
-        elif k == "stats_orient":
-            st[4] += 1
-        elif k == "stats_height":
-            if not len(nz):
-                return c, lo, hi, fl, st
-            st[5] += 1
-        elif k == "flag_over":                           # push every overlapping row onto the Python reporting path
-            fl[nz] |= 1                                  # and corrupt the (now unused) native extrema
-            lo[nz] += 1e9
-            hi[nz] -= 1e9
-        elif k == "flag_under":
-            r = np.flatnonzero(fl & 1)
-            if not len(r):
-                return c, lo, hi, fl, st
-            fl[r] = 0
-        else:
-            return c, lo, hi, fl, st
-        self.applied += 1
-        return c, lo, hi, fl, st
-
-    def box_pairs(self, lo, hi, owner):
-        p = self._lib.box_pairs(lo, hi, owner)
-        if self.kind == "drop_pair" and len(p):
-            self.applied += 1
-            return p[1:]
-        if self.kind == "reorder" and len(p) > 1:
-            self.applied += 1
-            return p[[1, 0] + list(range(2, len(p)))]
-        return p
-
-    def __getattr__(self, k):
-        return getattr(self._lib, k)
-
-
-@unittest.skipIf(LIB is None, f"native library not built: {WHY}")
-class PublicShadowMutations(unittest.TestCase):
-    def _scenes(self):
-        for name in _FIXTURES:
-            yield name, getattr(F, name)()
-
-    def test_every_mutation_kind_fails_closed_through_the_engine(self):
-        for kind in ("cls", "lo", "hi", "stats_orient", "stats_height", "flag_over", "drop_pair", "reorder"):
-            reached = 0
-            for name, (claims, xs) in self._scenes():
-                mut = _Mut(LIB, kind)
-                eng = NB.engine(mode="shadow", lib=mut)
-                try:
-                    eng.validate(claims, xs, F.FRAME)
-                    raised = False
-                except NB.NativeDisagreement:
-                    raised = True
-                if mut.applied:
-                    reached += 1
-                    self.assertTrue(raised, (kind, name))
-                else:
-                    self.assertFalse(raised, (kind, name))
-            self.assertGreater(reached, 0, f"no fixture reached mutation {kind}")
-
-    def test_under_flagged_rows_are_detected(self):
-        rng = np.random.default_rng(3)                  # sliver vectors reach the reporting-exact path
-        n, L = 3000, 2 ** 38
-        p0 = rng.integers(-2 ** 30, 2 ** 30, size=(n, 1, 3))
-        d = rng.integers(-L, L, size=(n, 1, 3)); d[:, :, 2] //= 64
-        A = np.concatenate([p0, p0 + d, p0 + 2 * d + rng.integers(-2, 3, size=(n, 1, 3))], 1).astype(np.int64)
-        B = A + rng.integers(-3, 4, size=A.shape); B[:, :, 2] += rng.integers(-2 ** 12, 2 ** 12, size=(n, 1))
-        A, okA = OX._ccw(A, {}, "x"); B, okB = OX._ccw(B, {}, "x")
-        A, B = A[okA & okB], B[okA & okB]
-        ok = NB._Accel(LIB, 1, True)
-        ok.classify(A, B, T_V, {})
-        self.assertEqual(ok.rec["mismatches"], 0, ok.rec["first_diffs"])
-        self.assertGreater(ok.rec["report_exact_rows"], 0)
-        for kind in ("flag_under", "flag_over"):
-            acc = NB._Accel(_Mut(LIB, kind), 1, True)
-            acc.classify(A, B, T_V, {})
-            self.assertGreater(acc.rec["mismatches"], 0, kind)
-            self.assertIn("classify_report_mask", [d["kind"] for d in acc.rec["first_diffs"]], kind)
+# ---- F5 / F6: mutations through the public shadow entry: RUST-4 moved them to compiler/tests/test_rust4.py
+# (ShadowFailsClosed: whole-report byte mutations; the per-kernel hook mutations of RUST-3b no longer have a hook to enter).
 
 
 @unittest.skipIf(LIB is None, f"native library not built: {WHY}")

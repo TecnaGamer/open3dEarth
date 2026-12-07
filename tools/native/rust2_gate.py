@@ -40,7 +40,7 @@ def load(rel: Path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--release", required=True)
-    ap.add_argument("--phase", choices=["python", "decision", "full"], default="python")
+    ap.add_argument("--phase", choices=["python"], default="python")   # RUST-4: observation phases removed (use rust3_gate.py --phase shadow)
     ap.add_argument("--threads", type=int, default=1)
     ap.add_argument("--out")
     a = ap.parse_args()
@@ -52,10 +52,7 @@ def main():
     t0, c0 = time.perf_counter(), time.process_time()
     rec, err = {}, None
     try:
-        if a.phase == "python":
-            report = OX.validate(claims, crossings, frame)
-        else:
-            report, rec = NB.validate_crosschecked(claims, crossings, frame, level=a.phase)
+        report = OX.validate(claims, crossings, frame)
     except NB.NativeDisagreement as e:
         report, rec, err = None, e.record, str(e)
     wall, cpu = time.perf_counter() - t0, time.process_time() - c0

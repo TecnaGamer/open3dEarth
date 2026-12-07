@@ -1,4 +1,5 @@
-"""RUST-3: native candidate sweep + native classification (accelerated gate) vs the Python reference. Skipped when the
+"""RUST-3 kernels (candidate sweep, classify_full) vs the Python reference, and the accel/shadow engine entry
+(RUST-4: the direct native gate). Skipped when the
 native library is not built. Real-data run (minutes): O3E_RUST3_REAL=1 (releases under out/int1)."""
 import os
 import unittest
@@ -79,20 +80,39 @@ def _classify_vectors(rng):
     return A[k], B[k]
 
 
+def _full_vs_reference(A, B):
+    """Kernel-level comparison (formerly via the RUST-3 hook `_Accel`, removed in RUST-4): native classify_full + the
+    Python exact path for flagged rows vs ownership_exact._classify. Returns (mismatch list, python stats, native stats,
+    report-exact rows)."""
+    bad = []
+    cls, lo, hi, flags, st = LIB.classify_full(A, B, T_V)
+    rows = np.flatnonzero(flags & 1)
+    if len(rows):
+        c2, l2, h2, _, _ = OX._classify(A[rows], B[rows], T_V, {})
+        if not np.array_equal(c2, cls[rows]):
+            bad.append("report_rows_cls")
+        lo[rows], hi[rows] = l2, h2
+    s_py = {}
+    pc, pl, ph, pidx, po = OX._classify(A, B, T_V, s_py)
+    if not np.array_equal(NB.expected_report_mask(A, B, pidx, po), (flags & 1).astype(bool)):
+        bad.append("report_mask")
+    for what, g, w in (("cls", cls, pc), ("lo", lo, pl), ("hi", hi, ph)):
+        if not np.array_equal(g, w):                         # values: +0.0 == -0.0 accepted (consumers insensitive)
+            bad.append(what)
+    s_nat = {"orient_fallbacks": int(st[4])}
+    if (cls != 0).any():
+        s_nat["height_fallbacks"] = int(st[5])
+    return bad, s_py, s_nat, len(rows)
+
+
 @unittest.skipIf(LIB is None, f"native library not built: {WHY}")
 class ClassifyFull(unittest.TestCase):
     def test_equals_python_classify_values_stats_and_flags(self):
         A, B = _classify_vectors(np.random.default_rng(11))
-        s_py = {}
-        pc, pl, ph, pidx, _ = OX._classify(A, B, T_V, s_py)
-        acc = NB._Accel(LIB, 1, True, OX._box_pairs, OX._classify)             # check=True: per-call Python re-evaluation
-        s_nat = {}
-        nc, nl, nh, nidx, _ = acc.classify(A, B, T_V, s_nat)
-        self.assertEqual(acc.rec["mismatches"], 0, acc.rec["first_diffs"])
-        self.assertTrue(np.array_equal(pc, nc) and np.array_equal(pidx, nidx))
-        self.assertTrue(np.array_equal(pl, nl) and np.array_equal(ph, nh))      # values (+0.0 == -0.0)
-        self.assertEqual({k: s_py[k] for k in s_py}, s_nat)                     # orient_fallbacks / height_fallbacks parity
-        self.assertEqual(sorted(np.unique(pc).tolist()), [0, 1, 2, 3])
+        bad, s_py, s_nat, _ = _full_vs_reference(A, B)
+        self.assertEqual(bad, [])
+        self.assertEqual(s_py, s_nat)                                           # orient_fallbacks / height_fallbacks parity
+        self.assertEqual(sorted(np.unique(OX._classify(A, B, T_V, {})[0]).tolist()), [0, 1, 2, 3])
         self.assertGreater(s_py.get("height_fallbacks", 0), 0)                  # exact fallback path exercised
 
     def test_report_exact_flag_path_is_exercised_and_correct(self):
@@ -107,39 +127,10 @@ class ClassifyFull(unittest.TestCase):
         A, B = A[okA & okB], B[okA & okB]
         c, lo, hi, fl, st = LIB.classify_full(A, B, T_V)
         self.assertGreater(int(st[6]), 0, "vector set did not reach the ill-conditioned reporting path")
-        acc = NB._Accel(LIB, 1, True, OX._box_pairs, OX._classify)
-        acc.classify(A, B, T_V, {})
-        self.assertEqual(acc.rec["mismatches"], 0, acc.rec["first_diffs"])
-        self.assertGreater(acc.rec["report_exact_rows"], 0)
+        bad, _, _, n_exact = _full_vs_reference(A, B)
+        self.assertEqual(bad, [])
+        self.assertGreater(n_exact, 0)
 
-    def test_mutated_native_results_are_detected(self):
-        A, B = _classify_vectors(np.random.default_rng(13))
-        real = LIB.classify_full
-
-        def mutated(kind):
-            def f(A_, B_, t, th=1):
-                c, lo, hi, fl, st = real(A_, B_, t, th)
-                if kind == "cls":
-                    c = c.copy(); i = np.flatnonzero(c != 0)[0]; c[i] = 1 + c[i] % 3
-                elif kind == "lo":
-                    lo = lo.copy(); i = np.flatnonzero(c != 0)[0]; lo[i] = np.nextafter(lo[i], np.inf)
-                elif kind == "stats":
-                    st = st.copy(); st[4] += 1
-                return c, lo, hi, fl, st
-            return f
-        for kind in ("cls", "lo", "stats"):
-            acc = NB._Accel(LIB, 1, True, OX._box_pairs, OX._classify)
-            acc.lib = type("L", (), {"classify_full": staticmethod(mutated(kind)), "box_pairs": LIB.box_pairs})()
-            acc.classify(A, B, T_V, {})
-            self.assertGreater(acc.rec["mismatches"], 0, kind)
-
-    def test_mutated_box_pairs_detected(self):
-        rng = np.random.default_rng(1)
-        lo = rng.integers(0, 50, size=(300, 2)).astype(float); hi = lo + 6; ow = rng.integers(0, 9, size=300)
-        acc = NB._Accel(LIB, 1, True, OX._box_pairs, OX._classify)
-        acc.lib = type("L", (), {"box_pairs": staticmethod(lambda l, h, o: LIB.box_pairs(l, h, o)[1:])})()
-        acc.box_pairs(lo, hi, ow)
-        self.assertEqual(acc.rec["mismatches"], 1)
 
 
 @unittest.skipIf(LIB is None, f"native library not built: {WHY}")
@@ -173,16 +164,6 @@ class AcceleratedGate(unittest.TestCase):
                 os.environ.pop("O3E_NATIVE_LIB")
             else:
                 os.environ["O3E_NATIVE_LIB"] = old
-
-    def test_shadow_fails_closed_on_a_wrong_native_candidate_set(self):
-        claims, xs = F.party_walls()
-        real = LIB.box_pairs
-        LIB.box_pairs = lambda l, h, o: real(l, h, o)[:-1] if len(real(l, h, o)) else real(l, h, o)
-        try:
-            with self.assertRaises(NB.NativeDisagreement):
-                NB.validate_accelerated(claims, xs, F.FRAME, mode="shadow", lib=LIB)
-        finally:
-            LIB.box_pairs = real
 
     def test_random_scenes_shadow(self):
         rng = np.random.default_rng(5)

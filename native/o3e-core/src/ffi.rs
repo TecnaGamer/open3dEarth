@@ -6,7 +6,7 @@
 //! derives from the problem size (`sized`, BadShape otherwise); RUST-1 functions keep the v1 argument lists.
 #![allow(clippy::missing_safety_doc)]
 
-use crate::{canon, coords, gate, identity, predicates as pr, sweep, Status};
+use crate::{canon, coords, gate, identity, predicates as pr, sweep, validate, Status};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 pub const ABI_VERSION: u32 = 2; // v2 (RUST-3c): gate kernels take an element count per buffer
@@ -509,5 +509,104 @@ pub unsafe extern "C" fn o3e_gate_classify_full(a: *const i64, a_len: usize, b: 
         sl_mut(stats, STATS_FULL)?.copy_from_slice(&[st.pairs, st.overlapping, st.height_exact, st.steep_exact,
                                                      st.orient_unc, st.height_unc, st.report_exact]);
         Ok(())
+    })
+}
+
+// ---- RUST-4: the DIRECT gate entry point (whole validate; report bytes) ----------------------------------------------
+pub const VALIDATE_POLICY_LEN: usize = 6; // coincide_mm, theta num, theta den, alpha num, alpha den, back_to_back (1 = ERROR)
+
+/// Checked offsets table: `count + 1` non-decreasing u64 offsets from 0 to `total`, each a multiple of `unit`.
+fn offsets(off: &[u64], total: usize, unit: u64) -> Result<Vec<usize>, Status> {
+    if off.first() != Some(&0) || *off.last().unwrap() != total as u64 {
+        return Err(Status::BadShape);
+    }
+    let mut v = Vec::with_capacity(off.len());
+    for (k, &o) in off.iter().enumerate() {
+        if o % unit != 0 || (k > 0 && o < off[k - 1]) {
+            return Err(Status::BadShape);
+        }
+        v.push(o as usize);
+    }
+    Ok(v)
+}
+
+fn strs<'a>(blob: &'a [u8], off: &[usize]) -> Result<Vec<&'a str>, Status> {
+    off.windows(2).map(|w| std::str::from_utf8(&blob[w[0]..w[1]]).map_err(|_| Status::BadArgument)).collect()
+}
+
+/// RUST-4 direct gate: the whole `ownership_exact.validate` for one call (validate.rs). Claims are concatenated:
+/// positions (int64, 3 per vertex) with `pos_off` (n_claims + 1 element offsets), triangles (int64 vertex indices local
+/// to the claim, 3 per triangle) with `tri_off`; strings are UTF-8 in `cstr` (owner_i, class_i interleaved; 2n + 1
+/// byte offsets) and `xstr` (over, under, relation per crossing; 3 n_x + 1 offsets); `xclear` int64 clearances (mm).
+/// On OK, `*out_ptr`/`*out_len` receive a library-owned buffer with the report bytes (free it with o3e_buffer_free);
+/// on any other status they are null/0. `counters` (6 u64): informational work counters (validate::Counters).
+/// Status: OUT_OF_EXTENT = frame origin outside |o| < 2^62 (the reference raises ValueError), OUT_OF_DOMAIN = frame
+/// matrix outside |M| <= 2^12, BAD_ARGUMENT = invalid policy / invalid UTF-8 / an input on which the reference raises.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn o3e_gate_validate(origin: *const i64, origin_len: usize, basis: *const f64, basis_len: usize,
+                                           policy: *const i64, policy_len: usize, n_claims: usize, pos: *const i64,
+                                           pos_len: usize, pos_off: *const u64, pos_off_len: usize, tri: *const i64,
+                                           tri_len: usize, tri_off: *const u64, tri_off_len: usize, cstr: *const u8,
+                                           cstr_len: usize, cstr_off: *const u64, cstr_off_len: usize, n_x: usize,
+                                           xstr: *const u8, xstr_len: usize, xstr_off: *const u64,
+                                           xstr_off_len: usize, xclear: *const i64, xclear_len: usize, nthreads: u32,
+                                           counters: *mut u64, counters_len: usize, out_ptr: *mut *mut u8,
+                                           out_len: *mut usize) -> i32 {
+    guard(|| {
+        let (n1, c2, x3) = (n_claims.checked_add(1).ok_or(Status::BadShape)?,
+                            mul(2, n_claims)?.checked_add(1).ok_or(Status::BadShape)?,
+                            mul(3, n_x)?.checked_add(1).ok_or(Status::BadShape)?);
+        no_alias(&[sized(counters as *const u64, counters_len, validate::N_COUNTERS)?,
+                   span(out_ptr as *const *mut u8, 1)?, span(out_len as *const usize, 1)?],
+                 &[sized(origin, origin_len, 3)?, sized(basis, basis_len, 9)?,
+                   sized(policy, policy_len, VALIDATE_POLICY_LEN)?, span(pos, pos_len)?, sized(pos_off, pos_off_len, n1)?,
+                   span(tri, tri_len)?, sized(tri_off, tri_off_len, n1)?, span(cstr, cstr_len)?,
+                   sized(cstr_off, cstr_off_len, c2)?, span(xstr, xstr_len)?, sized(xstr_off, xstr_off_len, x3)?,
+                   sized(xclear, xclear_len, n_x)?])?;
+        let (op, ol) = (one(out_ptr)?, one(out_len)?);
+        *op = std::ptr::null_mut();
+        *ol = 0;
+        let o = sl(origin, 3)?;
+        let b: [f64; 9] = sl(basis, 9)?.try_into().unwrap();
+        let p = sl(policy, VALIDATE_POLICY_LEN)?;
+        if !(p[5] == 0 || p[5] == 1) {
+            return Err(Status::BadArgument);
+        }
+        let pol = validate::PolicyIn { coincide_mm: p[0], theta: (p[1], p[2]), alpha: (p[3], p[4]), b2b_error: p[5] == 1 };
+        let (posv, triv) = (sl(pos, pos_len)?, sl(tri, tri_len)?);
+        let po = offsets(sl(pos_off, n1)?, pos_len, 3)?;
+        let to = offsets(sl(tri_off, n1)?, tri_len, 3)?;
+        let cs = strs(sl(cstr, cstr_len)?, &offsets(sl(cstr_off, c2)?, cstr_len, 1)?)?;
+        let xsv = strs(sl(xstr, xstr_len)?, &offsets(sl(xstr_off, x3)?, xstr_len, 1)?)?;
+        let xc = sl(xclear, n_x)?;
+        let claims: Vec<validate::ClaimIn> = (0..n_claims).map(|i| validate::ClaimIn {
+            owner: cs[2 * i], class: cs[2 * i + 1], pos: &posv[po[i]..po[i + 1]], tris: &triv[to[i]..to[i + 1]] }).collect();
+        let xs: Vec<validate::CrossIn> = (0..n_x).map(|i| validate::CrossIn {
+            over: xsv[3 * i], under: xsv[3 * i + 1], relation: xsv[3 * i + 2], clearance_mm: xc[i] }).collect();
+        let mut cnt = validate::Counters::default();
+        let rep = validate::validate([o[0], o[1], o[2]], &b, &pol, &claims, &xs, nthreads as usize, &mut cnt)?;
+        sl_mut(counters, validate::N_COUNTERS)?.copy_from_slice(&cnt.to_array());
+        let bx = rep.into_boxed_slice();
+        *ol = bx.len();
+        *op = Box::into_raw(bx) as *mut u8;
+        Ok(())
+    })
+}
+
+/// Free a buffer returned by o3e_gate_validate (exactly the pointer and length it returned; null is a no-op).
+#[no_mangle]
+pub unsafe extern "C" fn o3e_buffer_free(p: *mut u8, len: usize) {
+    if !p.is_null() {
+        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, len)));
+    }
+}
+
+/// The reference this library's direct gate reproduces: "sha256:<hex>" of compiler/ownership_exact.py (71 bytes).
+#[no_mangle]
+pub unsafe extern "C" fn o3e_gate_reference(out: *mut u8, out_len: usize) -> i32 {
+    guard(|| {
+        sized(out as *const u8, out_len, DIGEST_LEN)?;
+        put_digest(out, validate::REFERENCE_SHA256)
     })
 }

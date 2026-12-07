@@ -19,8 +19,8 @@ const U: f64 = 1.1102230246251565e-16; // 2^-53, unit roundoff of binary64
 /// float64 value with a rigorous absolute error bound (Python class FE, identical formulas).
 #[derive(Clone, Copy)]
 pub struct FE {
-    v: f64,
-    e: f64,
+    pub(crate) v: f64,
+    pub(crate) e: f64,
 }
 
 impl Add for FE {
@@ -80,25 +80,25 @@ impl Ring for W {
 }
 
 #[inline]
-fn orient<R: Ring>(p: &[i64; 3], q: &[i64; 3], r: &[i64; 3]) -> R {
+pub(crate) fn orient<R: Ring>(p: &[i64; 3], q: &[i64; 3], r: &[i64; 3]) -> R {
     R::lift(q[0] - p[0]) * R::lift(r[1] - p[1]) - R::lift(q[1] - p[1]) * R::lift(r[0] - p[0])
 }
 
 /// Exact sign of the 2-D orientation (see module doc: i128 is exact in the domain).
 #[inline]
-fn orient_sign(p: &[i64; 3], q: &[i64; 3], r: &[i64; 3]) -> i8 {
+pub(crate) fn orient_sign(p: &[i64; 3], q: &[i64; 3], r: &[i64; 3]) -> i8 {
     let v = (q[0] - p[0]) as i128 * (r[1] - p[1]) as i128 - (q[1] - p[1]) as i128 * (r[0] - p[0]) as i128;
     (v > 0) as i8 - (v < 0) as i8
 }
 
-fn normal<R: Ring>(t: &Tri) -> [R; 3] {
+pub(crate) fn normal<R: Ring>(t: &Tri) -> [R; 3] {
     let a = [R::lift(t[1][0] - t[0][0]), R::lift(t[1][1] - t[0][1]), R::lift(t[1][2] - t[0][2])];
     let b = [R::lift(t[2][0] - t[0][0]), R::lift(t[2][1] - t[0][1]), R::lift(t[2][2] - t[0][2])];
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 /// 15 height expressions f - c (Python _expr_heights), generic in the number system.
-fn heights<R: Ring>(a: &Tri, b: &Tri, c: i64) -> [R; 15] {
+pub(crate) fn heights<R: Ring>(a: &Tri, b: &Tri, c: i64) -> [R; 15] {
     let [nau, naw, nak] = normal::<R>(a);
     let [nbu, nbw, nbk] = normal::<R>(b);
     let ea: [R; 3] = std::array::from_fn(|j| {
@@ -120,7 +120,7 @@ fn heights<R: Ring>(a: &Tri, b: &Tri, c: i64) -> [R; 15] {
     out
 }
 
-fn pair_steep<R: Ring>(a: &Tri, b: &Tri, num: i64, den: i64) -> [R; 4] {
+pub(crate) fn pair_steep<R: Ring>(a: &Tri, b: &Tri, num: i64, den: i64) -> [R; 4] {
     let (na, nb) = (normal::<R>(a), normal::<R>(b));
     let cx = na[1] * nb[2] - na[2] * nb[1];
     let cy = na[2] * nb[0] - na[0] * nb[2];
@@ -245,7 +245,7 @@ fn tri(v: &[i64], i: usize) -> Tri {
 }
 
 /// Chunk length for `n` items on `nthreads` threads (contiguous chunks, same partition as RUST-2: ceil(n / t)).
-fn chunk_len(n: usize, nthreads: usize) -> usize {
+pub(crate) fn chunk_len(n: usize, nthreads: usize) -> usize {
     let t = nthreads.clamp(1, 16).min(n.max(1));
     ((n + t - 1) / t).max(1)
 }
@@ -470,7 +470,7 @@ fn piece_signs_full(a: &Tri, b: &Tri, ob: &[[i8; 3]; 3], valid: &[bool; 15], c: 
 
 /// Float quotients f at the 15 candidates (Python `_approx_heights` float path), min/max over `valid`.
 /// None when a valid candidate's error bound exceeds REPORT_ERR_V (or is NaN): the caller recomputes exactly.
-fn approx_lo_hi(a: &Tri, b: &Tri, valid: &[bool; 15]) -> Option<(f64, f64)> {
+pub(crate) fn approx_lo_hi(a: &Tri, b: &Tri, valid: &[bool; 15]) -> Option<(f64, f64)> {
     let h = heights::<FE>(a, b, 0);
     let nb2 = normal::<FE>(b)[2];
     let na2 = normal::<FE>(a)[2];
@@ -509,9 +509,22 @@ fn approx_lo_hi(a: &Tri, b: &Tri, valid: &[bool; 15]) -> Option<(f64, f64)> {
     if any { Some((lo, hi)) } else { None }
 }
 
-/// Full per-pair result of the Python `_classify` (class, reported lo/hi) plus its stats contributions.
-pub fn classify_full_pair(a: &Tri, b: &Tri, t_v: i64, st: &mut Stats) -> (i8, f64, f64, u8) {
-    st.pairs += 1;
+/// Per-pair result of the Python `_classify` row (RUST-4: shared by classify_full and the direct gate).
+#[derive(Clone, Copy)]
+pub(crate) struct PairOut {
+    pub cls: i8,
+    pub lo: f64,
+    pub hi: f64,
+    pub report_exact: bool, // lo/hi not produced by the float path (caller computes them exactly)
+    pub orient_unc: bool,   // any of the 18 float-filter orient signs uncertified (Python orient_fallbacks row)
+    pub height_unc: u8,     // (c = +T, c = -T) evaluations with a VALID candidate uncertified (height_fallbacks)
+    pub valid: [bool; 15],
+}
+
+/// `_classify` for one CCW pair. `report`: also produce the float lo/hi (else lo = hi = 0, report_exact = false).
+pub(crate) fn classify_pair_out(a: &Tri, b: &Tri, t_v: i64, report: bool) -> PairOut {
+    let mut out = PairOut { cls: 0, lo: 0.0, hi: 0.0, report_exact: false, orient_unc: false, height_unc: 0,
+                            valid: [false; 15] };
     let mut oa = [[0i8; 3]; 3];
     let mut ob = [[0i8; 3]; 3];
     let mut unc = false;
@@ -523,13 +536,34 @@ pub fn classify_full_pair(a: &Tri, b: &Tri, t_v: i64, st: &mut Stats) -> (i8, f6
                 | orient::<FE>(&b[i], &b[(i + 1) % 3], &a[j]).sgn().is_none();
         }
     }
-    st.orient_unc += unc as u64;
+    out.orient_unc = unc;
     for i in 0..3 {
         if oa[i].iter().all(|&x| x <= 0) || ob[i].iter().all(|&x| x <= 0) {
-            return (0, 0.0, 0.0, 0);
+            return out;
         }
     }
-    st.overlapping += 1;
+    let valid = validity(&oa, &ob);
+    out.valid = valid;
+    let (s_hi, u1) = piece_signs_full(a, b, &ob, &valid, t_v);
+    let (s_lo, u2) = piece_signs_full(a, b, &ob, &valid, -t_v);
+    out.height_unc = u1 as u8 + u2 as u8;
+    let up = !(0..15).any(|r| valid[r] && s_hi[r] <= 0);
+    let down = !(0..15).any(|r| valid[r] && s_lo[r] >= 0);
+    out.cls = if up { 2 } else if down { 3 } else { 1 };
+    if report {
+        match approx_lo_hi(a, b, &valid) {
+            Some((lo, hi)) => {
+                out.lo = lo;
+                out.hi = hi;
+            }
+            None => out.report_exact = true,
+        }
+    }
+    out
+}
+
+/// Python `_validity` for one pair from its exact orient signs.
+pub(crate) fn validity(oa: &[[i8; 3]; 3], ob: &[[i8; 3]; 3]) -> [bool; 15] {
     let mut valid = [false; 15];
     for j in 0..3 {
         valid[j] = (0..3).all(|k| ob[k][j] >= 0);
@@ -542,19 +576,31 @@ pub fn classify_full_pair(a: &Tri, b: &Tri, t_v: i64, st: &mut Stats) -> (i8, f6
             valid[6 + 3 * i + k] = p1 * p2 <= 0 && q1 * q2 <= 0 && !(p1 == 0 && p2 == 0);
         }
     }
-    let (s_hi, u1) = piece_signs_full(a, b, &ob, &valid, t_v);
-    let (s_lo, u2) = piece_signs_full(a, b, &ob, &valid, -t_v);
-    st.height_unc += u1 as u64 + u2 as u64;
-    st.height_exact += u1 as u64 + u2 as u64;
-    let up = !(0..15).any(|r| valid[r] && s_hi[r] <= 0);
-    let down = !(0..15).any(|r| valid[r] && s_lo[r] >= 0);
-    let cls = if up { 2 } else if down { 3 } else { 1 };
-    match approx_lo_hi(a, b, &valid) {
-        Some((lo, hi)) => (cls, lo, hi, 0),
-        None => {
-            st.report_exact += 1;
-            (cls, 0.0, 0.0, FLAG_REPORT_EXACT)
-        }
+    valid
+}
+
+/// Signs of f - c at the 15 candidates, den-corrected, with the Python fallback rule (`_piece_signs`):
+/// (signs, uncertain on a valid candidate). Used by the clearance check of the direct gate.
+pub(crate) fn piece_signs_pub(a: &Tri, b: &Tri, ob: &[[i8; 3]; 3], valid: &[bool; 15], c: i64) -> ([i8; 15], bool) {
+    piece_signs_full(a, b, ob, valid, c)
+}
+
+/// Full per-pair result of the Python `_classify` (class, reported lo/hi) plus its stats contributions.
+pub fn classify_full_pair(a: &Tri, b: &Tri, t_v: i64, st: &mut Stats) -> (i8, f64, f64, u8) {
+    st.pairs += 1;
+    let o = classify_pair_out(a, b, t_v, true);
+    st.orient_unc += o.orient_unc as u64;
+    if o.cls == 0 {
+        return (0, 0.0, 0.0, 0);
+    }
+    st.overlapping += 1;
+    st.height_unc += o.height_unc as u64;
+    st.height_exact += o.height_unc as u64;
+    if o.report_exact {
+        st.report_exact += 1;
+        (o.cls, 0.0, 0.0, FLAG_REPORT_EXACT)
+    } else {
+        (o.cls, o.lo, o.hi, 0)
     }
 }
 

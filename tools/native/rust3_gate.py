@@ -1,4 +1,5 @@
-"""RUST-3: run the exact ownership gate on a compiled release in one of three modes and compare with the release's
+"""RUST-3/RUST-4: run the exact ownership gate on a compiled release in one of three modes (accel/shadow = the RUST-4
+DIRECT native gate since RUST-4) and compare with the release's
 ownership.json byte-for-byte. One measurement per process (ru_maxrss is a process peak).
 usage: python -I -B tools/native/rust3_gate.py --release <dir> --phase python|accel|shadow [--threads N] [--out f.json]
 Reports SEPARATELY: correctness (report equals release ownership.json; native mismatches), wall, user/sys CPU

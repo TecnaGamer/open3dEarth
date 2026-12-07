@@ -37,7 +37,7 @@ REPO = Path(__file__).resolve().parents[2]
 T_V = OX.DEFAULT_POLICY.t_v
 TMP = os.environ.get("O3E_TEST_TMP")
 _FIXTURES = sorted(set(list(F.MUST_FAIL) + list(F.MUST_PASS) + ["steep_flat_straddle"]))
-_MODES = (("accel", "off"), ("shadow", "off"), ("off", "decision"), ("off", "full"))
+_MODES = (("accel", "off"), ("shadow", "off"))          # (mode, legacy check column: RUST-4 removed the observation)
 
 
 class _Env:
@@ -88,23 +88,20 @@ def _guarded_os():
 
 
 class _Rec:
-    """Library wrapper recording the thread count of every native kernel call."""
+    """Library wrapper recording the thread count of every native call (RUST-4: the one direct-gate call)."""
 
-    def __init__(self, lib):
-        self._lib, self.threads = lib, []
+    def __init__(self, lib, mutate=None):
+        self._lib, self.threads, self.mutate, self.applied = lib, [], mutate, 0
         self.path, self.identity, self.caps = lib.path, lib.identity, lib.caps
+        self.reference_digest = lib.reference_digest
 
-    def classify_full(self, A, B, t_v, threads=1):
+    def validate(self, m, threads=1):
         self.threads.append(threads)
-        return self._lib.classify_full(A, B, t_v, threads)
-
-    def classify(self, A, B, t_v, threads=1):
-        self.threads.append(threads)
-        return self._lib.classify(A, B, t_v, threads)
-
-    def steep(self, A, B, num, den, threads=1):
-        self.threads.append(threads)
-        return self._lib.steep(A, B, num, den, threads)
+        data, cnt = self._lib.validate(m, threads)
+        if self.mutate:
+            self.applied += 1
+            data = self.mutate(data)
+        return data, cnt
 
     def __getattr__(self, k):
         return getattr(self._lib, k)
@@ -119,7 +116,7 @@ class SnapshotIsTheOnlySource(unittest.TestCase):
             for snap, later in (("1", "2"), ("2", "1")):
                 rec = _Rec(LIB)
                 with _Env(O3E_NATIVE_THREADS=snap):
-                    e = NB.engine(mode=mode, check=check, lib=rec)
+                    e = NB.engine(mode=mode, lib=rec)
                 with _Env(O3E_NATIVE_THREADS=later):
                     e.validate(claims, xs, F.FRAME)
                     v = e.variant()
@@ -133,18 +130,18 @@ class SnapshotIsTheOnlySource(unittest.TestCase):
             log = str(Path(td) / "gate.jsonl")
             for mode, check in _MODES + (("off", "off"),):
                 with _Env(O3E_NATIVE_GATE_LOG=log):
-                    e = NB.engine(mode=mode, check=check, lib=LIB if (mode, check) != ("off", "off") else None)
+                    e = NB.engine(mode=mode, lib=LIB if mode != "off" else None)
                 with mock.patch.object(NB, "os", _guarded_os()):
                     v1 = e.variant()
                     rep = e.validate(claims, xs, F.FRAME)
                     self.assertEqual(e.variant(), v1)
                 self.assertEqual(canon.canonical_bytes(rep), canon.canonical_bytes(OX.validate(claims, xs, F.FRAME)))
             # the log destination is part of the snapshot: every non-default engine logged one record to that path
-            self.assertEqual(len(Path(log).read_text().splitlines()), 4)
+            self.assertEqual(len(Path(log).read_text().splitlines()), len(_MODES))
 
     def test_engine_is_immutable(self):
         e = NB.engine(mode="accel", lib=LIB)
-        for k in ("mode", "check", "lib", "threads", "reason", "log", "bridge"):
+        for k in ("mode", "lib", "threads", "log", "bridge"):
             with self.assertRaises(AttributeError, msg=k):
                 setattr(e, k, None)
 
@@ -165,113 +162,33 @@ class SnapshotIsTheOnlySource(unittest.TestCase):
 
 
 # ---- I2: fail closed in every mode, never cached ------------------------------------------------------------------------
-class _FlaggedClassMut:
-    """Native library whose class disagrees with Python ONLY on rows it sends to the Python reporting path (flag bit 0):
-    the case R-RUST3b found returning OK in accel mode."""
-
-    def __init__(self, lib):
-        self._lib, self.applied = lib, 0
-        self.path, self.identity, self.caps = lib.path, lib.identity, lib.caps
-
-    def classify_full(self, A, B, t_v, threads=1):
-        c, lo, hi, fl, st = (x.copy() for x in self._lib.classify_full(A, B, t_v, threads))
-        nz = np.flatnonzero(c != 0)
-        if len(nz):
-            fl[nz[0]] |= 1
-            c[nz[0]] = 1 + c[nz[0]] % 3
-            self.applied += 1
-        return c, lo, hi, fl, st
-
-    def __getattr__(self, k):
-        return getattr(self._lib, k)
-
-
-class _FlagOnly(_FlaggedClassMut):
-    """Negative control: forcing rows onto the Python reporting path (correct class) is not a disagreement."""
-
-    def classify_full(self, A, B, t_v, threads=1):
-        c, lo, hi, fl, st = (x.copy() for x in self._lib.classify_full(A, B, t_v, threads))
-        nz = np.flatnonzero(c != 0)
-        if len(nz):
-            fl[nz] |= 1
-            lo[nz] += 1e9
-            self.applied += 1
-        return c, lo, hi, fl, st
-
-
-class _BadRust2:
-    def __init__(self, lib):
-        self._lib, self.applied = lib, 0
-        self.path, self.identity, self.caps = lib.path, lib.identity, lib.caps
-
-    def classify(self, A, B, t_v, threads=1):
-        out, st = self._lib.classify(A, B, t_v, threads)
-        if len(out):
-            out = out.copy()
-            out[0] = (out[0] + 1) % 4
-            self.applied += 1
-        return out, st
-
-    def __getattr__(self, k):
-        return getattr(self._lib, k)
+# RUST-4: the hook-level doubles (_FlaggedClassMut, _FlagOnly, _BadRust2) mutated per-kernel outputs of the removed hook
+# path. The direct engine's disagreement surface is the whole report; byte mutations are in test_rust4.ShadowFailsClosed.
+def _flip_status(b):
+    return b.replace(b'"status":"OK"', b'"status":"ERROR"') if b'"status":"OK"' in b else \
+        b.replace(b'"status":"ERROR"', b'"status":"OK"')
 
 
 @unittest.skipIf(LIB is None, f"native library not built: {WHY}")
 class DisagreementFailsClosedInEveryMode(unittest.TestCase):
-    def test_accel_reporting_fallback_class_disagreement_fails_closed(self):
-        reached = 0
-        for name in _FIXTURES:
-            claims, xs = getattr(F, name)()
-            mut = _FlaggedClassMut(LIB)
-            e = NB.engine(mode="accel", lib=mut)
-            try:
-                e.validate(claims, xs, F.FRAME)
-                raised = False
-            except NB.NativeDisagreement as ex:
-                raised = True
-                self.assertIn("classify_report_rows", [d["kind"] for d in ex.record["first_diffs"]])
-            if mut.applied:
-                reached += 1
-                self.assertTrue(raised, name)
-        self.assertGreater(reached, 0)
-
-    def test_reporting_path_without_disagreement_is_not_a_failure(self):
-        # accel: rows forced onto the Python reporting path with the right class give the reference report (no false
-        # positive); shadow additionally compares the flag mask itself, so the same library is a disagreement there
-        reached = 0
-        for name in _FIXTURES:
-            claims, xs = getattr(F, name)()
-            mut = _FlagOnly(LIB)
-            rep = NB.engine(mode="accel", lib=mut).validate(claims, xs, F.FRAME)
-            self.assertEqual(canon.canonical_bytes(rep), canon.canonical_bytes(OX.validate(claims, xs, F.FRAME)), name)
-            if mut.applied:
-                reached += 1
-                with self.assertRaises(NB.NativeDisagreement, msg=name) as cm:
-                    NB.engine(mode="shadow", lib=_FlagOnly(LIB)).validate(claims, xs, F.FRAME)
-                self.assertIn("classify_report_mask", [d["kind"] for d in cm.exception.record["first_diffs"]])
-        self.assertGreater(reached, 0)
-
     def test_a_disagreeing_engine_never_produces_a_cache_entry(self):
         claims, xs = F.r03_coplanar_2cm()
-        cases = (("accel", "off", _FlaggedClassMut), ("shadow", "off", _FlaggedClassMut),
-                 ("off", "decision", _BadRust2), ("off", "full", _BadRust2))
-        for mode, check, Bad in cases:
-            with tempfile.TemporaryDirectory(prefix="o3e-r3c-", dir=TMP) as td:
-                b = Builder(Path(td))
-                bad = NB.engine(mode=mode, check=check, lib=Bad(LIB))
-                good = NB.engine(mode=mode, check=check, lib=LIB)
-                self.assertEqual(bad.variant(), good.variant())     # same identity: only the result differs
-                with self.assertRaises(NB.NativeDisagreement, msg=(mode, check)):
-                    b.run("ownership", "v", {"x": 1}, lambda: canon.canonical_bytes(bad.validate(claims, xs, F.FRAME)),
-                          variant=bad.variant())
-                self.assertFalse(b.actions_dir.exists() and any(b.actions_dir.iterdir()), (mode, check))
-                calls = []
+        with tempfile.TemporaryDirectory(prefix="o3e-r3c-", dir=TMP) as td:
+            b = Builder(Path(td))
+            bad = NB.engine(mode="shadow", lib=_Rec(LIB, _flip_status))
+            good = NB.engine(mode="shadow", lib=LIB)
+            self.assertEqual(bad.variant(), good.variant())     # same identity: only the result differs
+            with self.assertRaises(NB.NativeDisagreement):
+                b.run("ownership", "v", {"x": 1}, lambda: canon.canonical_bytes(bad.validate(claims, xs, F.FRAME)),
+                      variant=bad.variant())
+            self.assertFalse(b.actions_dir.exists() and any(b.actions_dir.iterdir()))
+            calls = []
 
-                def fn():
-                    calls.append(1)
-                    return canon.canonical_bytes(good.validate(claims, xs, F.FRAME))
-                b.run("ownership", "v", {"x": 1}, fn, variant=good.variant())
-                self.assertEqual(calls, [1], (mode, check))                # the good engine executed (no stale hit)
+            def fn():
+                calls.append(1)
+                return canon.canonical_bytes(good.validate(claims, xs, F.FRAME))
+            b.run("ownership", "v", {"x": 1}, fn, variant=good.variant())
+            self.assertEqual(calls, [1])                                # the good engine executed (no stale hit)
 
     def test_every_record_with_a_mismatch_raises(self):
         # the central rule: Engine.run raises for ANY record whose mismatch count is non-zero, whatever produced it
@@ -429,7 +346,7 @@ class CiRunsNative(unittest.TestCase):
         self.assertRegex(j, r'O3E_REQUIRE_NATIVE: "1"')
         self.assertIn("O3E_NATIVE_LIB:", j)
         self.assertIn("O3E_RUST3VEC:", j)
-        for suite in ("test_rust2", "test_rust3", "test_rust3b", "test_rust3c"):
+        for suite in ("test_rust2", "test_rust3", "test_rust3b", "test_rust3c", "test_rust4"):
             self.assertRegex(j, rf"\b{suite}\b", suite)
         self.assertIn('"native/**"', wf)                     # a native-only change triggers the workflow
 

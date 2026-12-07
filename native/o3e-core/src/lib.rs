@@ -9,6 +9,7 @@
 //! * predicates  - exact 512-bit integer predicates of the ownership gate: READ-ONLY cross-check, not a gate
 //! * gate        - RUST-2: float-filter + exact-fallback pair classification kernels (opt-in cross-check)
 //! * sweep       - RUST-3: grid candidate generation equal to the gate's `_box_pairs` (set and order)
+//! * validate    - RUST-4: the WHOLE ownership gate (direct entry point; report bytes equal to the Python reference)
 //! * ffi         - coarse C ABI (cdylib) used through ctypes by tools/native/o3e_native.py
 
 pub mod canon;
@@ -18,6 +19,7 @@ pub mod gate;
 pub mod identity;
 pub mod predicates;
 pub mod sweep;
+pub mod validate;
 
 /// Status codes shared by the Rust API and the C ABI (0 = OK). Stable: append only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

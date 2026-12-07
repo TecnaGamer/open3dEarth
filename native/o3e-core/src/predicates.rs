@@ -50,6 +50,10 @@ impl W {
         }
         W(r)
     }
+    /// (negative, magnitude limbs little-endian) (RUST-4: exact quotient rounding in validate.rs).
+    pub(crate) fn sign_magnitude(self) -> (bool, [u64; N]) {
+        (self.is_neg(), self.magnitude())
+    }
     fn magnitude(self) -> [u64; N] {
         if self.is_neg() {
             self.wrapping_neg().0

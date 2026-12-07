@@ -56,6 +56,6 @@ jobs:
           O3E_RUST3VEC: ${{ runner.temp }}/rust-target/release/examples/rust3vec
           O3E_TEST_TMP: ${{ runner.temp }}
         run: |
-          for p in test_rust2 test_rust3 test_rust3b test_rust3c; do
+          for p in test_rust2 test_rust3 test_rust3b test_rust3c test_rust4; do
             python -I -B -m unittest discover -s compiler/tests -t . -p "$p.py" || exit 1
           done
