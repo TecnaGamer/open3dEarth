@@ -47,17 +47,16 @@ def load_index(index_path, frame_digest) -> list:
     return out
 
 
-def power_of_two(data, mime, cap=2048):
-    """Resample an atlas to the nearest power-of-two sides (UVs are normalised, so they stay valid). Whether the game
-    needs this is unconfirmed; it is done so the first in-game load is not spent on it."""
+def cookable_png(data, cap=1024):
+    """Re-encode an atlas as a PNG with power-of-two sides (UVs are normalised, so they stay valid). The game's texture
+    cooker takes `.color.png` and treats it as sRGB; the `.color.jpg` atlases of the first facade package were not
+    cooked and rendered washed out in game (cause DEDUCED: read as linear data)."""
     from PIL import Image
     im = Image.open(io.BytesIO(data))
     size = tuple(min(cap, 1 << max(2, round(np.log2(n)))) for n in im.size)
-    if size == im.size:
-        return data, mime
     out = io.BytesIO()
-    im.convert("RGB").resize(size, Image.LANCZOS).save(out, "JPEG", quality=92)
-    return out.getvalue(), "image/jpeg"
+    im.convert("RGB").resize(size, Image.LANCZOS).save(out, "PNG", compress_level=6)
+    return out.getvalue(), "image/png"
 
 
 def meshes(glb_path):
@@ -88,8 +87,7 @@ def meshes(glb_path):
             if "baseColorTexture" in pbr:
                 img = g["images"][g["textures"][pbr["baseColorTexture"]["index"]]["source"]]
                 v = g["bufferViews"][img["bufferView"]]
-                image = power_of_two(b[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]],
-                                     img.get("mimeType", ""))
+                image = cookable_png(b[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]])
             if UV is not None:
                 UV = np.stack([UV[:, 0], 1.0 - UV[:, 1]], axis=1)   # glTF v down -> Collada v up
             yield {"material": f"{Path(glb_path).stem}_{mi}_{pi}", "colour": colour, "image": image,

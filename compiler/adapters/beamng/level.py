@@ -175,7 +175,7 @@ def scene_tree(level: str, tiles: list, spawn: dict, cameras: list) -> dict:
     files["main/MissionGroup/Sky/items.level.json"] = ndjson([
         {"name": "theLevelInfo", "class": "LevelInfo", "persistentId": pid("LevelInfo"), "__parent": "Sky",
          "canvasClearColor": "black", "fogDensity": 0.0002, "fogAtmosphereHeight": 300, "gravity": -9.81,
-         "visibleDistance": 3000},
+         "visibleDistance": 3000, "globalEnviromentMap": "BNG_Sky_02_cubemap"},
         {"name": "sunsky", "class": "ScatterSky", "persistentId": pid("ScatterSky"), "__parent": "Sky",
          "position": [0, 0, 50], "skyBrightness": 40, "sunScale": [1, 0.95, 0.88, 1]},
         {"name": "tod", "class": "TimeOfDay", "persistentId": pid("TimeOfDay"), "__parent": "Sky",
