@@ -114,3 +114,4 @@ Deep-Research prompts to the user only for consequential gaps (none pending). Ba
 - DET-1: Bergen markings.json differs with thread count (868 values off by 1 quantum, 1 vs 2 threads); determinism bug.
 
 - DET-2 DONE (2026-12-07 ~1:30 PM EST): compile_region runs under the DET-1 BLAS pin (2 threads). >=3 threads and other BLAS builds remain out of scope.
+- RUST-6 (precondition for native default, S3): gate input as canonical immutable bytes decoded by both engines. RUST-5 object snapshot reverted after R-RUST5 CHANGES-REQUIRED (scope cut, 2026-12-07). Not started.
