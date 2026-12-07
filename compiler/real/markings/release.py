@@ -24,6 +24,7 @@ from ... import canon
 from ...coordinates import LocalFrame
 from ..refline.core import RefLine
 from .. import code_closure as CC
+from . import blas
 from . import conventions as C
 from . import generate as G
 from . import lanes as LN
@@ -665,11 +666,12 @@ def build(region: dict, paths: dict, features: list, frame_record: dict, report:
     """paths: input name -> Path (opened and verified by the caller); sources: their manifest-style records."""
     opt = options(region)
     acc = _Acc()
-    if region.get("profile", "nl") == "no":
-        _no(region, opt, paths, features, frame_record, report, acc)
-    else:
-        _nl(region, opt, paths, features, frame_record, report, acc)
-    return encode_acc(acc, frame_record, features_digest, sources, opt)
+    with blas.pinned():                        # DET-1: the reference-line solves must not depend on the thread count
+        if region.get("profile", "nl") == "no":
+            _no(region, opt, paths, features, frame_record, report, acc)
+        else:
+            _nl(region, opt, paths, features, frame_record, report, acc)
+        return encode_acc(acc, frame_record, features_digest, sources, opt)
 
 
 def encode_acc(acc, frame_record, features_digest, sources, opt) -> bytes:
