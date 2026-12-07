@@ -5,7 +5,6 @@ stations), limit dg_max = 0.30 m [ESTIMATE].  z_r here is the flat corridor heig
 All checks are pure functions on a synthetic 1 m DTM (DEDUCED/LOCAL-MEASURED arithmetic).  The current path has no corridor and
 no D_g (its z_r == B by construction), which is the RED part.
 """
-import importlib.util
 import unittest
 
 from compiler.tests.terr3 import common as C
@@ -52,11 +51,17 @@ class TestEncroachment(unittest.TestCase):
         g, w = C.drape_strip(xs, ys, Z, 6.5)
         self.assertGreater(float(w[g > C.LIMIT].sum() / w.sum()), 0.4)
 
-    @unittest.expectedFailure
-    def test_current_path_delivers_displacement_detector_and_register(self):
-        """EXPECTED-FAIL: S1a module compiler/real/corridor (D_g, edits register naming the encroachment) does not exist yet.
-        When it lands this flips (unexpected success) and must be replaced by the real-path fixture."""
-        self.assertIsNotNone(importlib.util.find_spec("compiler.real.corridor"))
+    def test_corridor_module_delivers_displacement_detector_and_register(self):
+        """FLIPPED (S1a-1): compiler.real.corridor.displacement is the pure D_g detector + register naming the encroachment.
+        Real-path (pipeline) integration remains outside S1a-1; see test_s1a_xsec_width.TestDisplacementOutcome."""
+        from compiler.real.corridor import displacement as D, width as W, xsec
+        xs, ys, Z = C.make_dtm(w_true=4.0, slope=1.0)
+        ref = xsec.RefLine([(0, 0), (0, 40)], z=[0.0, 0.0])
+        B = lambda P: C.bilinear(xs, ys, Z, P[:, 0], P[:, 1])
+        r = D.decide(ref, [W.WidthRun(0.0, 40.0, 3.25, 3.25, "default_lanes", "INFERRED", True, ("-",), [])], B)[0]
+        self.assertEqual(r.outcome, "WIDTH_UNSUPPORTED")
+        self.assertAlmostEqual(r.d_g, dg(xs, ys, Z, 6.5), places=6)       # agrees with the S0 reference function
+        self.assertTrue(r.register)
 
 
 if __name__ == "__main__":
