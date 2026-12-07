@@ -46,6 +46,7 @@ REGIONS = {
         "nvdb_bru": "raw/nvdb/bergen_slice1/vegobjekter_60_bru.json",
         "nvdb_tunnellop": "raw/nvdb/bergen_slice1/vegobjekter_67_tunnellop.json"}},
 }
+NVDB_Z_UNKNOWN = -999999.0     # NVDB vegnett WKT Z when the height is unknown (seen in the Bergen raw file)
 GRS80_A = 6378137.0
 GRS80_F = 1 / 298.257222101
 

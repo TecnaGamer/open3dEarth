@@ -1,14 +1,16 @@
-"""COVERAGE check (VAL-1; VAL-2: decision O ground-hole semantics, ground under elevated surfaces)."""
+"""COVERAGE check (VAL-1; VAL-2: decision O ground-hole semantics, ground under elevated surfaces). Plan = geodetic plan
+(mesh.geodetic_plan): coverage along plumb lines, so the lean of plumb walls in the tangent frame is not a hole."""
 from __future__ import annotations
 
 import numpy as np
 import shapely
 
+from .mesh import geodetic_plan
 from .policy import INSTANCE_CLASSES, PRISMS
 from .report import FAIL, NOT_CHECKED, PASS, finding, loc, sub
 
 CHECK_ID = "coverage"
-CHECK_VERSION = "coverage@4"
+CHECK_VERSION = "coverage@5"
 POLICY_FIELDS = ("vertical_sin", "hole_floor_m2", "probe_eps_m", "probe_spacing_m", "passage_clearance_m")
 ROADLIKE = ("road", "road_verge", "tunnel_road", "bridge_structure", "deck_surface", "footway")
 
@@ -92,6 +94,7 @@ def _hole_cover(scene, policy, h, A, atree, a_idx, gmask):
 
 def run(scene, policy) -> list:
     subs = []
+    scene = geodetic_plan(scene)
     fu = feature_unions(scene, policy)
     # M3-T3 (coverage@4): instance proxies (M3-V2) are obstacles standing on the ground, not ground surfaces
     lines = np.isin(scene.cls, ["road_centerline"] + list(INSTANCE_CLASSES))

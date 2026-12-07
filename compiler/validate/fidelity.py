@@ -6,6 +6,7 @@ water): class-level plan IoU (union of expected source polygons clipped to the d
 delivered features' up-facing plan projection), per-feature matching through features.json external_keys (key before
 '#'), missing / spurious / superseded-version features, footprint outside its own source polygon, deficit against the
 declared trimmed_mm2, and displacement statistics (symmetric Hausdorff and centroid distance) over untrimmed matches.
+domain_coverage is measured in the geodetic plan (mesh.geodetic_plan), where the region box is defined exactly.
 Bergen roads have no source polygons (NVDB centrelines + ESTIMATE widths): centreline coverage by delivered travel
 surfaces, delivered road area beyond src_road_reach_m of any centreline, and key matching instead of IoU.
 Expected source set (declared here, recorded): current records (BGT eind_registratie/termination_date null), area
@@ -17,12 +18,13 @@ import numpy as np
 import shapely
 
 from .coverage import feature_unions
+from .mesh import geodetic_plan
 from .policy import TRAVEL
 from .report import FAIL, NOT_CHECKED, PASS, finding, loc, sub
 from . import sources as S
 
 CHECK_ID = "source_fidelity"
-CHECK_VERSION = "source_fidelity@2"
+CHECK_VERSION = "source_fidelity@3"
 POLICY_FIELDS = ("vertical_sin", "src_iou_min", "src_outside_tol_m", "src_outside_max_m2", "src_min_area_m2",
                  "src_centreline_cover_min", "src_road_reach_m", "hole_floor_m2")
 
@@ -206,6 +208,7 @@ def run(scene, policy) -> list:
 
 
 def _domain(scene, policy, box):
+    scene = geodetic_plan(scene)                           # the box is at the origin height: the geodetic plan's datum
     fu = feature_unions(scene, policy)
     lines = np.isin(scene.cls, ["road_centerline"])
     U = shapely.union_all(fu[~lines])
@@ -282,7 +285,9 @@ def _bergen_roads(scene, policy, files, to, box):
             continue
         geom = shapely.from_wkt(g)
         xyz = shapely.get_coordinates(geom, include_z=True)
-        e = to.enu(xyz[:, 0], xyz[:, 1], np.nan_to_num(xyz[:, 2]))
+        # the "height unknown" placeholder is not a height: passed through, it moves the vertex tens of metres in plan
+        z = np.where(xyz[:, 2] == S.NVDB_Z_UNKNOWN, np.nan, xyz[:, 2])
+        e = to.enu(xyz[:, 0], xyz[:, 1], np.nan_to_num(z))
         ln = shapely.LineString(e[:, :2]).intersection(box)
         if ln.length <= 0:
             continue
