@@ -17,6 +17,12 @@ Engines (env O3E_NATIVE_GATE = off | accel | shadow; unknown values are an error
   another reference (`o3e_gate_reference` != ownership_exact.validator_digest()) raises NativeUnavailable; inputs outside
   the native domain (non-str ids, non-int64 positions, non-int clearances, ...) raise NativeUnsupported BEFORE native
   execution. Never a silent Python fallback.
+RUST-5 (handoffs/RUST-5-design.md): EVERY mode, the default included, first takes ONE plain-data snapshot of the inputs
+(`snapshot` -> `GateInput`): the only code that reads the caller's claims/crossings/frame/policy, each container iterated
+once and each attribute read once; it keeps only plain data (owned read-only array copies, exact str/int/..., frozen
+tuples/lists/dicts) and raises InputNotPlain otherwise. The Python reference (`GateInput.reference_args`) and the native
+gate (`_marshal_input`) are both fed from that one snapshot, so no input is read twice and every engine validates the
+same values. Native admission is a value rule on the snapshot (no record type checks).
 RUST-4 removed the hook path (per-call rebinding of ownership_exact functions: `_bound_validate`, the RUST-3 `_Accel`
 and the RUST-2 `_Observer` / O3E_NATIVE_GATE_CHECK, reviews/R-RUST3{,b,c}.md): setting O3E_NATIVE_GATE_CHECK to
 anything but off is an error. The per-batch kernels below remain for tools and vector tests only.
@@ -46,6 +52,8 @@ import shutil
 import tempfile
 import threading
 import time
+import types
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -87,6 +95,8 @@ _ABI = {"o3e_gate_classify": ("i8*", "i8*", "size", "i64", "u32", "b1*", "u8*"),
 # `_call` checks that every buffer is EXACTLY np.ndarray (no subclass), of this dtype in NATIVE byte order, C-contiguous
 # and aligned, before the unsafe call; anything else -> NativeUnsupported. The Rust side derives the element size from
 # the type it reads, so a wrong dtype with the right element count could otherwise expose an undersized buffer.
+# RUST-5 I5 (R-RUST4b B3): the buffer must also OWN its allocation (flags.owndata, no base): numpy allocated at least
+# nbytes for it, so the header cannot claim memory that does not exist (an as_strided/frombuffer VIEW can).
 _BUF_DTYPES = {"i8*": np.dtype(np.int64), "u8*": np.dtype(np.uint64), "b1*": np.dtype(np.int8),
                "B1*": np.dtype(np.uint8), "f8*": np.dtype(np.float64)}
 _CT = {"size": [C.c_size_t], "i64": [C.c_int64], "u32": [C.c_uint32], "ref": [_P],
@@ -147,7 +157,7 @@ def _in(a, dtype, name, tail=None, kinds="iu"):
         raise TypeError(f"{name}: dtype {a.dtype} not accepted (kinds {kinds!r})")
     if tail is not None and (a.ndim != 1 + len(tail) or tuple(a.shape[1:]) != tuple(tail)):
         raise ValueError(f"{name}: shape {a.shape} != (n, {', '.join(map(str, tail))})")
-    out = np.require(a, dtype, ["C_CONTIGUOUS", "ALIGNED"])
+    out = np.require(a, dtype, ["C_CONTIGUOUS", "ALIGNED", "OWNDATA"])     # RUST-5 I5: an owned allocation
     if out.dtype.kind in "iu" and a.dtype != out.dtype and not np.array_equal(out, a):
         raise ValueError(f"{name}: values do not fit {np.dtype(dtype)}")
     if not (out.flags.c_contiguous and out.flags.aligned and out.ctypes.data % out.dtype.alignment == 0):
@@ -246,10 +256,12 @@ class _Lib:
             if k in _BUF_DTYPES:
                 want = _BUF_DTYPES[k]
                 if not (type(a) is np.ndarray and a.dtype == want and a.dtype.isnative and a.flags.c_contiguous
-                        and a.flags.aligned and a.ctypes.data % want.alignment == 0):
+                        and a.flags.aligned and a.ctypes.data % want.alignment == 0 and a.flags.owndata
+                        and a.base is None):
                     raise NativeUnsupported(
-                        f"{name}: argument {i} must be an exact, C-contiguous, aligned, native-order {want} ndarray; got "
-                        f"{type(a).__name__} {getattr(a, 'dtype', None)}")
+                        f"{name}: argument {i} must be an exact, C-contiguous, aligned, native-order {want} ndarray "
+                        f"that OWNS its allocation (RUST-5 I5: no view); got {type(a).__name__} "
+                        f"{getattr(a, 'dtype', None)}")
                 flat += [_p(a), a.size]
             elif k == "ref":
                 if not isinstance(a, (C.c_void_p, C.c_size_t)):
@@ -492,72 +504,211 @@ def _exact_int(v, what):
     return v
 
 
-def _marshal(claims, crossings, frame, policy) -> dict:
-    """Pack one gate call into the flat arrays of `o3e_gate_validate`. RUST-4b ADMISSION RULE (reviews/R-RUST4.md): the
-    native entry accepts only inputs whose reference semantics it implements, by EXACT type: Policy, Claim and Crossing
-    themselves (no subclass can override t_v, attributes or __eq__), str ids, int values, and plain np.ndarray (no
-    subclass such as MaskedArray, whose reference semantics differ) of native-order int64 positions / integer
-    triangles / float64 basis. Every array is COPIED into an owned, aligned, C-contiguous buffer of the ABI dtype (value
-    preserving). Only type marshalling happens here (no verdict, no value domain check: those are native); anything
-    outside the rule -> NativeUnsupported, never a report."""
-    if type(policy) is not OX.Policy:
-        _unsupported(f"policy must be exactly ownership_exact.Policy, got {type(policy).__name__}")
-    pol = [_exact_int(policy.coincide_mm, "policy.coincide_mm")]
-    for name in ("theta_f_cos2", "alpha_sin2"):
-        r = getattr(policy, name)
-        if type(r) not in (tuple, list) or len(r) != 2:
-            _unsupported(f"policy.{name} must be a (num, den) tuple")
-        pol += [_exact_int(v, f"policy.{name}") for v in r]
-    if type(policy.back_to_back) is not str or policy.back_to_back not in ("ALLOWED", "ERROR"):
-        _unsupported(f"policy.back_to_back {policy.back_to_back!r}")
-    pol.append(1 if policy.back_to_back == "ERROR" else 0)
-    oq = frame.origin_q
-    if type(oq) in (tuple, list):
+# ---- RUST-5: ONE plain-data snapshot of every gate input (handoffs/RUST-5-design.md) -----------------------------------
+class InputNotPlain(NativeUnsupported):
+    """RUST-5 I2: a gate input value is not plain data, so no engine can be given a pinned copy of it (ndarray subclasses
+    such as MaskedArray, object arrays, str/int/list subclasses, arbitrary objects). Raised by `snapshot` in EVERY mode,
+    the default Python engine included, before any engine runs (a NativeUnsupported: also outside the native domain)."""
+
+
+# exact types kept as they are (immutable, no caller code can run on them); numpy bool/int/float/complex scalars too
+_PLAIN_SCALARS = frozenset({str, int, float, bool, complex, bytes, type(None)} |
+                           {np.dtype(c).type for c in "?" + np.typecodes["AllInteger"] + np.typecodes["AllFloat"]})
+
+
+class _FrozenList(tuple):
+    """A caller list, frozen (thawed back to a list for the reference: list semantics are kept)."""
+    __slots__ = ()
+
+
+class _FrozenDict(tuple):
+    """A caller dict, frozen as (key, value) pairs in insertion order (thawed back to a dict for the reference)."""
+    __slots__ = ()
+
+
+def _freeze(v, what):
+    """The plain-data copy of one value (RUST-5 I2): exact plain scalars as is; exact tuple/list/dict recursively frozen;
+    an exact non-object np.ndarray COPIED into an owned C-ordered buffer of the same dtype and made read-only (nothing
+    outside the snapshot aliases it, and no engine can write it); anything else -> InputNotPlain."""
+    t = type(v)
+    if t in _PLAIN_SCALARS:
+        return v
+    if t is np.ndarray:
+        if v.dtype.hasobject:
+            raise InputNotPlain(f"{what}: object-dtype ndarray is not plain data (RUST-5 I2)")
+        c = np.array(v, dtype=v.dtype, order="C", copy=True)
+        c.flags.writeable = False
+        return c
+    if t is tuple:
+        return tuple(_freeze(x, what) for x in v)
+    if t is list:
+        return _FrozenList(_freeze(x, what) for x in v)
+    if t is dict:
+        return _FrozenDict((_freeze(k, what), _freeze(x, what)) for k, x in v.items())
+    raise InputNotPlain(f"{what}: {t.__module__}.{t.__qualname__} is not plain data (RUST-5 I2: exact str/int/float/"
+                        "bool/None, numpy scalars, tuple/list/dict of those, or an exact non-object np.ndarray)")
+
+
+def _thaw(v):
+    """Fresh caller-shaped containers over the frozen leaves (arrays and scalars are shared: immutable)."""
+    t = type(v)
+    if t is _FrozenList:
+        return [_thaw(x) for x in v]
+    if t is _FrozenDict:
+        return {_thaw(k): _thaw(x) for k, x in v}
+    if t is tuple:
+        return tuple(_thaw(x) for x in v)
+    return v
+
+
+def _strict_key(v):
+    """Type-strict comparison key of frozen data (True != 1, [1] != (1,), equal arrays equal)."""
+    t = type(v)
+    if t is np.ndarray:
+        return (t, v.dtype.str, v.shape, v.tobytes())
+    if t in (tuple, _FrozenList, _FrozenDict):
+        return (t, tuple(_strict_key(x) for x in v))
+    return (t, v)
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class FrameSnapshot:
+    """The frame as the reference reads it: origin_q and basis (frozen); duck-compatible with ownership_exact."""
+    origin_q: object
+    basis: object
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class PolicySnapshot:
+    """The policy as the reference observes it (everything `ownership_exact.validate` reads: t_v, the two ratios,
+    back_to_back, to_record()), each read ONCE; a Policy subclass keeps the semantics it had at capture time."""
+    t_v: object
+    theta_f_cos2: object
+    alpha_sin2: object
+    back_to_back: object
+    record: object                      # frozen to_record()
+
+    def to_record(self):
+        return _thaw(self.record)
+
+    def key(self):
+        return tuple(_strict_key(getattr(self, f.name)) for f in dataclasses.fields(self))
+
+    @classmethod
+    def capture(cls, policy):
+        return cls(*(_freeze(getattr(policy, k), f"policy.{k}") for k in ("t_v", "theta_f_cos2", "alpha_sin2",
+                                                                            "back_to_back")),
+                   record=_freeze(policy.to_record(), "policy.to_record()"))
+
+
+_CLAIM_FIELDS = ("owner", "feature_class", "positions_q", "triangles")
+_CROSSING_FIELDS = ("over", "under", "min_clearance_mm", "relation_id")
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class GateInput:
+    """RUST-5: the ONE immutable plain-data snapshot of a gate call. claims / crossings are tuples of frozen field tuples
+    (_CLAIM_FIELDS / _CROSSING_FIELDS order). Built only by `snapshot`; every engine is fed from it."""
+    claims: tuple
+    crossings: tuple
+    frame: FrameSnapshot
+    policy: PolicySnapshot
+
+    def reference_args(self):
+        """(claims, crossings, frame, policy) for ownership_exact.validate: fresh containers of exact Claim/Crossing
+        records over the frozen values (lists/dicts thawed back, arrays shared read-only)."""
+        claims = [OX.Claim(*(_thaw(v) for v in c)) for c in self.claims]
+        xs = [OX.Crossing(*(_thaw(v) for v in x)) for x in self.crossings]
+        fr = FrameSnapshot(_thaw(self.frame.origin_q), _thaw(self.frame.basis))
+        p = self.policy
+        pol = PolicySnapshot(_thaw(p.t_v), _thaw(p.theta_f_cos2), _thaw(p.alpha_sin2), p.back_to_back, p.record)
+        return claims, xs, fr, pol
+
+
+def snapshot(claims, crossings, frame, policy=OX.DEFAULT_POLICY) -> GateInput:
+    """RUST-5 I1: the ONLY reader of the caller's gate inputs. Fixed order: frame.origin_q, frame.basis, the policy
+    observables, the claims container (iterated ONCE) and per claim owner, feature_class, positions_q, triangles, the
+    crossings container (iterated ONCE) and per crossing over, under, min_clearance_mm, relation_id. Every attribute is
+    read exactly once and frozen immediately (`_freeze`); records are never kept (attributes are read and rebuilt), so
+    record subclasses, properties and __eq__ cannot act after capture. Non-plain values -> InputNotPlain."""
+    origin = _freeze(frame.origin_q, "frame.origin_q")
+    fr = FrameSnapshot(origin, _freeze(frame.basis, "frame.basis"))
+    pol = PolicySnapshot.capture(policy)
+    cl = tuple(tuple(_freeze(getattr(c, k), f"claim.{k}") for k in _CLAIM_FIELDS) for c in claims)
+    xs = tuple(tuple(_freeze(getattr(x, k), f"crossing.{k}") for k in _CROSSING_FIELDS) for x in crossings)
+    return GateInput(cl, xs, fr, pol)
+
+
+def _native_policy(p: PolicySnapshot) -> list:
+    """RUST-5 I4: the native gate implements ownership_exact.Policy. A captured policy is admitted iff it is
+    indistinguishable (type-strict) from the capture of the canonical Policy built from its own fields; an overridden
+    t_v / to_record or a non-int field shows up as a different captured value -> NativeUnsupported."""
+    rec = _thaw(p.record)
+    try:
+        q = OX.Policy(coincide_mm=rec["coincide_mm"], theta_f_cos2=_thaw(p.theta_f_cos2),
+                      alpha_sin2=_thaw(p.alpha_sin2), back_to_back=p.back_to_back)
+    except (TypeError, ValueError, KeyError, IndexError) as e:
+        _unsupported(f"policy is not an ownership_exact.Policy value ({type(e).__name__}: {e})")
+    if PolicySnapshot.capture(q).key() != p.key():
+        _unsupported("policy observables (t_v, ratios, back_to_back, to_record) differ from ownership_exact.Policy with "
+                     "the same fields (subclass override)")
+    return [q.coincide_mm, *q.theta_f_cos2, *q.alpha_sin2, 1 if q.back_to_back == "ERROR" else 0]
+
+
+def _marshal_input(inp: GateInput) -> dict:
+    """Pack one snapshot into the flat arrays of `o3e_gate_validate`. Native admission is a rule on the snapshot's plain
+    VALUES (RUST-5 I4): str ids, exact-int clearances, native-order int64 (n,3) positions, integer (m,3) triangles, 3
+    int / (3,) integer-array origin, native-order float64 (3,3) basis, a Policy value; anything else ->
+    NativeUnsupported, never a report. Every buffer is a fresh OWNED array of the ABI dtype (value preserving). No
+    verdict and no value-domain check happen here (those are native)."""
+    pol = _native_policy(inp.policy)
+    oq = inp.frame.origin_q
+    if type(oq) in (tuple, _FrozenList):
         if len(oq) != 3 or any(type(v) is not int for v in oq):
             _unsupported("frame.origin_q must be 3 ints")
     elif not (type(oq) is np.ndarray and oq.dtype.kind == "i" and oq.shape == (3,)):
         _unsupported(f"frame.origin_q must be a tuple of 3 ints or a (3,) integer ndarray, got {type(oq).__name__}")
-    origin = np.array(oq, np.int64)                              # the reference's conversion (raises the same way)
+    origin = np.array(tuple(oq) if type(oq) is _FrozenList else oq, np.int64)   # the reference's conversion
     if int(origin.min()) == _I64[0]:                             # reference: np.abs wraps at int64 min (accepts it)
         _unsupported("frame.origin_q component -2^63 (the reference's np.abs check wraps)")
-    basis = frame.basis
+    basis = inp.frame.basis
     if not (type(basis) is np.ndarray and basis.dtype == np.float64 and basis.dtype.isnative and basis.shape == (3, 3)):
         _unsupported("frame.basis must be an exact (3,3) native-order float64 ndarray")
     pos, tri, pos_off, tri_off, cstr = [], [], [0], [0], []
-    for c in claims:
-        if type(c) is not OX.Claim:
-            _unsupported(f"claims must be exactly ownership_exact.Claim, got {type(c).__name__}")
-        cstr += [_utf8(c.owner, "owner"), _utf8(c.feature_class, "feature_class")]
-        p, t = c.positions_q, c.triangles
+    for owner, fclass, p, t in inp.claims:
+        cstr += [_utf8(owner, "owner"), _utf8(fclass, "feature_class")]
         if not (type(p) is np.ndarray and p.dtype == np.int64 and p.dtype.isnative and p.ndim == 2
                 and p.shape[1:] == (3,)):
-            _unsupported(f"positions_q of {c.owner!r} must be an exact (n,3) native-order int64 ndarray")
+            _unsupported(f"positions_q of {owner!r} must be an (n,3) native-order int64 ndarray")
         if not (type(t) is np.ndarray and t.dtype.kind in "iu" and t.ndim == 2 and t.shape[1:] == (3,)):
-            _unsupported(f"triangles of {c.owner!r} must be an exact (m,3) integer ndarray")
+            _unsupported(f"triangles of {owner!r} must be an (m,3) integer ndarray")
         if t.dtype.kind == "u" and t.dtype.itemsize == 8:          # values >= 2^63 are out of range either way
             t = np.where(t > np.uint64(_I64[1]), np.uint64(_I64[1]), t)
-        pos.append(np.array(p, np.int64).reshape(-1))
-        tri.append(np.array(t, np.int64).reshape(-1))            # value-preserving (byte order / width)
+        pos.append(p.reshape(-1))
+        tri.append(t.reshape(-1))
         pos_off.append(pos_off[-1] + p.size)
         tri_off.append(tri_off[-1] + t.size)
     xstr, xclear = [], []
-    for x in crossings:
-        if type(x) is not OX.Crossing:
-            _unsupported(f"crossings must be exactly ownership_exact.Crossing, got {type(x).__name__}")
-        xstr += [_utf8(x.over, "crossing.over"), _utf8(x.under, "crossing.under"),
-                 _utf8(x.relation_id, "crossing.relation_id")]
-        v = x.min_clearance_mm
+    for over, under, v, rel in inp.crossings:
+        xstr += [_utf8(over, "crossing.over"), _utf8(under, "crossing.under"), _utf8(rel, "crossing.relation_id")]
         if type(v) is not int:
-            _unsupported(f"min_clearance_mm of {x.relation_id!r} must be int, got {type(v).__name__}")
+            _unsupported(f"min_clearance_mm of {rel!r} must be int, got {type(v).__name__}")
         xclear.append(v if _I64[0] <= v <= _I64[1] else -1)           # out of int64: invalid either way (same error)
     cs, co = _blob(cstr)
     xs, xo = _blob(xstr)
-    cat = (lambda a: np.concatenate(a).astype(np.int64, copy=False) if a else np.zeros(0, np.int64))
-    return {"origin": origin, "basis": np.array(basis, np.float64).reshape(-1),
-            "policy": np.asarray(pol, np.int64), "n_claims": len(claims), "pos": cat(pos),
+    # one owned int64 buffer; value preserving: integer inputs only, uint64 above int64 max clamped above (the cast of
+    # the former per-claim np.array(x, np.int64), without the per-claim copy)
+    cat = (lambda a: np.concatenate(a, dtype=np.int64, casting="unsafe") if a else np.zeros(0, np.int64))
+    return {"origin": origin, "basis": np.array(basis.reshape(-1), np.float64),
+            "policy": np.asarray(pol, np.int64), "n_claims": len(inp.claims), "pos": cat(pos),
             "pos_off": np.asarray(pos_off, np.uint64), "tri": cat(tri), "tri_off": np.asarray(tri_off, np.uint64),
-            "cstr": cs, "cstr_off": co, "n_x": len(crossings), "xstr": xs, "xstr_off": xo,
+            "cstr": cs, "cstr_off": co, "n_x": len(inp.crossings), "xstr": xs, "xstr_off": xo,
             "xclear": np.asarray(xclear, np.int64)}
+
+
+def _marshal(claims, crossings, frame, policy) -> dict:
+    """Tools/tests: `_marshal_input(snapshot(...))`."""
+    return _marshal_input(snapshot(claims, crossings, frame, policy))
 
 
 def reference_bytes(report) -> bytes:
@@ -572,11 +723,11 @@ def _first_diff(a: bytes, b: bytes) -> dict:
             "python": b[max(0, k - 60):k + 60].decode("utf-8", "replace")}
 
 
-def _run_native(eng, claims, crossings, frame, policy):
-    """(native report bytes, record). Status errors raise: origin out of range -> ValueError (as the reference), domain
-    -> NativeUnsupported, anything else -> RuntimeError; never a report."""
+def _run_native(eng, inp: GateInput):
+    """(native report bytes, record) for snapshot `inp`. Status errors raise: origin out of range -> ValueError (as the
+    reference), domain -> NativeUnsupported, anything else -> RuntimeError; never a report."""
     t0 = time.perf_counter()
-    m = _marshal(claims, crossings, frame, policy)
+    m = _marshal_input(inp)
     t1 = time.perf_counter()
     try:
         data, counters = eng.lib.validate(m, eng.threads)
@@ -597,16 +748,16 @@ def _run_native(eng, claims, crossings, frame, policy):
     return data, rec
 
 
-def _direct(eng, claims, crossings, frame, policy):
-    """accel / shadow for engine `eng`: (report, record). accel: the native report. shadow: the PYTHON report after the
-    native bytes were compared byte for byte (and canonically) with it."""
-    data, rec = _run_native(eng, claims, crossings, frame, policy)
+def _direct(eng, inp: GateInput):
+    """accel / shadow for engine `eng` on snapshot `inp`: (report, record). accel: the native report. shadow: the PYTHON
+    report on the SAME snapshot after the native bytes were compared byte for byte (and canonically) with it."""
+    data, rec = _run_native(eng, inp)
     native = json.loads(data.decode("utf-8"))
     if eng.mode != "shadow":
         return native, rec
     from . import canon
     t0 = time.perf_counter()
-    ref = OX.validate(claims, crossings, frame, policy)
+    ref = OX.validate(*inp.reference_args())
     rec["ref_s"] = time.perf_counter() - t0
     want = reference_bytes(ref)
     if data != want:
@@ -667,10 +818,15 @@ class Engine:
                               "native": self.lib.identity, "bridge": self.bridge, "threads": self.threads})
 
     def run(self, claims, crossings, frame, policy=OX.DEFAULT_POLICY):
-        """(report, record). Non-default engines: one log record per call, then fail closed on any mismatch."""
+        """(report, record). EVERY mode first takes the one snapshot (RUST-5 I1) and feeds every engine from it (I3).
+        Non-default engines: one log record per call, then fail closed on any mismatch."""
+        t0 = time.perf_counter()
+        inp = snapshot(claims, crossings, frame, policy)
         if self.is_default:
-            return OX.validate(claims, crossings, frame, policy), {"mode": "off", "native": False, "mismatches": 0}
-        report, rec = _direct(self, claims, crossings, frame, policy)
+            return OX.validate(*inp.reference_args()), {"mode": "off", "native": False, "mismatches": 0}
+        snap_s = time.perf_counter() - t0
+        report, rec = _direct(self, inp)
+        rec["snapshot_s"] = snap_s
         _write_log(self.log, rec)
         _fail_closed(rec)
         return report, rec
@@ -685,15 +841,98 @@ _DEFAULT_ENGINE = Engine("off", None, None, None, None)
 _REFERENCE_AT_IMPORT = OX.validator_digest()     # digest of ownership_exact.py as imported with this bridge (RUST-4b)
 
 
+_NOT_DEFINED = object()
+
+
+def _same_definition(a, b, depth=0) -> bool:
+    """True iff two module-level definitions are the same code/value: functions by code object and defaults, classes
+    member by member, properties/static/class methods by their functions, dataclass fields by their parameters,
+    containers/scalars/arrays type-strictly, other instances by class and attributes. Shared objects (imported modules,
+    builtins, library classes) compare by identity."""
+    if a is b:
+        return True
+    if depth > 12:
+        return False
+    d = depth + 1
+    if isinstance(a, types.FunctionType) and isinstance(b, types.FunctionType):
+        return (a.__code__ == b.__code__ and _same_definition(a.__defaults__, b.__defaults__, d)
+                and _same_definition(a.__kwdefaults__, b.__kwdefaults__, d))
+    if isinstance(a, type) and isinstance(b, type):
+        skip = {"__dict__", "__weakref__"}
+        va, vb = ({k: v for k, v in vars(c).items() if k not in skip} for c in (a, b))
+        return (a.__qualname__ == b.__qualname__ and len(a.__mro__) == len(b.__mro__) and set(va) == set(vb)
+                and all(_same_definition(va[k], vb[k], d) for k in va)
+                and all(_same_definition(x, y, d) for x, y in zip(a.__mro__[1:], b.__mro__[1:])))
+    if type(a) is not type(b):                          # instances of module classes (e.g. DEFAULT_POLICY, F_NS)
+        return _same_definition(type(a), type(b), d) and _same_state(a, b, d)
+    if isinstance(a, (types.MemberDescriptorType, types.GetSetDescriptorType)):      # __slots__ members
+        return a.__name__ == b.__name__
+    if isinstance(a, property):
+        return all(_same_definition(getattr(a, k), getattr(b, k), d) for k in ("fget", "fset", "fdel"))
+    if isinstance(a, (staticmethod, classmethod)):
+        return _same_definition(a.__func__, b.__func__, d)
+    if isinstance(a, dataclasses.Field):
+        return all(_same_definition(getattr(a, k), getattr(b, k), d) for k in
+                   ("name", "type", "default", "default_factory", "init", "repr", "hash", "compare", "kw_only"))
+    if isinstance(a, (tuple, list)):
+        return len(a) == len(b) and all(_same_definition(x, y, d) for x, y in zip(a, b))
+    if isinstance(a, dict):
+        return list(a) == list(b) and all(_same_definition(a[k], b[k], d) for k in a)
+    if isinstance(a, np.ndarray):
+        return _strict_key(a) == _strict_key(b)
+    if isinstance(a, (int, float, complex, str, bytes, Fraction, type(None))):
+        return a == b or (a != a and b != b)
+    if isinstance(a, (types.ModuleType, types.BuiltinFunctionType, type(_same_definition.__code__))):
+        return False                                    # not the same object
+    return _same_state(a, b, d)
+
+
+def _same_state(a, b, d) -> bool:
+    """Instance state (__dict__ and/or __slots__) of two objects whose classes are the same definition."""
+    slots = []
+    for c in type(a).__mro__:
+        s = c.__dict__.get("__slots__", ())
+        slots += [s] if isinstance(s, str) else list(s)
+    has_dict = hasattr(a, "__dict__") and hasattr(b, "__dict__")
+    if not slots and not has_dict:
+        return False
+    return ((not has_dict or _same_definition(vars(a), vars(b), d)) and
+            all(_same_definition(getattr(a, s, _NOT_DEFINED), getattr(b, s, _NOT_DEFINED), d) for s in slots))
+
+
+def _reference_drift(mod=None) -> list:
+    """R-RUST4b nit 1: the module-level names whose IMPORTED definition in ownership_exact differs from the source now
+    on disk ([] = the imported code is exactly the code the on-disk digest, and so the library pin, identifies). The
+    on-disk source (repo code: the file the import itself executed) is executed into a private module object, never
+    registered in sys.modules, and every module-level name is compared with `_same_definition`. Closes the window
+    'ownership_exact imported, file edited, native_bridge imported' that the import-time digest left open."""
+    mod = OX if mod is None else mod
+    path = mod.__file__
+    probe = types.ModuleType(mod.__name__)
+    probe.__file__, probe.__package__ = path, mod.__package__
+    try:
+        exec(compile(Path(path).read_bytes(), path, "exec", dont_inherit=True), probe.__dict__)
+    except Exception as e:                              # unreadable / mid-edit file: cannot be shown equal -> drift
+        return [f"<on-disk source not loadable: {type(e).__name__}: {e}>"]
+    live, disk = vars(mod), vars(probe)
+    names = {n for n in set(live) | set(disk) if not (n.startswith("__") and n.endswith("__"))}
+    return sorted(n for n in names if not _same_definition(live.get(n, _NOT_DEFINED), disk.get(n, _NOT_DEFINED)))
+
+
 def _require_direct(lib):
-    """RUST-4 R4 + RUST-4b: the library's pinned reference must equal BOTH the reference digest captured at import and
-    the file now on disk; a differing on-disk file (in-place checkout after import) means the imported code is not the
-    pinned one or the library is stale -> NativeUnavailable (fail closed)."""
+    """RUST-4 R4 + RUST-4b + RUST-5: the library's pinned reference must equal the file now on disk, that file must equal
+    the digest captured at bridge import, and the IMPORTED ownership_exact definitions must be exactly those of the file
+    on disk (`_reference_drift`); otherwise the imported code is not the pinned one or the library is stale ->
+    NativeUnavailable (fail closed)."""
     lib.require("rust4")
     want = OX.validator_digest()
     if want != _REFERENCE_AT_IMPORT:
         raise NativeUnavailable(f"ownership_exact.py changed on disk since import ({_REFERENCE_AT_IMPORT} -> {want}): "
                                 "restart the process before using the native gate (RUST-4b)")
+    drift = _reference_drift()
+    if drift:
+        raise NativeUnavailable(f"the imported ownership_exact differs from {want} on disk in {drift[:8]}: restart the "
+                                "process before using the native gate (RUST-5)")
     if lib.reference_digest != want:
         raise NativeUnavailable(f"native library {lib.path} implements ownership_exact {lib.reference_digest}, the "
                                 f"imported reference is {want}: rebuild/re-port the native gate (RUST-4 R4)")

@@ -282,10 +282,11 @@ class NoHookPath(unittest.TestCase):
         boom = AssertionError("Python gate code executed in accel")
         names = [n for n, v in vars(OX).items() if callable(v) and n.startswith("_") and not n.startswith("__")
                  and n not in ("_U",)] + ["validate", "mixed_phase_mask", "frame_matrix"]
+        eng = NB.engine(mode="accel", lib=LIB)      # RUST-5: built BEFORE patching (a patched reference is refused)
         with mock.patch.multiple(OX, **{n: mock.DEFAULT for n in names}) as mocks:
             for mk in mocks.values():
                 mk.side_effect = boom
-            rep, rec = NB.engine(mode="accel", lib=LIB).run(claims, xs, F.FRAME)
+            rep, rec = eng.run(claims, xs, F.FRAME)
         self.assertEqual(rec["entry"], "direct")
         self.assertEqual(NB.reference_bytes(rep), _ref_bytes(claims, xs))
 
@@ -332,10 +333,6 @@ class Identity(unittest.TestCase):
             claims, xs = F.party_walls()
             self.assertEqual(b.validate(NB._marshal(claims, xs, F.FRAME, OX.DEFAULT_POLICY))[0],
                              _ref_bytes(claims, xs))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 # ---- RUST-4b (reviews/R-RUST4.md): the native entry admits only inputs whose semantics it implements ---------------------
@@ -404,8 +401,14 @@ class Admission(unittest.TestCase):
                 return True
             __hash__ = Crossing.__hash__
         c = claims[0]
-        _refused(self, [C2(c.owner, c.feature_class, c.positions_q, c.triangles)] + claims[1:], [], label="claim_sub")
-        _refused(self, claims, [X2("a", "b", 0, "r")], label="crossing_sub")
+        # RUST-5: Claim/Crossing SUBCLASSES are no longer refused: the snapshot reads their fields once and rebuilds
+        # exact records, so an override cannot act after capture and every engine validates the same values
+        # (test_rust5.WholeInvariant.test_record_subclasses_cannot_act_after_capture asserts the modes agree)
+        for mode in ("off", "accel", "shadow"):
+            rep, rec = NB.engine(mode=mode, lib=LIB).run([C2(c.owner, c.feature_class, c.positions_q, c.triangles)] +
+                                                         claims[1:], [X2("a", "b", 0, "r")], F.FRAME)
+            self.assertEqual(NB.reference_bytes(rep),
+                             _ref_bytes(claims, [Crossing("a", "b", 0, "r")]), mode)
         _refused(self, [Claim(S("a"), "road", c.positions_q, c.triangles)], [], label="str_sub")
         _refused(self, claims, [], frame=_Frame((F.A_Q, 0, 0), F.FRAME.basis.view(_SubArray)), label="basis_sub")
         _refused(self, claims, [], frame=_Frame((F.A_Q, 0, 0), F.FRAME.basis.astype(">f8")), label="basis_byteorder")
@@ -508,3 +511,7 @@ class ReferenceAtImport(unittest.TestCase):
             for mode in ("accel", "shadow"):
                 with self.assertRaises(NB.NativeUnavailable):
                     NB.engine(mode=mode, lib=LIB)
+
+
+if __name__ == "__main__":      # at the END (R-RUST4b nit: direct runs used to stop before the RUST-4b classes)
+    unittest.main()

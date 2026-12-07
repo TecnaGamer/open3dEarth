@@ -38,6 +38,29 @@ unchanged (only the per-pair stages are parallel; sweeps, aggregation and JSON a
 Exact reporting rows on real data: 0. Pipeline warm-cache rollback (Rotterdam slice, off -> shadow -> accel -> off -> shadow):
 OK, one release digest (out/rust4/warm_cache_pipeline.log).
 
+## 0b. RUST-5 (2026-12-07): ONE plain-data input snapshot feeds every engine
+Design note handoffs/RUST-5-design.md, evidence handoffs/RUST-5-final.md, tests compiler/tests/test_rust5.py. Root cause
+of R-RUST4/R-RUST4b (DEDUCED): the engines read the caller's objects separately (native marshalling once, the reference
+again, crossings 3x, `frame.origin_q` kept by reference), so any impure read (stateful iterable, getter, override,
+aliasing) split the verdicts; RUST-4b's exact-type admission patched classes of such objects. Now `Engine.run`, in EVERY
+mode including the default, first calls `native_bridge.snapshot` (the only reader of the caller's inputs: each container
+iterated once, each attribute read once) which keeps plain data only (owned read-only array copies, exact
+str/int/float/bool/None, numpy scalars, frozen tuple/list/dict) and raises `InputNotPlain` (a NativeUnsupported)
+otherwise; the Python reference (`GateInput.reference_args()`) and the native gate (`_marshal_input`) are fed from that
+one snapshot. Claim/Crossing records are read and rebuilt (subclasses are no longer refused: they cannot act after
+capture); the policy is captured as what the reference observes (t_v, ratios, back_to_back, to_record()), and native
+admission is the VALUE rule "captured policy == capture of `Policy` with the same fields". FFI buffers must own their
+allocation (`owndata`, no base): views over undersized allocations (as_strided) are refused. engine() for accel/shadow also
+compares the imported ownership_exact definitions with the file on disk (`_reference_drift`, 9-12 ms), closing the
+"imported, edited, bridge imported" window. Default engine: `variant()` None, release bytes equal (Bergen/Rotterdam
+reports == ownership.json); behaviour changes only for non-plain inputs (now InputNotPlain instead of running the
+reference on objects that cannot be pinned). Snapshot cost (LOCAL-MEASURED, nice 19, load 0.9-1.2, one process per
+measurement, out/rust5/raw): Bergen 767 k tris / 32 MiB arrays: snapshot 15.6-16.3 ms + reference_args 4.4 ms; accel
+0.926-0.929 s wall of which snapshot 17 ms (1.8 %); off 9.212 s vs `ownership_exact.validate` direct 9.218 s (overhead within
+noise, ~0.2 % by component), peak RSS off 894 vs 841 MiB (+53 MiB). Rotterdam 1.37 M tris / 55 MiB: snapshot 18-23 ms,
+accel 2.663-2.675 s (snapshot 0.9 %), off 29.9 s (direct 33.8 s at rising load 2.3 -> 3.9: not comparable), peak RSS off
+1905 vs 1843 MiB (+62 MiB). Single runs: the RSS deltas are one sample each.
+
 ## 1. Where we are (LOCAL-MEASURED, Linux x86_64, 1 thread, nice 19, shared host load 3-4 on 16 cores)
 `compiler/native_bridge.py::validate_accelerated` runs the UNCHANGED Python gate flow (claims -> V transform -> flat/steep masks ->
 aggregation -> verdicts -> report) with two replaced stages: (1) candidate generation `_box_pairs` -> `o3e_box_pairs`
