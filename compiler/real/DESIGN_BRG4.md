@@ -356,3 +356,24 @@ ONE mechanism: **an outward continuation ends where its centreline enters a tunn
 the member core is never cut; z interpolated, not invented). Switch refline_sites.trim_at_tunnels (new region bergen_slice1_brg4b.json only;
 default off = default path unchanged, signature compare of the 11 Bergen sites identical to HEAD, LM). Result: start z 7.52, tunnel cover min 2.22 m,
 those 6 FAILs gone, failing subchecks 32 -> 28 (26 at REG-3). NOT fixed: neighbour-road cliffs at approach ends (section 11 of the handoff).
+
+## 12. S4 addendum: markings consumer for chain units (Sonnet 5.5, 2026-12-07). Labels LM / D
+Evidence (LM, S2b release 88ce3587). All 5 markings_overlap pairs are END-TO-START overlaps (0.08-0.4 m long, 6-220 cm2) at the shared
+nodes of consecutive NVDB segments 805617-11..15 on the K_B route. Each segment paints in its OWN reference frame; their end headings differ
+by 0.2-3 deg, so the offset lines of the two frames cross on the inner side. The unit gave them one continuous carrier (REG-3 had no road
+there). ref_sup (every route segment is supported by all approach/deck features of its unit) is unchanged and correct.
+
+Invariant: **on a unit's surface every plan point is painted from at most one route segment's frame.**
+ONE mechanism (markings/release.py, route cells): where two segments of one unit route share an NVDB node and one continues the other
+(< 35 deg, the chain rule), the plane through the node, normal to the bisector of the two end headings, separates their cells. Each
+segment's corridor ends where its cross-section (both edges) reaches that plane minus JOINT_MARGIN_M = 0.02 m; the exact end station is
+solved and inserted (no 0.5 m station quantisation). Only stations within JOINT_REACH_M of that end are judged (a segment looping back is
+untouched). Identity (road keys, marking_id rule, dash phase origin, lane tables) is unchanged; no geometry or tolerance changes.
+Active ONLY for report.refline.groups with properties.unit: units off = identical markings bytes.
+Replaces: nothing for single-Bru groups or ordinary joints; for unit routes, the implicit "frames never overlap" assumption.
+Failure cases: segment digitised against the route (node matched by id, headings taken outward/inward per end); non-continuing branch
+(not partitioned, junction zones as before); fork with two continuations (each pair cut, the two branches are NOT partitioned against each
+other, declared); segment shorter than the cut (no interval, existing "none:no-valid-interval" state); paint gap at a joint of about
+2 x (|t| tan(angle/2) + margin) (declared, not bridged).
+Acceptance: unit-route markings_overlap findings 0; no new validator finding; default markings bytes unchanged; double derivation identical.
+Not part of S4 here: bridges release/records for the second member (separate consumer).

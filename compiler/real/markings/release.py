@@ -187,6 +187,67 @@ def corridor(ref: RefLine, U, key, others=None, ds=0.5, reach=25.0, w_min=2.5, w
     return G.Corridor(key, s, tl, tr, ok, [], "INFERRED (ray-cast to the delivered support outline)")
 
 
+JOINT_MARGIN_M = 0.02     # clearance of each route cell from the joint plane (covers the footprint corner; ESTIMATE)
+JOINT_REACH_M = 25.0      # only stations this close to the joined end are judged (= corridor ray reach)
+JOINT_COS = float(np.cos(np.radians(35)))     # "one segment continues the other": the refline chain rule
+
+
+def route_joints(ends: dict) -> dict:
+    """BRG-4 S4 (DESIGN_BRG4.md section 12). ends: segment key -> [start, end], each (node id, xy, unit heading
+    OUT of the segment). Where two route segments share a node and one continues the other, the plane through the node
+    normal to the bisector of the headings separates their paint cells. -> {key: [(end index, J, d outward)]}"""
+    out = {}
+    keys = sorted(ends)
+    for n, a in enumerate(keys):
+        for b in keys[n + 1:]:
+            for i, (na, xa, oa) in enumerate(ends[a]):
+                for j, (nb, xb, ob) in enumerate(ends[b]):
+                    oa_, ob_ = np.asarray(oa, float), np.asarray(ob, float)
+                    if na is None or na != nb or -(oa_ @ ob_) <= JOINT_COS:
+                        continue
+                    d = (oa_ - ob_) / np.linalg.norm(oa_ - ob_)
+                    J = 0.5 * (np.asarray(xa, float) + np.asarray(xb, float))
+                    out.setdefault(a, []).append((i, J, d))
+                    out.setdefault(b, []).append((j, J, -d))
+    return out
+
+
+def cut_to_cell(ref: RefLine, cor, joints):
+    """End the corridor where its cross-section reaches the joint plane (less JOINT_MARGIN_M). The exact end station
+    is solved and inserted, so the paint gap does not depend on the station step. Only ever invalidates paint."""
+    for end, J, d in joints:
+        if not cor.valid.any():
+            return
+        sv, lv, rv = cor.s[cor.valid], cor.tl[cor.valid], cor.tr[cor.valid]
+
+        def over(s):                                   # > 0: the cross-section at s leaves the cell
+            s = np.atleast_1d(np.asarray(s, float))
+            P, N = ref.xy(s), ref.normal(s)
+            e = [((P + np.interp(s, sv, t)[:, None] * N - J) @ d) for t in (lv, rv)]
+            return np.maximum(*e) + JOINT_MARGIN_M
+
+        near = (cor.s <= JOINT_REACH_M) if end == 0 else (cor.s >= ref.length - JOINT_REACH_M)
+        bad = near & (over(cor.s) > 0)
+        new = []
+        for i in range(len(cor.s) - 1):
+            lo, hi = (i, i + 1) if end == 1 else (i + 1, i)          # lo inside the cell side, hi towards the joint
+            if bad[hi] and not bad[lo] and cor.valid[i] and cor.valid[i + 1]:
+                a, b = float(cor.s[lo]), float(cor.s[hi])
+                for _ in range(30):
+                    m = 0.5 * (a + b)
+                    a, b = (m, b) if over(m)[0] <= 0 else (a, m)
+                new.append((max(i, 0) + 1, a))
+        tl_new = [float(np.interp(x, sv, lv)) for _, x in new]
+        tr_new = [float(np.interp(x, sv, rv)) for _, x in new]
+        cor.valid = cor.valid & ~bad
+        cor.tl, cor.tr = np.where(cor.valid, cor.tl, 0.0), np.where(cor.valid, cor.tr, 0.0)
+        if new:
+            at = [k for k, _ in new]
+            cor.s = np.insert(cor.s, at, [x for _, x in new])
+            cor.tl, cor.tr = np.insert(cor.tl, at, tl_new), np.insert(cor.tr, at, tr_new)
+            cor.valid = np.insert(cor.valid, at, True)
+
+
 def _labels(ev: dict) -> dict:
     """value field -> sorted list of 'evidence/verified' label items (from the conventions registry records)."""
     out = {}
@@ -273,11 +334,12 @@ def _maxspeed(tag):
 
 # ---------------------------------------------------------------------------------------------------------------------
 def _road(acc, key, ref, support, frame_record, feats_by_id, table, ctx, zones_iv, zone_recs, others, opt, rule,
-          origin_mm, anchor, arrows=False):
+          origin_mm, anchor, arrows=False, joints=()):
     surf = tri_surface(support, frame_record, {f["feature_id"] for f in support})
     U = surf.union()
     cor = corridor(ref, U, key, others, fracs=table.boundary_fracs())
     cor.origin_mm, cor.anchor = int(origin_mm), anchor
+    cut_to_cell(ref, cor, joints)
     for (a, b, zid) in zones_iv:
         cor.zones.append((a, b, zid))
     to_xy = lambda s, t: ref.point(np.asarray(s), np.asarray(t))          # noqa: E731
@@ -352,7 +414,7 @@ def _no(region, opt, paths, feats, frame_record, report, acc):
             by_key.setdefault((sid, k.split("#")[0]), []).append(f)
     feats_by_id = {f["feature_id"]: f for f in feats}
     # REF-2 accepted groups: segment -> refline approach/deck features of the group
-    ref_sup = {}
+    ref_sup, unit_routes = {}, []            # unit_routes: segment keys of each BRG-4 chain unit
     for g in (report.get("refline") or {}).get("groups", []):
         site = g.get("site")
         fs = [f for f in feats if dict(f["attributes"]).get("refline_site") == site
@@ -360,9 +422,11 @@ def _no(region, opt, paths, feats, frame_record, report, acc):
         chain = [c[1:] for c in g.get("properties", {}).get("chain", []) if str(c)[:1] in "+-"]
         bru = [c.split(":")[1] for c in g.get("properties", {}).get("chain", []) if str(c).startswith("bru:")]
         bref = [b.refs for b in brus if b.key in bru]
-        for sg in segs:
-            if sg.key in chain or any(refs_overlap(sg.refs, r) for r in bref):
-                ref_sup.setdefault(sg.key, []).extend(fs)
+        route = [sg.key for sg in segs if sg.key in chain or any(refs_overlap(sg.refs, r) for r in bref)]
+        for k in route:
+            ref_sup.setdefault(k, []).extend(fs)
+        if "unit" in g.get("properties", {}):
+            unit_routes.append(set(route))
     car = [s for s in segs if s.props["type_veg"] in NO_TYPES]
     # junction nodes: degree >= 3 among delivered car / cycle segments (raw start/end node ids)
     deg = {}
@@ -396,6 +460,18 @@ def _no(region, opt, paths, feats, frame_record, report, acc):
         sup_of[sg.key] = {f["feature_id"] for f in support}
         enu_of[sg.key] = enu
         prep.append((sg, r, felt, key, support, structure, enu))
+    joints = {}
+    for route in unit_routes:
+        ends = {}
+        for sg, r, _felt, _key, _support, _structure, enu in prep:
+            if sg.key in route and len(enu) >= 2 and shapely.linestrings(enu).length >= 3.0:
+                ref = RefLine(enu, tol_m=0.10)
+                s = np.array([0.0, ref.length])
+                P, N = ref.xy(s), ref.normal(s)
+                T = np.c_[N[:, 1], -N[:, 0]]
+                ends[sg.key] = [(r.get("startnode"), P[0], -T[0]), (r.get("sluttnode"), P[1], T[1])]
+        for k, v in route_joints(ends).items():
+            joints.setdefault(k, []).extend(v)
     for sg, r, felt, key, support, structure, enu in prep:     # pass 2: markings
         if not felt:
             acc.road_states[key] = {"state": "none:no-lane-data (NVDB feltoversikt empty)", "markings": 0}
@@ -438,7 +514,8 @@ def _no(region, opt, paths, feats, frame_record, report, acc):
         others = shapely.union_all([shapely.linestrings(e) for e in shared]) if shared else None
         _road(acc, key, ref, support, frame_record, feats_by_id, table, ctx, zones_iv, zone_recs, others, opt,
               "identity: NVDB segment / Bru / Tunnellop linear reference / REF-2 chain", origin,
-              f"NVDB veglenkesekvens {sg.refs[0][0]} position 0 (startposisjon x lengde/span, DEDUCED)")
+              f"NVDB veglenkesekvens {sg.refs[0][0]} position 0 (startposisjon x lengde/span, DEDUCED)",
+              joints=joints.get(sg.key, ()))
 
 
 def _osm_speeds(path, frame):
