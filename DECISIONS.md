@@ -50,3 +50,6 @@ Rotterdam's textured city model may be used in the PRIVATE local demo, in answer
 
 ## AC (2026-12-07, user, requirements/USER_DIRECTIVE_2026-12-07_data_availability.md)
 The generator must cope with different data availability and quality. Use the best data available for each location; where there is less, still produce a photorealistic world, with lower geographic accuracy. Design note: docs/DATA_AVAILABILITY.md.
+
+## AD (2026-12-07, user, requirements/USER_DIRECTIVE_2026-12-07_3d_facades.md)
+Building facades are to be real 3D geometry (windows, balconies, and the distinctive shapes of different buildings), in place of photos stretched over blocks. Photos and scans become evidence of where elements are and what they look like.
