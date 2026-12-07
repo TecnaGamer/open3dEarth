@@ -57,7 +57,8 @@ class TestEncroachment(unittest.TestCase):
         from compiler.real.corridor import displacement as D, width as W, xsec
         xs, ys, Z = C.make_dtm(w_true=4.0, slope=1.0)
         ref = xsec.RefLine([(0, 0), (0, 40)], z=[0.0, 0.0])
-        B = lambda P: C.bilinear(xs, ys, Z, P[:, 0], P[:, 1])
+        from compiler.real.corridor import plgeom as G
+        B = G.PLField(xs[0], ys[0], 1.0, Z)          # S1a-2: delivered PL field (== bilinear here: Z constant along y)
         r = D.decide(ref, [W.WidthRun(0.0, 40.0, 3.25, 3.25, "default_lanes", "INFERRED", True, ("-",), [])], B)[0]
         self.assertEqual(r.outcome, "WIDTH_UNSUPPORTED")
         self.assertAlmostEqual(r.d_g, dg(xs, ys, Z, 6.5), places=6)       # agrees with the S0 reference function

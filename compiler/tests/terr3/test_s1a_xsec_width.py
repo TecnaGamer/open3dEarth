@@ -7,11 +7,12 @@ import unittest
 import numpy as np
 
 from compiler.tests.terr3 import common as C
-from compiler.real.corridor import xsec, width, displacement as D
+from compiler.real.corridor import xsec, width, displacement as D, plgeom as G
 
 
 def S0_B(xs, ys, Z):
-    return lambda P: C.bilinear(xs, ys, Z, P[:, 0], P[:, 1])
+    """S1a-2: the delivered PL field of the same nodes (equal to the bilinear one wherever Z is constant along y)."""
+    return G.PLField(xs[0], ys[0], 1.0, Z)
 
 
 class TestCrossSection(unittest.TestCase):
@@ -125,7 +126,8 @@ class TestWidthProvenance(unittest.TestCase):
                 self.R("b", "nvdb_838_kjorebane", 0, 100, total=7.0, accuracy=0.2)]
         o = self.runs(recs)[0]
         self.assertEqual(o.wl + o.wr, 6.0)
-        self.assertEqual(o.register, ["OBSERVED_WIDTH_DISAGREEMENT(a,b,1.00)"])
+        self.assertEqual([(e["code"], e["side"], e["ids"], e["delta"]) for e in o.register],      # S1a-2: station-scoped dicts
+                         [("OBSERVED_WIDTH_DISAGREEMENT", "total", ("a", "b"), 1.0)])
 
     def test_dekke_same_rank_picks_tightest_bound(self):
         recs = [self.R("a", "nvdb_838_dekke_upper_bound", 0, 100, total=8.0), self.R("b", "nvdb_838_dekke_upper_bound", 0, 100, total=6.0)]
@@ -206,7 +208,7 @@ class TestDisplacementOutcome(unittest.TestCase):
 
     def test_no_observed_support_is_explicit_outcome(self):
         ref, _ = self.fixture()
-        B = lambda P: np.full(len(P), np.nan)
+        B = G.PLField(-10.0, 0.0, 1.0, np.full((41, 21), np.nan))
         r = D.decide(ref, [width.WidthRun(0.0, 40.0, 3.25, 3.25, "default_lanes", "INFERRED", True, ("-",), [])], B)[0]
         self.assertEqual(r.outcome, "WIDTH_UNSUPPORTED")
         self.assertEqual(r.reason, "NO_OBSERVED_SUPPORT")
