@@ -1,21 +1,30 @@
-"""Ground-displacement limit D_g (DESIGN_TERR3 3.3 width promotion blocker), EXACT on the delivered corridor surface
-(TERR-3-S1a-2).
+"""Ground-displacement limit D_g (DESIGN_TERR3 3.3 width promotion blocker), EXACT on the ONE delivered platform
+(TERR-3-S1a-3; DESIGN_KERNEL.md).
 
-D_g(run, side) = max |z_T(p) - B_obs(p)| over the DELIVERED platform triangles T of that half-strip (xsec.platform_triangles:
-rows at the run ends and every reference vertex, mitred corners, crossfall included) intersected with the SUPPORTED triangles
-of the PL observed field (no NaN node).  Both surfaces are linear on every overlap polygon, so the maximum is attained at an
-overlap-polygon vertex: exact, independent of any grid or run partition (max over a union = max of the maxima).
-Support is per side: area(T n supported) / area(T) >= MIN_SUPPORT on EVERY side that needs the check, else
-WIDTH_UNSUPPORTED (NO_OBSERVED_SUPPORT).  Fallback legacy_path.  The register lists D_g per station interval and side.
+The platform is platform.Platform (lattice-snapped rows at reference vertices and real width changes only).  Per side, the
+decision UNIT is a maximal station interval of constant half width (Platform.units): a width-neutral record split changes
+neither the TIN nor the unit, so D_g, support and promotion are partition-invariant (R-TERR3d).
+
+  D_g(unit, side) = max |z_T(p) - B_obs(p)| over the unit's delivered triangles T intersected with the SUPPORTED baseline
+  triangles.  Both are linear on every overlap piece, so the maximum is attained at a piece vertex: T's vertices, baseline
+  nodes inside T, and the crossings of T's edges with baseline triangle edges.  Every candidate is a rational point;
+  every value is an exact Fraction (lattice units); the comparison with dg_max (30/100 m) is exact.
+  support(unit, side) = area(T n supported) / area(T), exact rational: area(T n field) - sum over unsupported baseline
+  triangles of area(T n tri); compared with 1/2 exactly.
+
+A run's side needs the check when its side evidence is not OBSERVED (width.py); gated sides read their unit's D_g and support.
+A footprint with a fold, an interior overlap or a non-simple face ring (Platform.problems) is FOOTPRINT_INVALID for every run.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from fractions import Fraction as Fr
 
 import numpy as np
 
-from . import plgeom as G
+from . import kernel as K
+from .platform import Platform
 
 DG_MAX = 0.30            # ESTIMATE [E]
 MIN_SUPPORT = 0.5        # [E]
@@ -36,83 +45,139 @@ class Decision:
     register: list = field(default_factory=list)
     support: dict = field(default_factory=dict)
     per_side: dict = field(default_factory=dict)
+    d_g_exact: object = None          # Fraction (metres) or None
+    support_exact: dict = field(default_factory=dict)
+    problems: list = field(default_factory=list)
 
 
-def _plane(xy, z):
-    A = np.column_stack([np.ones(3), xy])
-    return np.linalg.solve(A, z)
+def _tri_z(T, Z, p):
+    """Exact plane value of the lattice triangle T (heights Z) at the rational point p."""
+    a2 = K.cross(T[0], T[1], T[2])
+    w0 = K.cross(p, T[1], T[2]); w1 = K.cross(T[0], p, T[2]); w2 = K.cross(T[0], T[1], p)
+    return Fr(w0 * Z[0] + w1 * Z[1] + w2 * Z[2]) / a2
 
 
-def side_displacement(tris, B):
-    """(d_g, worst_xy, supported_area, total_area) over delivered triangles [(xy, z)] against the PL field B."""
-    best, where = -1.0, None
-    sup = tot = 0.0
-    for xy, z in tris:
-        area = abs(G.poly_area(xy))
-        if area <= 0.0:
-            continue
-        tot += area
-        cT = _plane(xy, z)
-        lo = xy.min(0); hi = xy.max(0)
-        Tb, Cb, ok = B.triangles(lo[0], lo[1], hi[0], hi[1])
-        for k in range(len(Tb)):
-            if not ok[k]:
-                continue
-            poly = G.clip_convex(xy, Tb[k])
-            if len(poly) < 3:
-                continue
-            a = abs(G.poly_area(poly))
-            if a <= 0.0:
-                continue
-            sup += a
-            V = np.asarray(poly)
-            dz = np.abs((cT[0] + V @ cT[1:]) - (Cb[k, 0] + V @ Cb[k, 1:]))
-            i = int(np.argmax(dz))
-            if dz[i] > best:
-                best, where = float(dz[i]), V[i]
+def tri_displacement(T, Z, F: K.ExactField):
+    """(max |z_T - z_B| as Fraction in lattice units or None, worst point, supported area2, total area2) for one CCW
+    lattice triangle."""
+    tot = K.cross(T[0], T[1], T[2])
+    cands = [tuple(map(Fr, v)) for v in T]
+    if not F.const:
+        xs = [v[0] for v in T]; ys = [v[1] for v in T]
+        h = F.h
+        i0 = max(K.floor_div(min(xs), F.x0, h), 0); i1 = min(K.floor_div(max(xs), F.x0, h) + 1, F.nx - 1)
+        j0 = max(K.floor_div(min(ys), F.y0, h), 0); j1 = min(K.floor_div(max(ys), F.y0, h) + 1, F.ny - 1)
+        for i in range(i0, i1 + 1):
+            for j in range(j0, j1 + 1):
+                p = (F.x0 + i * h, F.y0 + j * h)
+                if all(K.orient(T[k], T[(k + 1) % 3], p) >= 0 for k in range(3)):
+                    cands.append((Fr(p[0]), Fr(p[1])))
+        for k in range(3):
+            P, Q = T[k], T[(k + 1) % 3]
+            V = (Q[0] - P[0], Q[1] - P[1])
+            for tau in F.line_breaks(P, V, 0, 1):
+                cands.append((P[0] + tau * V[0], P[1] + tau * V[1]))
+    best, where = None, None
+    for p in cands:
+        zt = _tri_z(T, Z, p)
+        if F.const:
+            vals = [F.zc]
+        else:
+            vals = []
+            for t in F.containing(p):
+                pl = F.plane(*t)
+                if pl is not None:
+                    vals.append(pl[0] + pl[1] * p[0] + pl[2] * p[1])
+        for zb in vals:
+            d = abs(zt - zb)
+            if best is None or d > best:
+                best, where = d, p
+    sup = tot
+    if not F.const:
+        sup = _supported_area2(T, F)
     return best, where, sup, tot
 
 
-def decide(ref, runs, B, limit=DG_MAX, min_support=MIN_SUPPORT):
+def _supported_area2(T, F):
+    h = F.h
+    box = [(F.x0, F.y0), (F.x0 + (F.nx - 1) * h, F.y0), (F.x0 + (F.nx - 1) * h, F.y0 + (F.ny - 1) * h),
+           (F.x0, F.y0 + (F.ny - 1) * h)]
+    inside = K.clip_convex([tuple(map(Fr, v)) for v in T], box)
+    a = K.area2(inside) if len(inside) >= 3 else 0
+    xs = [v[0] for v in T]; ys = [v[1] for v in T]
+    i0 = max(K.floor_div(min(xs), F.x0, h), 0); i1 = min(K.floor_div(max(xs), F.x0, h), F.nx - 2)
+    j0 = max(K.floor_div(min(ys), F.y0, h), 0); j1 = min(K.floor_div(max(ys), F.y0, h), F.ny - 2)
+    if i1 < i0 or j1 < j0:
+        return a
+    sub = np.asarray(F.B.Z[j0:j1 + 2, i0:i1 + 2], float)
+    if np.all(np.isfinite(sub)):
+        return a
+    for i in range(i0, i1 + 1):
+        for j in range(j0, j1 + 1):
+            for up in (False, True):
+                if F.plane(i, j, up) is None:
+                    c = K.clip_convex([tuple(map(Fr, v)) for v in T], list(F.tri_vertices(i, j, up)))
+                    if len(c) >= 3:
+                        a -= K.area2(c)
+    return a
+
+
+def unit_displacement(pf: Platform, sg, s0, s1, F):
+    best, where, sup, tot = None, None, Fr(0), Fr(0)
+    for t in pf.triangles(sg, s0, s1):
+        d, p, sa, ta = tri_displacement(t["xy"], t["z"], F)
+        sup += sa; tot += ta
+        if d is not None and (best is None or d > best):
+            best, where = d, p
+    return best, where, sup, tot
+
+
+def decide(ref, runs, B, limit=DG_MAX, min_support=MIN_SUPPORT, platform=None):
     if not hasattr(B, "triangles"):
         raise TypeError("B must be a piecewise-linear field (plgeom.PLField / ConstField)")
+    runs = sorted(runs, key=lambda r: r.s0)
+    pf = platform or Platform(ref, [(r.s0, r.s1, r.wl, r.wr) for r in runs])
+    F = K.ExactField(B)
+    probs = pf.problems()
+    lim = K.ratio(limit) * K.SCALE
+    msup = K.ratio(min_support)
+    unit_res = {}
+    for name, sg in SIDES:
+        for (a, b, w) in pf.units(sg):
+            unit_res[(sg, a, b)] = unit_displacement(pf, sg, a, b, F)
     out = []
     for run in runs:
         needs = getattr(run, "side_needs", None) or (run.needs_displacement_check,) * 2
-        reg, sides, support = [], {}, {}
+        reg, sides, support, sup_ex = [], {}, {}, {}
         for (name, sg), need in zip(SIDES, needs):
-            w = run.wl if sg > 0 else run.wr
-            if w <= 0:
-                continue
-            rows = ref.platform_rows(run.s0, run.s1)
-            dg_side, where_side, sup_side, tot_side = -1.0, None, 0.0, 0.0
-            for r0, r1 in zip(rows[:-1], rows[1:]):
-                d, wxy, sa, ta = side_displacement(ref.platform_triangles(sg, w, r0, r1), B)
-                sup_side += sa; tot_side += ta
-                if d >= 0:
-                    reg.append({"s0": r0, "s1": r1, "s": 0.5 * (r0 + r1), "side": name, "d_g": d,
-                                "support": sa / ta if ta else 0.0})
-                if d > dg_side:
-                    dg_side, where_side = d, wxy
-            support[name] = sup_side / tot_side if tot_side else 0.0
-            sides[name] = (dg_side, where_side, need)
-        worst = max(sides.items(), key=lambda kv: kv[1][0], default=None)
-        if worst is None or worst[1][0] < 0:
-            d_g, wname, ws, wt = math.nan, "", math.nan, math.nan
-        else:
-            d_g, wname = worst[1][0], worst[0]
-            S, T, _ = ref.locate(worst[1][1][None])
+            a, b, w = next(u for u in pf.units(sg) if u[0] <= run.s0 and run.s1 <= u[1])
+            d, where, sa, ta = unit_res[(sg, a, b)]
+            frac = Fr(sa) / ta if ta else Fr(0)
+            support[name] = float(frac); sup_ex[name] = frac
+            sides[name] = (d, where, need)
+            reg.append({"s0": a, "s1": b, "s": 0.5 * (a + b), "side": name,
+                        "d_g": float(d) / K.SCALE if d is not None else math.nan, "support": float(frac)})
+        known = [(k, v) for k, v in sides.items() if v[0] is not None]
+        if known:
+            wname, (dw, pw, _) = max(known, key=lambda kv: kv[1][0])
+            d_g = float(dw) / K.SCALE
+            S, T, _ = ref.locate(np.array([[float(pw[0]) / K.SCALE, float(pw[1]) / K.SCALE]]))
             ws, wt = float(S[0]), float(T[0])
+            dex = Fr(dw) / K.SCALE
+        else:
+            d_g, wname, ws, wt, dex = math.nan, "", math.nan, math.nan, None
         gated = [k for k, v in sides.items() if v[2]]
-        sup_total = min(support.values()) if support else 0.0
-        if gated and any(support[k] < min_support for k in gated):
+        if probs:
+            outcome, reason, fb = "FOOTPRINT_INVALID", probs[0].split()[0], "legacy_path"
+        elif gated and any(sup_ex[k] < msup for k in gated):
             outcome, reason, fb = "WIDTH_UNSUPPORTED", "NO_OBSERVED_SUPPORT", "legacy_path"
-        elif gated and any(sides[k][0] > limit for k in gated):
+        elif gated and any(sides[k][0] is None or sides[k][0] > lim for k in gated):
             outcome, reason, fb = "WIDTH_UNSUPPORTED", "D_G_EXCEEDED", "legacy_path"
         elif gated:
             outcome, reason, fb = "SUPPORTED", "D_G_WITHIN_LIMIT", ""
         else:
             outcome, reason, fb = "SUPPORTED", "OBSERVED_WIDTH", ""
-        out.append(Decision(run, outcome, reason, d_g, wname, ws, wt, sup_total, fb, reg, support,
-                            {k: v[0] for k, v in sides.items()}))
+        out.append(Decision(run, outcome, reason, d_g, wname, ws, wt, min(support.values()), fb, reg, support,
+                            {k: (float(v[0]) / K.SCALE if v[0] is not None else math.nan) for k, v in sides.items()},
+                            dex, sup_ex, probs))
     return out

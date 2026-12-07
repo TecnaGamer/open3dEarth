@@ -15,10 +15,17 @@ Rules (one each):
     (stricter than DESIGN_TERR3 rev 2 '<= rank 5', see DESIGN_VERIFY.md);
   * disagreement between OBSERVED records: |d side| > 0.5 m on a side or |d total| > 0.5 m, registered with its stations.
 Runs are maximal unions of elementary intervals with identical resolution; register entries carry their own s0/s1.
+
+TERR-3-S1a-3 (R-TERR3d): widths and stations are snapped once to the 2^-17 m lattice (kernel.snap), so there is no -0.0 and
+sums are exact; a side derived as total - other must be >= 0 exactly (else the record is rejected); side EVIDENCE follows the
+actual per-side placement: a symmetric split of a total is INFERRED whatever the source (only the total was observed, not
+where it lies); WIDTH_RECORD_ID_CONFLICT is registered only over the stations of the conflicting records themselves.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+
+from . import kernel as K
 
 LANE_PRIOR = 3.25
 DISAGREE = 0.5
@@ -49,14 +56,20 @@ class Record:
             raise ValueError("record needs total, left or right")
         if not self.s1 > self.s0:
             raise ValueError("empty interval")
+        for name in ("total", "left", "right", "accuracy", "s0", "s1"):
+            v = getattr(self, name)
+            if v is not None:
+                object.__setattr__(self, name, K.to_m(K.snap(v)))          # lattice value: exact sums, never -0.0
         for v in (self.total, self.left, self.right):
             if v is not None and not v >= 0:
                 raise ValueError("negative width")
+        if not self.s1 > self.s0:
+            raise ValueError("empty interval after snapping")
         if None not in (self.total, self.left, self.right) and abs(self.left + self.right - self.total) > TOL_SUM:
             raise ValueError("left + right != total")
-        if self.total is not None and (self.left or 0.0) + (self.right or 0.0) > self.total + TOL_SUM:
-            raise ValueError("side exceeds total")
-        object.__setattr__(self, "s0", float(self.s0)); object.__setattr__(self, "s1", float(self.s1))
+        if self.total is not None and (self.left is None) != (self.right is None):
+            if (self.left if self.left is not None else self.right) > self.total:      # exact on the lattice
+                raise ValueError("side exceeds total (derived side would be negative)")
 
     def side(self, k):
         """(value, allocation) on route side k in ('left', 'right') after direction normalisation; (None, '') if absent."""
@@ -65,14 +78,14 @@ class Record:
         if mine is not None:
             return float(mine), "explicit"
         if self.total is not None and other is not None:
-            return float(self.total - other), "total_minus_other"
+            return K.to_m(K.snap(self.total) - K.snap(other)), "total_minus_other"
         if self.total is not None:
-            return float(self.total) / 2.0, "symmetric_split"
+            return K.to_m(round(K.Fr(K.snap(self.total), 2))), "symmetric_split"
         return None, ""
 
     def total_width(self):
         l, r = self.side("left")[0], self.side("right")[0]
-        return None if l is None or r is None else l + r
+        return None if l is None or r is None else K.to_m(K.snap(l) + K.snap(r))
 
 
 @dataclass
@@ -95,6 +108,11 @@ class WidthRun:
         return (self.wl, self.wr, self.side_source, self.side_evidence, self.side_needs, self.record_ids, self.allocation)
 
 
+def _ev(r, alloc):
+    """Evidence of ONE side's placement: a symmetric split only knows the total, so the side placement is INFERRED."""
+    return "INFERRED" if alloc == "symmetric_split" else EVIDENCE[r.source]
+
+
 def _acc(r):
     return (float("inf") if r.accuracy is None else r.accuracy, r.id)
 
@@ -110,7 +128,7 @@ def _clean(records):
         if len(rs) == 1:
             keep.append(next(iter(rs)))
         else:
-            conflicts.append((k, min(r.s0 for r in rs), max(r.s1 for r in rs)))
+            conflicts.append((k, tuple(sorted({(r.s0, r.s1) for r in rs}))))
     return keep, conflicts
 
 
@@ -119,23 +137,23 @@ def _resolve_side(cov, k, prior):
         c = sorted((r for r in cov if RANK[r.source] == rank and r.side(k)[0] is not None), key=_acc)
         if c:
             v, alloc = c[0].side(k)
-            return v, c[0].source, EVIDENCE[c[0].source], c[0].id, alloc
+            return v, c[0].source, _ev(c[0], alloc), c[0].id, alloc
     ub = [(r.side(k)[0], r.id) for r in cov if RANK[r.source] == 4 and r.side(k)[0] is not None]
     if ub:
         v, rid = min(ub)
-        return min(prior / 2.0, v), "default_lanes_clipped_to_dekke", "DERIVED", rid, "upper_bound"
+        return K.to_m(min(K.snap(prior / 2.0), K.snap(v))), "default_lanes_clipped_to_dekke", "DERIVED", rid, "upper_bound"
     c = sorted((r for r in cov if RANK[r.source] == 5 and r.side(k)[0] is not None), key=_acc)
     if c:
         v, alloc = c[0].side(k)
-        return v, c[0].source, EVIDENCE[c[0].source], c[0].id, alloc
-    return prior / 2.0, "default_lanes", "INFERRED", "-", "lane_prior"
+        return v, c[0].source, _ev(c[0], alloc), c[0].id, alloc
+    return K.to_m(K.snap(prior / 2.0)), "default_lanes", "INFERRED", "-", "lane_prior"
 
 
 def resolve_width(records, lanes, length, lane_prior=LANE_PRIOR):
     recs, id_conflicts = _clean(records)
-    L = float(length)
+    L = K.to_m(K.snap(length))
     cuts = sorted({0.0, L} | {min(max(x, 0.0), L) for r in recs for x in (r.s0, r.s1)}
-                  | {min(max(x, 0.0), L) for _, a, b in id_conflicts for x in (a, b)})
+                  | {min(max(x, 0.0), L) for _, iv in id_conflicts for ab in iv for x in ab})
     prior = lanes * lane_prior
     runs = []
     for a, b in zip(cuts, cuts[1:]):
@@ -144,17 +162,18 @@ def resolve_width(records, lanes, length, lane_prior=LANE_PRIOR):
         cov = [r for r in recs if r.s0 <= a and r.s1 >= b]
         res = {k: _resolve_side(cov, k, prior) for k in ("left", "right")}
         reg = [{"code": "WIDTH_RECORD_ID_CONFLICT", "id": i, "side": "both", "s0": a, "s1": b}
-               for i, c0, c1 in id_conflicts if c0 <= a and c1 >= b]
+               for i, iv in id_conflicts if any(c0 <= a and c1 >= b for c0, c1 in iv)]
         obs = [r for r in cov if EVIDENCE[r.source] == "OBSERVED"]
         win = {k: res[k][3] for k in res}
         for o in sorted(obs, key=lambda r: r.id):
             for k in ("left", "right"):
-                if res[k][2] == "OBSERVED" and o.id != win[k] and o.side(k)[0] is not None:
+                if EVIDENCE.get(res[k][1]) == "OBSERVED" and o.id != win[k] and o.side(k)[0] is not None:   # source class
                     dlt = abs(o.side(k)[0] - res[k][0])
                     if dlt > DISAGREE:
                         reg.append({"code": "OBSERVED_WIDTH_DISAGREEMENT", "side": k, "ids": (win[k], o.id),
                                     "delta": round(dlt, 6), "s0": a, "s1": b})
-            if res["left"][2] == res["right"][2] == "OBSERVED" and o.total_width() is not None and o.id not in win.values():
+            if EVIDENCE.get(res["left"][1]) == EVIDENCE.get(res["right"][1]) == "OBSERVED" and o.total_width() is not None \
+                    and o.id not in win.values():
                 dlt = abs(o.total_width() - (res["left"][0] + res["right"][0]))
                 if dlt > DISAGREE:
                     reg.append({"code": "OBSERVED_WIDTH_DISAGREEMENT", "side": "total",

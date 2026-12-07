@@ -1,8 +1,8 @@
 """Exact piecewise-linear kernels for corridor verification (TERR-3-S1a-2; see DESIGN_VERIFY.md).
 
-Every routine here enumerates the candidate extrema of its problem (vertices, line/triangle-edge crossings, closed-form
-stationary points, overlap-polygon vertices).  None takes a sampling density.  "Exact" means exact in real arithmetic and
-evaluated in IEEE double; comparisons elsewhere use EPS (1e-9 m) as the only tolerance.
+Float evaluation and REPORTING helpers only (TERR-3-S1a-3): every corridor DECISION is made by kernel.py on the 2^-17 m
+lattice with exact predicates (DESIGN_KERNEL.md).  The float polygon predicates and EPS that used to live here were removed
+so they cannot be used for decisions again.  None of these routines takes a sampling density.
 
   PLField    delivered baseline: node grid, every cell split along its SW-NE diagonal (fixed rule, == DESIGN_TERR3 3.5.2
              preservation contract (b)).  NaN node = no observation: every triangle touching it is unsupported (NaN).
@@ -13,8 +13,6 @@ from __future__ import annotations
 import math
 
 import numpy as np
-
-EPS = 1e-9
 
 
 # ------------------------------------------------------------------------------------------------------ fields
@@ -224,19 +222,6 @@ def max_affine_minus_norm(c0, cu, cv, M0, Mu, Mv, m, u0=0.0, u1=1.0, v0=0.0, v1=
 
 
 # -------------------------------------------------------------------------------------------------- polygons
-def poly_area(poly):
-    p = np.asarray(poly, float)
-    if len(p) < 3:
-        return 0.0
-    x, y = p[:, 0], p[:, 1]
-    return 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y))
-
-
-def ccw(poly):
-    p = [tuple(map(float, v)) for v in poly]
-    return p if poly_area(p) >= 0 else p[::-1]
-
-
 def point_in_poly(P, poly):
     """Even-odd test (orientation free).  Points exactly on an edge are unspecified; callers only test interior points."""
     P = np.asarray(P, float).reshape(-1, 2)
@@ -251,105 +236,3 @@ def point_in_poly(P, poly):
         c = ((y1 > y) != (y2 > y)) & (x < (x2 - x1) * (y - y1) / (y2 - y1) + x1)
         inside ^= c
     return inside
-
-
-def segment_poly_params(p0, p1, poly):
-    """Parameters t in (0, 1) where p0->p1 crosses an edge of poly (all crossings; inside/outside is constant between).
-    Crossings within 1e-12 of t = 0 or 1 are dropped: the piece ends are breakpoints already, and edges through a shared
-    start vertex would otherwise create zero-length sub-intervals whose midpoint lies on the polygon boundary."""
-    p0 = np.asarray(p0, float); d = np.asarray(p1, float) - p0
-    out = []
-    n = len(poly)
-    for k in range(n):
-        a = np.asarray(poly[k], float); e = np.asarray(poly[(k + 1) % n], float) - a
-        den = d[0] * e[1] - d[1] * e[0]
-        if den == 0.0:
-            continue
-        w = a - p0
-        t = (w[0] * e[1] - w[1] * e[0]) / den
-        s = (w[0] * d[1] - w[1] * d[0]) / den
-        if 1e-12 < t < 1.0 - 1e-12 and -1e-12 <= s <= 1.0 + 1e-12:     # crossings AT the piece ends are its ends
-            out.append(t)
-    return out
-
-
-def clip_convex(subject, clipper):
-    """Sutherland-Hodgman: subject polygon clipped by a CONVEX clipper (any orientation)."""
-    out = [tuple(v) for v in subject]
-    cl = ccw(clipper)
-    n = len(cl)
-    for k in range(n):
-        if not out:
-            break
-        a = np.asarray(cl[k]); b = np.asarray(cl[(k + 1) % n]); e = b - a
-        side = lambda p: e[0] * (p[1] - a[1]) - e[1] * (p[0] - a[0])
-        inp = out; out = []
-        for i in range(len(inp)):
-            p = np.asarray(inp[i]); q = np.asarray(inp[(i + 1) % len(inp)])
-            sp, sq = side(p), side(q)
-            if sp >= 0:
-                out.append(tuple(p))
-            if (sp >= 0) != (sq >= 0):
-                t = sp / (sp - sq)
-                out.append(tuple(p + t * (q - p)))
-    return out
-
-
-def convex_hull(points):
-    pts = sorted(set((float(x), float(y)) for x, y in points))
-    if len(pts) <= 2:
-        return pts
-    cross = lambda o, a, b: (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-    lo, up = [], []
-    for p in pts:
-        while len(lo) >= 2 and cross(lo[-2], lo[-1], p) <= 0:
-            lo.pop()
-        lo.append(p)
-    for p in reversed(pts):
-        while len(up) >= 2 and cross(up[-2], up[-1], p) <= 0:
-            up.pop()
-        up.append(p)
-    return lo[:-1] + up[:-1]
-
-
-def convex_overlap(A, B):
-    """Separating-axis test for two convex polygons; touching counts as overlap (conservative for 'may interact')."""
-    for P, Q in ((A, B), (B, A)):
-        P = np.asarray(P, float); Q = np.asarray(Q, float)
-        for k in range(len(P)):
-            e = P[(k + 1) % len(P)] - P[k]
-            n = np.array([-e[1], e[0]])
-            a, b = P @ n, Q @ n
-            if a.max() < b.min() or b.max() < a.min():
-                return False
-    return True
-
-
-def line_interval_disk(p0, d, c, r):
-    """t-interval where |p0 + t d - c| <= r (None if empty)."""
-    w = np.asarray(p0, float) - np.asarray(c, float)
-    A = float(d @ d); Bq = 2.0 * float(w @ d); Cq = float(w @ w) - r * r
-    if A == 0.0:
-        return (-math.inf, math.inf) if Cq <= 0 else None
-    disc = Bq * Bq - 4 * A * Cq
-    if disc < 0:
-        return None
-    s = math.sqrt(disc)
-    return ((-Bq - s) / (2 * A), (-Bq + s) / (2 * A))
-
-
-def linear_interval(f0, f1, lo=-math.inf, hi=math.inf):
-    """t-interval where f0 + f1 t lies in [lo, hi] (None if empty)."""
-    if f1 == 0.0:
-        return (-math.inf, math.inf) if lo <= f0 <= hi else None
-    a, b = (lo - f0) / f1, (hi - f0) / f1
-    return (min(a, b), max(a, b))
-
-
-def intersect(*iv):
-    lo, hi = -math.inf, math.inf
-    for x in iv:
-        if x is None:
-            return None
-        lo, hi = max(lo, x[0]), min(hi, x[1])
-    return (lo, hi) if lo <= hi else None

@@ -25,11 +25,12 @@ def seg(i, a, za, b, zb, side=+1, **kw):
 
 
 def rect(prefix, x0, y0, x1, y1, z):
-    """Closed rectangular platform (CCW ring, outward = right of each edge => side -1); z scalar or z(x, y)."""
+    """Closed rectangular platform (CCW ring, outward = right of each edge => side -1); z scalar or z(x, y).
+    S1a-3: returns the explicit incidence record (Face) instead of a bare ring; every edge names it."""
     zf = z if callable(z) else (lambda x, y, zz=float(z): zz)
     P = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-    segs = [seg(f"{prefix}{k}", P[k], zf(*P[k]), P[(k + 1) % 4], zf(*P[(k + 1) % 4]), side=-1) for k in range(4)]
-    return segs, P
+    segs = [seg(f"{prefix}{k}", P[k], zf(*P[k]), P[(k + 1) % 4], zf(*P[(k + 1) % 4]), side=-1, face=prefix) for k in range(4)]
+    return segs, E.Face(prefix, P)
 
 
 def node_field(x0, y0, nx, ny, nodes=None, base=0.0, h=1.0):
@@ -53,17 +54,19 @@ def run_inferred(s0, s1, wl, wr):
 class TestPairConflictExact(unittest.TestCase):
     def test_collinear_1km_join_conflict_is_found(self):
         """R-TERR3c: collinear 1 km segments meeting at one endpoint, 0.1 mm height step at the join: F > C there.  fe325ba's
-        ternary search evaluates an interior point and returned 'no conflict'."""
+        ternary search evaluates an interior point and returned 'no conflict'.  S1a-3: the two edges are the top edges of
+        two adjacent closed platforms (explicit incidence); the step is snapped to the lattice (9.92e-5 m) and still found."""
         s1 = seg("s1", (0, 0), 0.0, (1000, 0), 0.0001)
         s2 = seg("s2", (1000, 0), 0.0, (2000, 0), 0.0)
         self.assertAlmostEqual(E.pair_margin(s1, s2), 1e-4, places=12)
         self.assertAlmostEqual(E.pair_margin(s1, s2, E.M_W), 1e-4, places=12)     # fe325ba at 1:10: -1.9e-5, missed
         self.assertTrue(E.pair_conflicts(s1, s2))
-        for kw in ({}, {"mf": E.M_W, "mc": E.M_W}):
-            t1 = E.Segment("s1", s1.a, s1.za, s1.b, s1.zb, **kw); t2 = E.Segment("s2", s2.a, s2.za, s2.b, s2.zb, **kw)
-            sol = E.solve([t1, t2], [], G.ConstField(0.0), d_max=8.0)
-            comp = [n for n in sol.no_closure if "s1" in n.component]
-            self.assertTrue(comp and "s2" in comp[0].component and "conflict" in comp[0].reason, kw)
+        self.assertTrue(E.pair_conflicts(s1, s2, mf_i=E.M_W, mc_j=E.M_W))
+        a, fa = rect("A", 0, -6, 1000, 0, lambda x, y: 1e-4 * x / 1000.0)
+        b, fb = rect("B", 1000, -6, 2000, 0, 0.0)
+        sol = E.solve(a + b, [], G.ConstField(0.0), d_max=8.0, faces=[fa, fb])
+        comp = [n for n in sol.no_closure if "A2" in n.component]
+        self.assertTrue(comp and "B2" in comp[0].component and "conflict" in comp[0].reason)
 
     def test_short_segments_corner_maximum(self):
         """2 m segments, maximum at a box corner (shared vertex, 0.1 mm step)."""
@@ -91,11 +94,12 @@ class TestPairConflictExact(unittest.TestCase):
     def test_facing_away_disjoint_domains_do_not_conflict(self):
         """R-TERR3c: two edges 0.30 m apart facing AWAY from each other (disjoint active half-planes) were both sent to
         fallback by fe325ba.  The pair test is restricted to points active for both contributors."""
-        A = seg("A", (0, 5), 0.0, (0, -5), 0.0, side=-1)       # outward -x
-        B = seg("B", (0.3, -5), 4.0, (0.3, 5), 4.0, side=-1)    # outward +x
+        P = E.Face("P", [(0, -5), (0.3, -5), (0.3, 5), (0, 5)])
+        A = seg("A", (0, 5), 0.0, (0, -5), 0.0, side=-1, face="P", end_a="P", end_b="P")       # outward -x
+        B = seg("B", (0.3, -5), 4.0, (0.3, 5), 4.0, side=-1, face="P", end_a="P", end_b="P")    # outward +x
         self.assertFalse(E.pair_conflicts(A, B, d_max=8.0))
         self.assertFalse(E.pair_conflicts(B, A, d_max=8.0))
-        sol = E.solve([A, B], [], G.ConstField(2.0), d_max=8.0)
+        sol = E.solve([A, B], [], G.ConstField(2.0), d_max=8.0, faces=[P])
         self.assertFalse(any("conflict" in n.reason for n in sol.no_closure))
 
     def test_spatial_prefilter_equals_bruteforce(self):
@@ -119,17 +123,20 @@ class TestSeamsExact(unittest.TestCase):
     def test_single_edge_extension_seam_not_accepted(self):
         """R-TERR3c: a single level 1 m edge over flat 0 m ground left a 0.665 m jump across the extension of its edge line,
         0.5 m past the endpoint, with no closure failure.  Now the seam is verified: no jump survives (it is declared)."""
-        e = seg("E", (0, 0), 1.0, (10, 0), 1.0, side=+1)
+        f = E.Face("F", [(0, -3), (10, -3), (10, 0), (0, 0)])
         B = G.ConstField(0.0)
-        sol = E.solve([e], [], B, d_max=8.0)
-        self.assertLessEqual(jump(sol, B, (10.5, 0.0), (0, 1)), 1e-5)
-        self.assertLessEqual(jump(sol, B, (-0.5, 0.0), (0, 1)), 1e-5)
-        self.assertIn("E", sol.removed_ids())
+        for kw, why in (({}, "free_end"), ({"end_a": "F", "end_b": "F"}, "daylight")):     # S1a-3: free end / declared end
+            e = seg("E", (0, 0), 1.0, (10, 0), 1.0, side=+1, face="F", **kw)
+            sol = E.solve([e], [], B, d_max=8.0, faces=[f])
+            self.assertLessEqual(jump(sol, B, (10.5, 0.0), (0, 1)), 1e-5)
+            self.assertLessEqual(jump(sol, B, (-0.5, 0.0), (0, 1)), 1e-5)
+            self.assertIn("E", sol.removed_ids())
+            self.assertIn(why, sol.no_closure[0].reason)
 
     def test_closed_rectangle_closes_and_is_continuous(self):
         segs, P = rect("r", 0, -6, 10, 0, 1.0)
         B = G.ConstField(0.0)
-        sol = E.solve(segs, [], B, d_max=8.0, platforms=[P])
+        sol = E.solve(segs, [], B, d_max=8.0, faces=[P])
         self.assertEqual(sol.no_closure, [])
         self.assertEqual(E.verify(sol, B), [])
         for p, n in (((10.5, 0.0), (0, 1)), ((-0.5, 0.0), (0, 1)), ((10.0, 0.5), (1, 0)), ((10.0, -6.5), (1, 0)),
@@ -141,11 +148,11 @@ class TestSeamsExact(unittest.TestCase):
     def test_offset_line_ridge_between_samples(self):
         """R-TERR3c: node ridge between 5 cm samples on the reach line (fe325ba saw 5.31375 m < 5.36 m cone, accepted, 0.09 m
         jump at reach).  Exact PL maximum = 5.45 > 5.36: the cut slope escalates and the reach is continuous."""
-        B = node_field(-20, -10, 51, 31, {(5.0, 8.0): 5.45})
-        e = seg("E", (0.025, 0.0), 0.0, (10.025, 0.0), 0.0, side=+1)
-        sol = E.solve([e], [], B, d_max=8.0)
+        B = node_field(-20, -20, 51, 41, {(5.0, 8.0): 5.45})                 # S1a-3: field covers the closed platform's reach
+        segs, f = rect("r", 0.025, -6.0, 10.025, 0.0, 0.0)                 # S1a-3: the edge is the top of a closed platform
+        sol = E.solve(segs, [], B, d_max=8.0, faces=[f])
         self.assertEqual(sol.no_closure, [])
-        self.assertEqual(sol.segments[0].mc, E.M_W)
+        self.assertEqual({s.id: s.mc for s in sol.segments}["r2"], E.M_W)
         self.assertLessEqual(jump(sol, B, (5.0, 8.0), (0, 1)), 1e-5)
 
     def test_daylight_is_exact_no_margin_either_way(self):
@@ -153,9 +160,10 @@ class TestSeamsExact(unittest.TestCase):
         not (no hidden margin)."""
         cone = E.M_DEFAULT * 8.0
         for dz, expect in ((+0.001, E.M_W), (-0.001, E.M_DEFAULT)):
-            B = node_field(-20, -10, 51, 31, {(5.0, 8.0): cone + dz})
-            e = seg("E", (0.0, 0.0), 0.0, (10.0, 0.0), 0.0, side=+1)
-            self.assertEqual(E.solve([e], [], B, d_max=8.0).segments[0].mc, expect, dz)
+            B = node_field(-20, -20, 51, 41, {(5.0, 8.0): cone + dz})
+            segs, f = rect("r", 0.0, -6.0, 10.0, 0.0, 0.0)
+            sol = E.solve(segs, [], B, d_max=8.0, faces=[f])
+            self.assertEqual({s.id: s.mc for s in sol.segments}["r2"], expect, dz)
 
     def test_end_arc_ridge_exact(self):
         """Curved reach boundary (end arc) through a raised TIN cell: cell-line crossings see 0, the exact arc maximum sees
@@ -163,15 +171,15 @@ class TestSeamsExact(unittest.TestCase):
         h = 6.0
         Z = np.zeros((7, 7)); Z[4, 4] = 200.0                      # node (6, 6) on a 6 m grid from -18
         B = G.PLField(-18.0, -18.0, h, Z)
-        e = seg("E", (-5.0, -5.0), 0.0, (-4.0, -5.0), 0.0, side=+1)
+        segs, f = rect("r", -5.0, -6.0, -4.0, -5.0, 0.0)                    # S1a-3: top edge r2 of a closed platform
         d_max = 8.4
         lo, hi = G.arc_minmax(B, (-4.0, -5.0), d_max, 0.0, math.pi / 2)
         self.assertGreater(hi, E.M_DEFAULT * d_max)
         dense = np.linspace(0, math.pi / 2, 20001)
         P = np.stack([-4.0 + d_max * np.cos(dense), -5.0 + d_max * np.sin(dense)], 1)
         self.assertGreaterEqual(hi, float(B(P).max()) - 1e-12)
-        sol = E.solve([e], [], B, d_max=d_max)
-        self.assertEqual(sol.segments[0].mc, E.M_W)
+        sol = E.solve(segs, [], B, d_max=d_max, faces=[f])
+        self.assertEqual({s.id: s.mc for s in sol.segments}["r2"], E.M_W)
         self.assertEqual(sol.no_closure, [])
 
     def test_no_sampling_parameters(self):
@@ -220,9 +228,9 @@ class TestCapExact(unittest.TestCase):
         """R-TERR3c: a long platform edge crossing a low cap returned no contact (endpoint-only check) while H at its midpoint
         dropped from 4.0 to 1.5.  The contact depth is now the exact maximum of z_edge - U along the edge."""
         cap = E.Cap("c", self.SQ, 2.0, gap=0.5)
-        e = seg("E", (-20, 5), 4.0, (30, 5), 4.0, side=+1)
-        sol = E.solve([e], [cap], G.ConstField(4.0), d_max=8.0)
-        con = [c for c in sol.cap_contacts if c[:2] == ("E", "c")]
+        segs, f = rect("E", -20, 4, 30, 5, 4.0)                               # S1a-3: top edge E2 of a closed strip
+        sol = E.solve(segs, [cap], G.ConstField(4.0), d_max=8.0, faces=[f])
+        con = [c for c in sol.cap_contacts if c[:2] == ("E2", "c")]
         self.assertEqual(len(con), 1)
         self.assertAlmostEqual(con[0][2], 2.5, places=9)
 
@@ -266,7 +274,7 @@ class TestFallbackOwnership(unittest.TestCase):
         cap = E.Cap("c", self.SQ, 2.0, gap=0.5)
         segs, P = rect("p", -10, 0, -2, 10, 101.0)
         B = G.ConstField(100.0)
-        sol = E.solve(segs, [cap], B, d_max=8.0, platforms=[P])
+        sol = E.solve(segs, [cap], B, d_max=8.0, faces=[P])
         self.assertIn("c", sol.removed_ids())
         probe = np.array([[-1.0, 5.0], [-1.0, -1.0], [-5.0, 11.0], [-11.0, 5.0], [4.0, 4.0]])
         H, leg = E.evaluate(sol, probe, B)
@@ -277,9 +285,10 @@ class TestFallbackOwnership(unittest.TestCase):
         self.assertEqual(nc.fallback, "legacy_path")
 
     def test_two_failing_segments_sharing_vertex_are_one_component(self):
-        a = seg("a", (0, 0), 100.0, (10, 0), 100.0, side=-1)
-        b = seg("b", (10, 0), 100.0, (10, 10), 100.0, side=-1)
-        sol = E.solve([a, b], [], G.ConstField(0.0), d_max=8.0)
+        f = E.Face("F", [(0, 0), (10, 0), (10, 10), (0, 10)])
+        a = seg("a", (0, 0), 100.0, (10, 0), 100.0, side=-1, face="F", end_a="F")
+        b = seg("b", (10, 0), 100.0, (10, 10), 100.0, side=-1, face="F", end_b="F")
+        sol = E.solve([a, b], [], G.ConstField(0.0), d_max=8.0, faces=[f])
         self.assertEqual([n.component for n in sol.no_closure], [("a", "b")])
 
     def test_fallback_area_reads_baseline_everywhere(self):
@@ -287,7 +296,7 @@ class TestFallbackOwnership(unittest.TestCase):
         B = G.PLField.from_function(lambda Q: 0.3 * np.sin(0.3 * Q[:, 0]) + 0.2 * np.cos(0.2 * Q[:, 1]), -60, -60, 1.0, 121, 121)
         segs = rect("a", -10, -3, 10, 3, 1.0)[0] + rect("b", -10, 3.5, 10, 9, 8.0)[0]
         plats = [rect("a", -10, -3, 10, 3, 1.0)[1], rect("b", -10, 3.5, 10, 9, 8.0)[1]]
-        sol = E.solve(segs, [], B, d_max=8.0, platforms=plats)
+        sol = E.solve(segs, [], B, d_max=8.0, faces=plats)
         self.assertTrue(sol.no_closure)
         P = rng.uniform(-25, 25, (5000, 2))
         H, leg = E.evaluate(sol, P, B)
@@ -295,9 +304,9 @@ class TestFallbackOwnership(unittest.TestCase):
         self.assertTrue(np.array_equal(H[leg], B(P[leg])))
         self.assertEqual(E.verify(sol, B), [])
         gone = [x for x in sol.segments if x.id in sol.removed_ids()]          # a platform with a fallback edge is legacy:
-        self.assertLess(len(sol.platforms), 2)                                   # it no longer exempts seams
-        for ring in sol.platforms:
-            self.assertFalse(any(E._on_ring(x.a, ring) and E._on_ring(x.b, ring) for x in gone))
+        self.assertLess(len(sol.live_faces), 2)                                  # it no longer exempts seams (S1a-3: by
+        for fid in sol.live_faces:                                               # explicit incidence, not ring tolerance)
+            self.assertFalse(any(x.face == fid for x in gone))
 
 
 # ------------------------------------------------------------------------------- random closed configurations
@@ -326,20 +335,20 @@ class TestRandomClosedSets(unittest.TestCase):
         Pr = np.random.default_rng(2).uniform(-40, 35, (3000, 2))
         dP = np.random.default_rng(3).normal(size=Pr.shape); dP *= 1e-5 / np.linalg.norm(dP, axis=1)[:, None]
         for segs, plats, B in self.gen(14, 5):
-            sol = E.solve(segs, [], B, d_max=8.0, platforms=plats)
+            sol = E.solve(segs, [], B, d_max=8.0, faces=plats)
             closed += not sol.no_closure
             self.assertEqual(E.verify(sol, B), [])
             H, leg = E.evaluate(sol, Pr, B)
             self.assertTrue(np.array_equal(H[leg], B(Pr[leg])))
             F, Cc = E.bounds(sol, Pr)
             self.assertTrue(np.all(F <= Cc + 1e-9))
-            outside = ~np.any([G.point_in_poly(Pr, p) | G.point_in_poly(Pr + dP, p) for p in plats], axis=0)
+            outside = ~np.any([G.point_in_poly(Pr, p.ring) | G.point_in_poly(Pr + dP, p.ring) for p in plats], axis=0)
             H1, _ = E.evaluate(sol, Pr + dP, B)
             self.assertLessEqual(float(np.max(np.abs(H1 - H)[outside])), (E.M_W + 1.0) * 1e-5 + 1e-9)
             key = None
             for _ in range(4):
                 perm = segs[:]; rng.shuffle(perm)
-                s2 = E.solve(perm, [], B, d_max=8.0, platforms=plats[::-1])
+                s2 = E.solve(perm, [], B, d_max=8.0, faces=plats[::-1])
                 H2, l2 = E.evaluate(s2, Pr, B)
                 k2 = (H2.tobytes(), l2.tobytes(), tuple((n.component, n.reason) for n in s2.no_closure),
                       tuple((s.id, s.mf, s.mc) for s in s2.segments))
@@ -393,7 +402,7 @@ class TestDisplacementExact(unittest.TestCase):
         """Mutation survivor (crossfall ignored in D_g): flat ground, crossfall -0.1 outward at 3.25 m -> exactly 0.325."""
         ref = xsec.RefLine([(0, 0), (0, 40)], z=[0.0, 0.0], cross_l=[-0.1, -0.1], cross_r=[-0.1, -0.1])
         r = D.decide(ref, [run_inferred(0.0, 40.0, 3.25, 3.25)], node_field(-10, -2, 21, 45))[0]
-        self.assertAlmostEqual(r.d_g, 0.325, places=9)
+        self.assertAlmostEqual(r.d_g, 0.325, delta=2.0 ** -18)     # S1a-3: the edge height -0.325 is snapped (<= 2^-18 m)
         self.assertEqual(r.outcome, "WIDTH_UNSUPPORTED")
 
     def test_strip_edge_value_exact(self):
@@ -402,8 +411,9 @@ class TestDisplacementExact(unittest.TestCase):
         B = G.PLField(xs[0], ys[0], 1.0, Z)
         ref = xsec.RefLine([(0, 0), (0, 40)], z=[0.0, 0.0])
         r = D.decide(ref, [run_inferred(0.0, 40.0, 2.3, 2.3)], B)[0]
-        self.assertAlmostEqual(r.d_g, 0.475, places=9)
-        self.assertAlmostEqual(abs(r.worst_t), 2.3, places=9)
+        # S1a-3: 2.3 m is not dyadic; the half width is snapped once (+3.05e-6 m), slope 1 -> D_g moves by the same amount
+        self.assertAlmostEqual(r.d_g, 0.475, delta=2.0 ** -17)
+        self.assertAlmostEqual(abs(r.worst_t), 2.3, delta=2.0 ** -17)
         self.assertEqual(r.outcome, "WIDTH_UNSUPPORTED")
 
 
@@ -463,7 +473,8 @@ class TestWidthResolverContract(unittest.TestCase):
         """Mutation survivor (rank-5 exemption) and rank-3 evidence labelling: only OBSERVED widths are exempt."""
         for src, ev, need in (("osm_width", "DERIVED", True), ("nvdb_bredde_bru", "DERIVED", True),
                               ("bgt_outline", "OBSERVED", False), ("nvdb_583_kjorebane", "OBSERVED", False)):
-            o = W.resolve_width([self.R("a", src, 0, 10, total=7.0)], lanes=2, length=10.0)[0]
+            # S1a-3: explicit sides (a total-only record is a symmetric split, INFERRED placement: see test_s1a3_kernel)
+            o = W.resolve_width([self.R("a", src, 0, 10, left=3.5, right=3.5)], lanes=2, length=10.0)[0]
             self.assertEqual((o.evidence, o.needs_displacement_check), (ev, need), src)
 
     def test_asymmetric_upper_bounds_per_side(self):

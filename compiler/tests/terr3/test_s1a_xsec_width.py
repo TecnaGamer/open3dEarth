@@ -49,11 +49,14 @@ class TestCrossSection(unittest.TestCase):
         self.assertNotIn("ground", inspect.signature(xsec.RefLine.height_st).parameters)
 
     def test_edge_segments_share_vertices_and_heights(self):
+        """S1a-3: edges come from the ONE snapped Platform (closed face ring: consecutive edges share vertices)."""
+        from compiler.real.corridor.platform import Platform
         r = self.line()
-        segs = r.edge_segments(+1, lambda s: 3.0, prefix="L")
-        self.assertEqual(len(segs), 2)
-        self.assertEqual(segs[0].b, segs[1].a)
-        self.assertAlmostEqual(segs[0].za, 10.0 - 0.075, places=12)
+        segs = Platform(r, [(0.0, r.length, 3.0, 3.0)]).edge_segments()
+        self.assertEqual(len(segs), 2 + 1 + 1 + 2 + 2)               # right edge, end row x2, left edge, start row x2
+        for s0, s1 in zip(segs, segs[1:] + segs[:1]):
+            self.assertEqual(s0.b, s1.a)
+        self.assertAlmostEqual(segs[0].za, 10.0 - 0.075, delta=2.0 ** -18)       # snapped once
 
 
 class TestWidthProvenance(unittest.TestCase):
@@ -73,7 +76,7 @@ class TestWidthProvenance(unittest.TestCase):
 
     def test_order_nvdb_width_beats_dekke_beats_default(self):
         recs = [self.R("d1", "nvdb_838_dekke_upper_bound", 0, 100, total=8.0),
-                self.R("w1", "nvdb_838_kjorebane", 20, 60, total=7.0)]
+                self.R("w1", "nvdb_838_kjorebane", 20, 60, left=3.5, right=3.5)]     # S1a-3: explicit sides (OBSERVED placement)
         out = self.runs(recs)
         by = [(o.s0, o.s1, o.source, o.wl + o.wr) for o in out]
         self.assertEqual(by, [(0.0, 20.0, "default_lanes_clipped_to_dekke", 6.5),

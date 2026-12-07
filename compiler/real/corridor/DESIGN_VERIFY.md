@@ -1,5 +1,9 @@
 # DESIGN_VERIFY: exact corridor verification (TERR-3-S1a-2 addendum to DESIGN_TERR3 rev 2; Opus 5.5, 2026-12-06)
 
+> **TERR-3-S1a-3:** the numerical parts below (EPS 1e-9, 1 mm / 0.1 mm snaps, float predicates, the half-plane / platform
+> polygon stand-in, the Boolean legacy-mask ownership) are SUPERSEDED by DESIGN_KERNEL.md (one exact lattice kernel,
+> explicit incidence records, footprint-closed fallback components). The check inventory below still applies.
+
 ## Root cause (third review round on the same area)
 R-TERR3c's findings share one cause. fe325ba checked daylight, pair conflicts, displacement and cap continuity by sampling,
 ternary search or analytic formulas on idealised geometry, so it missed extrema between samples and at segment endpoints. It
