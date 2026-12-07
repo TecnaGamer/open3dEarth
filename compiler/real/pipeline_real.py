@@ -29,6 +29,7 @@ from ..store import OutputLock, StoreError, atomic_write_bytes, purge_tmp
 from . import REAL_VERSION, meshing, products_real, rd, scene, sources, terrain
 from . import geodesy, scene_no, utm
 from . import scene_refline
+from . import corridor_v1                                # TERR-3-V1: params.corridor_v1 (DESIGN_TERR3_V1.md)
 from .assets import instances as m3v_instances          # M3-V: region switch params.instances (DESIGN_M3V.md)
 from .markings import release as mk_release              # INT-3: derived_products.markings (DESIGN_INT3.md)
 from .bridges import release as br_release               # INT-3: derived_products.bridge_records
@@ -43,6 +44,9 @@ def code_digest() -> str:
     h = []
     for p in sorted(q for q in Path(__file__).resolve().parent.glob("*.py") if q.name != "viewer.py"):
         h.append([p.name, canon.digest_bytes(p.read_bytes())])
+    for name in ("width.py", "kernel.py"):                # TERR-3-V1 imports corridor/width.resolve_width (+ kernel)
+        p = Path(__file__).resolve().parent / "corridor" / name
+        h.append(["corridor/" + name, canon.digest_bytes(p.read_bytes())])
     for name in ("coordinates.py", "observations.py", "adapters.py", "products.py", "ownership_exact.py", "terms.py"):
         p = Path(__file__).resolve().parent.parent / name
         h.append([name, canon.digest_bytes(p.read_bytes())])
@@ -101,6 +105,8 @@ def step_effects(region: dict) -> dict:
         eff.update(scene_refline.STEP_EVIDENCE)
     if m3v_instances.enabled(region):
         eff.update(m3v_instances.STEP_EVIDENCE)
+    if corridor_v1.enabled(region):                       # TERR-3-V1: region switch params.corridor_v1
+        eff.update(corridor_v1.STEP_EVIDENCE)
     return eff
 
 

@@ -30,6 +30,7 @@ from .sources import load_dtm, open_input
 from .sources_no import load_nvdb_objects, load_nvdb_segments, load_osm, refs_overlap, sea_polygon
 from .terrain import TERRAIN_VERSION, build_field
 from . import terrain_adaptive
+from . import corridor_v1
 
 SCENE_VERSION = "scene-no@1"
 LINE_CLASSES = ("road_centerline", "bench", "sign")   # bench, sign: M3-V2 VISUAL-ONLY instance lines (no surface claim)
@@ -717,7 +718,7 @@ class NorwaySceneBuilder(SceneBuilder):
             if g.is_empty or g.area <= 0:
                 continue
             out.append((PREC[role], role, Cand(sg.key, {"seg": sg, "w": w, "wrule": wrule, "mat": mat,
-                                                         "removed": removed}), g))
+                                                         "removed": removed, "parts": parts}), g))
         self.road_cands = out
 
     def _z_filter(self, line, zf, deck_union):
@@ -772,6 +773,12 @@ class NorwaySceneBuilder(SceneBuilder):
     def compose(self):
         self.features, self.relations = [], []
         cands = self.cut_cands + self.pier_cands + self.building_cands() + self.road_cands + self.water_cands()
+        self.corridor, corr_lines = None, []
+        if corridor_v1.enabled(self.region):           # TERR-3-V1 (DESIGN_TERR3_V1.md): opt-in corridor slice
+            base = lambda x, y: SceneBuilder.ground_z(self, x, y)       # noqa: E731
+            cands, self.corridor, self.report["corridor_v1"] = corridor_v1.plan(self, cands, base)
+            box = shapely.box(*self.bbox)
+            corr_lines = [shapely.intersection(g, box) for g in self.corridor.lines()]
         # tunnel floor corridors join the SAME arrangement as a second layer: portal floors and bore floors then share
         # their boundary vertices exactly (no T-junction at the portal)
         box = shapely.box(*self.bbox)
@@ -791,7 +798,7 @@ class NorwaySceneBuilder(SceneBuilder):
             self._terrain_lines, self.report["terrain_adaptive"] = terrain_adaptive.refine_lines(
                 self.field, self.P, [self.sea], outl)
         self.L0 = self._partition(cands, layers=[[r[5] for r in self._bore_runs]],
-                                  extra_lines=outl + list(getattr(self, "_terrain_lines", [])),
+                                  extra_lines=outl + list(getattr(self, "_terrain_lines", [])) + corr_lines,
                                   cell=terrain_adaptive.level0_cell(self.P))          # M3-T2 hook
         self._bore_faces = self._layer_faces[0] if self._layer_faces else []
         self.refine_landings()
@@ -844,6 +851,20 @@ class NorwaySceneBuilder(SceneBuilder):
             self._bore(e)
         self._relations_no()
 
+    def ground_z(self, x, y):
+        """TERR-3-V1: the ONE level-0 height function; inside opt-in corridor zones the platform/ring law replaces the
+        draped field (corridor_v1.CorridorField), ground_z everywhere else."""
+        z = SceneBuilder.ground_z(self, x, y)
+        cv = getattr(self, "corridor", None)
+        return z if cv is None else cv.apply(x, y, z)
+
+    def shore_lift_mm(self, v) -> int:
+        if getattr(self, "corridor", None) is None or not len(v):
+            return SceneBuilder.shore_lift_mm(self, v)
+        b = np.array(v, np.float64, copy=True)        # shore lift only: measured on the pre-corridor height
+        b[:, 2] = SceneBuilder.ground_z(self, b[:, 0], b[:, 1])
+        return SceneBuilder.shore_lift_mm(self, b)
+
     def _road(self, p, attrs, cell_step):
         d = p.rec.data
         sg = d["seg"]
@@ -854,8 +875,17 @@ class NorwaySceneBuilder(SceneBuilder):
                      z_inferred_permille=pm, removed_on_structures=",".join(d["removed"]),
                      z_shore_lift_max_mm=self.shore_lift_mm(v))
         cls = "footway" if self.P.get("walkable_class") and p.inp in WALK_ROLES else "road"     # M3-T3 hook (decision P)
+        prov = combine_prov(self.prov("nvdb_vegnett", sg), [self.dtm_prov], ("road-buffer-width@1", cell_step))
+        if d.get("width_source") or d.get("corridor"):        # TERR-3-V1 (opt-in only)
+            cfg = corridor_v1.config(self.P)
+            steps = ("road-buffer-width@1", cell_step, "corridor-v1-width@1") + \
+                (("corridor-v1-platform@1", "corridor-v1-ring@1") if d.get("corridor") else ())
+            prov = combine_prov(self.prov("nvdb_vegnett", sg), [self.dtm_prov] + [self.inputs[n].provenance()
+                                                                                  for n in cfg["width_inputs"]], steps)
+            attrs.update(z_rule="corridor_v1_platform+dtm_field" if d.get("corridor") else "dtm_field",
+                         corridor_v1=",".join(d.get("corridor", [])))
         self._add(None, sg.key, cls, Kind.INFERRED, v, t, attrs,
-                  combine_prov(self.prov("nvdb_vegnett", sg), [self.dtm_prov], ("road-buffer-width@1", cell_step)),
+                  prov,
                   fp=p.geom, assertions=(("footprint", Kind.INFERRED), ("height", kind), ("surface", Kind.OBSERVED)))
 
     def _water(self, p, attrs):
