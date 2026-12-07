@@ -244,25 +244,29 @@ fn tri(v: &[i64], i: usize) -> Tri {
     pr::tri_at(v, i)
 }
 
-/// Run `f(chunk_start, chunk_len, &mut Stats)` over `n` items on `nthreads` scoped threads (contiguous chunks).
-fn parallel<F>(n: usize, nthreads: usize, out_stats: &mut Stats, f: F)
-where
-    F: Fn(usize, usize, &mut Stats) + Sync,
-{
+/// Chunk length for `n` items on `nthreads` threads (contiguous chunks, same partition as RUST-2: ceil(n / t)).
+fn chunk_len(n: usize, nthreads: usize) -> usize {
     let t = nthreads.clamp(1, 16).min(n.max(1));
-    if t == 1 {
-        f(0, n, out_stats);
+    ((n + t - 1) / t).max(1)
+}
+
+/// Run `f(job, &mut Stats)` for every job on its own scoped thread (one job: on the caller's thread) and merge the
+/// per-thread stats. Jobs own disjoint `&mut` output chunks (split with `chunks_mut`), so no `unsafe` is needed.
+fn run_jobs<J: Send, F>(jobs: Vec<J>, out_stats: &mut Stats, f: F)
+where
+    F: Fn(J, &mut Stats) + Sync,
+{
+    if jobs.len() <= 1 {
+        for j in jobs {
+            f(j, out_stats);
+        }
         return;
     }
-    let per = (n + t - 1) / t;
-    let mut all = vec![Stats::default(); t];
+    let mut all = vec![Stats::default(); jobs.len()];
     std::thread::scope(|sc| {
-        for (k, s) in all.iter_mut().enumerate() {
-            let (lo, hi) = (k * per, ((k + 1) * per).min(n));
+        for (j, s) in jobs.into_iter().zip(all.iter_mut()) {
             let f = &f;
-            if lo < hi {
-                sc.spawn(move || f(lo, hi - lo, s));
-            }
+            sc.spawn(move || f(j, s));
         }
     });
     for s in all {
@@ -273,16 +277,6 @@ where
         out_stats.orient_unc += s.orient_unc;
         out_stats.height_unc += s.height_unc;
         out_stats.report_exact += s.report_exact;
-    }
-}
-
-struct SendPtr<T>(*mut T);
-unsafe impl<T> Send for SendPtr<T> {}
-unsafe impl<T> Sync for SendPtr<T> {}
-impl<T> SendPtr<T> {
-    /// # Safety: chunks handed out are disjoint and inside the allocation.
-    unsafe fn slice(&self, lo: usize, len: usize) -> &mut [T] {
-        std::slice::from_raw_parts_mut(self.0.add(lo), len)
     }
 }
 
@@ -297,9 +291,9 @@ pub fn classify_arrays(a: &[i64], b: &[i64], n: usize, t_v: i64, nthreads: usize
         return Err(Status::BadArgument);
     }
     let mut st = Stats::default();
-    let op = SendPtr(out.as_mut_ptr());
-    parallel(n, nthreads, &mut st, |lo, len, s| {
-        let o = unsafe { op.slice(lo, len) };
+    let per = chunk_len(n, nthreads);
+    let jobs: Vec<(usize, &mut [i8])> = out.chunks_mut(per).enumerate().map(|(k, o)| (k * per, o)).collect();
+    run_jobs(jobs, &mut st, |(lo, o), s| {
         for (k, slot) in o.iter_mut().enumerate() {
             *slot = classify_pair(&tri(a, lo + k), &tri(b, lo + k), t_v, s);
         }
@@ -319,9 +313,9 @@ pub fn classify_indexed(tris: &[i64], pairs: &[i64], t_v: i64, nthreads: usize, 
         return Err(Status::BadArgument);
     }
     let mut st = Stats::default();
-    let op = SendPtr(out.as_mut_ptr());
-    parallel(n, nthreads, &mut st, |lo, len, s| {
-        let o = unsafe { op.slice(lo, len) };
+    let per = chunk_len(n, nthreads);
+    let jobs: Vec<(usize, &mut [i8])> = out.chunks_mut(per).enumerate().map(|(k, o)| (k * per, o)).collect();
+    run_jobs(jobs, &mut st, |(lo, o), s| {
         for (k, slot) in o.iter_mut().enumerate() {
             let p = lo + k;
             *slot = classify_pair(&tri(tris, pairs[2 * p] as usize), &tri(tris, pairs[2 * p + 1] as usize), t_v, s);
@@ -341,10 +335,10 @@ pub fn steep_arrays(a: &[i64], b: &[i64], n: usize, num: i64, den: i64, nthreads
         return Err(Status::BadArgument);
     }
     let mut st = Stats::default();
-    let op = SendPtr(out.as_mut_ptr());
-    parallel(n, nthreads, &mut st, |lo, len, s| {
-        let o = unsafe { op.slice(3 * lo, 3 * len) };
-        for k in 0..len {
+    let per = chunk_len(n, nthreads);
+    let jobs: Vec<(usize, &mut [i8])> = out.chunks_mut(3 * per).enumerate().map(|(k, o)| (k * per, o)).collect();
+    run_jobs(jobs, &mut st, |(lo, o), s| {
+        for k in 0..o.len() / 3 {
             let r = steep_route(&tri(a, lo + k), &tri(b, lo + k), num, den, s);
             o[3 * k..3 * k + 3].copy_from_slice(&r);
         }
@@ -577,10 +571,12 @@ pub fn classify_full_arrays(a: &[i64], b: &[i64], n: usize, t_v: i64, nthreads: 
         return Err(Status::BadArgument);
     }
     let mut st = Stats::default();
-    let (cp, lp, hp, fp) = (SendPtr(cls.as_mut_ptr()), SendPtr(lo.as_mut_ptr()), SendPtr(hi.as_mut_ptr()), SendPtr(flags.as_mut_ptr()));
-    parallel(n, nthreads, &mut st, |s0, len, s| {
-        let (c, l, h, f) = unsafe { (cp.slice(s0, len), lp.slice(s0, len), hp.slice(s0, len), fp.slice(s0, len)) };
-        for k in 0..len {
+    let per = chunk_len(n, nthreads);
+    type Job<'a> = (usize, &'a mut [i8], &'a mut [f64], &'a mut [f64], &'a mut [u8]);
+    let jobs: Vec<Job> = cls.chunks_mut(per).zip(lo.chunks_mut(per)).zip(hi.chunks_mut(per)).zip(flags.chunks_mut(per))
+        .enumerate().map(|(k, (((c, l), h), f))| (k * per, c, l, h, f)).collect();
+    run_jobs(jobs, &mut st, |(s0, c, l, h, f), s| {
+        for k in 0..c.len() {
             let (cc, ll, hh, ff) = classify_full_pair(&tri(a, s0 + k), &tri(b, s0 + k), t_v, s);
             c[k] = cc;
             l[k] = ll;

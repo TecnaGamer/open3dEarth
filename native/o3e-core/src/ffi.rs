@@ -1,7 +1,7 @@
 //! Coarse batch C ABI (cdylib). One call per batch, never per point/feature. All functions return an i32 Status
 //! (0 = OK). Panics never cross the boundary: they are caught and mapped to Overflow (wide-int overflow) or Panic.
-//! Pointer contract (enforced by the ctypes wrapper tools/native/o3e_native.py): every pointer is valid, aligned and
-//! C-contiguous for the stated number of elements; output buffers do not alias inputs. `n == 0` allows null pointers.
+//! Pointer contract: see "buffer contract" below (null/alignment/length/aliasing are checked per call; liveness,
+//! initialization and exclusivity are the caller's obligations). `n == 0` allows null pointers.
 #![allow(clippy::missing_safety_doc)]
 
 use crate::{canon, coords, gate, identity, predicates as pr, sweep, Status};
@@ -29,30 +29,72 @@ fn guard(f: impl FnOnce() -> Result<(), Status>) -> i32 {
     }
 }
 
-unsafe fn sl<'a, T>(p: *const T, n: usize) -> &'a [T] {
+// ---- buffer contract (RUST-3b, reviews/R-RUST3.md) --------------------------------------------------------------
+// Checked here for every buffer, before any slice is formed: non-null and aligned for its element type when the element
+// count is > 0 (count 0: the pointer is ignored and may be null); element count * size and the end address fit
+// (checked arithmetic -> BadShape); output buffers overlap no other buffer of the call (gate kernels: -> BadArgument).
+// CALLER CONTRACT (not checkable here): each buffer is live and readable for its stated length for the whole call,
+// output buffers are initialized (any bit pattern of the element type) and not accessed by anyone else during the
+// call, inputs are not mutated during the call. compiler/native_bridge.py enforces this side (zeroed outputs, owned
+// C-contiguous aligned arrays, shapes/lengths checked before the call).
+
+/// (address, byte length) of a buffer of `n` elements of T; validates null/alignment/size. (0, 0) for n == 0.
+fn span<T>(p: *const T, n: usize) -> Result<(usize, usize), Status> {
     if n == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(p, n)
+        return Ok((0, 0));
     }
+    let (addr, size) = (p as usize, std::mem::size_of::<T>());
+    if addr == 0 || addr % std::mem::align_of::<T>() != 0 {
+        return Err(Status::BadArgument);
+    }
+    let bytes = n.checked_mul(size).ok_or(Status::BadShape)?;
+    if bytes > isize::MAX as usize || addr.checked_add(bytes).is_none() {
+        return Err(Status::BadShape);
+    }
+    Ok((addr, bytes))
 }
 
-unsafe fn sl_mut<'a, T>(p: *mut T, n: usize) -> &'a mut [T] {
-    if n == 0 {
-        &mut []
-    } else {
-        std::slice::from_raw_parts_mut(p, n)
-    }
+/// Checked element count a * b.
+fn mul(a: usize, b: usize) -> Result<usize, Status> {
+    a.checked_mul(b).ok_or(Status::BadShape)
 }
 
-unsafe fn put_digest(out: *mut u8, d: &str) {
+/// No output byte range overlaps an input range or another output range (empty ranges never overlap).
+fn no_alias(outs: &[(usize, usize)], ins: &[(usize, usize)]) -> Result<(), Status> {
+    let ov = |a: (usize, usize), b: (usize, usize)| a.1 != 0 && b.1 != 0 && a.0 < b.0 + b.1 && b.0 < a.0 + a.1;
+    for (i, &o) in outs.iter().enumerate() {
+        if ins.iter().any(|&x| ov(o, x)) || outs[i + 1..].iter().any(|&x| ov(o, x)) {
+            return Err(Status::BadArgument);
+        }
+    }
+    Ok(())
+}
+
+unsafe fn sl<'a, T>(p: *const T, n: usize) -> Result<&'a [T], Status> {
+    span(p, n)?;
+    Ok(if n == 0 { &[] } else { std::slice::from_raw_parts(p, n) })
+}
+
+unsafe fn sl_mut<'a, T>(p: *mut T, n: usize) -> Result<&'a mut [T], Status> {
+    span(p as *const T, n)?;
+    Ok(if n == 0 { &mut [] } else { std::slice::from_raw_parts_mut(p, n) })
+}
+
+/// A single required output scalar.
+unsafe fn one<'a, T>(p: *mut T) -> Result<&'a mut T, Status> {
+    span(p as *const T, 1)?;
+    Ok(&mut *p)
+}
+
+unsafe fn put_digest(out: *mut u8, d: &str) -> Result<(), Status> {
     debug_assert_eq!(d.len(), DIGEST_LEN);
-    std::ptr::copy_nonoverlapping(d.as_ptr(), out, DIGEST_LEN);
+    sl_mut(out, DIGEST_LEN)?.copy_from_slice(d.as_bytes());
+    Ok(())
 }
 
 unsafe fn frame(origin: *const i64, basis: *const f64, max_extent_mm: i64) -> Result<coords::Frame, Status> {
-    let o = sl(origin, 3);
-    let b = sl(basis, 9);
+    let o = sl(origin, 3)?;
+    let b = sl(basis, 9)?;
     coords::Frame::new([o[0], o[1], o[2]], b.try_into().unwrap(), max_extent_mm)
 }
 
@@ -64,36 +106,36 @@ pub extern "C" fn o3e_abi_version() -> u32 {
 // ---- coordinates -------------------------------------------------------------------------------------------------
 #[no_mangle]
 pub unsafe extern "C" fn o3e_quantize_ecef(xyz: *const f64, n_values: usize, out: *mut i64) -> i32 {
-    guard(|| coords::quantize_ecef(sl(xyz, n_values), sl_mut(out, n_values)))
+    guard(|| coords::quantize_ecef(sl(xyz, n_values)?, sl_mut(out, n_values)?))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn o3e_quantize_ecef_int(xyz: *const i64, n_values: usize, out: *mut i64) -> i32 {
-    guard(|| coords::quantize_ecef_int(sl(xyz, n_values), sl_mut(out, n_values)))
+    guard(|| coords::quantize_ecef_int(sl(xyz, n_values)?, sl_mut(out, n_values)?))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn o3e_dequantize_ecef(k: *const i64, n_values: usize, out: *mut f64) -> i32 {
-    guard(|| coords::dequantize_ecef(sl(k, n_values), sl_mut(out, n_values)))
+    guard(|| coords::dequantize_ecef(sl(k, n_values)?, sl_mut(out, n_values)?))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn o3e_local_to_ecef_q(origin: *const i64, basis: *const f64, max_extent_mm: i64,
                                              loc: *const f64, n_values: usize, out: *mut i64) -> i32 {
-    guard(|| frame(origin, basis, max_extent_mm)?.local_to_ecef_q(sl(loc, n_values), sl_mut(out, n_values)))
+    guard(|| frame(origin, basis, max_extent_mm)?.local_to_ecef_q(sl(loc, n_values)?, sl_mut(out, n_values)?))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn o3e_ecef_q_to_local(origin: *const i64, basis: *const f64, max_extent_mm: i64,
                                              k: *const i64, n_values: usize, out: *mut f64) -> i32 {
-    guard(|| frame(origin, basis, max_extent_mm)?.ecef_q_to_local(sl(k, n_values), sl_mut(out, n_values)))
+    guard(|| frame(origin, basis, max_extent_mm)?.ecef_q_to_local(sl(k, n_values)?, sl_mut(out, n_values)?))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn o3e_frame_matrix(basis: *const f64, out: *mut i64) -> i32 {
     guard(|| {
-        let m = coords::frame_matrix(sl(basis, 9).try_into().unwrap())?;
-        sl_mut(out, 9).copy_from_slice(&m);
+        let m = coords::frame_matrix(sl(basis, 9)?.try_into().unwrap())?;
+        sl_mut(out, 9)?.copy_from_slice(&m);
         Ok(())
     })
 }
@@ -101,7 +143,7 @@ pub unsafe extern "C" fn o3e_frame_matrix(basis: *const f64, out: *mut i64) -> i
 #[no_mangle]
 pub unsafe extern "C" fn o3e_mm_to_v(mm: i64, out: *mut i64) -> i32 {
     guard(|| {
-        *out = coords::mm_to_v(mm);
+        *one(out)? = coords::mm_to_v(mm);
         Ok(())
     })
 }
@@ -109,12 +151,12 @@ pub unsafe extern "C" fn o3e_mm_to_v(mm: i64, out: *mut i64) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn o3e_geodetic_to_ecef(lat: *const f64, lon: *const f64, h: *const f64, n: usize,
                                               out: *mut f64) -> i32 {
-    guard(|| coords::geodetic_to_ecef(sl(lat, n), sl(lon, n), sl(h, n), sl_mut(out, 3 * n)))
+    guard(|| coords::geodetic_to_ecef(sl(lat, n)?, sl(lon, n)?, sl(h, n)?, sl_mut(out, 3 * n)?))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn o3e_ecef_to_geodetic(xyz: *const f64, n_values: usize, out: *mut f64) -> i32 {
-    guard(|| coords::ecef_to_geodetic(sl(xyz, n_values), sl_mut(out, n_values)))
+    guard(|| coords::ecef_to_geodetic(sl(xyz, n_values)?, sl_mut(out, n_values)?))
 }
 
 // ---- canonical encoding / digests -------------------------------------------------------------------------------
@@ -123,15 +165,15 @@ pub unsafe extern "C" fn o3e_ecef_to_geodetic(xyz: *const f64, n_values: usize, 
 pub unsafe extern "C" fn o3e_digest_bytes_batch(data: *const u8, offsets: *const u64, n: usize,
                                                 out: *mut u8) -> i32 {
     guard(|| {
-        let off = sl(offsets, n + 1);
+        let off = sl(offsets, n + 1)?;
         let total = off[n] as usize;
-        let d = sl(data, total);
+        let d = sl(data, total)?;
         for i in 0..n {
             let (a, b) = (off[i] as usize, off[i + 1] as usize);
             if a > b || b > total {
                 return Err(Status::BadShape);
             }
-            put_digest(out.add(i * DIGEST_LEN), &canon::digest_bytes(&d[a..b]));
+            put_digest(out.add(i * DIGEST_LEN), &canon::digest_bytes(&d[a..b]))?;
         }
         Ok(())
     })
@@ -144,12 +186,12 @@ pub unsafe extern "C" fn o3e_canonicalize_batch(data: *const u8, offsets: *const
                                                 out_status: *mut i32, out_digest: *mut u8, out_buf: *mut u8,
                                                 out_cap: usize, out_offsets: *mut u64) -> i32 {
     guard(|| {
-        let off = sl(offsets, n + 1);
+        let off = sl(offsets, n + 1)?;
         let total = off[n] as usize;
-        let d = sl(data, total);
-        let st = sl_mut(out_status, n);
-        let oo = sl_mut(out_offsets, n + 1);
-        let buf = sl_mut(out_buf, out_cap);
+        let d = sl(data, total)?;
+        let st = sl_mut(out_status, n)?;
+        let oo = sl_mut(out_offsets, n + 1)?;
+        let buf = sl_mut(out_buf, out_cap)?;
         let mut pos = 0usize;
         let mut short = false;
         for i in 0..n {
@@ -163,7 +205,7 @@ pub unsafe extern "C" fn o3e_canonicalize_batch(data: *const u8, offsets: *const
                     st[i] = 0;
                     if !short && pos + c.len() <= out_cap {
                         buf[pos..pos + c.len()].copy_from_slice(&c);
-                        put_digest(out_digest.add(i * DIGEST_LEN), &canon::digest_bytes(&c));
+                        put_digest(out_digest.add(i * DIGEST_LEN), &canon::digest_bytes(&c))?;
                     } else {
                         short = true;
                     }
@@ -186,8 +228,8 @@ pub unsafe extern "C" fn o3e_canonicalize_batch(data: *const u8, offsets: *const
 pub unsafe extern "C" fn o3e_array_digest(kind: u8, itemsize: usize, shape: *const u64, ndim: usize,
                                           data: *const u8, nbytes: usize, out: *mut u8) -> i32 {
     guard(|| {
-        let dg = canon::array_digest(kind, itemsize, sl(shape, ndim), sl(data, nbytes))?;
-        put_digest(out, &dg);
+        let dg = canon::array_digest(kind, itemsize, sl(shape, ndim)?, sl(data, nbytes)?)?;
+        put_digest(out, &dg)?;
         Ok(())
     })
 }
@@ -195,9 +237,9 @@ pub unsafe extern "C" fn o3e_array_digest(kind: u8, itemsize: usize, shape: *con
 // ---- identity --------------------------------------------------------------------------------------------------
 #[no_mangle]
 pub unsafe extern "C" fn o3e_authority_valid(a: *const u8, len: usize) -> i32 {
-    match std::str::from_utf8(sl(a, len)) {
-        Ok(s) => identity::authority_valid(s) as i32,
-        Err(_) => 0,
+    match sl(a, len).ok().map(std::str::from_utf8) {
+        Some(Ok(s)) => identity::authority_valid(s) as i32,
+        _ => 0,
     }
 }
 
@@ -206,13 +248,13 @@ pub unsafe extern "C" fn o3e_authority_valid(a: *const u8, len: usize) -> i32 {
 pub unsafe extern "C" fn o3e_format_fid(a: *const u8, len: usize, serial: i64, out: *mut u8, cap: usize,
                                         out_len: *mut usize) -> i32 {
     guard(|| {
-        let s = std::str::from_utf8(sl(a, len)).map_err(|_| Status::BadArgument)?;
+        let s = std::str::from_utf8(sl(a, len)?).map_err(|_| Status::BadArgument)?;
         let f = identity::format_fid(s, serial);
-        *out_len = f.len();
+        *one(out_len)? = f.len();
         if f.len() > cap {
             return Err(Status::BufferTooSmall);
         }
-        sl_mut(out, cap)[..f.len()].copy_from_slice(f.as_bytes());
+        sl_mut(out, cap)?[..f.len()].copy_from_slice(f.as_bytes());
         Ok(())
     })
 }
@@ -220,8 +262,8 @@ pub unsafe extern "C" fn o3e_format_fid(a: *const u8, len: usize, serial: i64, o
 #[no_mangle]
 pub unsafe extern "C" fn o3e_genesis_head(a: *const u8, len: usize, out: *mut u8) -> i32 {
     guard(|| {
-        let s = std::str::from_utf8(sl(a, len)).map_err(|_| Status::BadArgument)?;
-        put_digest(out, &identity::genesis_head(s));
+        let s = std::str::from_utf8(sl(a, len)?).map_err(|_| Status::BadArgument)?;
+        put_digest(out, &identity::genesis_head(s))?;
         Ok(())
     })
 }
@@ -231,13 +273,13 @@ pub unsafe extern "C" fn o3e_genesis_head(a: *const u8, len: usize, out: *mut u8
 pub unsafe extern "C" fn o3e_ledger_chain(data: *const u8, len: usize, out_heads: *mut u8, cap_heads: usize,
                                           out_n: *mut usize) -> i32 {
     guard(|| {
-        let heads = identity::ledger_chain(sl(data, len))?;
-        *out_n = heads.len();
+        let heads = identity::ledger_chain(sl(data, len)?)?;
+        *one(out_n)? = heads.len();
         if heads.len() > cap_heads {
             return Err(Status::BufferTooSmall);
         }
         for (i, h) in heads.iter().enumerate() {
-            put_digest(out_heads.add(i * DIGEST_LEN), h);
+            put_digest(out_heads.add(i * DIGEST_LEN), h)?;
         }
         Ok(())
     })
@@ -275,14 +317,17 @@ pub unsafe extern "C" fn o3e_pred_signs(kind: u32, a: *const i64, b: *const i64,
                                         nparams: usize, out: *mut i8) -> i32 {
     guard(|| {
         let rows = pred_rows(kind).ok_or(Status::BadArgument)?;
-        let av = sl(a, 9 * n);
-        pr::check_tris(av)?;
         let needs_b = matches!(kind, PRED_PAIR_STEEP | PRED_ORIENTS | PRED_HEIGHTS);
-        let bv = if needs_b { sl(b, 9 * n) } else { &[][..] };
+        let m9 = mul(9, n)?;
+        let sb = if needs_b { span(b, m9)? } else { (0, 0) };
+        no_alias(&[span(out as *const i8, mul(rows, n)?)?], &[span(a, m9)?, sb, span(params, nparams)?])?;
+        let av = sl(a, m9)?;
+        pr::check_tris(av)?;
+        let bv = if needs_b { sl(b, m9)? } else { &[][..] };
         if needs_b {
             pr::check_tris(bv)?;
         }
-        let p = sl(params, nparams);
+        let p = sl(params, nparams)?;
         let want = match kind {
             PRED_FLAT | PRED_PAIR_STEEP => 2,
             PRED_HEIGHTS => 1,
@@ -299,7 +344,7 @@ pub unsafe extern "C" fn o3e_pred_signs(kind: u32, a: *const i64, b: *const i64,
                 || !(0..1 << 49).contains(&p[2]) || !(0..1 << 51).contains(&p[3]) => return Err(Status::BadArgument),
             _ => {}
         }
-        let o = sl_mut(out, rows * n);
+        let o = sl_mut(out, rows * n)?;
         for i in 0..n {
             let ta = pr::tri_at(av, i);
             let signs: Vec<i8> = match kind {
@@ -325,13 +370,15 @@ pub unsafe extern "C" fn o3e_pred_signs(kind: u32, a: *const i64, b: *const i64,
 #[no_mangle]
 pub unsafe extern "C" fn o3e_classify(a: *const i64, b: *const i64, n: usize, t_v: i64, out: *mut i8) -> i32 {
     guard(|| {
-        let (av, bv) = (sl(a, 9 * n), sl(b, 9 * n));
+        let m9 = mul(9, n)?;
+        no_alias(&[span(out as *const i8, n)?], &[span(a, m9)?, span(b, m9)?])?;
+        let (av, bv) = (sl(a, m9)?, sl(b, m9)?);
         pr::check_tris(av)?;
         pr::check_tris(bv)?;
         if !(t_v > -pr::C_LIMIT && t_v < pr::C_LIMIT) {
             return Err(Status::BadArgument);
         }
-        let o = sl_mut(out, n);
+        let o = sl_mut(out, n)?;
         for i in 0..n {
             let (ta, oka) = pr::ccw(&pr::tri_at(av, i));
             let (tb, okb) = pr::ccw(&pr::tri_at(bv, i));
@@ -341,11 +388,20 @@ pub unsafe extern "C" fn o3e_classify(a: *const i64, b: *const i64, n: usize, t_
     })
 }
 
-unsafe fn put_stats(out: *mut u64, st: &gate::Stats) {
-    if !out.is_null() {
-        let o = std::slice::from_raw_parts_mut(out, 4);
-        o.copy_from_slice(&[st.pairs, st.overlapping, st.height_exact, st.steep_exact]);
+/// Optional stats output of `k` u64 (null: not written).
+fn stats_span(stats: *mut u64, k: usize) -> Result<(usize, usize), Status> {
+    if stats.is_null() {
+        Ok((0, 0))
+    } else {
+        span(stats as *const u64, k)
     }
+}
+
+unsafe fn put_stats(out: *mut u64, vals: &[u64]) -> Result<(), Status> {
+    if !out.is_null() {
+        sl_mut(out, vals.len())?.copy_from_slice(vals);
+    }
+    Ok(())
 }
 
 /// RUST-2 gate kernel: classes of n CCW triangle pairs (a[i], b[i]); 0 none / 1 conflict / 2 up / 3 down.
@@ -354,9 +410,10 @@ unsafe fn put_stats(out: *mut u64, st: &gate::Stats) {
 pub unsafe extern "C" fn o3e_gate_classify(a: *const i64, b: *const i64, n: usize, t_v: i64, nthreads: u32,
                                            out: *mut i8, stats: *mut u64) -> i32 {
     guard(|| {
-        let st = gate::classify_arrays(sl(a, 9 * n), sl(b, 9 * n), n, t_v, nthreads as usize, sl_mut(out, n))?;
-        put_stats(stats, &st);
-        Ok(())
+        let m9 = mul(9, n)?;
+        no_alias(&[span(out as *const i8, n)?, stats_span(stats, 4)?], &[span(a, m9)?, span(b, m9)?])?;
+        let st = gate::classify_arrays(sl(a, m9)?, sl(b, m9)?, n, t_v, nthreads as usize, sl_mut(out, n)?)?;
+        put_stats(stats, &[st.pairs, st.overlapping, st.height_exact, st.steep_exact])
     })
 }
 
@@ -365,9 +422,10 @@ pub unsafe extern "C" fn o3e_gate_classify(a: *const i64, b: *const i64, n: usiz
 pub unsafe extern "C" fn o3e_gate_classify_idx(tris: *const i64, m: usize, pairs: *const i64, n: usize, t_v: i64,
                                                nthreads: u32, out: *mut i8, stats: *mut u64) -> i32 {
     guard(|| {
-        let st = gate::classify_indexed(sl(tris, 9 * m), sl(pairs, 2 * n), t_v, nthreads as usize, sl_mut(out, n))?;
-        put_stats(stats, &st);
-        Ok(())
+        let (m9, n2) = (mul(9, m)?, mul(2, n)?);
+        no_alias(&[span(out as *const i8, n)?, stats_span(stats, 4)?], &[span(tris, m9)?, span(pairs, n2)?])?;
+        let st = gate::classify_indexed(sl(tris, m9)?, sl(pairs, n2)?, t_v, nthreads as usize, sl_mut(out, n)?)?;
+        put_stats(stats, &[st.pairs, st.overlapping, st.height_exact, st.steep_exact])
     })
 }
 
@@ -376,23 +434,29 @@ pub unsafe extern "C" fn o3e_gate_classify_idx(tris: *const i64, m: usize, pairs
 pub unsafe extern "C" fn o3e_gate_steep(a: *const i64, b: *const i64, n: usize, num: i64, den: i64, nthreads: u32,
                                         out: *mut i8, stats: *mut u64) -> i32 {
     guard(|| {
-        let st = gate::steep_arrays(sl(a, 9 * n), sl(b, 9 * n), n, num, den, nthreads as usize, sl_mut(out, 3 * n))?;
-        put_stats(stats, &st);
-        Ok(())
+        let (m9, n3) = (mul(9, n)?, mul(3, n)?);
+        no_alias(&[span(out as *const i8, n3)?, stats_span(stats, 4)?], &[span(a, m9)?, span(b, m9)?])?;
+        let st = gate::steep_arrays(sl(a, m9)?, sl(b, m9)?, n, num, den, nthreads as usize, sl_mut(out, n3)?)?;
+        put_stats(stats, &[st.pairs, st.overlapping, st.height_exact, st.steep_exact])
     })
 }
 
 /// RUST-3 candidate sweep: closed-box intersection pairs of different owners, equal to `_box_pairs`. lo/hi are (n,dim)
 /// float64 (dim 2 or 3); owner (n,) int64. Pairs are written to `out` (cap,2) int64 sorted by (first, second); the
-/// total pair count is stored in `*count` even when it exceeds `cap` (then nothing is written: retry with a larger cap).
+/// total pair count is stored in `*count` (required, non-null, also for n == 0) even when it exceeds `cap` (then nothing
+/// is written: retry with a larger cap).
 #[no_mangle]
 pub unsafe extern "C" fn o3e_box_pairs(lo: *const f64, hi: *const f64, n: usize, dim: usize, owner: *const i64,
                                        out: *mut i64, cap: usize, count: *mut u64) -> i32 {
     guard(|| {
-        let v = sweep::box_pairs(sl(lo, n * dim), sl(hi, n * dim), dim, sl(owner, n))?;
-        *count = v.len() as u64;
+        let nd = mul(n, dim)?;
+        no_alias(&[span(out as *const i64, mul(2, cap)?)?, span(count as *const u64, 1)?],
+                 &[span(lo, nd)?, span(hi, nd)?, span(owner, n)?])?;
+        let cnt = one(count)?;
+        let v = sweep::box_pairs(sl(lo, nd)?, sl(hi, nd)?, dim, sl(owner, n)?)?;
+        *cnt = v.len() as u64;
         if v.len() <= cap {
-            let o = sl_mut(out, 2 * v.len());
+            let o = sl_mut(out, 2 * v.len())?;
             for (k, p) in v.iter().enumerate() {
                 o[2 * k] = p[0];
                 o[2 * k + 1] = p[1];
@@ -404,18 +468,19 @@ pub unsafe extern "C" fn o3e_box_pairs(lo: *const f64, hi: *const f64, n: usize,
 
 /// RUST-3: per pair of CCW triangles: class (0 none / 1 conflict / 2 up / 3 down), reported lo/hi (float64, bit-identical
 /// to the Python `_classify`; meaningful when class != 0 and flag bit0 == 0) and the Python-stats parity counters.
-/// `stats` (7 u64): pairs, overlapping, height_exact, steep_exact, orient_unc, height_unc, report_exact.
+/// `stats` (7 u64, nullable): pairs, overlapping, height_exact, steep_exact, orient_unc, height_unc, report_exact.
+/// Outputs (cls, lo, hi, flags: n each; stats) must not overlap each other or the inputs (checked -> BadArgument).
 #[no_mangle]
 pub unsafe extern "C" fn o3e_gate_classify_full(a: *const i64, b: *const i64, n: usize, t_v: i64, nthreads: u32,
                                                 cls: *mut i8, lo: *mut f64, hi: *mut f64, flags: *mut u8,
                                                 stats: *mut u64) -> i32 {
     guard(|| {
-        let st = gate::classify_full_arrays(sl(a, 9 * n), sl(b, 9 * n), n, t_v, nthreads as usize, sl_mut(cls, n),
-                                            sl_mut(lo, n), sl_mut(hi, n), sl_mut(flags, n))?;
-        if !stats.is_null() {
-            std::slice::from_raw_parts_mut(stats, 7).copy_from_slice(&[st.pairs, st.overlapping, st.height_exact,
-                st.steep_exact, st.orient_unc, st.height_unc, st.report_exact]);
-        }
-        Ok(())
+        let m9 = mul(9, n)?;
+        no_alias(&[span(cls as *const i8, n)?, span(lo as *const f64, n)?, span(hi as *const f64, n)?,
+                   span(flags as *const u8, n)?, stats_span(stats, 7)?], &[span(a, m9)?, span(b, m9)?])?;
+        let st = gate::classify_full_arrays(sl(a, m9)?, sl(b, m9)?, n, t_v, nthreads as usize, sl_mut(cls, n)?,
+                                            sl_mut(lo, n)?, sl_mut(hi, n)?, sl_mut(flags, n)?)?;
+        put_stats(stats, &[st.pairs, st.overlapping, st.height_exact, st.steep_exact, st.orient_unc, st.height_unc,
+                           st.report_exact])
     })
 }

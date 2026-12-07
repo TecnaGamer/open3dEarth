@@ -371,18 +371,23 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
                    "s": list(by_fid[f].source_key)} for f in by_fid}
         crossings = [Crossing(of, uf, r.min_clearance_mm, r.relation_id) for r, of, uf in resolved]
 
+        # RUST-3b: ONE engine snapshot both runs the gate and keys its cache entry (a warm cache never serves a verdict
+        # of another engine; default Python gate: variant None = unchanged cache entry and action key)
+        gate_engine = native_bridge.engine()
+
         def run_ownership():          # the ONE exact gate, on the shipped quanta (after every geometry step)
             claims = [Claim(f["feature_id"], f["class"], f["positions_q"], f["triangles"])
                       for f in load_features() if f["class"] not in sm.LINE_CLASSES]
-            # Python gate = authority; O3E_NATIVE_GATE_CHECK=1|full adds the opt-in native cross-check (RUST-2), fail closed
-            return canon.canonical_bytes(native_bridge.validate(claims, crossings, frame))
+            # Python gate = authority by default; O3E_NATIVE_GATE=accel|shadow / O3E_NATIVE_GATE_CHECK (native_bridge)
+            return canon.canonical_bytes(gate_engine.validate(claims, crossings, frame))
         own_in = [[f, geo[f]["g"], geo[f]["c"]] for f in sorted(geo)]
         x_in = [[c.relation_id, c.over, c.under, c.min_clearance_mm] for c in crossings]
         own_d, own_k = b.run("ownership", ownership_exact.VALIDATOR_VERSION,
                              {"features": own_in, "crossings": x_in, "frame": frame.digest,
                               "policy": ownership_exact.DEFAULT_POLICY.to_record(),
                               "implementation": ownership_exact.implementation_identity(),
-                              "claim_rule": {"excluded_classes": sorted(sm.LINE_CLASSES)}}, run_ownership)
+                              "claim_rule": {"excluded_classes": sorted(sm.LINE_CLASSES)}}, run_ownership,
+                             variant=gate_engine.variant())
         own = json.loads(b.cas.get(own_d))
         if own["status"] != "OK":
             raise OwnershipError(own)

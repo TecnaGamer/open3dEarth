@@ -12,6 +12,8 @@ from compiler.ownership_exact import Claim
 from compiler.tests import fixtures_rca as F
 
 LIB, WHY = NB.load_library()
+if LIB is None and os.environ.get("O3E_REQUIRE_NATIVE") == "1":                 # CI: native checks must run
+    raise RuntimeError(f"O3E_REQUIRE_NATIVE=1 but the native library is unavailable: {WHY}")
 OUT1 = Path("/home/tecnagamer/open3dearth-data/out/int1")
 
 

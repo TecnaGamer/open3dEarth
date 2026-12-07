@@ -12,13 +12,15 @@ ap.add_argument("--variant", choices=["python", "box", "classify", "both"], requ
 a = ap.parse_args()
 rel = Path(a.release); claims, xs, frame = G.load(rel); ref = (rel / "ownership.json").read_bytes()
 lib, why = NB.load_library(); assert lib, why
-acc = NB._Accel(lib, 1, False, OX._box_pairs, OX._classify)
+acc = NB._Accel(lib, 1, False)
+kernels = {}                                   # bound per call (RUST-3b): the ownership_exact module is never patched
 if a.variant in ("box", "both"):
-    OX._box_pairs = acc.box_pairs
+    kernels["_box_pairs"] = acc.box_pairs
 if a.variant in ("classify", "both"):
-    OX._classify = acc.classify
+    kernels["_classify"] = acc.classify
+run = NB._bound_validate(kernels)
 load0 = os.getloadavg()[0]; t0, c0 = time.perf_counter(), os.times()
-rep = OX.validate(claims, xs, frame)
+rep = run(claims, xs, frame)
 w, c1 = time.perf_counter() - t0, os.times()
 r = {"release": rel.parent.parent.name, "variant": a.variant, "wall_s": round(w, 3), "user_s": round(c1.user - c0.user, 3),
      "sys_s": round(c1.system - c0.system, 3), "rss_peak_mib": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),

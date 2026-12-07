@@ -2,6 +2,8 @@
 
 Action key = digest(action name, builder version, compiler version, tool versions, declared input digests). A cached
 action is reused only if its result blob still re-hashes to the recorded digest. No timestamps or mtimes are used.
+An optional per-call `variant` (the engine that produces/verifies the result) keys a separate cache entry without
+changing the action key recorded in manifests (RUST-3b).
 """
 from __future__ import annotations
 
@@ -38,14 +40,21 @@ class Builder:
                                  "builder": builder_version, "compiler": COMPILER_VERSION, "tools": self.tools,
                                  "inputs": inputs})
 
-    def run(self, name: str, builder_version: str, inputs, fn) -> tuple:
-        """Return (result digest, action key). fn() -> bytes is called only on a cache miss."""
+    def run(self, name: str, builder_version: str, inputs, fn, variant=None) -> tuple:
+        """Return (result digest, action key). fn() -> bytes is called only on a cache miss.
+        variant (RUST-3b): identity of HOW the result is produced when that may differ from the default (e.g. the
+        ownership gate engine, native_bridge.Engine.variant()). It selects a separate cache entry but does NOT enter the
+        returned action key, which is recorded in the manifest: release bytes do not depend on the engine (the engines
+        must produce identical bytes; shadow verifies it). variant None = the legacy entry, byte-identical."""
         key = self.action_key(name, builder_version, inputs)
-        entry = self.actions_dir / f"{canon.hex_of(key)}.json"
+        ckey = key if variant is None else canon.digest_obj({"schema": "o3e.action-variant", "schema_version": 1,
+                                                             "key": key, "variant": variant})
+        entry = self.actions_dir / f"{canon.hex_of(ckey)}.json"
         if entry.exists():
             try:
                 rec = json.loads(entry.read_bytes())
                 if isinstance(rec, dict) and rec.get("key") == key and rec.get("name") == name and \
+                        rec.get("variant") == variant and \
                         isinstance(rec.get("digest"), str) and isinstance(rec.get("size"), int) and \
                         self.cas.verify(rec["digest"]) and self.cas.path(rec["digest"]).stat().st_size == rec["size"]:
                     self.skipped.append(name)
@@ -54,8 +63,10 @@ class Builder:
                 pass  # unreadable/malformed entry: treat as miss and overwrite atomically
         data = fn()
         digest = self.cas.put(data)
-        atomic_write_bytes(entry, canon.canonical_bytes({"key": key, "name": name, "digest": digest,
-                                                         "size": len(data)}))
+        rec = {"key": key, "name": name, "digest": digest, "size": len(data)}
+        if variant is not None:
+            rec["variant"] = variant
+        atomic_write_bytes(entry, canon.canonical_bytes(rec))
         self.executed.append(name)
         return digest, key
 

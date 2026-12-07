@@ -11,8 +11,14 @@ aggregation -> verdicts -> report) with two replaced stages: (1) candidate gener
 (grid sweep, set + order equal to the STRtree reference), (2) `_classify` -> `o3e_gate_classify_full` (overlap + class + reported
 lo/hi bit-identical except the sign of zero + the Python `stats` counters orient_fallbacks / height_fallbacks). Ill-conditioned
 reporting rows (bound > `_REPORT_ERR_V`, 0 on real data) are flagged and recomputed by the Python exact path.
-Modes (env `O3E_NATIVE_GATE`, default off): `accel` (native stages, report from the native-accelerated flow), `shadow` (accel + per-call
-Python re-evaluation + a full second Python gate; returns the Python report; any difference raises `NativeDisagreement`).
+Modes (env `O3E_NATIVE_GATE`, default off; unknown values are an error): `accel` (native stages, report from the native-accelerated flow),
+`shadow` (accel + per-call Python re-evaluation + a full second Python gate; returns the Python report; any difference raises `NativeDisagreement`).
+RUST-3b (reviews/R-RUST3.md, all six findings addressed): ONE engine snapshot (`native_bridge.engine()`) both runs the gate and keys its
+ownership cache entry (`Engine.variant()`: mode, check level, library sha256/ABI/capabilities, bridge digest, threads; `None` for the
+default Python gate, whose cache entry and action key are byte-identical to before); accel/shadow with a missing library or one without the
+RUST-3 symbols raise `NativeUnavailable` before any cache lookup; kernels are bound per call (`_bound_validate`, a private copy of the
+module's function globals: `ownership_exact` is never patched, concurrent calls are isolated); shadow also compares the exact-reporting
+flag mask with a mask derived independently from the reference (`expected_report_mask`).
 
 | release | python (wall / user / sys s) | accel (wall / user / sys s) | speedup | peak RSS MiB py -> accel | report == release ownership.json |
 |---|---|---|---|---|---|
@@ -50,8 +56,13 @@ A. Correctness vs reference
  2. The adversarial set must include (and must be shown to be reached, with a counter): +-T ties, coincident/shared-edge/shared-vertex
     pairs, +-2^45 extremes, exact-fallback rows (height, steep, orient), ill-conditioned reporting rows, degenerate/point/segment boxes,
     boxes touching at a corner, huge boxes, all-same-owner sets, empty and single-box sets, NaN/inf/inverted boxes (must be an ERROR).
- 3. Mutation checks: for each stage a deliberately wrong native result (class, lo/hi last bit, stats counter, dropped candidate pair) is
-    detected and fails closed (present: `compiler/tests/test_rust3.py`).
+ 3. Mutation checks THROUGH THE PUBLIC SHADOW ENTRY (`Engine.validate`, the call the pipeline makes): class, lo last bit, hi last bit,
+    each stats counter (orient, height), over-flagged exact-reporting rows with corrupted native extrema, dropped candidate pair,
+    reordered candidate pairs: every reached fixture fails closed and every kind is reached by >= 1 fixture; under-flagged rows on sliver
+    vectors (`compiler/tests/test_rust3b.py::PublicShadowMutations`). The vector runner (`examples/rust3vec.rs`, format R3V2) exits 1 on
+    any class / flag-mask / lo-hi / stats / box discrepancy and 2 on an unsupported file (tested with tampered vectors).
+ 3a. Exact-reporting rows: the native flag mask must EQUAL the Python-derived mask (`native_bridge.expected_report_mask`, from the
+    reference orient signs and the `_approx_heights` bound rule); rows handed to the Python exact path are never trusted blindly.
  4. Report bytes: every gate run in S1/S2 compares canonical report bytes with the Python reference; the release `ownership.json` equals
     the reference on all shipped releases (3/3 today).
  5. The only accepted non-bit difference is the sign of zero in non-reported intermediate lo/hi (consumers are insensitive; counted per run:
@@ -68,10 +79,22 @@ C. Resources (measured separately; see section 8 for the method)
  3. FFI copies are reported: bytes crossing per run (Bergen: 267 MB in, 56 MB out for classify/sweep, rot_int 1.24 GB in / 280 MB out), the
     gathered A/B arrays are the main avoidable copy (index-form kernel exists in RUST-2; the hook interface of the unchanged Python flow forces the gather).
 D. Maintainability
- 1. `cargo test` + `compiler/tests/test_rust3.py` + the differential harness run in the standard test entry point; no `unsafe` outside the FFI boundary
-    (met: sweep.rs and gate.rs contain none). 2. Library discovery is explicit (path env or pinned location) and a missing/ABI-mismatched library
-    is a hard error in S3 (today it is a recorded skip).
-E. Operational: a rollback switch exists and was exercised (section 6).
+ 1. `cargo test` + `compiler/tests/test_rust{2,3,3b}.py` + the differential harness run in the standard test entry point; CI sets
+    `O3E_REQUIRE_NATIVE=1`, which turns a missing library or vector runner into a test failure instead of a skip. No `unsafe` outside the
+    FFI boundary: CORRECTION (R-RUST3) the RUST-3 text claimed gate.rs had none, but it split output buffers with a raw-pointer `SendPtr`;
+    RUST-3b replaced that by `chunks_mut` jobs, so sweep.rs, gate.rs and predicates.rs contain no `unsafe` (grep-checked).
+    FFI boundary contract (ffi.rs "buffer contract"): per buffer non-null + aligned when count > 0, checked element-count/byte-length
+    arithmetic, outputs overlap no other buffer (gate kernels), required `count` pointer non-null even for empty sweeps; caller obligations
+    (liveness, initialized outputs, exclusivity) are met by `native_bridge._Lib` (zeroed owned outputs, validated dtype/shape/length/index
+    range, aligned C-contiguous inputs, never-null pointers). 2. Library discovery is explicit (path env or pinned location); symbols are
+    bound per capability (`rust2` observation, `rust3` accel/shadow) so an older library keeps its RUST-2 cross-check; a missing,
+    ABI-mismatched or incomplete library is a hard error for accel/shadow NOW (S0), and remains a recorded skip only for the RUST-2
+    observation (`O3E_NATIVE_GATE_CHECK`), which never decides a verdict.
+E. Operational: a rollback switch exists and was exercised (section 6), INCLUDING on a warm cache: the ownership action cache is keyed
+   by the engine variant (off / accel / shadow / check level x library digest), so switching mode on a warm output directory re-runs the
+   gate under the new engine, and switching back to `off` reuses only the off verdict (`test_rust3b.py::WarmCacheRollback`, Rotterdam
+   slice; unit level `CacheVariant`). Release bytes (including the manifest `action_key`) are identical in every mode.
+F. Isolation: no shared mutable gate state: concurrent off/accel/shadow calls in one process are isolated (`Isolation` tests).
 
 ## 4. Stages
 - S0 (today, done): opt-in `O3E_NATIVE_GATE=accel|shadow`; Python authoritative by default. Remaining S0 exits: Windows RUST-3 vectors; 2-thread proof; review file.
@@ -81,12 +104,15 @@ E. Operational: a rollback switch exists and was exercised (section 6).
 - S2 shadow in production: production compiles run `accel` for the result and a Python shadow re-run on a sample (every release candidate:
   100 %, interactive builds: >= 1 in N, N proposed 5); a mismatch fails the build (no silent fallback). Exit: >= 4 weeks / >= 20 releases
   or, in a compressed schedule, >= 10 releases across at least Bergen, Rotterdam and one new area, 0 mismatches; terrain/TERR-3 ownership inputs included.
+- Before S3 (R-RUST3): a DIRECT native entry point (today `accel` still runs the Python gate flow with two native kernels bound per
+  call, so "native authoritative" would still execute Python aggregation/verdict code), and a decision on recording the engine in the
+  release (provenance) — that is a release-byte change, not taken (user decision: no release-byte changes in RUST-3b).
 - S3 native authoritative: `accel` is the default; Python reference is removed from the production import graph; `shadow`/reference runs only in
   CI, release audits (100 % of releases that are published) and on demand. The report records `engine: native`, library version/hash,
   and the reference-audit result. DECISIONS.md entry + review ACCEPT required.
 - S4 retirement: delete the permanent Python production path (the `ownership_exact.validate` call from the pipeline and the hooks in
-  `native_bridge`); keep `compiler/reference/ownership_exact.py` unchanged as test oracle; remove the shared-state module patching
-  (replace by direct native entry point). Exit: one full release cycle on S3 without rollback.
+  `native_bridge`); keep `compiler/reference/ownership_exact.py` unchanged as test oracle; remove the per-call kernel binding
+  (`_bound_validate`; the shared-state module patching itself was removed in RUST-3b) in favour of the direct native entry point. Exit: one full release cycle on S3 without rollback.
 Each further native stage (aggregation loop, masks, V transform, steep route) enters the same ladder at S1 individually; do not batch stages
 through S2/S3 together, so a mismatch has one suspect.
 
@@ -98,7 +124,7 @@ release bytes, hence bit-parity; the library identity (version, source hash, tar
 
 ## 6. Rollback plan
 - Runtime: `O3E_NATIVE_GATE=off` returns to the Python gate (same function, same report bytes by A.4), no rebuild needed while the reference
-  remains importable (until S4). Library absent or `NativeDisagreement` in S2/S3 never degrades silently: the build fails and reports which stage.
+  remains importable (until S4). Warm caches cannot defeat this: cache entries are per engine variant (E). Library absent or `NativeDisagreement` in S2/S3 never degrades silently: the build fails and reports which stage.
 - Triggers to roll back one stage: any A-criterion mismatch on a real release; cross-platform hash difference; peak RSS above Python;
   a native panic/status error in production; an unreviewed change to `native/o3e-core/src/{gate,sweep,predicates}.rs`.
 - Data: releases built under S2/S3 carry `engine` + library hash in provenance; a rolled-back release set is rebuilt with `off` and compared

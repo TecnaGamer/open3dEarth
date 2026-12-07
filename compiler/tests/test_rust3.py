@@ -11,6 +11,8 @@ from compiler.ownership_exact import Claim
 from compiler.tests import fixtures_rca as F
 
 LIB, WHY = NB.load_library()
+if LIB is None and os.environ.get("O3E_REQUIRE_NATIVE") == "1":                 # CI: native checks must run
+    raise RuntimeError(f"O3E_REQUIRE_NATIVE=1 but the native library is unavailable: {WHY}")
 OUT1 = Path("/home/tecnagamer/open3dearth-data/out/int1")
 VL = 2 ** 45
 T_V = OX.DEFAULT_POLICY.t_v
@@ -152,7 +154,8 @@ class AcceleratedGate(unittest.TestCase):
                 self.assertEqual(canon.canonical_bytes(rep), ref, (name, mode))
                 self.assertTrue(rec["native"])
 
-    def test_hooks_restored_and_missing_library_falls_back_to_python(self):
+    def test_module_never_patched_and_missing_library_is_a_hard_error(self):
+        # RUST-3b (reviews/R-RUST3.md): kernels are bound per call; accel/shadow never fall back to Python silently
         b, c = OX._box_pairs, OX._classify
         NB.validate_accelerated(*F.party_walls(), F.FRAME, mode="shadow")
         self.assertIs(OX._box_pairs, b); self.assertIs(OX._classify, c)
@@ -161,10 +164,9 @@ class AcceleratedGate(unittest.TestCase):
         os.environ["O3E_NATIVE_LIB"] = "/nonexistent/libo3e_core.so"
         try:
             claims, xs = F.party_walls()
-            rep, rec = NB.validate_accelerated(claims, xs, F.FRAME, mode="accel")
-            self.assertFalse(rec["native"])
-            self.assertIn("unavailable", rec["reason"])
-            self.assertEqual(canon.canonical_bytes(rep), canon.canonical_bytes(OX.validate(claims, xs, F.FRAME)))
+            for mode in ("accel", "shadow"):
+                with self.assertRaises(NB.NativeUnavailable):
+                    NB.validate_accelerated(claims, xs, F.FRAME, mode=mode)
         finally:
             NB._LIB = None
             if old is None:
