@@ -28,6 +28,7 @@ Invariants (DESIGN.md 15):
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import math
 from collections import defaultdict
@@ -274,10 +275,12 @@ LICENCE_URLS = {"CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/
 
 
 def _open_source(rec):
-    """May this file-level source record go into an open-only build's report? Only on positive evidence: a dict with
-    licence_class OPEN, or a text that names an open licence and is not marked PRIVATE / not cleared."""
+    """May this source record or licence text go into an open-only build? Only on positive evidence: a text that
+    names an open licence and is not marked PRIVATE / not cleared; a record object only when its licence_class is OPEN
+    and its licence text, if it has one, passes the same test (the most restrictive of the two, DEMO-REV3)."""
     if isinstance(rec, dict):
-        return rec.get("licence_class") == "OPEN"
+        return rec.get("licence_class") == "OPEN" and (rec.get("licence") is None or
+                                                      isinstance(rec["licence"], str) and _open_source(rec["licence"]))
     return isinstance(rec, str) and any(m in rec for m in OPEN_LICENCE_MARKS) \
         and "PRIVATE" not in rec and "NOT cleared" not in rec
 
@@ -326,6 +329,7 @@ FACT_KEYS = ("value", "source", "licence_class", "licence", "attribution", "labe
              "method", "replaces")        # DEMO-30: a fact record holds these and nothing else
 RELEASE_ID_NAMESPACES = ("wall",)        # ids naming parts of the release itself, not a file source
 CLASS_RANK = {"OPEN": 0, "PRIVATE": 1}
+PLINTH_MAX_DEPTH_M = 0.05
 
 
 def _source_class(rec):
@@ -337,8 +341,11 @@ def _source_class(rec):
 def fact_class(f, sources):
     """DEMO-30: the ONE effective licence class of a fact: the most restrictive of its own licence_class, its licence
     text (when it has one) and every file source it cites (an `ids` entry `<source key>:...`). A cited key that the
-    file does not declare (and that is not a release namespace) is unknown, so not OPEN."""
+    file does not declare (and that is not a release namespace) is unknown, so not OPEN. A fact that cites no file
+    source by id has no provenance to check, so it is not OPEN either (the free `source` text is never parsed)."""
     cls = [f["licence_class"]]
+    if not any(sep and ns not in RELEASE_ID_NAMESPACES for ns, sep, _ in (i.partition(":") for i in f.get("ids") or ())):
+        cls.append("PRIVATE")
     if f.get("licence") is not None:
         cls.append(_source_class(f["licence"]))
     for i in f.get("ids") or ():
@@ -348,6 +355,18 @@ def fact_class(f, sources):
     return max(cls, key=CLASS_RANK.__getitem__)
 
 
+def _fail_closed(check):
+    """Untrusted records: a value of the wrong type (e.g. unhashable) is the same ValueError as any other defect."""
+    @functools.wraps(check)
+    def run(*a):
+        try:
+            return check(*a)
+        except (TypeError, KeyError, AttributeError) as ex:
+            raise ValueError(f"malformed record: {ex}") from ex
+    return run
+
+
+@_fail_closed
 def _check_fact_record(fid, name, f):
     """One fact record (fail closed): known keys only, and the type of every field read later (source and label
     text, licence_class, licence and attribution text, ids a list of text) besides the value itself."""
@@ -700,7 +719,8 @@ def _check_element(e):
     elif t == "band":
         f = e.get("faces", "ftblr")
         ok = isinstance(e.get("role"), str) and e.get("material") in FT.CELLS and isinstance(f, str) and \
-            0 < len(f) and set(f) <= set("ftblr") and len(set(f)) == len(f)
+            0 < len(f) and set(f) <= set("ftblr") and len(set(f)) == len(f) and \
+            (e["role"] != "plinth" or e["depth"] <= PLINTH_MAX_DEPTH_M)   # exempt from placement, so only a trim
     elif t == "awning":
         ok = e.get("material") in FT.CELLS and _num(e.get("valance", 0.2)) and 0 <= e.get("valance", 0.2) <= 1.0
     if not ok:
@@ -725,6 +745,7 @@ def _check_element(e):
             raise ValueError(f"bad oriel {e}")
 
 
+@_fail_closed
 def check_layout(rec):
     """Fail closed on a malformed layout record: ONE schema for generated and supplied records (DEMO-30), covering
     the type and range of every field the builder reads (kind, wall material, floors, walls and their planes, every

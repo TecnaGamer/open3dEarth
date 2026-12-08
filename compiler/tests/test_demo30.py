@@ -145,6 +145,11 @@ class Demo30Lane(unittest.TestCase):
                                 f"triangle {i} reported but no point of it is near the envelope")
         self.assertGreater(len(got), 10)
 
+    def test_a_bend_between_samples_is_not_cut(self):                          # DEMO-REV3 finding 3
+        lane = np.array([(0, 0, 0), (.125, 0, 0), (.125, .375, 0)], float)
+        env = CK.LaneEnvelope(lane, np.array([0, .125, .5]), None)
+        self.assertTrue(any(np.allclose(p, (.125, 0)) for p in env.L[:, :2]))
+
     def test_distance_is_to_the_polyline(self):
         env = CK.LaneEnvelope(self.LANE, self.S, None)
         d, z, s = env.distance([[10.125, 1.0], [-1.0, 0.0], [25.0, 3.0]])
@@ -178,7 +183,8 @@ class Demo30Facades(unittest.TestCase):
 
     # ---- finding 1: one effective licence class per fact -------------------------------------------------------------
     SOURCES = {"city": "textured city model (licence NOT cleared): PRIVATE",
-               "bag": "register (Public Domain Mark 1.0)", "mapillary": "street photos, CC BY-SA 4.0"}
+               "bag": "register (Public Domain Mark 1.0)", "mapillary": "street photos, CC BY-SA 4.0",
+               "testopen": "test source, CC0"}
 
     def test_open_fact_citing_a_private_source_is_not_open(self):
         wall = {"material": "brick", "rgb": [150, 60, 40]}
@@ -192,7 +198,7 @@ class Demo30Facades(unittest.TestCase):
             self.assertEqual(rep["private_facts_dropped"], 1, name)
             out, rep = FA.load_observations(d, self.frame, open_only=False)
             self.assertEqual(out["f-bld-tall"]["wall"]["licence_class"], "PRIVATE", name)
-        for kw in (dict(ids=["bag:0599", "wall:f_1"]), dict(ids=["mapillary:123"], licence="CC BY-SA 4.0"), {}):
+        for kw in (dict(ids=["bag:0599", "wall:f_1"]), dict(ids=["mapillary:123"], licence="CC BY-SA 4.0")):
             d = self.doc("f-bld-tall", {"wall": fact(wall, **PHOTO, **kw)}, self.SOURCES)
             out, rep = FA.load_observations(d, self.frame, open_only=True)
             self.assertEqual(out["f-bld-tall"]["wall"]["licence_class"], "OPEN", kw)
@@ -377,6 +383,35 @@ class Demo30Facades(unittest.TestCase):
         e = f._layout_balcony(FakeSeg, 6.0, 3.0, 2.90007, B)             # 2.50005 -> 2.50008: kept either way
         self.assertIsNotNone(e)
         self.assertGreaterEqual(emitted_min_z(f, e) - gz, FA.CLEAR_ABOVE_GROUND_M)
+
+    # ---- DEMO-REV3 (reviews/DEMO-REV3-codex.md) ----------------------------------------------------------------------
+    def test_a_fact_without_a_cited_source_is_not_open(self):
+        wall = {"material": "brick", "rgb": [150, 60, 40]}
+        for kw in (dict(ids=None), dict(ids=None, src="city"), dict(ids=["wall:f_1"]), dict(ids=["city"])):
+            d = self.doc("f-bld-tall", {"wall": fact(wall, **dict(PHOTO, **kw))}, self.SOURCES)
+            out, _ = FA.load_observations(d, self.frame, open_only=True)
+            self.assertNotIn("wall", out.get("f-bld-tall", {}), kw)
+        both = {"city": {"licence_class": "OPEN", "licence": "PRIVATE"}}            # a record that contradicts itself
+        d = self.doc("f-bld-tall", {"wall": fact(wall, **PHOTO, ids=["city:42"])}, dict(self.SOURCES, **both))
+        out, rep = FA.load_observations(d, self.frame, open_only=True)
+        self.assertNotIn("wall", out.get("f-bld-tall", {}))
+        self.assertNotIn("city", rep["sources"])
+
+    def test_unhashable_values_are_validation_errors(self):
+        d = self.doc("f-bld-tall", {"wall": dict(fact({"material": "brick"}, **PHOTO), licence_class=[])})
+        with self.assertRaises(ValueError):
+            FA.load_observations(d, self.frame)
+        rec = run(self.rel, self.doc("f-bld-tall", {})).layouts["f-bld-tall"]
+        with self.assertRaises(ValueError):
+            FA.check_layout(dict(rec, wall_material={}))
+
+    def test_a_deep_band_cannot_pass_as_a_plinth(self):
+        rec = copy.deepcopy(run(self.rel, self.doc("f-bld-tall", {})).layouts["f-bld-tall"])
+        FA.check_layout(rec)
+        band = elements(rec, "band")[0]
+        band.update(role="plinth", depth=1.0)
+        with self.assertRaises(ValueError):
+            FA.check_layout(rec)
 
 
 if __name__ == "__main__":

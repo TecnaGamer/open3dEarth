@@ -620,3 +620,11 @@ applied per call site; each is now one mechanism that every producer goes throug
   does not declare, or a text without positive evidence of an open licence, is not OPEN. Every kept fact carries this
   class into the report, layouts and credits; `--facade-observations-open-only` keeps only OPEN.
 - Tests: `compiler/tests/test_demo30.py`.
+
+### 20.1 Accept only what producers write (DEMO-REV3; reviews/DEMO-REV3-codex.md)
+- A fact is OPEN only if it also cites at least one declared open file source by id; the free `source` text is never
+  parsed. A source record object is open only if its class and its licence text both are.
+- The `plinth` band is exempt from placement, so the schema limits its depth to 0.05 m.
+- A value of the wrong type anywhere in a fact or layout record is the same ValueError as any other defect.
+- The lane envelope subdivides the delivered lane and keeps all of its vertices, so no bend is cut.
+- LOCAL-MEASURED: the demo29 observations keep all 482 open facts (110 private dropped); its package check passes.

@@ -301,7 +301,9 @@ class LaneEnvelope:
     def __init__(self, lane, s, ground, half_w=CLEAR_HALF_W_M, z_lo=CLEAR_LO_M, z_hi=CLEAR_HI_M):
         from .route import resample
         lane = np.asarray(lane, np.float64)
-        L, ss = resample(lane, np.asarray(s, np.float64), CLEAR_LANE_STEP_M)
+        s = np.asarray(s, np.float64)
+        ss = np.union1d(resample(lane, s, CLEAR_LANE_STEP_M)[1], s)    # keep every delivered vertex: no cut bends
+        L = np.stack([np.interp(ss, s, lane[:, k]) for k in range(3)], axis=1)
         if ground is not None:
             zf, _, _ = sample_line(ground, L, float(lane[0, 2]))
             ok = np.isfinite(zf)

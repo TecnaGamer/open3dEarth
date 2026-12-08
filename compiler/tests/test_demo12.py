@@ -27,11 +27,13 @@ from compiler.tests import test_demo10 as T10  # noqa: E402
 
 
 def fact(value, lic="PRIVATE", src="city texture (test)", **kw):
+    if lic == "OPEN":
+        kw.setdefault("ids", ["testopen:1"])        # an OPEN fact cites a declared open source (DEMO-REV3)
     return dict(value=value, source=src, licence_class=lic, label="OBSERVED", **kw)
 
 
 def obs_doc(frame, buildings):
-    return {"kind": FA.OBS_KIND, "frame": frame, "sources": {"test": {"licence_class": "PRIVATE"}},
+    return {"kind": FA.OBS_KIND, "frame": frame, "sources": {"test": {"licence_class": "PRIVATE"}, "testopen": "test source, CC0"},
             "buildings": {fid: {"facts": f} for fid, f in buildings.items()}}
 
 
