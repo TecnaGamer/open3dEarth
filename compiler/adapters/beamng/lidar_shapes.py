@@ -42,6 +42,9 @@ import numpy as np
 
 KIND = "o3e-building-shapes@1"
 VERSION = "lidar-shapes@2"
+MAX_VERTS, MAX_TRIS = 100_000, 200_000   # per shell in a shapes file (largest real one: 778 / 1552)
+MAX_COORD_M = 1e6
+FOOTPRINT_MARGIN_M = 3.0                 # a shell's XY bounds may pass its released building's by this much
 CLS_BUILDING, CLS_GROUND = (6,), (2,)          # ASPRS LAS 1.4 standard classes (not survey-specific)
 GPS_EPOCH = _dt.datetime(1980, 1, 6, tzinfo=_dt.timezone.utc)
 
@@ -854,6 +857,12 @@ def mesh_closed(V, T):
     probs = []
     if not len(T):
         return False, ["empty"]
+    if V.ndim != 2 or V.shape[1] != 3 or T.ndim != 2 or T.shape[1] != 3:
+        return False, ["V and T must be (n, 3)"]
+    if not np.isfinite(V).all():
+        return False, ["non-finite vertex"]
+    if T.min() < 0 or T.max() >= len(V):                  # a negative index wraps here and aliases elsewhere later
+        return False, ["index out of range"]
     e = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
     if (e[:, 0] == e[:, 1]).any():
         probs.append("degenerate index")
@@ -1148,13 +1157,34 @@ def write_shapes(path, rel, meshes, records, meta):
     return hashlib.sha256(raw).hexdigest()
 
 
+def _mesh_arrays(m):
+    """-> (V float (n,3), T int (m,3)) of a file mesh record, or ShapeError. Bounded sizes, real JSON numbers (no
+    booleans or strings), indices that are integers (a float would be truncated silently). Ranges: mesh_closed."""
+    V, T = (m.get("V"), m.get("T")) if isinstance(m, dict) else (None, None)
+    if not (isinstance(V, list) and isinstance(T, list) and 0 < len(V) <= MAX_VERTS and 0 < len(T) <= MAX_TRIS):
+        raise ShapeError(f"mesh needs 1..{MAX_VERTS} vertices and 1..{MAX_TRIS} triangles")
+    if not all(isinstance(v, list) and len(v) == 3 and all(type(c) in (int, float) and abs(c) <= MAX_COORD_M
+                                                           for c in v) for v in V):       # NaN fails the <=
+        raise ShapeError(f"vertices must be finite [x, y, z] within {MAX_COORD_M:g} m")
+    if not all(isinstance(t, list) and len(t) == 3 and all(type(i) is int and 0 <= i < len(V) for i in t) for t in T):
+        raise ShapeError("triangles must be three vertex indices in range")
+    return np.asarray(V, np.float64), np.asarray(T, np.int64)
+
+
 def load_shapes(path, rel, sha256=None):
     """-> {feature_id: (V, T, physics)} of the corrected buildings. Fails closed: wrong kind, another frame, a
-    sha mismatch, a feature the release lacks or that is not a building, or an open / inverted mesh."""
-    raw = Path(path).read_bytes()
-    if sha256 is not None and hashlib.sha256(raw).hexdigest() != sha256:
-        raise ShapeError(f"{path}: sha256 mismatch")
-    doc = json.loads(raw)
+    sha mismatch, a feature the release lacks or that is not a building, an oversized or malformed file or mesh, an
+    open / inverted mesh, or a shell reaching more than FOOTPRINT_MARGIN_M outside its released building."""
+    from . import spec as S              # lazy: this file also runs as a script
+    try:
+        raw = S.read_bytes(path)
+        if sha256 is not None and hashlib.sha256(raw).hexdigest() != sha256:
+            raise ShapeError(f"{path}: sha256 mismatch")
+        doc = S.parse(raw, Path(path).name)
+    except S.SpecError as e:
+        raise ShapeError(str(e)) from None
+    if not isinstance(doc, dict) or not isinstance(doc.get("buildings"), dict):
+        raise ShapeError(f"{path}: no building table")
     if doc.get("kind") != KIND:
         raise ShapeError(f"{path}: kind {doc.get('kind')!r} is not {KIND}")
     if doc.get("frame") != rel.frame_digest:
@@ -1163,15 +1193,27 @@ def load_shapes(path, rel, sha256=None):
     V0, T0, phys, fid = rel.collision_soup()
     out = {}
     for k, r in sorted(doc["buildings"].items()):
+        if not isinstance(r, dict):
+            raise ShapeError(f"{path}: {k} is not a record")
         if r.get("status") != "corrected":
             continue
         if k not in blds:
             raise ShapeError(f"{path}: {k} is not a building of this release")
-        V = np.asarray(r["mesh"]["V"], np.float64)
-        T = np.asarray(r["mesh"]["T"], np.int64)
+        try:
+            V, T = _mesh_arrays(r.get("mesh"))
+        except ShapeError as e:
+            raise ShapeError(f"{path}: {k}: {e}") from None
         closed, probs = mesh_closed(V, T)
         if not closed:
             raise ShapeError(f"{path}: {k} mesh not closed: {probs}")
+        own = V0[T0[fid == k]].reshape(-1, 3)
+        if not len(own):
+            raise ShapeError(f"{path}: {k} has no released collision to correct")
+        out_by = max(float((own[:, :2].min(axis=0) - V[:, :2].min(axis=0)).max()),
+                     float((V[:, :2].max(axis=0) - own[:, :2].max(axis=0)).max()))
+        if out_by > FOOTPRINT_MARGIN_M:
+            raise ShapeError(f"{path}: {k} reaches {out_by:.1f} m outside its released building "
+                             f"(limit {FOOTPRINT_MARGIN_M:g} m)")
         ph = phys[fid == k]
         out[k] = (V, T, str(ph[0]) if len(ph) else "building")
     return out

@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 
 from . import check as CK
+from . import spec as SP
 from . import trees as TR
 
 STYLE_VERSION = "o3e-furniture@1"
@@ -138,8 +139,8 @@ class FurnitureError(ValueError):
 # ---- spec + sources --------------------------------------------------------------------------------------------------
 def load_spec(path) -> dict:
     p = Path(path)
-    raw = p.read_bytes()
-    doc = json.loads(raw)
+    raw = SP.read_bytes(p)
+    doc = SP.parse(raw, p.name)
     if doc.get("kind") != SPEC_KIND:
         raise FurnitureError(f"{p.name}: kind {doc.get('kind')!r}, want {SPEC_KIND}")
     data = {}
@@ -150,10 +151,10 @@ def load_spec(path) -> dict:
         f = f if f.is_absolute() else p.parent / f
         if not f.is_file():
             raise FurnitureError(f"source {name}: {f.name} missing")
-        b = f.read_bytes()
+        b = SP.read_bytes(f, SP.MAX_SOURCE_BYTES)
         if hashlib.sha256(b).hexdigest() != src.get("sha256"):
             raise FurnitureError(f"source {name}: sha256 mismatch")
-        data[name] = json.loads(b)
+        data[name] = SP.parse(b, f"source {name}")
     doc["_data"] = data
     doc["_digest"] = hashlib.sha256(raw).hexdigest()
     return doc

@@ -11,6 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import spec as SP
+
 JOIN_TOL_M = 1.0                 # consecutive segments must meet within this (else the route file is wrong)
 LANE_RAMP_M = 8.0                # half-window of the lane-offset ramp at a one-way/two-way change
 EYE_HEIGHT_M = 1.2               # driver eye above the collision surface (ESTIMATE for a passenger car)
@@ -125,7 +127,7 @@ def heading_at(path, s, si, span=3.0):
 
 
 def load_spec(path) -> dict:
-    spec = json.loads(Path(path).read_text())
+    spec = SP.parse(SP.read_bytes(path), Path(path).name)
     for k in ("level_route_id", "segments", "lane_offset_m", "cameras"):
         if k not in spec:
             raise RouteError(f"route file lacks {k}")

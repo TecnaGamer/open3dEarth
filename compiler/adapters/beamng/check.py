@@ -78,6 +78,53 @@ class Ground:
         z = a[:, 2] + s * (b[:, 2] - a[:, 2]) + t * (c[:, 2] - a[:, 2])
         return rows[inside], z[inside], tri[inside]
 
+    def max_z_within(self, poly_xy, z_lo, z_hi, min_nz=0.0, minus=None):
+        """Exact highest z of the UP-facing surface (unit normal z > min_nz) over a convex XY polygon: each triangle is clipped to the
+                polygon (z is linear on it, so the maximum is at a clipped vertex). A clipped piece wholly above z_hi or
+        wholly below z_lo is another level and ignored. minus=(a, b, c): maximise z - (a x + b y + c) instead
+        (the levels are still judged on z). -> float, or None if nothing is there."""
+        q = np.asarray(poly_xy, np.float64)
+        x, y = q[:, 0], q[:, 1]
+        if np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)) < 0:
+            q = q[::-1]
+        lo = np.maximum(np.floor(q.min(axis=0) / CELL_M).astype(np.int64) - self.origin, 0)
+        hi = np.minimum(np.floor(q.max(axis=0) / CELL_M).astype(np.int64) - self.origin, self.shape - 1)
+        found = set()
+        for cx in range(int(lo[0]), int(hi[0]) + 1):
+            a = np.searchsorted(self.cell_sorted, cx * self.shape[1] + lo[1], "left")
+            b = np.searchsorted(self.cell_sorted, cx * self.shape[1] + hi[1], "right")
+            if hi[1] >= lo[1]:
+                found.update(self.owner_sorted[a:b].tolist())
+        best = None
+        for ti in found:
+            t = self.tris[ti]
+            if self.nz[ti] <= 0 or self.nz[ti] < min_nz * np.linalg.norm(np.cross(t[1] - t[0], t[2] - t[0])):
+                continue
+            poly = list(t)
+            for i in range(len(q)):
+                e0, e = q[i], q[(i + 1) % len(q)] - q[i]
+                side = [e[0] * (p[1] - e0[1]) - e[1] * (p[0] - e0[0]) for p in poly]
+                nxt = []
+                for j, p in enumerate(poly):
+                    k = (j + 1) % len(poly)
+                    if side[j] >= -1e-9:
+                        nxt.append(p)
+                    if (side[j] < -1e-9) != (side[k] < -1e-9):
+                        nxt.append(p + (poly[k] - p) * (side[j] / (side[j] - side[k])))
+                poly = nxt
+                if not poly:
+                    break
+            if not poly:
+                continue
+            zs = [float(p[2]) for p in poly]
+            if min(zs) > z_hi or max(zs) < z_lo:
+                continue
+            if minus is not None:
+                zs = [float(p[2] - (minus[0] * p[0] + minus[1] * p[1] + minus[2])) for p in poly]
+            if best is None or max(zs) > best:
+                best = max(zs)
+        return best
+
     def floor(self, xy, z_ref):
         """Highest UP-facing hit within [z_ref - RAY_BELOW_M, z_ref + RAY_ABOVE_M] per point -> (z or nan, tri or -1,
         down_only flag: a down-facing triangle is there but no up-facing one)."""

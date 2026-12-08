@@ -449,6 +449,34 @@ flag set, HEAD vs HEAD + DEMO-22, `diff -rq` empty (handoffs/DEMO-22-final.md).
   - Only a midnight = 0 convention would give night. `look.sun_models` records all four in `build_report.json`.
 - The game may still apply its own start time at load. A level file cannot stop that; nothing here is Lua.
 
+**18.1b The sun is set on the ScatterSky itself (DEMO-24; replaces the reliance on TimeOfDay).**
+- Measured in game (0.40.6, demo23, 2026-12-08): `time` read 0.875 at load (file 0.125); ScatterSky stayed at
+  `elevation` 35, `azimuth` 0 for `time` 0, 0.25, 0.5 and 0.75, with the same shadows. `core_celestial` was not loaded.
+- Cause of the fixed sun: our ScatterSky declared no `elevation` / `azimuth`, so it kept the engine defaults when
+  nothing drove it. The BeamNG.Earth level file declares both.
+- Why nothing drove it: NOT determined.
+  - Class names, field names, the `__parent` chain and the group names of the three objects match the sibling level.
+  - HYPOTHESIS: in this version `core_celestial` moves the sun, and it was not active in our level. The sibling's
+    code treats it as something that may be off (`isEnabled`).
+  - One difference outside the Sky group: the sibling `info.json` has `supportsTimeOfDay` true, ours lacks it.
+    HYPOTHESIS that this matters; not changed.
+- Load time equalled file time - 0.25 (mod 1) in two sessions (0.1 -> 0.85, 0.125 -> 0.875). The writer is unknown.
+- Rule: `look.sun_position` (SKY_DATE, SOLAR_HOUR, release place) is the one source of the sun. Rotterdam: elevation
+  45.1, azimuth 247.5.
+- In game (session 6b): setting these two fields by hand moves the sun and shadows. Not yet seen: that the level-file
+  values hold at load (README section A).
+- Azimuth is clockwise from +Y = north: LOCAL-MEASURED. Shadows of the collision geometry were projected for 48
+  headings and compared with the blue-shade mask of the ten session 6b shots. The free best fit is 247.5 (92.5 % of
+  ground samples agree, phi 0.85; mirrored or north-default headings are near phi 0).
+- If something does drive the sky from TimeOfDay, it overwrites these values with the same instant (under noon = 0).
+
+**18.1c Shaded ground is blue: open, not fixed.**
+- Measured (session 6b): sunlit road 167,163,159; shaded road 34,52,80 to 50,73,108, close to demo9's 40,59,89.
+- So the warm `ambientScale` and the gradient files had no visible effect on shade. The sibling project saw the same
+  for `ambientScale`, and its notes say ambient light comes from the sky itself (sky SH).
+- A warmer asphalt colour cannot fix it without turning the sunlit road orange. No other lever is known well enough
+  to ship. README section B asks for a live A/B of five candidates.
+
 **18.2 Sky, haze, environment map.**
 - ScatterSky gets the stock skeleton fields as found in a working 0.40.6 level (BeamNG.Earth):
   - `ambientScale` (warm), `colorize`, `fogScale`, `mieScattering`;
@@ -488,3 +516,20 @@ flag set, HEAD vs HEAD + DEMO-22, `diff -rq` empty (handoffs/DEMO-22-final.md).
 - Sets outside GROUND (facades, roof tiles, trees, photo) pass through `level.write_textures` unchanged.
 - A set without `repeat_m` is not macro-tiled: `Textures.get` and `write_textures` both leave its repeat alone.
 - Tests: `compiler/tests/test_demo22.py`.
+
+## 19. Outside input and the lane rule (DEMO-23-FIX; reviews/DEMO-REV-codex.md)
+
+- **One reader** (`spec.py`) for JSON from outside the release (shapes, observations, street, furniture, replacement
+  index, route): size limit, no NaN/Infinity/overflow. Each loader then checks its own ranges. Shells: bounded sizes,
+  integer indices in range, XY bounds within 3 m of the released building. Observed facts: every value range-checked.
+- **One lane rule** (replaces the per-option choice of 14.x/15 F5): any of `--replacements`, `--building-shapes`,
+  `--trees`, `--street`, `--facades`, `--furniture` turns the package's lane check on; option geometry without
+  collision is checked too; `run.py build` exits 3 if the route then fails (obstruction, gap or step), 2 for broken
+  references. The facade and furniture gates still refuse outright.
+- **Clearance under observed awnings** (15.2) is the least headroom over the whole footprint: awning underside above
+  a point minus the ground there, exact (`check.Ground.max_z_within`, surfaces up to 60 degrees steep), as well as the
+  earlier probes. Balconies and drawn awnings still use point
+  probes (known limit: handoffs/DEMO-23-FIX-final.md).
+- **`--facade-observations-open-only`** copies a file-level source record into the report only on positive evidence
+  that it is open.
+- Tests: `compiler/tests/test_demo23.py`.

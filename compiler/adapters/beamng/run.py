@@ -19,6 +19,16 @@ from beamng import build as B  # noqa: E402
 from beamng import check as CK  # noqa: E402
 
 
+def exit_code(report) -> int:
+    """0: good. 2: broken references. 3: the build changed geometry (so the lane was checked) and the route failed:
+    something in the vehicle envelope, or a gap or step under the wheels. The package and reports are still written."""
+    rep = report["check"]
+    if not rep["references_ok"]:
+        return 2
+    route = rep.get("route", {})
+    return 3 if "obstruction" in route and not route["pass"] else 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -68,7 +78,7 @@ def main(argv=None):
                       facade_obs_open_only=a.facade_observations_open_only,
                       building_shapes=a.building_shapes, building_shapes_sha256=a.building_shapes_sha256,
                       daylight=a.daylight)
-        return 0 if rep["check"]["references_ok"] else 2
+        return exit_code(rep)
     rep = CK.check_package(a.package, a.route, obstruction=a.obstruction)
     print(json.dumps({k: v for k, v in rep.items() if k != "route"}, indent=1, default=str))
     if "route" in rep:

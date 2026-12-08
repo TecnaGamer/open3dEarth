@@ -19,13 +19,14 @@ from pathlib import Path
 
 import numpy as np
 
+from . import spec as SP
 from .release import ReleaseError, accessor, gl_to_enu, read_glb
 
 
 def load_index(index_path, frame_digest) -> list:
     """-> [(feature_ids tuple, GLB path)] for the usable groups, in file order of their GLB names."""
     p = Path(index_path)
-    doc = json.loads(p.read_text())
+    doc = SP.parse(SP.read_bytes(p), p.name)
     if doc.get("frame_digest") != frame_digest:
         raise ReleaseError(f"{p}: frame {doc.get('frame_digest')} differs from the release frame {frame_digest}")
     if not isinstance(doc.get("groups"), list):

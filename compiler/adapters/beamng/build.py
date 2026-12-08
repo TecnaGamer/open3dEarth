@@ -180,6 +180,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         report["facades"]["rungs"] = dict(sorted(cnt.items()))
         log(f"facades: {report['facades']['summary']} rungs {report['facades']['rungs']}")
     made_trees = set()
+    added_visual = []                              # corner triangles of option-added geometry that has no collision
     if sd:                                         # DESIGN.md 14: photo-observed pollards, INVENTED framework
         wood, leaves = [], []
         for fid, m in sd.pollard_meshes(leaves=trees):
@@ -191,6 +192,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         if wood:
             m = ST._merge(wood)
             col.add_visual(_register(col, rel, tex, "o3e.mat.bark", False), *m)
+            added_visual.append(m[0][m[1]])
     if trees:                                      # DESIGN.md 13: invented appearance, released placement/size/class
         maker = TR.TreeMaker()
         col.mat_info[TR.LEAF_MATERIAL] = {"colour": [0.12, 0.2, 0.06], "roughness": 0.8, "metallic": 0.0,
@@ -206,12 +208,14 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
             if acc[k]:
                 name = _register(col, rel, tex, "o3e.mat.bark", False) if k == "wood" else TR.LEAF_MATERIAL
                 o = np.cumsum([0] + [len(a[0]) for a in acc[k]])[:-1]
-                col.add_visual(name, np.concatenate([a[0] for a in acc[k]]),
-                               np.concatenate([a[1] + oo for a, oo in zip(acc[k], o)]),
-                               np.concatenate([a[2] for a in acc[k]]), np.concatenate([a[3] for a in acc[k]]))
+                P, T = np.concatenate([a[0] for a in acc[k]]), np.concatenate([a[1] + oo for a, oo in zip(acc[k], o)])
+                col.add_visual(name, P, T, np.concatenate([a[2] for a in acc[k]]),
+                               np.concatenate([a[3] for a in acc[k]]))
+                added_visual.append(P[T])
         if sd and leaves:
             m = ST._merge(leaves)
             col.add_visual(TR.LEAF_MATERIAL, *m)
+            added_visual.append(m[0][m[1]])
         report["trees"] = dict(maker.stats, style=TR.STYLE_VERSION, appearance="INVENTED (procedural); position, "
                                "yaw, height, crown radii and crown class from the release")
         log(f"trees: {maker.stats}")
@@ -293,6 +297,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
                                   "wanted_set": None, "repeat": (1.0, 1.0), "o3e_id": "procedural.street",
                                   "emissive": False, "double_sided": False}
             col.add_visual(name, *part[:3])
+            added_visual.append(part[0][part[1]])
         report["street"] = sd.report
         log(f"street: {sd.report.get('tracks')} pollards {sd.report.get('pollards')}")
     if fu is not None:                             # DESIGN.md 16: furniture + paint from open data (lane gate inside)
@@ -434,7 +439,18 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
                                                   "cameras": cams}, indent=1) + "\n")
 
     # ---- check, zip, README, atomic swap -----------------------------------------------------------------------------
-    rep = CK.check_package(tmp / "package", tmp / "route.json", obstruction=sd is not None or fac is not None or fu is not None)
+    # ONE obstruction rule: every option that adds or changes geometry turns the lane check on, and run.py exit_code
+    # turns a failure into a nonzero exit. The package check reads collision; option geometry without collision
+    # (trees, pollards, rails, wires) is added here (facades and furniture refuse their own visual hits above).
+    # Ortho, materials and daylight only change appearance.
+    changes_geometry = bool(replacements_index or building_shapes is not None or trees or street or facades
+                            or furniture)
+    rep = CK.check_package(tmp / "package", tmp / "route.json", obstruction=changes_geometry)
+    if added_visual and "route" in rep:
+        vis = CK.route_obstruction(np.concatenate(added_visual), None, ground, {"lane": lane, "s": s})
+        if not vis["pass"]:                        # a passing report keeps its earlier bytes
+            rep["route"]["obstruction"].update(**{"pass": False}, visual_hits=vis["hits"][:20])
+            rep["route"]["pass"] = rep["pass"] = False
     report["check"] = rep
     (tmp / "check_report.json").write_text(json.dumps(rep, indent=1, default=str) + "\n")
     (tmp / "build_report.json").write_text(json.dumps(report, indent=1, default=str) + "\n")

@@ -31,6 +31,7 @@ from collections import defaultdict
 import numpy as np
 
 from . import check as CK
+from . import spec as SP
 from . import facade_tex as FT
 from . import mesh as M
 
@@ -138,13 +139,17 @@ def _num(x):
     return isinstance(x, (int, float, np.integer, np.floating)) and not isinstance(x, bool) and math.isfinite(x)
 
 
+MAX_FLOORS = 200
+
+
 def _ok_balconies(v):
     return isinstance(v, dict) and v.get("kind") in BALCONY_KINDS \
         and set(v) <= {"kind", "rail", "every_bay", "floors", "bays"} \
         and v.get("rail", "glass") in FT.RAILS and isinstance(v.get("every_bay", False), bool) \
         and v.get("bays", "all") in ("all", "ends") \
         and ("floors" not in v or (isinstance(v["floors"], list) and v["floors"] and
-                                   all(_is_int(k) and k >= 1 for k in v["floors"])))
+                                   len(v["floors"]) <= MAX_FLOORS and
+                                   all(_is_int(k) and 1 <= k <= MAX_FLOORS for k in v["floors"])))
 
 
 def _ok_wall(v):
@@ -156,16 +161,33 @@ def _ok_wall(v):
 
 def _ok_zone(z):
     return isinstance(z, dict) and set(z) <= {"floors", "wall", "windows", "win_frac", "frame", "balconies"} \
-        and _is_int(z.get("floors")) and z["floors"] >= 1 and len(z) >= 2 \
+        and _is_int(z.get("floors")) and 1 <= z["floors"] <= MAX_FLOORS and len(z) >= 2 \
         and ("wall" not in z or _ok_wall(z["wall"])) and z.get("windows", "none") in ZONE_WINDOWS \
         and ("win_frac" not in z or (_num(z["win_frac"]) and 0.0 < z["win_frac"] < 1.0)) \
         and z.get("frame", "light") in ("light", "dark") and ("balconies" not in z or _ok_balconies(z["balconies"]))
 
 
 def _check_fact_value(fid, name, v):
-    """DEMO-19/20 facts are checked on load (fail closed); older facts keep their DEMO-12 handling."""
+    """Every fact value is checked on load (fail closed): type, finiteness and a plausible range, so no later
+    arithmetic meets NaN, a zero storey height or an absurd count."""
     ok = True
-    if name == "windows":
+    if name == "construction_year":
+        ok = _is_int(v) and 1000 <= v <= 2200
+    elif name == "floors":
+        ok = _is_int(v) and 1 <= v <= MAX_FLOORS
+    elif name == "storey_m":
+        ok = _num(v) and 1.0 <= v <= 20.0
+    elif name == "bay_m":
+        ok = _num(v) and 0.2 <= v <= 200.0
+    elif name == "win_frac":
+        ok = _num(v) and 0.0 <= v <= 1.0
+    elif name == "shop":
+        ok = isinstance(v, bool)
+    elif name == "frame":
+        ok = v in ("light", "dark")
+    elif name == "wall":
+        ok = _ok_wall(v)
+    elif name == "windows":
         ok = v in WINDOW_MODES
     elif name == "balconies":
         ok = _ok_balconies(v)
@@ -197,21 +219,39 @@ def nearest_wall(rgb, material=None):
     return min(names, key=lambda n: (float(np.sum((_lab(FT.WALL_TYPES[n][1]) - lab) ** 2)), n))
 
 
+OPEN_LICENCE_MARKS = ("Public Domain", "CC0", "CC BY ", "CC BY-SA", "ODbL")
+
+
+def _open_source(rec):
+    """May this file-level source record go into an open-only build's report? Only on positive evidence: a dict with
+    licence_class OPEN, or a text that names an open licence and is not marked PRIVATE / not cleared."""
+    if isinstance(rec, dict):
+        return rec.get("licence_class") == "OPEN"
+    return isinstance(rec, str) and any(m in rec for m in OPEN_LICENCE_MARKS) \
+        and "PRIVATE" not in rec and "NOT cleared" not in rec
+
+
 def load_observations(src, frame_digest, open_only=False):
     """Read an o3e-facade-observations@1 file (path or dict) -> ({feature id: {fact: record}}, report).
     Fails closed on a wrong kind, a different release frame, an unknown fact or a fact without source/licence class.
     open_only drops every fact whose licence_class is PRIVATE (decision AB: city-texture facts)."""
-    import json
     from pathlib import Path
-    doc = json.loads(Path(src).read_text()) if not isinstance(src, dict) else src
-    if doc.get("kind") != OBS_KIND:
-        raise ValueError(f"not an {OBS_KIND} file: {doc.get('kind')!r}")
+    doc = SP.parse(SP.read_bytes(src), Path(src).name) if not isinstance(src, dict) else src
+    if not isinstance(doc, dict) or doc.get("kind") != OBS_KIND:
+        raise ValueError(f"not an {OBS_KIND} file")
     if doc.get("frame") != frame_digest:
         raise ValueError(f"observations are for release frame {doc.get('frame')!r}, not {frame_digest!r}")
     out, dropped, kept = {}, 0, defaultdict(int)
-    for fid, b in sorted(doc.get("buildings", {}).items()):
+    buildings = doc.get("buildings", {})
+    if not isinstance(buildings, dict) or not isinstance(doc.get("sources", {}), dict):
+        raise ValueError("buildings and sources must be objects")
+    for fid, b in sorted(buildings.items()):
         facts = {}
+        if not isinstance(b, dict) or not isinstance(b.get("facts", {}), dict):
+            raise ValueError(f"bad building record {fid}")
         for name, f in sorted(b.get("facts", {}).items()):
+            if not isinstance(f, dict):
+                raise ValueError(f"bad fact record {name!r} on {fid}")
             if name not in OBS_FACTS:
                 raise ValueError(f"unknown observed fact {name!r} on {fid}")
             if not f.get("source") or f.get("licence_class") not in ("PRIVATE", "OPEN"):
@@ -226,7 +266,7 @@ def load_observations(src, frame_digest, open_only=False):
             out[fid] = facts
     rep = {"file_kind": OBS_KIND, "open_only": bool(open_only), "buildings": len(out),
            "facts_kept": dict(sorted(kept.items())), "private_facts_dropped": dropped,
-           "sources": doc.get("sources", {})}
+           "sources": {k: v for k, v in doc.get("sources", {}).items() if not open_only or _open_source(v)}}
     return out, rep
 
 
@@ -735,6 +775,28 @@ class Facades:
             return np.full(len(xy), np.nan)
         z, _, _ = self.ground.floor(np.asarray(xy, np.float64).reshape(-1, 2), z_ref)
         return z
+
+    def _ground_under(self, seg, us, depth, z_ref, v_wall, v_edge, low):
+        """Ground under an awning, as seen by its headroom: the awning surface falls from v_wall at the wall to
+        v_edge at `depth`, where a valance hangs to `low`, over [us[0], us[-1]]. -> the highest ground level
+        referred to `low` (low - result is the least headroom), or None where there is no ground. Floor probes at
+        `us` along the outer edge, plus the exact maximum over the whole footprint of every surface no steeper than
+        60 degrees (a narrow raised strip between probes counts; near-vertical mesh faces are not ground), each
+        credited with the awning's height above `low` at that point. Surfaces wholly above both `low` and the
+        floor-probe window are other levels."""
+        if self.ground is None:
+            return None
+        o = np.asarray(seg.world(0.0, 0.0, 0.0)[:2], np.float64)
+        n = np.asarray(seg.world(0.0, 0.0, 1.0)[:2], np.float64) - o
+        k = (v_edge - v_wall) / depth * n
+        z_lo, z_hi = z_ref - CK.RAY_BELOW_M, max(z_ref + CK.RAY_ABOVE_M, low)
+        found = []
+        for w0, minus in ((0.0, (k[0], k[1], v_wall - low - float(k @ o))), (depth - 0.05, None)):   # cover, valance
+            quad = [seg.world(u, 0.0, w)[:2] for u, w in ((us[0], w0), (us[-1], w0), (us[-1], depth), (us[0], depth))]
+            found.append(self.ground.max_z_within(quad, z_lo, z_hi, 0.5, minus))
+        z = self._ground_at([seg.world(u, 0.0, depth)[:2] for u in us], z_ref)
+        z = [float(v) for v in z[np.isfinite(z)]] + [v for v in found if v is not None]
+        return max(z) if z else None
 
     def _street(self, seg, z_ref):
         """Distance (m) to the nearest road surface in front of the wall, or None."""
@@ -1487,9 +1549,8 @@ class Facades:
                 sk["awning_wall"] += 1
                 continue
             us = np.linspace(a, c, max(2, int(math.ceil((c - a) / 1.0)) + 1))
-            gz = self._ground_at([seg.world(u, 0.0, depth)[:2] for u in us], z0)
-            gz = gz[np.isfinite(gz)]
-            if low - (float(gz.max()) if len(gz) else z0) < CLEAR_ABOVE_GROUND_M:
+            gz = self._ground_under(seg, us, depth, z0, ytop, ybot, low)
+            if low - (z0 if gz is None else gz) < CLEAR_ABOVE_GROUND_M:
                 sk["awning_low"] += 1
                 continue
             if not self._free(seg, [(u, ybot, depth + 0.1) for u in (a, 0.5 * (a + c), c)]):

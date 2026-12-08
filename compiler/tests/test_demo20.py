@@ -329,7 +329,7 @@ class Demo20(unittest.TestCase):
     def test_observed_only_black_panel(self):
         self.assertEqual(FA.nearest_wall([40, 40, 44], "concrete"), "concrete_black")
         self.assertEqual(FA.nearest_wall([172, 172, 168], "concrete"), "concrete")       # DEMO-19 02551 unchanged
-        self.assertEqual(FA.nearest_wall([190, 140, 100]), FA.nearest_wall([190, 140, 100]))
+        self.assertEqual(FA.nearest_wall([190, 140, 100]), "brick_tan")      # no class: the black panel takes nothing
         self.assertIn("concrete_black", FT.OBSERVED_ONLY)
         for F in FA.FAMILIES.values():
             self.assertNotIn("concrete_black", F["walls"])
