@@ -215,6 +215,59 @@ class Demo23Fix(unittest.TestCase):
         self.assertIsNone(g.max_z_within([(20, 20), (21, 20), (21, 21)], -5, 20))
         self.assertIsNone(g.max_z_within([(1, 1), (3, 1), (3, 2)], -5, 0.5))                   # wholly above z_hi
 
+    # ---- 3b: one overhead-room rule for every protrusion (balconies, awnings, fascia, courses, cornices) -------------
+    def over(self, strip_z, w, x=(1.6, 1.8), top=6.0):
+        """facades_over with a wall region of u 1..4 that also answers the band questions. The strip is off every
+        point the former probes used (balcony centre u = 2.0 / cell ends and middle, awning centre u = 2.5)."""
+        f, seg = self.facades_over(strip_z, w, x)
+        seg.u0, seg.length = 1.0, 3.0
+        seg.region = type("R", (), {"v0": 0.0, "rect_inside": staticmethod(lambda *a: True),
+                                    "band_spans": staticmethod(lambda v0, v1, min_len=0.3: [(1.0, 4.0)]),
+                                    "top_runs": staticmethod(lambda: [(1.0, 4.0, top)])})()
+        f._bal_here = lambda *a: True
+        return f, seg
+
+    BAL = {"F": {"balcony_kind": "slab", "trim": "x"}, "z0": 0.0, "rail": "glass", "bal_alt": False}
+
+    def test_balcony_sees_strip_between_probes(self):
+        for z, made in ((0.4, 1), (0.6, 0)):                       # underside 3.0 m: 2.6 m kept, 2.4 m dropped
+            f, seg = self.over(z, (0.5, 0.7))
+            self.assertEqual(f._layout_balcony(seg, 2.0, 3.0, 3.2, self.BAL) is not None, bool(made), z)
+            self.assertEqual(len(f._layout_balcony_runs(seg, 1, 1, 3.0, 3.2, self.BAL)), made, z)
+        self.assertEqual(f.report["skipped"]["balcony_low"], 2)
+
+    def test_drawn_awning_sees_strip_and_keeps_the_full_rule(self):
+        B = {"z0": 0.0, "g": 4.2, "awning": True, "awning_obs": None, "awning_kind": "white", "fascia": "x"}
+        low = 4.2 - 1.5                                             # underside of the valance as drawn
+        for z, lift in ((0.1, 0.0), (0.3, 0.1), (0.5, None), (1.0, None)):   # clear; mounted higher; dropped
+            f, seg = self.over(z, (1.0, 1.4))
+            got = [e for e in f._layout_shop_trims(seg, B, self.SH) if e["type"] == "awning"]
+            self.assertEqual(len(got), 0 if lift is None else 1, z)
+            if got:
+                under = got[0]["v"][0] - got[0]["valance"]
+                self.assertAlmostEqual(under, low + lift, places=4)
+                self.assertGreaterEqual(under - z, FA.CLEAR_ABOVE_GROUND_M)
+
+    def test_fascia_course_and_cornice_are_cut_over_the_strip(self):
+        def covers(els, role):
+            return [e["u"] for e in els if e.get("role") == role and e["u"][0] < 1.8 and e["u"][1] > 1.6]
+        for z in (0.0, 1.0):
+            f, seg = self.over(z, (0.0, 0.03), top=3.6)
+            B = {"z0": 0.0, "g": 3.5, "awning": False, "fascia": "x"}
+            fascia = f._layout_shop_trims(seg, B, self.SH)
+            B = {"F": FA.FAMILIES["masonry_old"], "z0": 0.0, "base": 0.0, "g": 3.5, "s": 3.0, "n_up": 1,
+                 "course": True, "cornice": 0.3}
+            bands = f._layout_bands(seg, B, [])
+            for els, role in ((fascia, "fascia"), (bands, "course"), (bands, "cornice")):
+                self.assertTrue([e for e in els if e.get("role") == role], (z, role))      # the clear rest stays
+                self.assertEqual(bool(covers(els, role)), z == 0.0, (z, role))
+            self.assertTrue(covers(bands, "plinth"))                       # starts at the ground by design
+
+    def test_ground_above_the_element_is_not_another_level(self):
+        """A raised street beside the wall (higher than the awning itself) must not read as 'no ground there'."""
+        f, seg = self.facades_over(3.2, (0.0, 1.4), (-5, 15))
+        self.assertEqual(f._layout_awnings_obs(seg, self.B, self.SH), [])
+
     # ---- 5: open-only report ----------------------------------------------------------------------------------------
     def test_open_only_report_holds_no_private_source(self):
         sources = {"city": "textured city model (licence NOT cleared): PRIVATE", "bag": "register (Public Domain Mark)",

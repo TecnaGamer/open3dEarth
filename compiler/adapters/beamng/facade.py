@@ -19,7 +19,10 @@ Invariants (DESIGN.md 15):
   building mass (party walls stay blind), or when the ground outside is above its bottom.
 - F5 The lane stays clear: protruding elements (balconies, awnings, cornices) are dropped when they come within the
   lane clearance envelope (check.CLEAR_*); the generated visual geometry is then checked with
-  check.route_obstruction (reported, gated by the build).
+  check.route_obstruction (reported, gated by the build). Overhead room: balconies, awnings, shop fascias, string
+  courses and cornices keep their underside CLEAR_ABOVE_GROUND_M above the ground under their whole footprint, all
+  through Facades._headroom. Parts that start at the ground by design (plinth, door step) and the shallow trims of
+  an opening (sill, lintel, door head) are not overhead protrusions.
 - F6 Deterministic: per-building randomness from sha256("o3e-demo10-facade:" + feature_id); sorted iteration.
 """
 from __future__ import annotations
@@ -47,7 +50,7 @@ SIDE_MARGIN = 0.12             # m, clear wall beside an element's widest part (
 MASS_PROBE_M = 0.5             # F4 probe distance in front of the wall
 STREET_PROBE_M = 24.0          # a road surface within this distance in front: street-facing wall
 GROUND_PROBE_M = 0.6
-CLEAR_ABOVE_GROUND_M = 2.5     # balconies and awnings: lowest point at least this high above the ground outside
+CLEAR_ABOVE_GROUND_M = 2.5     # overhead protrusions: underside at least this high above the ground below (F5)
 MODELLED_FLOORS = None         # None: modelled frames on every floor; k: floors >= k get painted frames (LOD option)
 LAYOUT_KIND = "o3e-facade-layout@1"
 OPENINGS = ("window", "balcony_door", "door", "shop", "shop_door")
@@ -124,6 +127,7 @@ WALL_CLASSES = ("brick", "render", "concrete", "glass")
 AWNING_KINDS = FT.AWNINGS + ("white",)                        # white: the existing atlas cell solid_stone_light
 BAND_MULLION_W = 0.08                                         # m, mullion bar of a band window (DEMO-20)
 AWNING_OBS_DROP = 0.15                                        # m, observed awning top below the ground storey top
+DRAWN_AWNING_MAX_LIFT = 0.2                                   # m, a DEMO-19 awning may be mounted this much higher
 BAND_CELL_INSET = 0.02                                        # m, band cells are tested this far inside the bay
                                                               # lines: released walls are not exactly vertical at
                                                               # the wall ends (DEMO-20 regression on 02679)
@@ -776,27 +780,43 @@ class Facades:
         z, _, _ = self.ground.floor(np.asarray(xy, np.float64).reshape(-1, 2), z_ref)
         return z
 
-    def _ground_under(self, seg, us, depth, z_ref, v_wall, v_edge, low):
-        """Ground under an awning, as seen by its headroom: the awning surface falls from v_wall at the wall to
-        v_edge at `depth`, where a valance hangs to `low`, over [us[0], us[-1]]. -> the highest ground level
-        referred to `low` (low - result is the least headroom), or None where there is no ground. Floor probes at
-        `us` along the outer edge, plus the exact maximum over the whole footprint of every surface no steeper than
-        60 degrees (a narrow raised strip between probes counts; near-vertical mesh faces are not ground), each
-        credited with the awning's height above `low` at that point. Surfaces wholly above both `low` and the
-        floor-probe window are other levels."""
-        if self.ground is None:
-            return None
-        o = np.asarray(seg.world(0.0, 0.0, 0.0)[:2], np.float64)
-        n = np.asarray(seg.world(0.0, 0.0, 1.0)[:2], np.float64) - o
-        k = (v_edge - v_wall) / depth * n
-        z_lo, z_hi = z_ref - CK.RAY_BELOW_M, max(z_ref + CK.RAY_ABOVE_M, low)
+    # -- clearance (DESIGN.md F5): the only headroom rule for protruding elements -------------------------------------
+    def _headroom(self, seg, u0, u1, depth, z_ref, v_top, v_wall, v_edge=None, valance=0.0):
+        """Least height of a protrusion's underside above the ground below it, over its whole footprint
+        [u0, u1] x [0, depth]. The underside is at v_wall at the wall and falls (or stays) to v_edge at `depth`; a
+        valance hangs `valance` below v_edge along the outer 0.05 m. Exact over every up-facing surface no steeper
+        than 60 degrees (narrow raised strips count; near-vertical mesh faces are not ground). Surfaces wholly more
+        than the 2.5 m rule above the element's top v_top are other levels; those below it are ground even when the
+        element would be buried in them. Without any ground there, the ground is taken at z_ref."""
+        v_edge = v_wall if v_edge is None else v_edge
         found = []
-        for w0, minus in ((0.0, (k[0], k[1], v_wall - low - float(k @ o))), (depth - 0.05, None)):   # cover, valance
-            quad = [seg.world(u, 0.0, w)[:2] for u, w in ((us[0], w0), (us[-1], w0), (us[-1], depth), (us[0], depth))]
-            found.append(self.ground.max_z_within(quad, z_lo, z_hi, 0.5, minus))
-        z = self._ground_at([seg.world(u, 0.0, depth)[:2] for u in us], z_ref)
-        z = [float(v) for v in z[np.isfinite(z)]] + [v for v in found if v is not None]
-        return max(z) if z else None
+        if self.ground is not None:
+            o = np.asarray(seg.world(0.0, 0.0, 0.0)[:2], np.float64)
+            k = (v_edge - v_wall) / depth * (np.asarray(seg.world(0.0, 0.0, 1.0)[:2], np.float64) - o)
+            z_lo, z_hi = z_ref - CK.RAY_BELOW_M, v_top + CLEAR_ABOVE_GROUND_M
+            parts = [(0.0, (k[0], k[1], v_wall - float(k @ o)))]                       # (from w, underside plane)
+            if valance:
+                parts.append((max(depth - 0.05, 0.0), (0.0, 0.0, v_edge - valance)))
+            for w0, under in parts:
+                quad = [seg.world(u, 0.0, w)[:2] for u, w in ((u0, w0), (u1, w0), (u1, depth), (u0, depth))]
+                found.append(self.ground.max_z_within(quad, z_lo, z_hi, 0.5, under))
+        found = [v for v in found if v is not None]
+        return -max(found) if found else min(v_wall, v_edge - valance) - z_ref
+
+    def _clear_spans(self, seg, spans, depth, z_ref, v0, v1, step=0.5, min_len=0.3):
+        """F5 for bands and signs: each u span as it is when it clears the ground, else the parts of it that do (in
+        pieces of at most `step`). Cut or dropped spans are counted (skipped band_low)."""
+        out = []
+        for a, b in spans:
+            if self._headroom(seg, a, b, depth, z_ref, v1, v0) >= CLEAR_ABOVE_GROUND_M:
+                out.append((a, b))
+                continue
+            self.report["skipped"]["band_low"] += 1
+            us = [float(u) for u in np.linspace(a, b, max(1, int(math.ceil((b - a) / step))) + 1)]
+            ok = [self._headroom(seg, c, d, depth, z_ref, v1, v0) >= CLEAR_ABOVE_GROUND_M
+                  for c, d in zip(us, us[1:])]
+            out.extend((us[i], us[j + 1]) for i, j in _runs(ok) if us[j + 1] - us[i] >= min_len)
+        return out
 
     def _street(self, seg, z_ref):
         """Distance (m) to the nearest road surface in front of the wall, or None."""
@@ -1437,10 +1457,9 @@ class Facades:
             good = seg.region.rect_inside(a + 0.1, c - 0.1, zlo - 0.25, zlo + 2.5) and \
                 self._free(seg, [(a + 0.05, zlo + 0.5, depth + 0.1), (c - 0.05, zlo + 0.5, depth + 0.1),
                                  (uc, zlo + 0.5, depth + 0.1)])
-            if good:
-                gz = self._ground_at([seg.world(u, 0, depth)[:2] for u in (a, uc, c)], B["z0"])
-                gz = gz[np.isfinite(gz)]
-                good = not (len(gz) and zlo - 0.2 - float(gz.max()) < CLEAR_ABOVE_GROUND_M)
+            if good and self._headroom(seg, a, c, depth, B["z0"], zlo + 1.05, zlo - 0.2) < CLEAR_ABOVE_GROUND_M:
+                self.report["skipped"]["balcony_low"] += 1
+                good = False
             if good:
                 pts = [seg.world(u, v, w) for u in (a, uc, c) for v in (zlo - 0.2, zlo + 1.05) for w in (0.0, depth)]
                 if self.guard.hits(pts):
@@ -1472,8 +1491,8 @@ class Facades:
                  (uc, zlo + 0.5, depth + 0.1)]
         if not self._free(seg, probe):
             return None
-        gz = self._ground_at([seg.world(uc, 0, depth)[:2]], B["z0"])[0]
-        if np.isfinite(gz) and zlo - 0.2 - gz < CLEAR_ABOVE_GROUND_M:
+        if self._headroom(seg, u0, u1, depth, B["z0"], zlo + 1.05, zlo - 0.2) < CLEAR_ABOVE_GROUND_M:
+            self.report["skipped"]["balcony_low"] += 1
             return None
         pts = [seg.world(u, v, w) for u in (u0, uc, u1) for v in (zlo - 0.2, zlo + 1.05) for w in (0.0, depth)]
         if self.guard.hits(pts):
@@ -1494,8 +1513,9 @@ class Facades:
             return out
         a, c = min(h[0] for h in sh) - 0.1, max(h[1] for h in sh) + 0.1
         if seg.region.rect_inside(a, c, v0, v1 + 0.05) and self._free(seg, [(0.5 * (a + c), v0, 0.3)]):
-            out.append({"type": "band", "role": "fascia", "u": [a, c], "v": [v0, v1], "depth": 0.08,
-                        "material": "fascia_" + B["fascia"], "faces": "ftblr"})
+            for ua, ub in self._clear_spans(seg, [(a, c)], 0.08, z0, v0, v1):
+                out.append({"type": "band", "role": "fascia", "u": [ua, ub], "v": [v0, v1], "depth": 0.08,
+                            "material": "fascia_" + B["fascia"], "faces": "ftblr"})
         if not B["awning"]:
             return out
         if B.get("awning_obs") is not None:              # DEMO-20 observed placement (the bool fact keeps DEMO-19's)
@@ -1504,17 +1524,22 @@ class Facades:
             if h1 - h0 < 2.5 or u1 - u0 < 1.2:
                 continue
             ytop, ybot, depth = v0 - 0.05, v0 - 0.55, 1.2
-            gz = self._ground_at([seg.world(0.5 * (u0 + u1), 0.0, depth)[:2]], z0)[0]
-            gz = z0 if not np.isfinite(gz) else gz
-            if ybot - 0.2 - gz < CLEAR_ABOVE_GROUND_M - 0.2:
+            a, c = u0 - 0.05, u1 + 0.05
+            lift = CLEAR_ABOVE_GROUND_M - self._headroom(seg, a, c, depth, z0, ytop, ytop, ybot, 0.2)
+            if lift > DRAWN_AWNING_MAX_LIFT:
+                self.report["skipped"]["awning_low"] += 1
                 continue
+            lift = lift + 1e-6 if lift > 0 else 0.0                 # mounted higher, so the full rule holds
+            ytop, ybot = ytop + lift, ybot + lift
             if not self._free(seg, [(u0, ybot, depth + 0.1), (u1, ybot, depth + 0.1)]):
                 continue
             pts = [seg.world(u, v, w) for u in (u0, u1) for v, w in ((ytop, 0.0), (ybot - 0.2, depth))]
             if self.guard.hits(pts):
                 self.report["skipped"]["lane_guard"] += 1
                 continue
-            out.append({"type": "awning", "u": [u0 - 0.05, u1 + 0.05], "v": [ybot, ytop], "depth": depth,
+            if lift:
+                self.report["skipped"]["awning_raised"] += 1
+            out.append({"type": "awning", "u": [a, c], "v": [ybot, ytop], "depth": depth,
                         "valance": 0.2, "material": "awning_" + B["awning_kind"]})
         return out
 
@@ -1549,8 +1574,7 @@ class Facades:
                 sk["awning_wall"] += 1
                 continue
             us = np.linspace(a, c, max(2, int(math.ceil((c - a) / 1.0)) + 1))
-            gz = self._ground_under(seg, us, depth, z0, ytop, ybot, low)
-            if low - (z0 if gz is None else gz) < CLEAR_ABOVE_GROUND_M:
+            if self._headroom(seg, a, c, depth, z0, ytop, ytop, ybot, val) < CLEAR_ABOVE_GROUND_M:
                 sk["awning_low"] += 1
                 continue
             if not self._free(seg, [(u, ybot, depth + 0.1) for u in (a, 0.5 * (a + c), c)]):
@@ -1618,7 +1642,8 @@ class Facades:
             for k in range(1, B["n_up"] + 1):
                 zk = z0 + B["g"] + (k - 1) * B["s"]
                 v0, v1 = zk - 0.14, zk + 0.02
-                for a, b in self._free_spans(seg, minus_holes(seg.region.band_spans(v0, v1), v0, v1), v0, v1, 0.3):
+                spans = self._free_spans(seg, minus_holes(seg.region.band_spans(v0, v1), v0, v1), v0, v1, 0.3)
+                for a, b in self._clear_spans(seg, spans, 0.04, z0, v0, v1):
                     band("course", a, b, v0, v1, 0.04, "solid_" + F["trim"], "ftblr")
         p = B["cornice"]
         ch = 0.4 if p >= 0.2 else 0.22
@@ -1628,7 +1653,7 @@ class Facades:
             v0 = top - ch
             spans = self._free_spans(seg, minus_holes(seg.region.band_spans(v0, top - 1e-3, min_len=0.8), v0, top),
                                      v0, top, p + 0.1)
-            for ua, ub in spans:
+            for ua, ub in self._clear_spans(seg, spans, p, z0, v0, top):
                 if p > 0.1 and self.guard.hits([seg.world(u, top - ch, p) for u in np.linspace(ua, ub, 8)]):
                     self.report["skipped"]["lane_guard"] += 1
                     continue

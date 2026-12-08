@@ -245,8 +245,12 @@ never called, tested with it made to raise); the package is byte-identical to th
 - F4 No windows into neighbours: probes 0.5 m in front of an element (incl. its sill) must not lie under any released
   building roof (party walls stay blind up to the neighbour's roof, photo-mesh neighbours included); ground-floor
   windows and doors are dropped when the ground outside is above their bottom.
-- F5 Lane clear: balconies (slab 1.2 m deep) and awnings (1.2 m) are visual only, their lowest point at least 2.5 m
-  above the ground outside, and dropped when they would enter the lane envelope (`check.CLEAR_*` + 0.15 m). The build
+- F5 Overhead room and lane clear: balconies (slab 1.2 m deep), awnings (1.2 m), shop fascias, string courses and
+  cornices are visual only, their underside at least 2.5 m above the ground below their whole footprint (one
+  function, `Facades._headroom`, section 19). Balconies and awnings are dropped otherwise (a DEMO-19 awning may first
+  be mounted up to 0.2 m higher); bands and fascias are cut back to the parts that clear. Plinth and door step start
+  at the ground by design; sills, lintels and door heads are shallow trims of an opening: none of these is an
+  overhead protrusion. Protrusions are dropped when they would enter the lane envelope (`check.CLEAR_*` + 0.15 m). The build
   then runs `check.route_obstruction` on all generated visual triangles and refuses the package if any is inside
   (report `facades.lane_clearance`); the package check gates the collision clearance as with `--street`.
 - F6 Deterministic: per-building randomness from sha256("o3e-demo10-facade:" + feature_id); sorted iteration;
@@ -349,8 +353,8 @@ handoffs/DEMO-20-final.md).
   Region, area and edge invariants are unchanged (tested).
 - `awning` may be a dict `{kind? stripe_green|stripe_red|black|burgundy|white, run? bool}`: an observed awning,
   mounted 0.15 m under the ground storey top (sloping 0.5 m over 1.2 m, 0.2 m valance), per shop window or, with
-  `run`, per run of shop openings; its lowest point must be at least 2.5 m above the ground outside (the F5 value;
-  the DEMO-19 bool path keeps its own rule); drops are counted (`skipped.awning_low` etc.). `white` uses the existing
+  `run`, per run of shop openings; its lowest point must be at least 2.5 m above the ground outside (F5, the same
+  function as every protrusion); drops are counted (`skipped.awning_low` etc.). `white` uses the existing
   atlas cell `solid_stone_light`, so the atlas is unchanged. Root cause of the DEMO-19 loss (02614): a 3.68 m ground
   storey makes the shop opening 2.38 m tall, under the bool path's 2.5 m shop-height precheck.
 - `balconies` gains `floors [k ...]` (storeys allowed) and `bays all|ends` (first and last bay of each wall).
@@ -526,10 +530,13 @@ flag set, HEAD vs HEAD + DEMO-22, `diff -rq` empty (handoffs/DEMO-22-final.md).
   `--trees`, `--street`, `--facades`, `--furniture` turns the package's lane check on; option geometry without
   collision is checked too; `run.py build` exits 3 if the route then fails (obstruction, gap or step), 2 for broken
   references. The facade and furniture gates still refuse outright.
-- **Clearance under observed awnings** (15.2) is the least headroom over the whole footprint: awning underside above
-  a point minus the ground there, exact (`check.Ground.max_z_within`, surfaces up to 60 degrees steep), as well as the
-  earlier probes. Balconies and drawn awnings still use point
-  probes (known limit: handoffs/DEMO-23-FIX-final.md).
+- **One overhead-room rule** (F5; replaces the separate point probes of balconies and awnings, and gives bands and
+  signs the check they lacked): headroom = least (underside above a point - ground there) over the footprint
+  [u0, u1] x [0, depth] plus the valance strip, exact by clipping triangles (`check.Ground.max_z_within`). Ground is
+  every up-facing collision surface no steeper than 60 degrees, buildings and water excluded; surfaces wholly more
+  than 2.5 m above the element's top are other levels; with no surface there the building's ground level z0 is used.
+  Counted in `skipped`: balcony_low, awning_low, band_low (spans cut or dropped), awning_raised. Not covered: layouts
+  supplied through `generate(layouts=...)` are built as given (only the region check applies).
 - **`--facade-observations-open-only`** copies a file-level source record into the report only on positive evidence
   that it is open.
 - Tests: `compiler/tests/test_demo23.py`.

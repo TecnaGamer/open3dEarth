@@ -96,8 +96,18 @@ class Ground:
             if hi[1] >= lo[1]:
                 found.update(self.owner_sorted[a:b].tolist())
         best = None
-        for ti in found:
-            t = self.tris[ti]
+        idx = np.fromiter(sorted(found), np.int64, len(found))
+        T = np.asarray(self.tris)[idx]
+        near = ((T[:, :, :2].max(axis=1) >= q.min(axis=0) - 1e-6).all(axis=1) &
+                (T[:, :, :2].min(axis=1) <= q.max(axis=0) + 1e-6).all(axis=1) &
+                (T[:, :, 2].min(axis=1) <= z_hi) & (T[:, :, 2].max(axis=1) >= z_lo))
+        idx, T = idx[near], T[near]
+        base = 0.0 if minus is None else float(min(minus[0] * p[0] + minus[1] * p[1] + minus[2] for p in q))
+        bound = T[:, :, 2].max(axis=1) - base            # no clipped vertex of a triangle can score above this
+        for j in np.argsort(-bound, kind="stable"):
+            if best is not None and bound[j] <= best:
+                break
+            ti, t = idx[j], T[j]
             if self.nz[ti] <= 0 or self.nz[ti] < min_nz * np.linalg.norm(np.cross(t[1] - t[0], t[2] - t[0])):
                 continue
             poly = list(t)
