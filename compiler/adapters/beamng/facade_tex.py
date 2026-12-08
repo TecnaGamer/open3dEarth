@@ -41,8 +41,10 @@ WALL_TYPES = {
     # walls read from street photos that no entry above comes near: charcoal-grey brick and blue-grey render/panels
     "brick_charcoal": ("brick", (66, 66, 66), (104, 104, 104), (1.25, 1.25)),
     "render_blue": ("render", (104, 124, 150), None, (2.0, 2.0)),
+    # DEMO-20: observed-only black stone / panel cladding (podiums read from street photos)
+    "concrete_black": ("concrete", (44, 44, 46), None, (3.0, 3.0)),
 }
-OBSERVED_ONLY = ("glass_curtain", "brick_charcoal", "render_blue")   # not drawn without an observation
+OBSERVED_ONLY = ("glass_curtain", "brick_charcoal", "render_blue", "concrete_black")   # not drawn unobserved
 FRAMES = {"white": (236, 236, 230), "cream": (222, 210, 182), "dark_grey": (50, 52, 55), "brown": (88, 58, 40),
           "dark_green": (36, 60, 46), "alu": (170, 172, 174)}
 LAYOUTS = ("casement", "single", "sash")

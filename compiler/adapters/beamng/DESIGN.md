@@ -327,6 +327,35 @@ same layouts as no file (tested).
   fact), labelled as visual readings by eye, not measurements; buildings were identified by eye because the photo
   poses are metres off (research/demo-16-photo-poses.md).
 
+### 15.2 Storey zones, glazing bands, observed awnings, balcony limits (DEMO-20, same mechanism, opt-in by fact)
+The DEMO-19 plan had one wall material and one window rule for every storey, made openings at most one bay wide,
+hung awnings at a fixed 1.3 m below the ground storey top, and applied balconies to every storey and bay. New facts
+(checked on load, fail closed) and two optional record fields lift this; a file without them takes exactly the
+DEMO-19 code path with no new random draw (A/B builds of the demo17 and demo19 inputs measured byte-identical:
+handoffs/DEMO-20-final.md).
+- `windows: "band"` (`ribbon` keeps its DEMO-19 meaning): per upper storey every bay cell gets the per-window checks
+  (F3 region with top margin, tested 2 cm inside the bay lines because released walls are not exactly vertical at
+  their ends; F4 probes); neighbouring accepted cells merge into one opening with the side margins at its ends and a
+  mullion at each bay line (and mid-bay over 1.8 m); each merged run is region-tested whole, else it falls back to
+  single cells. Record: optional `frame.mullions [u ...]`
+  (strictly inside the opening; the builder then draws one glass panel per interval). With balconies the storey gets
+  slab balcony runs merged from per-cell balcony checks (F3, F4, 2.5 m above the ground, lane guard).
+- `zones: {lower?: Z, upper?: Z}`, `Z = {floors >= 1, wall? {material, rgb?}, windows? punched|ribbon|band|none,
+  win_frac?, frame? light|dark, balconies?}`: `lower` = storeys k < floors; `upper` = storeys whose bottom is at or
+  above z0 + g + (n_up - floors) s (tower storeys above the eave included); lower wins on overlap. The storey's plan is
+  the building plan overridden by its zone (no random draw: zone wall = nearest palette entry, or the family's
+  heaviest entry of the class). Record: optional top-level `wall_zones [{v: [lo, hi], material}]`; the builder splits
+  wall pieces at the zone edges and takes each band's material, reveals take the material at the opening's centre.
+  Region, area and edge invariants are unchanged (tested).
+- `awning` may be a dict `{kind? stripe_green|stripe_red|black|burgundy|white, run? bool}`: an observed awning,
+  mounted 0.15 m under the ground storey top (sloping 0.5 m over 1.2 m, 0.2 m valance), per shop window or, with
+  `run`, per run of shop openings; its lowest point must be at least 2.5 m above the ground outside (the F5 value;
+  the DEMO-19 bool path keeps its own rule); drops are counted (`skipped.awning_low` etc.). `white` uses the existing
+  atlas cell `solid_stone_light`, so the atlas is unchanged. Root cause of the DEMO-19 loss (02614): a 3.68 m ground
+  storey makes the shop opening 2.38 m tall, under the bool path's 2.5 m shop-height precheck.
+- `balconies` gains `floors [k ...]` (storeys allowed) and `bays all|ends` (first and last bay of each wall).
+- Palette: observed-only `concrete_black` (black stone / panel podiums).
+
 ## 16. Street furniture, fences and painted crossings (DEMO-13, opt-in `--furniture <spec.json>`)
 Without `--furniture` the build path is untouched (`fu is None`; furniture.py is never called, tested with it made to
 raise); the package is byte-identical to the build without this code. Owner: `furniture.py`.
@@ -391,3 +420,71 @@ byte-identical (measured).
   - A failing building stays as released.
   - Global D1/D2 datum checks abort the file.
 - Not built: overhangs, balconies and arcades (aerial lidar has no undersides), and sloped roofs (flat terraces only).
+
+## 18. Daylight look (DEMO-22, opt-in `--daylight`)
+Goal: the level should load as a bright, realistic day and look less flat. Owner: `look.py` (one module). It owns
+the three Sky objects (LevelInfo, ScatterSky, TimeOfDay) and the ground texture sets in `look.GROUND`. Without the
+flag nothing in it runs. `level.scene_tree(..., sky=None)` writes the old sky byte for byte. Measured: full demo19
+flag set, HEAD vs HEAD + DEMO-22, `diff -rq` empty (handoffs/DEMO-22-final.md).
+
+**18.1 TimeOfDay semantics (evidence, not assumed).**
+- Sibling project BeamNG.Earth (our user's own; it read `core/celestial.lua` on 0.39.4 and runs on 0.40.6):
+  - `time` is the civil clock of the TimeOfDay's `utcOffset` as a day fraction with NOON = 0 (0.5 = midnight);
+  - core_celestial draws sun, moon and stars from `latitude`, `longitude`, `year`, `month`, `day`, `utcOffset`
+    (`dstRule` optional);
+  - the BeamNG MCP tool text "0.5 = noon" is wrong;
+  - at level start, core_environment `setState(init_env)` and freeroam's start time change the time within ~20 s.
+  - Label: DEDUCED for us (we did not read the game files or run the game).
+- Tester, 0.40.6: the level said 0.1; the game read 0.85 at load; after forcing 0.5 the shots are bright day.
+  - Under the convention above, 0.85 is 08:24 (morning, not dusk) and 0.5 is midnight.
+  - HYPOTHESIS that fits both: the level-start logic replaced the forced 0.5 inside the ~20 s window, so the shots show
+    the game's own start time.
+  - Not verified. README section A asks for a readback at +5 s and +30 s, and a 4-value convention test.
+- Choice: `time` 0.125 with `utcOffset` = longitude / 15 (local mean solar time 15:00), date 2026-06-10.
+  - The place comes from the release frame origin.
+  - Three candidate engine sun models agree on ~44-45 deg for this one value:
+    - celestial, noon = 0;
+    - Torque simplified (latitude 0, declination = axisTilt 10);
+    - Torque azimuthOverride (elevation = time x 360).
+  - Only a midnight = 0 convention would give night. `look.sun_models` records all four in `build_report.json`.
+- The game may still apply its own start time at load. A level file cannot stop that; nothing here is Lua.
+
+**18.2 Sky, haze, environment map.**
+- ScatterSky gets the stock skeleton fields as found in a working 0.40.6 level (BeamNG.Earth):
+  - `ambientScale` (warm), `colorize`, `fogScale`, `mieScattering`;
+  - the six `art/sky_gradients/default/gradient_*.png` engine files (HYPOTHESIS that they ship; a missing file
+    logs a warning);
+  - black night colours, as the official levels have.
+- LevelInfo fog 0.0004 with a 200 m height falloff (ESTIMATE between the official levels). It gives some aerial
+  perspective on a 1 km slice and hides the level edge.
+- Environment map: unchanged `BNG_Sky_02_cubemap` (the tester saw it resolve). A level-specific CubemapData is not
+  attempted: its JSON fields are unverified, and a wrong one means black reflections.
+
+**18.3 Ground materials (top causes of the flat look, from the shots and LOCAL-MEASURED texture statistics).**
+1. **Too glossy.** Roughness map means: asphalt 0.53, grass 0.26, concrete 0.52, paving 0.62 (times a factor of
+   0.8-0.95).
+   - The shots show blue-grey asphalt, grainy sun glare (demo9 cam08) and soil mounds washed out to white by a
+     forward sheen. That is the sky and the sun reflected by surfaces that should be matte.
+   - Fix: each GROUND set keeps its own variation around a target mean (asphalt 0.88, grass 0.92; ESTIMATES), floor
+     0.55. `roughnessFactor` is 1.0, so the result is the same whether the engine multiplies factor and map or not.
+2. **No large-scale variation.** Every ground set repeats every 1-2.4 m with nothing at street scale (no wear,
+   stains or dry patches).
+   - Fix: for asphalt, asphalt_red, concrete, paving_block and grass, 4 x 4 base tiles are baked into one texture
+     with a seamless, deterministic, low-frequency field (INVENTED):
+     - colour x (1 + a·f), plus a dry tint on grass;
+     - roughness + 0.04·f.
+   - The UV repeat grows x4 through `look.Textures` (so the visible repeat is 8-10 m).
+   - Cost: colour and normal maps at 2048 px, texel density halved (asphalt 256 px/m), roughness and AO at 1024 px.
+   - Not used: v1.5 `detailMap`. Its colour space and centring are unverified, and a wrong guess shifts the whole road.
+3. **Missing ambient occlusion.** Asphalt, concrete and roof_flat had no AO map. They get a cavity term from the
+   colour (darker than its blurred neighbourhood; floor 0.65, INVENTED). Sets with an AO map keep it.
+- Engine SSAO and contact shadows are global post-effects and not per level.
+- Facade-side causes (owned by DEMO-20; proposals only, see handoffs/DEMO-22-final.md): window glass, wall normal
+  and roughness maps, reveals and AO.
+
+**18.4 Failure cases.**
+- A missing generated map is caught by `check.py` (Material `*Map` references).
+- Same input, same bytes (seeded fields, fixed PNG settings).
+- Sets outside GROUND (facades, roof tiles, trees, photo) pass through `level.write_textures` unchanged.
+- A set without `repeat_m` is not macro-tiled: `Textures.get` and `write_textures` both leave its repeat alone.
+- Tests: `compiler/tests/test_demo22.py`.
