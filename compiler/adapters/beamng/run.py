@@ -4,7 +4,7 @@
       [--route compiler/adapters/beamng/routes/rotterdam_demo2.json] [--materials <data>/raw/materials] \
       [--replacements <data>/out/demo4/index.json] [--ortho <data>/raw/ortho_rotterdam] [--trees] [--street <spec.json>]
       [--facades [STYLE_SET]] [--facade-observations <obs.json> [--facade-observations-open-only]]
-      [--furniture <spec.json>] [--building-shapes <shapes.json> [--building-shapes-sha256 <hex>]] [--no-zip]
+      [--furniture <spec.json>] [--building-shapes <shapes.json> [--building-shapes-sha256 <hex>]] [--daylight] [--no-zip]
   <venv python> -I -B compiler/adapters/beamng/run.py check --package <out>/package --route <out>/route.json
 """
 import argparse
@@ -50,6 +50,9 @@ def main(argv=None):
     b.add_argument("--building-shapes", default=None, metavar="SHAPES_JSON",
                    help="opt-in (DEMO-14): lidar-corrected building shells, kind o3e-building-shapes@1 (DESIGN.md 17)")
     b.add_argument("--building-shapes-sha256", default=None, help="with --building-shapes: required file sha256")
+    b.add_argument("--daylight", action="store_true",
+                   help="opt-in (DEMO-22): daylight sky (place, date, ~45 deg afternoon sun, haze, stock sky "
+                        "gradients) and matte ground materials with macro wear and AO (DESIGN.md 18)")
     b.add_argument("--level", default="o3e_rotterdam_demo2")
     b.add_argument("--no-zip", action="store_true")
     c = sub.add_parser("check")
@@ -63,7 +66,8 @@ def main(argv=None):
                       street=a.street, facades=a.facades, furniture=a.furniture,
                       facade_observations=a.facade_observations,
                       facade_obs_open_only=a.facade_observations_open_only,
-                      building_shapes=a.building_shapes, building_shapes_sha256=a.building_shapes_sha256)
+                      building_shapes=a.building_shapes, building_shapes_sha256=a.building_shapes_sha256,
+                      daylight=a.daylight)
         return 0 if rep["check"]["references_ok"] else 2
     rep = CK.check_package(a.package, a.route, obstruction=a.obstruction)
     print(json.dumps({k: v for k, v in rep.items() if k != "route"}, indent=1, default=str))

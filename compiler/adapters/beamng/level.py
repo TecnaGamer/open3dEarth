@@ -170,15 +170,16 @@ def rot_rows(fwd, up=(0.0, 0.0, 1.0)):
     return [round(float(v), 6) for v in np.concatenate([x, y, z])]
 
 
-def scene_tree(level: str, tiles: list, spawn: dict, cameras: list) -> dict:
-    """{relative path: text} of main/**/items.level.json. tiles: [{"name", "shape", "position"}]."""
+def scene_tree(level: str, tiles: list, spawn: dict, cameras: list, sky: list | None = None) -> dict:
+    """{relative path: text} of main/**/items.level.json. tiles: [{"name", "shape", "position"}]. sky: the Sky group
+    objects (DEMO-22 `--daylight`, look.sky_objects); None = the default sky below."""
     groups = ["Sky", "PlayerDropPoints", "CameraBookmarks", "O3E_Tiles"]
     files = {"main/items.level.json": ndjson([{"name": "MissionGroup", "class": "SimGroup",
                                                "persistentId": pid("MissionGroup"), "enabled": "1"}]),
              "main/MissionGroup/items.level.json": ndjson(
                  [{"name": g, "class": "SimGroup", "persistentId": pid("group:" + g), "__parent": "MissionGroup"}
                   for g in groups])}
-    files["main/MissionGroup/Sky/items.level.json"] = ndjson([
+    files["main/MissionGroup/Sky/items.level.json"] = ndjson(sky if sky is not None else [
         {"name": "theLevelInfo", "class": "LevelInfo", "persistentId": pid("LevelInfo"), "__parent": "Sky",
          "canvasClearColor": "black", "fogDensity": 0.0002, "fogAtmosphereHeight": 300, "gravity": -9.81,
          "visibleDistance": 3000, "globalEnviromentMap": "BNG_Sky_02_cubemap"},

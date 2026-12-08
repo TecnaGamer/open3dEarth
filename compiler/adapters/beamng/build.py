@@ -18,6 +18,7 @@ from . import facade as FA
 from . import furniture as FU
 from . import level as LV
 from . import lidar_shapes as LS
+from . import look as LK
 from . import mesh as M
 from . import ortho as OR
 from . import replace as RP
@@ -113,7 +114,7 @@ def _ribbon(run, width):
 def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=None,
           level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print, ortho_root=None, ortho_ground=True,
           trees=False, street=None, facades=None, furniture=None, facade_observations=None,
-          facade_obs_open_only=False, building_shapes=None, building_shapes_sha256=None) -> dict:
+          facade_obs_open_only=False, building_shapes=None, building_shapes_sha256=None, daylight=False) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     rel = Release(rel_dir)
@@ -126,6 +127,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     rt = RT.resolve(spec, RT.centerlines(feats["features"], rel.frame))
     log(f"route {spec['level_route_id']}: {rt['s'][-1]:.1f} m, {len(rt['segments'])} segments")
     tex = LV.TextureSets(materials_root)
+    if daylight:                                   # DESIGN.md 18: macro ground sets report their enlarged repeat
+        tex = LK.Textures(tex)
     groups = RP.load_index(replacements_index, rel.frame_digest) if replacements_index else []
     repl = {f for fids, _ in groups for f in fids}
     unknown = repl - {f["feature_id"] for f in feats["features"]}
@@ -304,12 +307,17 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
 
     # ---- materials + textures ----------------------------------------------------------------------------------------
     used_vis = sorted({k[2] for k in col.visual})
-    mats_json, tex_used, photo_tex = {}, {}, {}
+    mats_json, tex_used, photo_tex, look_sets = {}, {}, {}, {}
     for name in used_vis:
         mi = col.mat_info[name]
         maps = None
         if mi.get("set"):
-            if mi["set"] not in tex_used:
+            if mi["set"] not in tex_used and daylight:   # DESIGN.md 18: GROUND sets remapped, others unchanged
+                tex_used[mi["set"]], li = LK.write_textures(tex, mi["set"], lvl / "art/o3e/textures" / mi["set"],
+                                                            f"/{lvl_rel}/art/o3e/textures/{mi['set']}")
+                if li is not None:
+                    look_sets[mi["set"]] = li
+            elif mi["set"] not in tex_used:
                 tex_used[mi["set"]] = LV.write_textures(tex, mi["set"], lvl / "art/o3e/textures" / mi["set"],
                                                         f"/{lvl_rel}/art/o3e/textures/{mi['set']}")
             maps = tex_used[mi["set"]]
@@ -333,7 +341,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
             maps = {"baseColorMap": f"/{lvl_rel}/art/o3e/textures/photo/{p.name}"}
             photo_tex[name] = {"px": px, "covered": round(cov, 4), "bytes": len(data),
                                "window_m": list(OR.window_of(*mi["photo"], tile_m))}
-        mats_json[name] = LV.material_json(name, mi["colour"], mi["roughness"], mi["metallic"], maps,
+        rough = 1.0 if daylight and mi.get("set") in look_sets else mi["roughness"]    # the map carries it
+        mats_json[name] = LV.material_json(name, mi["colour"], rough, mi["metallic"], maps,
                                            emissive=mi["emissive"], alpha_ref=TR.ALPHA_REF if mi.get("trees") else None)
     for name, gt in sorted(col_mats.items()):
         mats_json[name] = LV.material_json(name, (0.5, 0.5, 0.5), 0.9, 0.0, None, ground_type=gt)
@@ -401,7 +410,13 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
                      "direction": [round(float(hd[0]), 5), round(float(hd[1]), 5), 0.0],
                      "rotationMatrix": LV.rot_rows([hd[0], hd[1], 0.0]), "eye_height_m": RT.EYE_HEIGHT_M,
                      "on_collision": ok})
-    for rel_path, text in LV.scene_tree(level, tiles, spawn, cams).items():
+    sky = None
+    if daylight:                                   # DESIGN.md 18: sun, sky, haze
+        lat, lon = LK.place(rel)
+        sky = LK.sky_objects(lat, lon)
+        report["daylight"] = LK.report(lat, lon, look_sets)
+        log(f"daylight: {report['daylight']['sun_models']['celestial_noon0']} sets {sorted(look_sets)}")
+    for rel_path, text in LV.scene_tree(level, tiles, spawn, cams, sky).items():
         p = lvl / rel_path
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, newline="\n")
@@ -586,6 +601,8 @@ def _readme(level, spawn, cams, rt, rep, report) -> str:
                   "only), dedicated catenary poles and span wires (no open data)."]
     if "furniture" in report:
         lines += FU.readme_lines(report["furniture"])
+    if "daylight" in report:
+        lines += LK.readme_lines(report["daylight"], cams)
     if "facades" in report:
         f = report["facades"]
         sm, rg = f["summary"], f.get("rungs", {})
