@@ -113,7 +113,23 @@ MAT_ROOF = "o3e_v_gen_roof_tile"
 
 LIGHT_FRAMES = ("white", "cream", "alu")
 OBS_KIND = "o3e-facade-observations@1"
-OBS_FACTS = ("wall", "floors", "storey_m", "bay_m", "win_frac", "shop", "frame", "construction_year")
+OBS_FACTS = ("wall", "floors", "storey_m", "bay_m", "win_frac", "shop", "frame", "construction_year",
+             "windows", "balconies", "course", "awning")      # the last four: DEMO-19 (DESIGN.md 15.1)
+BALCONY_KINDS = ("none", "slab", "french")
+
+
+def _check_fact_value(fid, name, v):
+    """DEMO-19 facts are checked on load (fail closed); older facts keep their DEMO-12 handling."""
+    ok = True
+    if name == "windows":
+        ok = v in ("punched", "ribbon")
+    elif name == "balconies":
+        ok = isinstance(v, dict) and v.get("kind") in BALCONY_KINDS and set(v) <= {"kind", "rail", "every_bay"} \
+            and v.get("rail", "glass") in FT.RAILS and isinstance(v.get("every_bay", False), bool)
+    elif name in ("course", "awning"):
+        ok = isinstance(v, bool)
+    if not ok:
+        raise ValueError(f"bad value for observed fact {name!r} on {fid}: {v!r}")
 
 
 def _lab(rgb):
@@ -152,6 +168,7 @@ def load_observations(src, frame_digest, open_only=False):
                 raise ValueError(f"unknown observed fact {name!r} on {fid}")
             if not f.get("source") or f.get("licence_class") not in ("PRIVATE", "OPEN"):
                 raise ValueError(f"fact {name!r} on {fid} lacks a source or licence class")
+            _check_fact_value(fid, name, f.get("value"))
             if open_only and f["licence_class"] == "PRIVATE":
                 dropped += 1
                 continue
@@ -832,7 +849,7 @@ class Facades:
             else:                                        # a class only: the family's own weights within that class
                 table = self.style["walls"].get(P["fam"]) or P["F"]["walls"]
                 opts = {k: w for k, w in table.items() if FT.WALL_TYPES[k][0] == mat} or \
-                    {k: 1 for k, t in FT.WALL_TYPES.items() if t[0] == mat and k != "glass_curtain"}
+                    {k: 1 for k, t in FT.WALL_TYPES.items() if t[0] == mat and k not in FT.OBSERVED_ONLY}
                 if not opts:
                     raise ValueError(f"observed wall material {mat!r} has no palette entry")
                 P["wall"] = _pick(rng, opts)
@@ -845,6 +862,25 @@ class Facades:
             P["frame"] = _pick(rng, opts or ({"white": 1} if want == "light" else {"dark_grey": 1}))
             take("frame", want)
             info["frame"] = P["frame"]
+        # DEMO-19 (DESIGN.md 15.1): arrangement facts read from street photos; no random draw happens here, so a
+        # file without them gives exactly the DEMO-12 plan
+        if "windows" in facts:
+            P["ribbon"] = facts["windows"]["value"] == "ribbon"
+            take("windows", facts["windows"]["value"])
+        if "balconies" in facts:
+            v = facts["balconies"]["value"]
+            P["balcony"] = v["kind"] != "none" and P["n_up"] >= 1
+            if v["kind"] != "none":
+                P["balcony_kind"] = v["kind"]
+                if "rail" in v:
+                    P["rail"] = v["rail"]
+                if "every_bay" in v:
+                    P["bal_alt"] = not v["every_bay"]
+            take("balconies", dict(sorted(v.items())))
+        for name in ("course", "awning"):
+            if name in facts:
+                P[name] = bool(facts[name]["value"])
+                take(name, P[name])
         info["observed"] = used
 
     def _rec(self, seg, kind, mark):
@@ -1056,7 +1092,7 @@ class Facades:
 
     def _layout_balcony(self, seg, uc, b, zlo, B):
         F = B["F"]
-        kind = F["balcony_kind"]
+        kind = B.get("balcony_kind") or F["balcony_kind"]       # DEMO-19: observed kind, else the family's
         depth = 0.25 if kind == "french" else 1.2
         bw = min(b - 0.3, 3.4) if kind != "french" else min(b - 0.6, 1.6)
         u0, u1 = uc - bw / 2, uc + bw / 2

@@ -316,6 +316,16 @@ same layouts as no file (tested).
 - Which facts ship is decided in the observation step against hand-annotated walls with bars set before scoring
   (handoffs/DEMO-12-2.md; result in handoffs/DEMO-12-final.md): the 2026-12-07 file carries `construction_year`
   (BAG, OPEN) and `bay_m` (city texture, PRIVATE) only.
+- DEMO-19 arrangement facts (opt-in by presence in the file; same mechanism): `windows` (`punched` | `ribbon`:
+  upper-floor windows as continuous bands), `balconies` (`{kind none|slab|french, rail? glass|bars|sheet,
+  every_bay? bool}`: presence, kind, rail and alternation of the generator's balconies), `course` (bool: string
+  courses) and `awning` (bool: shop awnings). They set plan values only and make no random draw, so a file without
+  them gives exactly the DEMO-12 plan (A/B build of the demo17 flag set measured byte-identical). Values are checked
+  on load (fail closed). Two palette entries, `brick_charcoal` and `render_blue`, are observed-only
+  (`facade_tex.OBSERVED_ONLY`, with `glass_curtain`): never in a family table or the class fallback, reached only
+  through an observed wall colour. The DEMO-19 photo facts are OPEN (Mapillary, CC BY-SA 4.0, ids and creators per
+  fact), labelled as visual readings by eye, not measurements; buildings were identified by eye because the photo
+  poses are metres off (research/demo-16-photo-poses.md).
 
 ## 16. Street furniture, fences and painted crossings (DEMO-13, opt-in `--furniture <spec.json>`)
 Without `--furniture` the build path is untouched (`fu is None`; furniture.py is never called, tested with it made to
