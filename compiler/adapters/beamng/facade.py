@@ -224,6 +224,8 @@ def nearest_wall(rgb, material=None):
 
 
 OPEN_LICENCE_MARKS = ("Public Domain", "CC0", "CC BY ", "CC BY-SA", "ODbL")
+LICENCE_URLS = {"CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/",
+                "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/"}
 
 
 def _open_source(rec):
@@ -233,6 +235,46 @@ def _open_source(rec):
         return rec.get("licence_class") == "OPEN"
     return isinstance(rec, str) and any(m in rec for m in OPEN_LICENCE_MARKS) \
         and "PRIVATE" not in rec and "NOT cleared" not in rec
+
+
+def _check_credit(fid, name, f):
+    """The optional credit fields of a fact go into the package README: text only (attribution: str or list of str)."""
+    at, lic = f.get("attribution"), f.get("licence")
+    if not (at is None or isinstance(at, str) or (isinstance(at, list) and all(isinstance(a, str) for a in at))) \
+            or not (lic is None or isinstance(lic, str)):
+        raise ValueError(f"bad attribution or licence on fact {name!r} of {fid}")
+
+
+def credit_readme_lines(credits) -> list:
+    """README section for report["observations"]["credits"] (DESIGN.md 15.3): who to credit for the applied facts."""
+    if not credits:
+        return []
+
+    def one(s):                                    # outside text: keep it on one line
+        return " ".join(str(s).split())
+    lines = ["", "## Observed facade facts: sources and attribution",
+             "- These facts, applied in this build, replace made-up facade values on the buildings concerned (per "
+             "building in `build_report.json` `facades.buildings[].observed`). Keep this list with the package."]
+    attributed = False
+    for c in credits:
+        lic = one(c["licence"]) if c["licence"] else "no licence field in the facts"
+        url = LICENCE_URLS.get(lic)
+        lines.append(f"- {one(c['source'])}: {c['facts']} facts; licence class {c['licence_class']}; licence: {lic}"
+                     + (f" ({url})" if url else "") + ".")
+        who = {}
+        for a in c["attribution"]:
+            name, sep, ref = one(a).partition(" (")
+            who.setdefault(name, []).extend([ref[:-1] if ref.endswith(")") else ref] if sep else [])
+        for name, refs in sorted(who.items()):
+            lines.append(f"  - {name}" + (f": {'; '.join(sorted(refs))}" if refs else ""))
+        attributed = attributed or bool(who) or (c["licence"] or "").startswith("CC")
+    if attributed:
+        lines.append("- The facts credited to photo creators were read by eye from their photos (visual readings, not "
+                     "measurements). No pixels of these photos are included in this package.")
+    if any("-SA" in (c["licence"] or "") for c in credits):
+        lines.append("- Whether share-alike (CC BY-SA) applies to facts read from the photos, and so to this package, "
+                     "is UNRESOLVED.")
+    return lines
 
 
 def load_observations(src, frame_digest, open_only=False):
@@ -261,6 +303,7 @@ def load_observations(src, frame_digest, open_only=False):
             if not f.get("source") or f.get("licence_class") not in ("PRIVATE", "OPEN"):
                 raise ValueError(f"fact {name!r} on {fid} lacks a source or licence class")
             _check_fact_value(fid, name, f.get("value"))
+            _check_credit(fid, name, f)
             if open_only and f["licence_class"] == "PRIVATE":
                 dropped += 1
                 continue
@@ -716,6 +759,7 @@ class Facades:
         # DEMO-12 (DESIGN.md 15.1): observed facts per building; None = the DEMO-10 path, untouched
         self.obs, self.obs_report = (None, None) if observations is None else \
             load_observations(observations, rel.frame_digest, open_only)
+        self.credits = {}                # DEMO-28: (source, licence, class) of the facts actually applied
         mass, road = [], []
         for vm in rel.visual_meshes():
             if vm["class"] not in ("building", "road") or not len(vm["T"]):
@@ -854,6 +898,10 @@ class Facades:
             rep["summary"]["by_" + key] = dict(sorted(c.items()))
         rep["skipped"] = dict(sorted(rep["skipped"].items()))
         if self.obs is not None:
+            rep["observations"]["credits"] = [
+                {"source": s, "licence": lic or None, "licence_class": cls, "facts": c["facts"],
+                 "attribution": sorted(c["attribution"])}
+                for (s, lic, cls), c in sorted(self.credits.items())]
             by_fact, by_lic, priv = defaultdict(int), defaultdict(int), 0
             for x in b:
                 o = x.get("observed") or {}
@@ -943,12 +991,14 @@ class Facades:
         else:
             P["front"] = None
         P["info"] = {"rung": "generated", "family": {"value": fam, "source": fam_src},
-                     "wall": P["wall"], "frame": P["frame"],
+                     "wall": None, "frame": None,          # set below, from the final plan
                      "use": {"value": "shop ground floor" if shop else "no shop", "source": use_src},
                      "floors": {"value": n_up + 1, "ground_m": round(g, 2), "storey_m": round(s, 2), "source": fsrc},
                      "eave_m": round(height, 2)}
         if self.obs is not None and self.obs.get(fid):
             self._observe(P, self.obs[fid], height, rng)
+        # DEMO-28: one writer, after every draw and observation; the layout is made from these same plan values
+        P["info"].update(wall=P["wall"], frame=P["frame"])
         return P
 
     def _observe(self, P, facts, height, rng):
@@ -956,7 +1006,16 @@ class Facades:
         observation step); record what was used. Runs after every DEMO-10 draw, so unobserved values stay as drawn."""
         used = {}
 
+        def credit(name):
+            f = facts[name]
+            c = self.credits.setdefault((f["source"], f.get("licence") or "", f["licence_class"]),
+                                        {"facts": 0, "attribution": set()})
+            c["facts"] += 1
+            at = f.get("attribution") or []
+            c["attribution"].update([at] if isinstance(at, str) else at)
+
         def take(name, value):
+            credit(name)
             f = facts[name]
             used[name] = {"value": value, "source": f["source"], "licence_class": f["licence_class"],
                           "label": f.get("label", "OBSERVED")}
@@ -991,6 +1050,8 @@ class Facades:
                 take("floors", n)
             if "storey_m" in facts and n is None:
                 take("storey_m", round(s, 2))
+            elif "storey_m" in facts and "floors" not in used:       # count did not fit: the height still steered
+                credit("storey_m")
             P.update(g=g, s=s, n_up=n_up)
             P["balcony"] = P["balcony"] and n_up >= 1
             info["floors"] = {"value": n_up + 1, "ground_m": round(g, 2), "storey_m": round(s, 2),
@@ -1015,13 +1076,11 @@ class Facades:
                 P["wall"] = _pick(rng, opts)
             take("wall", {"rgb": [round(float(c), 1) for c in v["rgb"]] if v.get("rgb") is not None else None,
                           "material": mat, "palette": P["wall"]})
-            info["wall"] = P["wall"]
         if "frame" in facts:
             want = facts["frame"]["value"]
             opts = {k: w for k, w in P["F"]["frames"].items() if (k in LIGHT_FRAMES) == (want == "light")}
             P["frame"] = _pick(rng, opts or ({"white": 1} if want == "light" else {"dark_grey": 1}))
             take("frame", want)
-            info["frame"] = P["frame"]
         # DEMO-19 (DESIGN.md 15.1): arrangement facts read from street photos; no random draw happens here, so a
         # file without them gives exactly the DEMO-12 plan
         if "windows" in facts:

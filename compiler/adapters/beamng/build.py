@@ -533,7 +533,9 @@ def _readme(level, spawn, cams, rt, rep, report) -> str:
              "publication or distribution.", "",
              "## Install for a test", f"- `{level}.zip` holds `levels/{level}/...` (mod-zip layout). Place it where "
              "the tester normally puts mod zips; the level appears as \"Open3DEarth Rotterdam street demo (DEMO-2)\".",
-             "- Nothing else is needed: no terrain, no external assets (sky uses engine defaults).", "",
+             "- Nothing else is needed: no terrain, no external assets (" +
+             ("the level sets its own sun and sky, with the game's stock sky gradient files; see Daylight look below"
+              if "daylight" in report else "sky uses engine defaults") + ").", "",
              "## Spawn and route",
              f"- Spawn point `{spawn['name']}` at {spawn['position']} (level metres, x east, y north, z up), facing "
              f"{spawn['heading_xy']} (route direction). Please report if the car does not face along the route.",
@@ -638,6 +640,7 @@ def _readme(level, spawn, cams, rt, rep, report) -> str:
                   "- Collision is unchanged (released walls). Balconies and awnings are visual only and at least "
                   f"{FA.CLEAR_ABOVE_GROUND_M} m above the ground; lane clearance of the generated geometry: "
                   f"{'pass' if lc.get('pass') else 'FAILED'}."]
+        lines += FA.credit_readme_lines(f.get("observations", {}).get("credits"))
     lines += ["", "## Offline package check (this machine, before any game run)",
               f"- References: {'OK' if rep.get('references_ok') else 'FAILED: ' + '; '.join(rep.get('errors', [])[:5])}",
               f"- Route collision: {r.get('length_m')} m, wheel lines {r.get('wheel_offsets_m')} m, every "

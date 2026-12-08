@@ -360,6 +360,17 @@ handoffs/DEMO-20-final.md).
 - `balconies` gains `floors [k ...]` (storeys allowed) and `bays all|ends` (first and last bay of each wall).
 - Palette: observed-only `concrete_black` (black stone / panel podiums).
 
+### 15.3 Report values and credits (DEMO-28)
+
+- `build_report.json` `facades.buildings[].wall/frame` have one writer: `_plan` copies them from the final plan (the
+  values the layout is made from) after all draws and observations. `_observe` does not write them.
+- Credits have one writer: `_observe` records source, licence, licence class and `attribution` of each fact at the
+  point it applies it (so after open-only filtering; a `floors` count that does not fit is not credited).
+  `build_report.json` `facades.observations.credits` holds them; the package README lists them from there. They are
+  not copied into layout records, so layouts and the level are unchanged.
+- `attribution` (text or list of text) and `licence` (text) are validated on load; the README keeps each on one line.
+- Whether share-alike reaches facts read from CC BY-SA photos is unresolved, and the README says so.
+
 ## 16. Street furniture, fences and painted crossings (DEMO-13, opt-in `--furniture <spec.json>`)
 Without `--furniture` the build path is untouched (`fu is None`; furniture.py is never called, tested with it made to
 raise); the package is byte-identical to the build without this code. Owner: `furniture.py`.
