@@ -66,21 +66,24 @@ RESID_WORDS = ("resid", "woon", "house", "apartment", "dwelling", "terrace")
 
 # Building families. win_w: window width as a fraction of the bay. Wall weights may be overridden per style set.
 FAMILIES = {
-    "masonry_old": dict(walls={"brick_red": 4, "brick_brown": 3, "brick_dark": 1, "render_white": 2,
-                               "render_cream": 1},
+    "masonry_old": dict(walls={"brick_red": 4, "brick_brown": 3, "brick_redbrown": 2, "brick_orange": 1,
+                               "brick_purple": 1, "brick_dark": 1, "render_white": 2, "render_cream": 2,
+                               "render_ochre": 1, "render_sand": 1},
                         frames={"white": 6, "cream": 2, "dark_green": 1, "brown": 1},
                         layouts={"sash": 2, "casement": 2}, bay=(2.2, 2.9), win_w=(0.40, 0.50), win_h=0.60,
                         ground=(3.4, 4.2), storey=(3.0, 3.6), lintel=0.85, course=0.55, cornice=(0.22, 0.40),
                         sill="stone_light", trim="stone_light", plinth="stone_dark", balcony=0.15,
                         balcony_kind="french", rail="bars", shop=0.5, reveal=0.20, sill_h=0.85, ribbon=0.0),
-    "postwar": dict(walls={"brick_tan": 3, "brick_red": 2, "brick_brown": 2, "brick_grey": 2, "render_white": 1,
-                           "concrete": 1},
+    "postwar": dict(walls={"brick_tan": 2, "brick_yellow": 1, "brick_red": 3, "brick_brown": 3, "brick_redbrown": 2,
+                           "brick_orange": 1, "brick_grey": 1, "render_white": 1, "render_cream": 1,
+                           "concrete_light": 1},
                     frames={"white": 4, "alu": 3, "brown": 2, "dark_grey": 1},
                     layouts={"casement": 2, "single": 2}, bay=(2.6, 3.4), win_w=(0.55, 0.75), win_h=0.50,
                     ground=(3.0, 3.8), storey=(2.8, 3.1), lintel=0.0, course=0.1, cornice=(0.08, 0.20),
                     sill="slab", trim="slab", plinth="stone_dark", balcony=0.55, balcony_kind="slab",
                     rail="bars", shop=0.45, reveal=0.12, sill_h=0.9, ribbon=0.25),
-    "modern": dict(walls={"render_white": 2, "concrete": 2, "brick_grey": 2, "brick_dark": 2, "brick_tan": 1},
+    "modern": dict(walls={"render_white": 2, "render_sand": 1, "concrete_light": 1, "brick_grey": 1, "brick_dark": 1,
+                          "brick_brown": 3, "brick_redbrown": 1, "brick_red": 1, "brick_tan": 1, "brick_yellow": 1},
                    frames={"dark_grey": 5, "alu": 3, "white": 1},
                    layouts={"single": 3, "casement": 1}, bay=(2.4, 3.2), win_w=(0.70, 0.88), win_h=0.60,
                    ground=(3.6, 4.4), storey=(3.0, 3.4), lintel=0.0, course=0.0, cornice=(0.06, 0.15),
@@ -98,13 +101,68 @@ STYLE_SETS = {
         "era": {"old_low": {"masonry_old": 0.5, "postwar": 0.35, "modern": 0.15},
                 "tall": {"masonry_old": 0.05, "postwar": 0.45, "modern": 0.5},
                 "other": {"masonry_old": 0.3, "postwar": 0.45, "modern": 0.25}},
-        "walls": {"masonry_old": {"render_white": 3, "render_cream": 3, "brick_brown": 1},
-                  "postwar": {"render_white": 3, "render_cream": 2, "concrete": 1},
-                  "modern": {"render_white": 3, "concrete": 2, "brick_grey": 1}}},
+        "walls": {"masonry_old": {"render_white": 3, "render_cream": 3, "render_ochre": 1, "render_sand": 1,
+                                  "brick_brown": 1},
+                  "postwar": {"render_white": 3, "render_cream": 2, "render_sand": 1, "concrete_light": 1},
+                  "modern": {"render_white": 3, "concrete_light": 2, "render_grey": 1, "brick_grey": 1}}},
 }
 DEFAULT_STYLE = "temperate_brick"
 MAT_DETAIL = "o3e_v_gen_detail"
 MAT_ROOF = "o3e_v_gen_roof_tile"
+
+
+LIGHT_FRAMES = ("white", "cream", "alu")
+OBS_KIND = "o3e-facade-observations@1"
+OBS_FACTS = ("wall", "floors", "storey_m", "bay_m", "win_frac", "shop", "frame", "construction_year")
+
+
+def _lab(rgb):
+    c = np.asarray(rgb, np.float64) / 255.0
+    lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    xyz = lin @ np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]]).T
+    xyz = xyz / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.array([116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])])
+
+
+def nearest_wall(rgb, material=None):
+    """Observed wall colour (sRGB albedo estimate) -> the nearest WALL_TYPES entry in CIELAB, within the material
+    class when given (bounded palette: the material count does not grow with observations)."""
+    names = sorted(n for n, t in FT.WALL_TYPES.items() if material is None or t[0] == material) or sorted(FT.WALL_TYPES)
+    lab = _lab(rgb)
+    return min(names, key=lambda n: (float(np.sum((_lab(FT.WALL_TYPES[n][1]) - lab) ** 2)), n))
+
+
+def load_observations(src, frame_digest, open_only=False):
+    """Read an o3e-facade-observations@1 file (path or dict) -> ({feature id: {fact: record}}, report).
+    Fails closed on a wrong kind, a different release frame, an unknown fact or a fact without source/licence class.
+    open_only drops every fact whose licence_class is PRIVATE (decision AB: city-texture facts)."""
+    import json
+    from pathlib import Path
+    doc = json.loads(Path(src).read_text()) if not isinstance(src, dict) else src
+    if doc.get("kind") != OBS_KIND:
+        raise ValueError(f"not an {OBS_KIND} file: {doc.get('kind')!r}")
+    if doc.get("frame") != frame_digest:
+        raise ValueError(f"observations are for release frame {doc.get('frame')!r}, not {frame_digest!r}")
+    out, dropped, kept = {}, 0, defaultdict(int)
+    for fid, b in sorted(doc.get("buildings", {}).items()):
+        facts = {}
+        for name, f in sorted(b.get("facts", {}).items()):
+            if name not in OBS_FACTS:
+                raise ValueError(f"unknown observed fact {name!r} on {fid}")
+            if not f.get("source") or f.get("licence_class") not in ("PRIVATE", "OPEN"):
+                raise ValueError(f"fact {name!r} on {fid} lacks a source or licence class")
+            if open_only and f["licence_class"] == "PRIVATE":
+                dropped += 1
+                continue
+            facts[name] = f
+            kept[f["licence_class"]] += 1
+        if facts:
+            out[fid] = facts
+    rep = {"file_kind": OBS_KIND, "open_only": bool(open_only), "buildings": len(out),
+           "facts_kept": dict(sorted(kept.items())), "private_facts_dropped": dropped,
+           "sources": doc.get("sources", {})}
+    return out, rep
 
 
 def wall_mat(name):
@@ -509,13 +567,16 @@ class Facades:
     generate() draws the facades; arrays() hands per-material meshes to the collector."""
 
     def __init__(self, rel, features, tex, lane=None, lane_s=None, style_set=DEFAULT_STYLE, roof_nz=0.7,
-                 log=print):
+                 log=print, observations=None, open_only=False):
         if style_set not in STYLE_SETS:
             raise ValueError(f"unknown facade style set {style_set!r}; known: {sorted(STYLE_SETS)}")
         self.style_name, self.style = style_set, STYLE_SETS[style_set]
         self.tex, self.roof_nz, self.log = tex, roof_nz, log
         bld = {f["feature_id"]: f for f in features if f["class"] == "building"}
         self.attrs = {fid: {k: v for k, v in f.get("attributes", [])} for fid, f in bld.items()}
+        # DEMO-12 (DESIGN.md 15.1): observed facts per building; None = the DEMO-10 path, untouched
+        self.obs, self.obs_report = (None, None) if observations is None else \
+            load_observations(observations, rel.frame_digest, open_only)
         mass, road = [], []
         for vm in rel.visual_meshes():
             if vm["class"] not in ("building", "road") or not len(vm["T"]):
@@ -543,6 +604,8 @@ class Facades:
                        "appearance": "INVENTED (procedural, seeded by building id): wall material and colour, "
                                      "window/door/shop layout, frames, sills, lintels, balconies, awnings, cornices",
                        "skipped": defaultdict(int)}
+        if self.obs_report is not None:
+            self.report["observations"] = self.obs_report
 
     # -- collection -------------------------------------------------------------------------------------------------
     def take(self, vm, T):
@@ -613,6 +676,17 @@ class Facades:
                 c[x[key]["value"] if isinstance(x[key], dict) else x[key]] += 1
             rep["summary"]["by_" + key] = dict(sorted(c.items()))
         rep["skipped"] = dict(sorted(rep["skipped"].items()))
+        if self.obs is not None:
+            by_fact, by_lic, priv = defaultdict(int), defaultdict(int), 0
+            for x in b:
+                o = x.get("observed") or {}
+                for k, v in o.items():
+                    by_fact[k] += 1
+                    by_lic[v["licence_class"]] += 1
+                priv += any(v["licence_class"] == "PRIVATE" for v in o.values())
+            rep["summary"]["observed"] = {"buildings_with_observed_facts": sum(bool(x.get("observed")) for x in b),
+                                          "buildings_with_private_facts": priv, "by_fact": dict(sorted(by_fact.items())),
+                                          "by_licence_class": dict(sorted(by_lic.items()))}
         return rep
 
     def _plan(self, fid, segs, base, rng):
@@ -696,7 +770,82 @@ class Facades:
                      "use": {"value": "shop ground floor" if shop else "no shop", "source": use_src},
                      "floors": {"value": n_up + 1, "ground_m": round(g, 2), "storey_m": round(s, 2), "source": fsrc},
                      "eave_m": round(height, 2)}
+        if self.obs is not None and self.obs.get(fid):
+            self._observe(P, self.obs[fid], height, rng)
         return P
+
+    def _observe(self, P, facts, height, rng):
+        """DEMO-12 (DESIGN.md 15.1): replace drawn values with observed facts (each passed its gate in the
+        observation step); record what was used. Runs after every DEMO-10 draw, so unobserved values stay as drawn."""
+        used = {}
+
+        def take(name, value):
+            f = facts[name]
+            used[name] = {"value": value, "source": f["source"], "licence_class": f["licence_class"],
+                          "label": f.get("label", "OBSERVED")}
+            if f.get("ids"):
+                used[name]["ids"] = f["ids"]
+        info = P["info"]
+        if "construction_year" in facts:
+            y = int(facts["construction_year"]["value"])
+            fam = "masonry_old" if y < 1940 else "postwar" if y < 1975 else "modern"
+            if fam != P["fam"]:                      # family follows the year; its own draws come from the family
+                F = FAMILIES[fam]
+                P.update(F=F, fam=fam, layout=_pick(rng, F["layouts"]), bay=rng.uniform(*F["bay"]),
+                         win_frac=rng.uniform(*F["win_w"]), ribbon=rng.random() < F["ribbon"],
+                         balcony=rng.random() < F["balcony"] and P["n_up"] >= 1, lintel=rng.random() < F["lintel"],
+                         course=rng.random() < F["course"], cornice=rng.uniform(*F["cornice"]),
+                         wall=_pick(rng, self.style["walls"].get(fam) or F["walls"]),
+                         frame=_pick(rng, F["frames"]))
+                if fam == "modern":
+                    P["door"] = "glass_alu"
+            take("construction_year", y)
+            info["family"] = {"value": fam, "source": f"{facts['construction_year']['source']}: year {y}"}
+        if "shop" in facts:
+            P["shop"] = bool(facts["shop"]["value"])
+            take("shop", P["shop"])
+            info["use"] = {"value": "shop ground floor" if P["shop"] else "no shop",
+                           "source": facts["shop"]["source"]}
+        if "floors" in facts or "storey_m" in facts:
+            n = int(facts["floors"]["value"]) if "floors" in facts else None
+            st = float(facts["storey_m"]["value"]) if "storey_m" in facts else P["s"]
+            g, s, n_up, src = fit_floors(height, P["g"], st, n)
+            if n is not None and src == "release attribute floors":     # the observed count fits the eave
+                take("floors", n)
+            if "storey_m" in facts and n is None:
+                take("storey_m", round(s, 2))
+            P.update(g=g, s=s, n_up=n_up)
+            P["balcony"] = P["balcony"] and n_up >= 1
+            info["floors"] = {"value": n_up + 1, "ground_m": round(g, 2), "storey_m": round(s, 2),
+                              "source": (facts["floors"]["source"] if "floors" in used else src)}
+        if "bay_m" in facts:
+            P["bay"] = float(facts["bay_m"]["value"])
+            take("bay_m", P["bay"])
+        if "win_frac" in facts:
+            P["win_frac"] = float(np.clip(facts["win_frac"]["value"], 0.3, 0.9))
+            take("win_frac", P["win_frac"])
+        if "wall" in facts:
+            v = facts["wall"]["value"]
+            mat = v.get("material")
+            if v.get("rgb") is not None:                 # a colour: nearest palette entry within the class
+                P["wall"] = nearest_wall(v["rgb"], mat)
+            else:                                        # a class only: the family's own weights within that class
+                table = self.style["walls"].get(P["fam"]) or P["F"]["walls"]
+                opts = {k: w for k, w in table.items() if FT.WALL_TYPES[k][0] == mat} or \
+                    {k: 1 for k, t in FT.WALL_TYPES.items() if t[0] == mat and k != "glass_curtain"}
+                if not opts:
+                    raise ValueError(f"observed wall material {mat!r} has no palette entry")
+                P["wall"] = _pick(rng, opts)
+            take("wall", {"rgb": [round(float(c), 1) for c in v["rgb"]] if v.get("rgb") is not None else None,
+                          "material": mat, "palette": P["wall"]})
+            info["wall"] = P["wall"]
+        if "frame" in facts:
+            want = facts["frame"]["value"]
+            opts = {k: w for k, w in P["F"]["frames"].items() if (k in LIGHT_FRAMES) == (want == "light")}
+            P["frame"] = _pick(rng, opts or ({"white": 1} if want == "light" else {"dark_grey": 1}))
+            take("frame", want)
+            info["frame"] = P["frame"]
+        info["observed"] = used
 
     def _rec(self, seg, kind, mark):
         """Record the emitted extent of one element in its wall frame (tests check it against the walls, F3)."""
@@ -752,6 +901,9 @@ class Facades:
                "wall_material": B["wall"],
                "floors": {"z0": B["z0"], "ground_m": B["g"], "storey_m": B["s"], "upper": B["n_up"]},
                "walls": []}
+        if B["info"].get("observed"):                     # DEMO-12: which decisions were observed, from what
+            rec["source"] += "; OBSERVED facts replace drawn values: " + ", ".join(sorted(B["info"]["observed"]))
+            rec["observed"] = B["info"]["observed"]
         for i, seg in enumerate(segs):
             rec["walls"].append({"plane": {"n": [float(seg.n[0]), float(seg.n[1])], "d": seg.d},
                                  "u": [seg.u0, seg.u1], "elements": self._layout_wall(seg, i, B, rng)})
@@ -1281,7 +1433,8 @@ class Facades:
                     else (2.9, 2.9)}
         kind, col, _, rep = FT.WALL_TYPES[name[len("o3e_v_gen_wall_"):]]
         lin = [round((c / 255.0) ** 2.2, 4) for c in col]
-        return {"colour": lin, "roughness": 0.9 if kind != "concrete" else 0.85, "metallic": 0.0}
+        return {"colour": lin, "roughness": 0.3 if kind == "glass" else 0.85 if kind == "concrete" else 0.9,
+                "metallic": 0.0}
 
     def write_maps(self, name, out_dir, pkg_dir):
         """Write the textures of one generated material (shared files once) -> {stage field: package path}."""

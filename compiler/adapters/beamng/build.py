@@ -15,6 +15,7 @@ import numpy as np
 from . import check as CK
 from . import dae as D
 from . import facade as FA
+from . import furniture as FU
 from . import level as LV
 from . import mesh as M
 from . import ortho as OR
@@ -110,7 +111,8 @@ def _ribbon(run, width):
 
 def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=None,
           level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print, ortho_root=None, ortho_ground=True,
-          trees=False, street=None, facades=None) -> dict:
+          trees=False, street=None, facades=None, furniture=None, facade_observations=None,
+          facade_obs_open_only=False) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     rel = Release(rel_dir)
@@ -130,8 +132,12 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
               "level": level, "tile_m": tile_m, "texture_problems": tex.problems, "replaced_features": sorted(repl)}
     drape = OR.Drape(rel, ortho_root, tile_m, rt["lane"], LV.ROOF_NZ, log, ortho_ground) if ortho_root else None   # DESIGN.md 12
     sd = ST.Street(rel, street, rt["lane"], rt["s"], log) if street else None                        # DESIGN.md 14
-    fac = FA.Facades(rel, feats["features"], tex, rt["lane"], rt["s"], facades, LV.ROOF_NZ, log) \
+    if facade_observations and not facades:
+        raise ValueError("--facade-observations needs --facades")
+    fac = FA.Facades(rel, feats["features"], tex, rt["lane"], rt["s"], facades, LV.ROOF_NZ, log,
+                     observations=facade_observations, open_only=facade_obs_open_only) \
         if facades else None                                                                          # DESIGN.md 15
+    fu = FU.Furniture(rel, furniture, rt["lane"], rt["s"], log) if furniture else None            # DESIGN.md 16
 
     # ---- visual ------------------------------------------------------------------------------------------------------
     skip = rel.instance_feature_ids() | set(repl)
@@ -276,6 +282,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
             col.add_visual(name, *part[:3])
         report["street"] = sd.report
         log(f"street: {sd.report.get('tracks')} pollards {sd.report.get('pollards')}")
+    if fu is not None:                             # DESIGN.md 16: furniture + paint from open data (lane gate inside)
+        report["furniture"] = fu.build(col, col_mats)
 
     tmp = out_dir / f".tmp-build-{os.getpid()}"
     if tmp.exists():
@@ -401,7 +409,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
                                                   "cameras": cams}, indent=1) + "\n")
 
     # ---- check, zip, README, atomic swap -----------------------------------------------------------------------------
-    rep = CK.check_package(tmp / "package", tmp / "route.json", obstruction=sd is not None or fac is not None)
+    rep = CK.check_package(tmp / "package", tmp / "route.json", obstruction=sd is not None or fac is not None or fu is not None)
     report["check"] = rep
     (tmp / "check_report.json").write_text(json.dumps(rep, indent=1, default=str) + "\n")
     (tmp / "build_report.json").write_text(json.dumps(report, indent=1, default=str) + "\n")
@@ -566,6 +574,8 @@ def _readme(level, spawn, cams, rt, rep, report) -> str:
                   f"{'pass' if ob.get('pass') else 'FAILED: ' + str(ob.get('hits', [])[:3])}.",
                   "- Not done: bollards (no open data near the route), litter bins and bike racks (sparse OSM points "
                   "only), dedicated catenary poles and span wires (no open data)."]
+    if "furniture" in report:
+        lines += FU.readme_lines(report["furniture"])
     if "facades" in report:
         f = report["facades"]
         sm, rg = f["summary"], f.get("rungs", {})

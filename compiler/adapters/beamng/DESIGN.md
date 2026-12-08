@@ -288,3 +288,59 @@ never called, tested with it made to raise); the package is byte-identical to th
   triangles), `facades.skipped` (blind walls, below ground, lane guard, no fit).
 - Labels: everything drawn is INVENTED appearance; family/use are INFERRED unless the release has the attribute;
   `floors` is the release's own (INFERRED by the compiler) value when used.
+- Palette (DEMO-12 fix, changes `--facades` output): DEMO-10 bricks carried light grey mortar (about 21% of the
+  texture), which washed them out at distance, and the family tables drew neutral walls for about 40% of buildings.
+  Mortar is now a darker tone of each brick; the table has 17 wall types (adds orange, red-brown, purple-brown and
+  yellow brick; ochre, sand and warm-grey render; light concrete; a glass curtain wall used only when observed);
+  every family table is at least 60% warm (CIELAB b* > 8).
+
+### 15.1 Observed facts (DEMO-12, opt-in `--facade-observations <obs.json>`, needs `--facades`)
+One mechanism: a separate observation step (outside the repo) writes per-building facts to a file of kind
+`o3e-facade-observations@1`; `Facades._plan` makes every DEMO-10 draw as before and then `_observe` replaces a
+drawn value with an observed one. Without the flag `self.obs is None` and nothing changes; an empty file gives the
+same layouts as no file (tested).
+- File: `{kind, frame (release frame digest), sources, buildings: {feature_id: {bag_id, facts: {name: {value,
+  source, licence_class OPEN|PRIVATE, label, ids?, confidence?}}}}}`. Facts: `wall` ({material, rgb?}: nearest
+  palette entry in CIELAB within the material class; class only -> the family's own weights within that class),
+  `floors` (used only when `fit_floors` accepts it for the eave, else the fit stands and the fact is not recorded),
+  `storey_m`, `bay_m`, `win_frac`, `shop`, `frame` (light/dark), `construction_year` (family by year).
+  `load_observations` fails closed on a wrong kind, another release frame, an unknown fact, or a fact without source
+  or licence class.
+- PRIVATE facts (anything read from the city textures, decision AB) are marked per fact; the report counts
+  buildings with PRIVATE facts. `--facade-observations-open-only` drops them at load, giving the build without them
+  (tested equal to a file holding only the OPEN facts).
+- Record and report: the layout record gets `observed` (fact -> value, source, licence class, ids) and a source
+  suffix; `build_report.json` `facades.buildings[fid].observed`, `facades.observations`, `facades.summary.observed`.
+- Every F1-F6 invariant still holds: observations change plan parameters only; the builder and its region, mass,
+  ground and lane checks are unchanged (tested with the DEMO-10 edge and area checks).
+- Which facts ship is decided in the observation step against hand-annotated walls with bars set before scoring
+  (handoffs/DEMO-12-2.md; result in handoffs/DEMO-12-final.md): the 2026-12-07 file carries `construction_year`
+  (BAG, OPEN) and `bay_m` (city texture, PRIVATE) only.
+
+## 16. Street furniture, fences and painted crossings (DEMO-13, opt-in `--furniture <spec.json>`)
+Without `--furniture` the build path is untouched (`fu is None`; furniture.py is never called, tested with it made to
+raise); the package is byte-identical to the build without this code. Owner: `furniture.py`.
+
+- F13-0 One table, any area: OSM tags (`OSM_POINT_RULES`, `OSM_LINE_RULES`, crossing markings) and BGT IMGeo types
+  (`BGT_POINT_RULES`, `BGT_LINE_RULES`) map to object kinds (`KINDS`: shape, size, flat material, collision
+  groundType or none). First matching rule wins; a rule with kind None records "seen, not guessed" (e.g. a bicycle
+  parking of an unknown design). Nothing is specific to one city. Sources are declared in ONE spec file (kind
+  `o3e-street-furniture@1`, data root only): each with `format` (`osm-overpass-json` | `bgt-geojson` + `collection`)
+  and sha256 (fail closed); JSON only. Georeference = the release's own coordinate record (`furniture.georef`: region
+  CRS from `source_crs`, OSM WGS 84 through `geodesy.Wgs84ToRegion`), so any region works; BGT sources are used only
+  for an RD New release. BGT is the better rung: the same kind from OSM within 2 m of a BGT object is dropped.
+- F13-1 Paint is visual only: zebra crossings (OSM `highway=crossing` + `crossing:markings=zebra` or `crossing=zebra`
+  on a road way; stripes along the road, 0.5 m / 0.5 m / 3 m ESTIMATE; width = the released road surface walked
+  across from the node, DEDUCED) and manhole covers (BGT `put`), draped per vertex on the delivered collision floor,
+  lifted 0.02 m (paint) / 0.015 m (covers); a piece is dropped across a floor jump > 0.15 m. No collision: paint cannot
+  make a bump (route floor report identical with and without the flag).
+- F13-2 Collision only for objects a car would hit (bins, bollards, cabinets, lockers, shelters, fences, walls ...):
+  closed proxies (sides + top, outward winding, no bottoms) under a declared groundType; added after the released
+  collision (declared exception to I1, like replacements). Objects are not built when closer to the lane path than
+  `check.CLEAR_HALF_W_M + 0.3 m` + their radius, with no floor, under a released roof, or (collidable) standing on an
+  asphalt road surface; fence/wall polylines are clipped to the same distance. The build then runs
+  `check.route_obstruction` on everything furniture.py made and refuses the package on any hit (synthetic test: a
+  fence across the lane with the pre-filter disabled is refused); the package check also gates the clearance.
+- Orientation: OSM `direction` when present, else front towards the nearest released road vertex (DEDUCED). Shapes are
+  INVENTED, sizes ESTIMATES (labelled in build_report.json `furniture.labels` and the README).
+- Determinism: sorted inputs, no randomness. Report: per kind built / dropped reasons, per rule hits, each object.

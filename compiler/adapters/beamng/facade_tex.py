@@ -15,15 +15,28 @@ WALL_PX = 1024
 SEED = 1010
 
 # sRGB 0-255. Wall types: (kind, main colour, mortar colour or None, repeat metres (u, v))
+# DEMO-12 palette fix: the DEMO-10 bricks had light grey mortar (about 21% of the texture) that washed them out at
+# distance; mortar is now a darker, warmer tone of each brick, brick colours are slightly richer, and the table has
+# more warm entries (orange, red-brown, purple-brown, yellow brick; ochre, sand, warm-grey render; light concrete).
+# The same table is the palette observed wall colours snap to (nearest in CIELAB within the material class).
 WALL_TYPES = {
-    "brick_red": ("brick", (148, 66, 46), (176, 170, 160), (1.25, 1.25)),
-    "brick_brown": ("brick", (104, 58, 42), (150, 144, 134), (1.25, 1.25)),
-    "brick_dark": ("brick", (66, 46, 40), (104, 100, 96), (1.25, 1.25)),
-    "brick_tan": ("brick", (182, 146, 104), (204, 196, 180), (1.25, 1.25)),
-    "brick_grey": ("brick", (122, 118, 112), (168, 166, 160), (1.25, 1.25)),
+    "brick_red": ("brick", (150, 62, 42), (150, 132, 116), (1.25, 1.25)),
+    "brick_brown": ("brick", (108, 58, 40), (126, 110, 96), (1.25, 1.25)),
+    "brick_dark": ("brick", (66, 46, 40), (92, 86, 80), (1.25, 1.25)),
+    "brick_tan": ("brick", (184, 144, 98), (184, 170, 148), (1.25, 1.25)),
+    "brick_grey": ("brick", (122, 118, 112), (150, 146, 140), (1.25, 1.25)),
+    "brick_orange": ("brick", (170, 86, 50), (160, 140, 120), (1.25, 1.25)),
+    "brick_redbrown": ("brick", (124, 54, 40), (134, 116, 102), (1.25, 1.25)),
+    "brick_purple": ("brick", (92, 54, 54), (116, 106, 102), (1.25, 1.25)),
+    "brick_yellow": ("brick", (198, 164, 104), (196, 184, 160), (1.25, 1.25)),
     "render_white": ("render", (226, 222, 212), None, (2.0, 2.0)),
     "render_cream": ("render", (216, 198, 160), None, (2.0, 2.0)),
+    "render_ochre": ("render", (204, 172, 120), None, (2.0, 2.0)),
+    "render_sand": ("render", (200, 188, 164), None, (2.0, 2.0)),
+    "render_grey": ("render", (178, 174, 166), None, (2.0, 2.0)),
     "concrete": ("concrete", (158, 156, 150), None, (3.0, 3.0)),
+    "concrete_light": ("concrete", (192, 188, 178), None, (3.0, 3.0)),
+    "glass_curtain": ("glass", (64, 78, 90), None, (1.5, 3.0)),
 }
 FRAMES = {"white": (236, 236, 230), "cream": (222, 210, 182), "dark_grey": (50, 52, 55), "brown": (88, 58, 40),
           "dark_green": (36, 60, 46), "alu": (170, 172, 174)}
@@ -309,6 +322,13 @@ def wall_texture(name: str, brick_rgb=None):
         brick = col * np.clip(lum / bl, 0.6, 1.5)[..., None] * mott[..., None]
         mort = np.asarray(mortar, np.float64) * np.clip(lum / ml, 0.7, 1.2)[..., None]
         out = brick * m + mort * (1 - m)
+    elif kind == "glass":                                         # curtain wall: dark glass panes, light mullions
+        base = 1 + 0.06 * periodic_noise(rng, n, n, 30, 30)
+        sky = np.linspace(1.25, 0.85, n)[:, None]                 # reflection brighter at the top of each pane
+        out = col * (base * sky)[..., None]
+        bar = max(6, n // 64)
+        out[:bar] = (150, 154, 156)
+        out[:, :bar] = (150, 154, 156)
     else:
         a = 0.05 if kind == "render" else 0.08
         base = 1 + a * periodic_noise(rng, n, n, 40, 40) + 0.025 * periodic_noise(rng, n, n, 1.2, 1.2)
