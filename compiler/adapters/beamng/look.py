@@ -35,6 +35,10 @@ SOLAR_HOUR = 15.0                 # local MEAN solar time (utcOffset = longitude
 TIME = round((SOLAR_HOUR / 24.0 - 0.5) % 1.0, 6)      # 0.125 with noon = 0
 AXIS_TILT = 10.0                  # unchanged from the default sky (only used by the engine's legacy sun path)
 FOG_DENSITY = 0.0004              # ESTIMATE: between Italy (2e-4) and Utah (3e-4) / Johnson Valley (1.5e-3)
+# Haze (DEMO-32). LOCAL-MEASURED in game (demo29, 2026-12-08): 20x / 40x the engine defaults (0.003996, 0.00444) cut
+# the blue excess of shaded asphalt from 72 to 29 levels (sunlit unchanged) at the cost of some contrast; of the
+# settings tried it was the only one that did. The far view under this haze has NOT been judged.
+ATMO_MIE_SCATTERING, ATMO_MIE_EXTINCTION = 0.079992, 0.1776
 FOG_HEIGHT_M = 200                # ESTIMATE: official levels use 76-257 m
 ENV_MAP = "BNG_Sky_02_cubemap"    # unchanged: the tester saw it resolve (session 3, no missing-map warning)
 GRADIENTS = "art/sky_gradients/default/gradient_{}.png"   # engine files named by the BeamNG.Earth level (HYPOTHESIS
@@ -86,6 +90,7 @@ def sky_objects(lat: float, lon: float) -> list:
          "position": [0, 0, 50], "elevation": el, "azimuth": az, "skyBrightness": 40, "sunScale": [1, 0.94, 0.86, 1],
          "ambientScale": [1, 0.894118, 0.780392, 1], "colorize": [0.219608, 0.34902, 0.607843, 1],
          "fogScale": [0.396078, 0.666667, 1, 1], "mieScattering": 0.00043,
+         "atmoMieScattering": ATMO_MIE_SCATTERING, "atmoMieExtinction": ATMO_MIE_EXTINCTION,
          "nightColor": [0, 0, 0, 1], "nightFogColor": [0, 0, 0, 1],
          "ambientScaleGradientFile": GRADIENTS.format("ambient"),
          "colorizeGradientFile": GRADIENTS.format("colorize"),
@@ -281,32 +286,15 @@ def readme_lines(rep, cams) -> list:
              "Compare against shots of a build WITHOUT this flag (demo9 shots in the last report, or a demo21 "
              "build); camera poses moved a little with the DEMO-21 route, so compare views, not pixels.",
              "",
-             "### A. Where the sun is (DEMO-24; most important, do these before setting anything)",
-             "In demo23 the sun stayed at the engine defaults (ScatterSky elevation 35, azimuth 0) whatever "
-             "TimeOfDay `time` said; setting `sunsky` by hand moved it (session 6b). This build writes the same "
-             f"sun into the level file: `elevation` = {el}, `azimuth` = {az} (15:00 local mean solar time, "
-             f"{rep['date']}). Do NOT set time or sky fields before steps 1-3.",
-             "1. At +5 s and +30 s after 'Level loaded', read `sunsky` `elevation` and `azimuth`. "
-             f"Expected {el} / {az} both times. 35 / 0 = the file values were not applied; other values = "
-             "something else drives the sun (report them).",
-             "2. At the same moments read `tostring(core_celestial ~= nil)`, and if it exists "
-             "`core_celestial.isEnabled and core_celestial.isEnabled()` (read only; do not load or enable it). "
-             "Also TimeOfDay `time` and `startTime`.",
-             "3. Screenshot cam03 at +30 s (or when textures have finished importing). Expected: the same shadow "
-             "layout as demo23 `o3e_cam03` taken with the hand-set sun.",
+             "### A. Sun",
+             f"The level file writes `sunsky` `elevation` = {el}, `azimuth` = {az} (15:00 local mean solar time, "
+             f"{rep['date']}); confirmed applied in game on demo29. No need to recheck.",
              "",
-             "### B. Blue shade (open problem; the build does not change it)",
-             "1. Read the same fixed bottom-centre road crop as in session 6b, same cameras, after cooking has "
-             "finished. Session 6b: cam04 34,52,80; cam06 37,55,85; cam08 50,73,108; sunlit cam03 167,163,159. "
-             "Expected: about the same (this checks that the file sun reproduces the hand-set one).",
-             "2. Then, live, one change at a time (read the old value first, setField, postApply, wait for the "
-             "exposure to settle ~5 s, read the cam04, cam06, cam08 and cam03 crops, note the sky colour, restore):",
-             "   a. `sunsky` `colorize` = `0.5 0.5 0.5 1` and `colorizeGradientFile` = empty;",
-             "   b. `sunsky` `ambientScale` = `1 0.6 0.4 1` and `ambientScaleGradientFile` = empty;",
-             "   c. `sunsky` `atmoMieScattering` x20 and `atmoMieExtinction` x40 (report the old numbers);",
-             "   d. `sunsky` `skyBrightness` = 20, then 80;",
-             "   e. `theLevelInfo` `globalEnviromentMap` = `BNG_Sky_01_cubemap`.",
-             "   Report which of them makes the shaded road less blue without spoiling the sunlit road or the sky.",
+             "### B. Haze against blue shade (changed since demo29)",
+             "`atmoMieScattering` / `atmoMieExtinction` are now 20x / 40x the engine defaults. Please judge: "
+             "(1) the shaded road crops, after the exposure has settled (at least 15 s after moving the camera); "
+             "(2) the SKY and the FAR view (towers, level edge): too hazy, washed out or fine; (3) contrast of "
+             "the sunlit facades. If it is too hazy, try 10x / 20x live and report which looks better.",
              "",
              "### C. Look",
              "- Asphalt and pavements: before, blue-grey and glossy with a grainy sun sheen and white sheen on "

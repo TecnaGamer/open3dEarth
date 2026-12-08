@@ -212,16 +212,22 @@ def paint_door(h, w, kind, rng):
 
 def paint_shop(h, w, k, rng):
     img = paint_glass(h, w, "sky", rng)
-    interior = np.array([[214, 190, 150.0], [200, 200, 196.0], [190, 170, 140.0], [170, 180, 186.0]])[k]
-    y0 = int(h * 0.30)
-    a = 0.55
-    img[y0:] = img[y0:] * (1 - a) + interior * a
-    for yy in range(y0 + 20, h - 30, 28):                       # shelves with goods
-        _rect(img, yy, yy + 3, 10, w - 10, interior * 0.55)
-        for _ in range(6):
-            x0 = int(rng.integers(12, w - 40))
-            c = rng.integers(60, 200, 3)
-            _rect(img, yy - 14, yy, x0, x0 + int(rng.integers(8, 26)), c, 0.6)
+    interior = np.array([[150, 128, 100.0], [128, 126, 120.0], [122, 106, 88.0], [98, 106, 112.0]])[k]
+    # a dim room seen through glass (DEMO-32): darker than the street, no saturated shapes that read as repeated dots
+    y0, floor = int(h * 0.16), int(h * 0.76)
+    depth = np.linspace(0.75, 0.45, floor - y0)[:, None, None]
+    img[y0:floor] = img[y0:floor] * 0.28 + interior * depth * 0.72
+    img[floor:] = img[floor:] * 0.28 + interior * np.linspace(0.55, 0.8, h - floor)[:, None, None] * 0.72
+    for x0 in range(30, w - 40, 62):                            # ceiling lamps
+        _rect(img, y0 + 8, y0 + 12, x0, x0 + 22, (236, 222, 186), 0.7)
+    x = 14
+    while x < w - 40:                                           # display units and counters, muted
+        wd, ht = int(rng.integers(26, 62)), int(rng.integers(int(h * 0.14), int(h * 0.36)))
+        c = interior * rng.uniform(0.3, 0.75) + rng.integers(-10, 11, 3)
+        x1 = min(x + wd, w - 14)
+        _rect(img, floor - ht, floor + 6, x, x1, c, 0.85)
+        _rect(img, floor - ht, floor - ht + 3, x, x1, c * 1.5, 0.6)
+        x = x1 + int(rng.integers(6, 34))
     frame = (FRAMES["dark_grey"], FRAMES["alu"], (24, 24, 26), FRAMES["dark_green"])[k]
     _rect(img, 0, 6, 0, w, frame)
     _rect(img, 0, h, 0, 6, frame)
@@ -337,9 +343,9 @@ def wall_texture(name: str, brick_rgb=None):
         out[:bar] = (150, 154, 156)
         out[:, :bar] = (150, 154, 156)
     else:
-        a = 0.05 if kind == "render" else 0.08
+        a = 0.035 if kind == "render" else 0.05
         base = 1 + a * periodic_noise(rng, n, n, 40, 40) + 0.025 * periodic_noise(rng, n, n, 1.2, 1.2)
-        streak = 0.04 * periodic_noise(rng, n, n, 60, 3)
+        streak = 0.012 * periodic_noise(rng, n, n, 40, 12)        # faint weathering; stronger read as stretching
         out = col * (base - np.abs(streak))[..., None]
         if kind == "concrete":                                    # panel joint at the repeat edge
             out[:6] *= 0.7

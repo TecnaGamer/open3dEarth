@@ -628,3 +628,8 @@ applied per call site; each is now one mechanism that every producer goes throug
 - A value of the wrong type anywhere in a fact or layout record is the same ValueError as any other defect.
 - The lane envelope subdivides the delivered lane and keeps all of its vertices, so no bend is cut.
 - LOCAL-MEASURED: the demo29 observations keep all 482 open facts (110 private dropped); its package check passes.
+
+### 20.2 First in-game feedback on shop windows, walls and haze (DEMO-32; demo29 session 7)
+- Shop glazing: a dim interior with muted display units; the saturated confetti read as a placeholder.
+- Render and concrete: fainter, wider weathering streaks and mottling.
+- `--daylight` sets the measured haze (look.py ATMO_MIE_*). NOT yet judged in game for the sky and far view.
