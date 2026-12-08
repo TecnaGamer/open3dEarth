@@ -1,0 +1,1321 @@
+"""DEMO-10: generated facades for buildings without a photo mesh: the bottom rung of the walls ladder
+(docs/DATA_AVAILABILITY.md; adapter DESIGN.md section 15). Opt-in (`run.py build --facades [STYLE_SET]`).
+
+Everything this module draws is INVENTED appearance. It needs only what is nearly everywhere: the released building
+walls and roofs (footprint, height, roof/eave geometry), road surfaces (which walls face a street) and the delivered
+ground. Release attributes are used when present (floors, usage, construction year); otherwise the choice is
+inferred and labelled so in build_report.json. Nothing here is specific to one city: the style is a small table
+(STYLE_SETS / FAMILIES) chosen by a parameter.
+
+Invariants (DESIGN.md 15):
+- F1 Collision untouched: only visual triangles of building walls are rebuilt; collision.o3col is the authority (I1).
+- F2 Walls stay where they were: wall pieces are cut out of the released vertical wall triangles (each piece is mapped
+  back through its own source triangle, so released vertices are reproduced exactly); only window, door and shop
+  openings are removed from them.
+- F3 Nothing crosses a wall or roof edge: an element (opening plus frame, sill, lintel, balcony, awning, band) is
+  placed only if its whole extent plus margins lies inside its wall segment's region (exact area test), so a window
+  is never cut by a corner, a gable, a roof step or the ground.
+- F4 No window into a neighbour: an element is dropped when the point 0.5 m in front of it lies inside any released
+  building mass (party walls stay blind), or when the ground outside is above its bottom.
+- F5 The lane stays clear: protruding elements (balconies, awnings, cornices) are dropped when they come within the
+  lane clearance envelope (check.CLEAR_*); the generated visual geometry is then checked with
+  check.route_obstruction (reported, gated by the build).
+- F6 Deterministic: per-building randomness from sha256("o3e-demo10-facade:" + feature_id); sorted iteration.
+"""
+from __future__ import annotations
+
+import hashlib
+import math
+from collections import defaultdict
+
+import numpy as np
+
+from . import check as CK
+from . import facade_tex as FT
+from . import mesh as M
+
+STYLE_VERSION = "o3e-facade@1"
+WALL_NZ = 0.01                 # |n_z| below this: a wall face
+STEEP_NZ = 0.2                 # STEEP_NZ <= n_z < roof_nz: pitched roof -> roof tiles
+COS_TOL = math.cos(math.radians(0.5))
+MATCH_COS = math.cos(math.radians(1.0))   # a layout wall matches a released segment within 1 deg and PLANE_TOL
+PLANE_TOL = 0.03               # m, a triangle joins a wall plane when all its corners are this close
+U_GAP = 0.02                   # m, pieces of one plane further apart than this are separate segments
+TOP_MARGIN = 0.30              # m, clear wall between an element's top and the wall top (roof edge zone)
+SIDE_MARGIN = 0.12             # m, clear wall beside an element's widest part (corner piers)
+MASS_PROBE_M = 0.5             # F4 probe distance in front of the wall
+STREET_PROBE_M = 24.0          # a road surface within this distance in front: street-facing wall
+GROUND_PROBE_M = 0.6
+CLEAR_ABOVE_GROUND_M = 2.5     # balconies and awnings: lowest point at least this high above the ground outside
+MODELLED_FLOORS = None         # None: modelled frames on every floor; k: floors >= k get painted frames (LOD option)
+LAYOUT_KIND = "o3e-facade-layout@1"
+OPENINGS = ("window", "balcony_door", "door", "shop", "shop_door")
+ELEMENT_TYPES = OPENINGS + ("balcony", "band", "awning")
+COUNT_KEYS = ("windows", "balcony_doors", "doors", "shopfronts", "balconies", "awnings", "cornice_runs", "rejected")
+COUNT_OF = {"window": "windows", "balcony_door": "balcony_doors", "door": "doors", "shop_door": "doors",
+            "shop": "shopfronts", "balcony": "balconies", "awning": "awnings"}
+REC_KIND = {"window": "windows", "balcony_door": "balcony_door", "door": "doors", "shop_door": "doors",
+            "shop": "shopfronts", "balcony": "balconies", "awning": "awning"}
+MIN_BAY_M = 1.5
+MIN_WALL_M = 1.6
+
+YEAR_KEYS = ("construction_year", "year_built", "bouwjaar", "oorspronkelijkbouwjaar", "start_date")
+SHOP_WORDS = ("shop", "retail", "winkel", "commercial", "kiosk", "store")
+OFFICE_WORDS = ("office", "kantoor")
+RESID_WORDS = ("resid", "woon", "house", "apartment", "dwelling", "terrace")
+
+# Building families. win_w: window width as a fraction of the bay. Wall weights may be overridden per style set.
+FAMILIES = {
+    "masonry_old": dict(walls={"brick_red": 4, "brick_brown": 3, "brick_dark": 1, "render_white": 2,
+                               "render_cream": 1},
+                        frames={"white": 6, "cream": 2, "dark_green": 1, "brown": 1},
+                        layouts={"sash": 2, "casement": 2}, bay=(2.2, 2.9), win_w=(0.40, 0.50), win_h=0.60,
+                        ground=(3.4, 4.2), storey=(3.0, 3.6), lintel=0.85, course=0.55, cornice=(0.22, 0.40),
+                        sill="stone_light", trim="stone_light", plinth="stone_dark", balcony=0.15,
+                        balcony_kind="french", rail="bars", shop=0.5, reveal=0.20, sill_h=0.85, ribbon=0.0),
+    "postwar": dict(walls={"brick_tan": 3, "brick_red": 2, "brick_brown": 2, "brick_grey": 2, "render_white": 1,
+                           "concrete": 1},
+                    frames={"white": 4, "alu": 3, "brown": 2, "dark_grey": 1},
+                    layouts={"casement": 2, "single": 2}, bay=(2.6, 3.4), win_w=(0.55, 0.75), win_h=0.50,
+                    ground=(3.0, 3.8), storey=(2.8, 3.1), lintel=0.0, course=0.1, cornice=(0.08, 0.20),
+                    sill="slab", trim="slab", plinth="stone_dark", balcony=0.55, balcony_kind="slab",
+                    rail="bars", shop=0.45, reveal=0.12, sill_h=0.9, ribbon=0.25),
+    "modern": dict(walls={"render_white": 2, "concrete": 2, "brick_grey": 2, "brick_dark": 2, "brick_tan": 1},
+                   frames={"dark_grey": 5, "alu": 3, "white": 1},
+                   layouts={"single": 3, "casement": 1}, bay=(2.4, 3.2), win_w=(0.70, 0.88), win_h=0.60,
+                   ground=(3.6, 4.4), storey=(3.0, 3.4), lintel=0.0, course=0.0, cornice=(0.06, 0.15),
+                   sill="metal_dark", trim="metal_dark", plinth="stone_dark", balcony=0.4, balcony_kind="glass",
+                   rail="glass", shop=0.5, reveal=0.15, sill_h=0.7, ribbon=0.4),
+}
+# Style sets: the ONE regional parameter. era: family weights by inferred class; walls: per-family wall overrides.
+STYLE_SETS = {
+    "temperate_brick": {  # brick-heavy north-west European towns (calibrated by eye on DEMO street photos)
+        "era": {"old_low": {"masonry_old": 0.45, "postwar": 0.4, "modern": 0.15},
+                "tall": {"masonry_old": 0.05, "postwar": 0.4, "modern": 0.55},
+                "other": {"masonry_old": 0.25, "postwar": 0.5, "modern": 0.25}},
+        "walls": {}},
+    "rendered": {         # rendered (plastered) towns: same families, plaster-heavy walls
+        "era": {"old_low": {"masonry_old": 0.5, "postwar": 0.35, "modern": 0.15},
+                "tall": {"masonry_old": 0.05, "postwar": 0.45, "modern": 0.5},
+                "other": {"masonry_old": 0.3, "postwar": 0.45, "modern": 0.25}},
+        "walls": {"masonry_old": {"render_white": 3, "render_cream": 3, "brick_brown": 1},
+                  "postwar": {"render_white": 3, "render_cream": 2, "concrete": 1},
+                  "modern": {"render_white": 3, "concrete": 2, "brick_grey": 1}}},
+}
+DEFAULT_STYLE = "temperate_brick"
+MAT_DETAIL = "o3e_v_gen_detail"
+MAT_ROOF = "o3e_v_gen_roof_tile"
+
+
+def wall_mat(name):
+    return "o3e_v_gen_wall_" + name
+
+
+def _rng(fid):
+    h = hashlib.sha256(("o3e-demo10-facade:" + str(fid)).encode()).digest()
+    return np.random.Generator(np.random.PCG64(int.from_bytes(h[:8], "little")))
+
+
+def _pick(rng, weights):
+    keys = sorted(weights)
+    p = np.array([float(weights[k]) for k in keys])
+    return keys[int(rng.choice(len(keys), p=p / p.sum()))]
+
+
+# ---- 2D geometry -------------------------------------------------------------------------------------------------------
+def _clip(poly, axis, val, keep_ge):
+    out = []
+    n = len(poly)
+    for i in range(n):
+        a, b = poly[i], poly[(i + 1) % n]
+        ia = a[axis] >= val if keep_ge else a[axis] <= val
+        ib = b[axis] >= val if keep_ge else b[axis] <= val
+        if ia:
+            out.append(a)
+        if ia != ib:
+            t = (val - a[axis]) / (b[axis] - a[axis])
+            out.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+    return out
+
+
+def _area(poly):
+    s = 0.0
+    for i in range(len(poly)):
+        x0, y0 = poly[i]
+        x1, y1 = poly[(i + 1) % len(poly)]
+        s += x0 * y1 - x1 * y0
+    return 0.5 * s
+
+
+def _clip_rect(poly, u0, u1, v0, v1):
+    for axis, val, ge in ((0, u0, True), (0, u1, False), (1, v0, True), (1, v1, False)):
+        if len(poly) < 3:
+            return []
+        poly = _clip(poly, axis, val, ge)
+    return poly if len(poly) >= 3 else []
+
+
+def _line_hits(tri, axis, val):
+    """Interval of the other coordinate where the line {axis = val} crosses the triangle, or None."""
+    o = 1 - axis
+    pts = []
+    for i in range(3):
+        a, b = tri[i], tri[(i + 1) % 3]
+        da, db = a[axis] - val, b[axis] - val
+        if da == 0.0:
+            pts.append(a[o])
+        if (da < 0 < db) or (db < 0 < da):
+            t = da / (da - db)
+            pts.append(a[o] + t * (b[o] - a[o]))
+    return (min(pts), max(pts)) if pts else None
+
+
+def _merge(iv, tol=1e-4):
+    iv = sorted(iv)
+    out = []
+    for a, b in iv:
+        if out and a <= out[-1][1] + tol:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return [tuple(x) for x in out]
+
+
+class Region:
+    """Union of a wall segment's triangles in its (u, v) plane (u along the wall to the viewer's right, v = z)."""
+
+    def __init__(self, tri2):
+        t = np.asarray(tri2, np.float64).reshape(-1, 3, 2)
+        a = (t[:, 1, 0] - t[:, 0, 0]) * (t[:, 2, 1] - t[:, 0, 1]) - (t[:, 2, 0] - t[:, 0, 0]) * (t[:, 1, 1] - t[:, 0, 1])
+        t[a < 0] = t[a < 0][:, ::-1]
+        keep = np.abs(a) > 1e-9
+        self.t = t[keep]
+        self.lo, self.hi = self.t.min(axis=1), self.t.max(axis=1)
+        self.tl = [tuple(map(tuple, x)) for x in self.t]
+        self.u0, self.v0 = self.lo.min(axis=0) if len(self.t) else (0.0, 0.0)
+        self.u1, self.v1 = self.hi.max(axis=0) if len(self.t) else (0.0, 0.0)
+
+    def contains(self, pts, eps=1e-7):
+        pts = np.asarray(pts, np.float64).reshape(-1, 2)
+        a, b, c = self.t[:, 0][None], self.t[:, 1][None], self.t[:, 2][None]
+        p = pts[:, None, :]
+
+        def side(p0, p1):
+            return (p1[..., 0] - p0[..., 0]) * (p[..., 1] - p0[..., 1]) - (p1[..., 1] - p0[..., 1]) * (p[..., 0] - p0[..., 0])
+        return ((side(a, b) >= -eps) & (side(b, c) >= -eps) & (side(c, a) >= -eps)).any(axis=1)
+
+    def rect_inside(self, u0, u1, v0, v1):
+        """Exact: the rectangle lies inside the union (area of rect & triangles == rect area; non-overlapping
+        triangles of one mesh), and its corners and a 5 x 5 grid are inside (guards against overlaps)."""
+        if u1 <= u0 or v1 <= v0:
+            return False
+        A = (u1 - u0) * (v1 - v0)
+        cand = np.nonzero((self.lo[:, 0] < u1) & (self.hi[:, 0] > u0) & (self.lo[:, 1] < v1) & (self.hi[:, 1] > v0))[0]
+        s = 0.0
+        for i in cand:
+            p = _clip_rect(list(self.tl[i]), u0, u1, v0, v1)
+            if p:
+                s += _area(p)
+        if abs(s - A) > 1e-6 * max(A, 1.0):
+            return False
+        g = np.linspace(0.0, 1.0, 5)
+        uu, vv = np.meshgrid(u0 + (u1 - u0) * (0.001 + 0.998 * g), v0 + (v1 - v0) * (0.001 + 0.998 * g))
+        return bool(self.contains(np.stack([uu.ravel(), vv.ravel()], axis=1)).all())
+
+    def vline(self, u):
+        cand = np.nonzero((self.lo[:, 0] <= u) & (self.hi[:, 0] >= u))[0]
+        iv = [h for i in cand for h in [_line_hits(self.tl[i], 0, u)] if h]
+        return _merge(iv)
+
+    def hline(self, v):
+        cand = np.nonzero((self.lo[:, 1] <= v) & (self.hi[:, 1] >= v))[0]
+        iv = [h for i in cand for h in [_line_hits(self.tl[i], 1, v)] if h]
+        return _merge(iv)
+
+    def band_spans(self, v0, v1, min_len=0.3):
+        """u intervals where the whole band v0..v1 is inside the region (each verified exactly)."""
+        if v1 <= v0:
+            return []
+        sets = [self.hline(v) for v in (v0 + 1e-4, 0.5 * (v0 + v1), v1 - 1e-4)]
+        cur = sets[0]
+        for s in sets[1:]:
+            cur = [(max(a, c), min(b, d)) for a, b in cur for c, d in s if min(b, d) > max(a, c)]
+        return [(a, b) for a, b in cur if b - a >= min_len and self.rect_inside(a, b, v0, v1)]
+
+    def top_runs(self, step=0.25, tol=0.01, min_len=1.0):
+        """Horizontal runs of the region's top edge: [(u0, u1, v_top)]."""
+        n = max(2, int(math.ceil((self.u1 - self.u0) / step)) + 1)
+        us = np.linspace(self.u0 + 1e-3, self.u1 - 1e-3, n)
+        tops = []
+        for u in us:
+            iv = self.vline(u)
+            tops.append(max(b for _, b in iv) if iv else np.nan)
+        runs, start = [], 0
+        for i in range(1, n + 1):
+            if i == n or not (abs(tops[i] - tops[start]) < tol):
+                if np.isfinite(tops[start]) and us[i - 1] - us[start] >= min_len:
+                    runs.append((float(us[start]), float(us[i - 1]), float(tops[start])))
+                start = i
+        return runs
+
+
+class Segment:
+    """One planar wall piece: origin o (xy), right r (xy), outward normal n (xy); region in (u, v)."""
+
+    def __init__(self, n, d, tris3):
+        self.n = np.asarray(n, np.float64)
+        self.r = np.array([-n[1], n[0]])
+        self.o = self.n * d
+        self.d = float(d)
+        src = np.array(tris3, np.float64).reshape(-1, 3, 3)       # released triangles
+        U = (src[:, :, :2] - self.o) @ self.r
+        t2 = np.stack([U, src[:, :, 2]], axis=2)
+        a = (t2[:, 1, 0] - t2[:, 0, 0]) * (t2[:, 2, 1] - t2[:, 0, 1]) - \
+            (t2[:, 2, 0] - t2[:, 0, 0]) * (t2[:, 1, 1] - t2[:, 0, 1])
+        flip = a < 0
+        t2[flip], src[flip] = t2[flip][:, ::-1], src[flip][:, ::-1]
+        keep = np.abs(a) > 1e-9
+        self.src, self.tri2 = src[keep], t2[keep]               # aligned: region triangle i <-> source triangle i
+        self.region = Region(self.tri2)
+        self._aff = {}
+        self.u0, self.u1 = float(U.min()), float(U.max())
+        self.v0, self.v1 = float(self.src[:, :, 2].min()), float(self.src[:, :, 2].max())
+        self.length = self.u1 - self.u0
+
+    def world(self, u, v, w):
+        return (self.o[0] + u * self.r[0] + w * self.n[0], self.o[1] + u * self.r[1] + w * self.n[1], v)
+
+    def world_n(self, a, b, c):                                   # local (r, z, n) direction -> world
+        return (a * self.r[0] + c * self.n[0], a * self.r[1] + c * self.n[1], b)
+
+
+def _affine(seg, ti):
+    """(3,3) A with xyz = A @ (u, v, 1) on source triangle ti (released corners reproduced exactly)."""
+    if ti not in seg._aff:
+        uv = np.c_[seg.tri2[ti], np.ones(3)]
+        seg._aff[ti] = np.linalg.solve(uv, seg.src[ti]).T
+    return seg._aff[ti]
+
+
+def _opening(e):
+    return (e["u"][0], e["u"][1], e["v"][0], e["v"][1])
+
+
+def _rounded(x):
+    """JSON-able copy with floats rounded to 0.1 mm (the builder always works from this form)."""
+    if isinstance(x, dict):
+        return {k: _rounded(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_rounded(v) for v in x]
+    if isinstance(x, (bool, np.bool_)):
+        return bool(x)
+    if isinstance(x, (int, np.integer)):
+        return int(x)
+    if isinstance(x, (float, np.floating)):
+        return round(float(x), 4)
+    return x
+
+
+def _matches(seg, wall):
+    n = np.asarray(wall["plane"]["n"], np.float64)
+    return bool(n @ seg.n > MATCH_COS and abs(float(wall["plane"]["d"]) - seg.d) < PLANE_TOL and
+                wall["u"][0] < seg.u1 and wall["u"][1] > seg.u0)
+
+
+def check_layout(rec):
+    """Fail closed on a malformed layout record (kind, types, intervals)."""
+    if rec.get("kind") != LAYOUT_KIND:
+        raise ValueError(f"not an {LAYOUT_KIND} record: {rec.get('kind')!r}")
+    for w in rec.get("walls", []):
+        for e in w.get("elements", []):
+            if e.get("type") not in ELEMENT_TYPES:
+                raise ValueError(f"unknown element type {e.get('type')!r}")
+            if not (e["u"][1] > e["u"][0] and e["v"][1] > e["v"][0] and e["depth"] > 0):
+                raise ValueError(f"degenerate element {e}")
+
+
+def wall_segments(C):
+    """C (m,3,3) vertical wall triangles -> [Segment], planes grown from the largest triangles (deterministic)."""
+    C = np.asarray(C, np.float64).reshape(-1, 3, 3)
+    if not len(C):
+        return []
+    fn = np.cross(C[:, 1] - C[:, 0], C[:, 2] - C[:, 0])
+    area = 0.5 * np.linalg.norm(fn, axis=1)
+    nh = fn[:, :2] / np.maximum(np.linalg.norm(fn[:, :2], axis=1), 1e-12)[:, None]
+    cen = C.mean(axis=1)
+    left = np.ones(len(C), bool)
+    segs = []
+    for i in np.argsort(-area, kind="stable"):
+        if not left[i]:
+            continue
+        n = nh[i]
+        d0 = float(n @ cen[i, :2])
+        cand = np.nonzero(left)[0]
+        dist = np.abs(C[cand][:, :, :2] @ n - d0).max(axis=1)
+        same = cand[(nh[cand] @ n > COS_TOL) & (dist < PLANE_TOL)]
+        if not len(same):
+            same = np.array([i])
+        left[same] = False
+        r = np.array([-n[1], n[0]])
+        U = (C[same][:, :, :2] - n * d0) @ r
+        lo, hi = U.min(axis=1), U.max(axis=1)
+        order = np.argsort(lo, kind="stable")
+        comps, cur, end = [], [order[0]], hi[order[0]]
+        for j in order[1:]:
+            if lo[j] <= end + U_GAP:
+                cur.append(j)
+                end = max(end, hi[j])
+            else:
+                comps.append(cur)
+                cur, end = [j], hi[j]
+        comps.append(cur)
+        for cidx in comps:
+            segs.append(Segment(n, d0, C[same][cidx]))
+    return segs
+
+
+def fit_floors(height, g, s_target, n_floors=None):
+    """-> (ground storey g, upper storey s, number of upper storeys, source) so that g + n * s + TOP_MARGIN fills
+    the eave height (windows of the top floor end below the roof edge)."""
+    if height < g + 0.8:
+        return max(2.4, min(g, height - 0.3)), 3.0, 0, "fitted: single storey"
+    avail = height - g - TOP_MARGIN
+    if n_floors and n_floors >= 2:
+        s = avail / (n_floors - 1)
+        if 2.6 <= s <= 4.2:
+            return g, s, n_floors - 1, "release attribute floors"
+    n = max(1, int(round(avail / s_target)))
+    s = avail / n
+    while s < 2.6 and n > 1:
+        n -= 1
+        s = avail / n
+    while s > 4.2:
+        n += 1
+        s = avail / n
+    if s < 2.6:                     # too low for one more storey: a tall ground floor instead
+        return g + avail, 3.0, 0, "fitted: tall ground floor"
+    return g, s, n, "fitted to eave height"
+
+
+# ---- mesh output -----------------------------------------------------------------------------------------------------
+class Out:
+    """Per-material flat lists; every quad/polygon has its own vertices (flat normals)."""
+
+    def __init__(self):
+        self.m = defaultdict(lambda: {"P": [], "N": [], "UV": [], "T": []})
+
+    def tris(self):
+        return sum(len(v["T"]) for v in self.m.values())
+
+    def mark(self):
+        return {k: len(v["P"]) for k, v in self.m.items()}
+
+    def since(self, mark):
+        pts = [v["P"][mark.get(k, 0):] for k, v in sorted(self.m.items())]
+        return np.asarray([p for x in pts for p in x], np.float64).reshape(-1, 3)
+
+    def quad(self, mat, seg, pts, nrm, uv, two_sided=False):
+        """pts: 4 local (u, v, w) corners in order around the quad; nrm: local (r, z, n) normal; the winding is
+        made counter-clockwise seen from nrm (invariant I3)."""
+        (u0, v0, w0), (u1, v1, w1), (u2, v2, w2) = pts[0], pts[1], pts[2]
+        e1, e2 = (u1 - u0, v1 - v0, w1 - w0), (u2 - u0, v2 - v0, w2 - w0)
+        cr = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
+        if cr[0] * nrm[0] + cr[1] * nrm[1] + cr[2] * nrm[2] < 0:
+            pts, uv = pts[::-1], uv[::-1]
+        self._emit(mat, seg, pts, nrm, uv)
+        if two_sided:
+            self._emit(mat, seg, pts[::-1], tuple(-x for x in nrm), uv[::-1])
+
+    def _emit(self, mat, seg, pts, nrm, uv):
+        d = self.m[mat]
+        b = len(d["P"])
+        for p in pts:
+            d["P"].append(seg.world(*p))
+        nw = seg.world_n(*nrm)
+        d["N"].extend([nw] * len(pts))
+        d["UV"].extend(uv)
+        for k in range(1, len(pts) - 1):
+            d["T"].append((b, b + k, b + k + 1))
+
+    def box(self, mat, seg, u0, u1, v0, v1, w0, w1, faces="ftblr", uv=None):
+        """Axis-aligned box in the wall frame; faces from front, top, bottom, left, right."""
+        uv = uv or [(0, 0), (1, 0), (1, 1), (0, 1)]
+        if "f" in faces:
+            self.quad(mat, seg, [(u0, v0, w1), (u1, v0, w1), (u1, v1, w1), (u0, v1, w1)], (0, 0, 1), uv)
+        if "t" in faces:
+            self.quad(mat, seg, [(u0, v1, w1), (u1, v1, w1), (u1, v1, w0), (u0, v1, w0)], (0, 1, 0), uv)
+        if "b" in faces:
+            self.quad(mat, seg, [(u0, v0, w0), (u1, v0, w0), (u1, v0, w1), (u0, v0, w1)], (0, -1, 0), uv)
+        if "l" in faces:
+            self.quad(mat, seg, [(u0, v0, w0), (u0, v0, w1), (u0, v1, w1), (u0, v1, w0)], (-1, 0, 0), uv)
+        if "r" in faces:
+            self.quad(mat, seg, [(u1, v0, w1), (u1, v0, w0), (u1, v1, w0), (u1, v1, w1)], (1, 0, 0), uv)
+
+    def soup(self, mat, P, T, N, UV):
+        d = self.m[mat]
+        b = len(d["P"])
+        d["P"].extend(map(tuple, P))
+        d["N"].extend(map(tuple, N))
+        d["UV"].extend(map(tuple, UV))
+        d["T"].extend(map(tuple, T + b))
+
+    def arrays(self):
+        for mat in sorted(self.m):
+            d = self.m[mat]
+            if d["T"]:
+                yield mat, (np.asarray(d["P"], np.float64), np.asarray(d["T"], np.int64),
+                            np.asarray(d["N"], np.float64), np.asarray(d["UV"], np.float64))
+
+
+def _cell(name):
+    s0, t0, s1, t1 = FT.cell_uv(name)
+    return [(s0, t0), (s1, t0), (s1, t1), (s0, t1)]
+
+
+# ---- lane guard (F5) ---------------------------------------------------------------------------------------------------
+class LaneGuard:
+    def __init__(self, lane, lane_s, ground):
+        from .route import resample
+        if lane is None:
+            self.L = np.zeros((0, 2))
+            self.z = np.zeros(0)
+            return
+        L, _ = resample(np.asarray(lane, np.float64), np.asarray(lane_s, np.float64), 0.25)
+        zf, _, _ = CK.sample_line(ground, L, float(L[0, 2])) if ground is not None else (L[:, 2], None, None)
+        ok = np.isfinite(zf)
+        zf = np.interp(np.arange(len(zf)), np.nonzero(ok)[0], zf[ok]) if ok.any() else L[:, 2]
+        self.L, self.z = L[:, :2], zf
+        self.lo, self.hi = self.L.min(axis=0) - 5, self.L.max(axis=0) + 5
+
+    def hits(self, pts):
+        """pts (k,3) world points sampling an element: True if any is inside the lane envelope (+0.15 m)."""
+        if not len(self.L):
+            return False
+        pts = np.asarray(pts, np.float64)
+        lo, hi = pts[:, :2].min(axis=0) - 1.5, pts[:, :2].max(axis=0) + 1.5
+        sel = np.nonzero(np.all((self.L >= lo) & (self.L <= hi), axis=1))[0]
+        if not len(sel):
+            return False
+        d = np.linalg.norm(pts[:, None, :2] - self.L[sel][None], axis=2)
+        k = np.argmin(d, axis=1)
+        h = pts[:, 2] - self.z[sel][k]
+        return bool(((d.min(axis=1) <= CK.CLEAR_HALF_W_M + 0.15) & (h >= CK.CLEAR_LO_M - 0.1) &
+                     (h <= CK.CLEAR_HI_M + 0.1)).any())
+
+
+# ---- the generator -----------------------------------------------------------------------------------------------------
+class Facades:
+    """Walk-along helper for build.py: take() keeps a building's roofs on the normal path and collects its walls;
+    generate() draws the facades; arrays() hands per-material meshes to the collector."""
+
+    def __init__(self, rel, features, tex, lane=None, lane_s=None, style_set=DEFAULT_STYLE, roof_nz=0.7,
+                 log=print):
+        if style_set not in STYLE_SETS:
+            raise ValueError(f"unknown facade style set {style_set!r}; known: {sorted(STYLE_SETS)}")
+        self.style_name, self.style = style_set, STYLE_SETS[style_set]
+        self.tex, self.roof_nz, self.log = tex, roof_nz, log
+        bld = {f["feature_id"]: f for f in features if f["class"] == "building"}
+        self.attrs = {fid: {k: v for k, v in f.get("attributes", [])} for fid, f in bld.items()}
+        mass, road = [], []
+        for vm in rel.visual_meshes():
+            if vm["class"] not in ("building", "road") or not len(vm["T"]):
+                continue
+            fn, _ = M.face_normals(vm["P"], vm["T"])
+            if vm["class"] == "building":
+                mass.append(vm["P"][vm["T"][fn[:, 2] >= WALL_NZ]])
+            else:
+                road.append(vm["P"][vm["T"][fn[:, 2] >= 0.7]])
+        self.mass = CK.Ground(np.concatenate(mass)) if mass and sum(map(len, mass)) else None
+        self.road = CK.Ground(np.concatenate(road)) if road and sum(map(len, road)) else None
+        V, T, phys, fid = rel.collision_soup()
+        keep = ~np.isin(fid, list(bld)) & (phys != "water_surface")
+        tris = V[T[keep]]
+        nz = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])[:, 2]
+        self.ground = CK.Ground(tris[nz > 0]) if (nz > 0).any() else None
+        self.guard = LaneGuard(lane, lane_s, self.ground)
+        self.walls, self.rest_wall, self.rest_roof = defaultdict(list), defaultdict(list), defaultdict(list)
+        self.out = Out()
+        self.layouts = {}                    # feature id -> o3e-facade-layout@1 record (what the builder drew)
+        self.areas = defaultdict(lambda: [0.0, 0.0])   # feature id -> [wall pieces m2, openings m2] (F2 check)
+        self.elements = []                   # (feature id, kind, u0, u1, v0, v1, w0, w1, o, r, n): emitted extents
+        self._fid = None
+        self.report = {"style_version": STYLE_VERSION, "style_set": style_set, "buildings": {},
+                       "appearance": "INVENTED (procedural, seeded by building id): wall material and colour, "
+                                     "window/door/shop layout, frames, sills, lintels, balconies, awnings, cornices",
+                       "skipped": defaultdict(int)}
+
+    # -- collection -------------------------------------------------------------------------------------------------
+    def take(self, vm, T):
+        """-> the triangles of a released building primitive that stay on the normal path (roofs, n_z >= roof_nz)."""
+        P = vm["P"]
+        if not len(T):
+            return T
+        fn, _ = M.face_normals(P, T)
+        nz = fn[:, 2]
+        fid = vm["feature_id"]
+        wall = np.abs(nz) < WALL_NZ
+        steep = (nz >= STEEP_NZ) & (nz < self.roof_nz)
+        other = ~wall & ~steep & (nz < self.roof_nz)
+        self.walls[fid].append(P[T[wall]])
+        self.rest_roof[fid].append(P[T[steep]])
+        self.rest_wall[fid].append(P[T[other]])
+        return T[nz >= self.roof_nz]
+
+    # -- probes -----------------------------------------------------------------------------------------------------
+    def _mass_top(self, xyz):
+        """True where a released building mass covers the point (a roof above it at that xy)."""
+        xyz = np.asarray(xyz, np.float64).reshape(-1, 3)
+        if self.mass is None:
+            return np.zeros(len(xyz), bool)
+        rows, z, _ = self.mass.heights(xyz[:, :2])
+        out = np.zeros(len(xyz), bool)
+        out[rows[z > xyz[rows, 2]]] = True
+        return out
+
+    def _ground_at(self, xy, z_ref):
+        if self.ground is None:
+            return np.full(len(xy), np.nan)
+        z, _, _ = self.ground.floor(np.asarray(xy, np.float64).reshape(-1, 2), z_ref)
+        return z
+
+    def _street(self, seg, z_ref):
+        """Distance (m) to the nearest road surface in front of the wall, or None."""
+        if self.road is None:
+            return None
+        us = seg.u0 + seg.length * np.array([0.2, 0.5, 0.8])
+        ds = np.arange(1.0, STREET_PROBE_M + 0.1, 1.0)
+        pts = np.array([seg.world(u, 0.0, d)[:2] for d in ds for u in us])
+        rows, z, _ = self.road.heights(pts)
+        rows = rows[np.abs(z - z_ref) < 4.0]
+        if not len(rows):
+            return None
+        return float(ds[rows // len(us)].min())
+
+    # -- generation -------------------------------------------------------------------------------------------------
+    def generate(self, layouts=None):
+        """Lay out (or take the supplied `layouts` {feature id: o3e-facade-layout@1 record}) and build every
+        collected building."""
+        layouts = layouts or {}
+        for fid in sorted(self.walls):
+            C = np.concatenate(self.walls[fid]) if self.walls[fid] else np.zeros((0, 3, 3))
+            before = self.out.tris()
+            info = self._building(fid, C, layouts.get(fid))
+            info["tris"] = self.out.tris() - before
+            self.report["buildings"][fid] = info
+        rep = self.report
+        b = rep["buildings"].values()
+        rep["summary"] = {k: int(sum(x.get(k, 0) for x in b)) for k in
+                          COUNT_KEYS + ("tris",)}
+        rep["summary"]["buildings"] = len(rep["buildings"])
+        for key in ("family", "wall", "use"):
+            c = defaultdict(int)
+            for x in b:
+                c[x[key]["value"] if isinstance(x[key], dict) else x[key]] += 1
+            rep["summary"]["by_" + key] = dict(sorted(c.items()))
+        rep["skipped"] = dict(sorted(rep["skipped"].items()))
+        return rep
+
+    def _plan(self, fid, segs, base, rng):
+        a = self.attrs.get(fid, {})
+        tops = []
+        for s in segs:
+            for u in np.linspace(s.u0 + 0.05, s.u1 - 0.05, max(2, int(s.length / 0.5))):
+                iv = s.region.vline(u)
+                if iv:
+                    tops.append((max(b for _, b in iv), s.length))
+        tops.sort()
+        if tops:
+            w = np.cumsum([t[1] for t in tops])
+            eave = tops[int(np.searchsorted(w, 0.5 * w[-1]))][0]
+        else:
+            eave = base + 3.0
+        street = {}
+        for i, s in enumerate(segs):
+            street[i] = self._street(s, base) if s.length >= MIN_WALL_M else None
+        gz = []
+        for i, s in enumerate(segs):
+            if street[i] is not None or not any(v is not None for v in street.values()):
+                us = np.linspace(s.u0, s.u1, max(2, int(s.length / 2.0)))
+                gz.extend(self._ground_at([s.world(u, 0, GROUND_PROBE_M)[:2] for u in us], base).tolist())
+        gz = np.asarray(gz, np.float64)
+        gz = gz[np.isfinite(gz)]
+        z0 = max(base, float(np.median(gz))) if len(gz) else base
+        height = eave - z0
+        year = next((a[k] for k in YEAR_KEYS if k in a), None)
+        roof = str(a.get("roof_type", "unknown"))
+        if year is not None:
+            try:
+                y = int(str(year)[:4])
+                fam, fam_src = ("masonry_old" if y < 1940 else "postwar" if y < 1975 else "modern"), \
+                    f"release attribute construction year {y}"
+            except ValueError:
+                year = None
+        if year is None:
+            cls = "old_low" if (roof == "slanted" and height <= 20.0) else "tall" if height > 28.0 else "other"
+            fam = _pick(rng, self.style["era"][cls])
+            fam_src = f"INFERRED (no construction year): era class {cls} from roof form '{roof}' and height " \
+                      f"{height:.1f} m, weighted draw"
+        F = FAMILIES[fam]
+        walls = self.style["walls"].get(fam) or F["walls"]
+        usage = str(a.get("usage", "unknown")).lower()
+        if any(w in usage for w in SHOP_WORDS):
+            shop, use_src = True, "release attribute usage"
+        elif any(w in usage for w in RESID_WORDS + OFFICE_WORDS):
+            shop, use_src = rng.random() < 0.15, "release attribute usage (corner shop drawn)"
+        else:
+            shop = rng.random() < F["shop"] and height >= 6.0
+            use_src = "INFERRED (usage unknown): shop ground floor on street-facing walls, weighted draw"
+        g = rng.uniform(*F["ground"]) + (0.4 if shop else 0.0)
+        nf = a.get("floors")
+        try:
+            nf = int(nf) if nf is not None else None
+        except (TypeError, ValueError):
+            nf = None
+        st = a.get("facade_storey_mm")
+        s_t = float(st) / 1000.0 if isinstance(st, (int, float)) and 2600 <= st <= 4200 else rng.uniform(*F["storey"])
+        g, s, n_up, fsrc = fit_floors(height, g, s_t, nf)
+        if fsrc == "release attribute floors" and str(a.get("floors_kind", "")).upper():
+            fsrc += f" ({str(a.get('floors_kind')).upper()})"
+        P = dict(F=F, fam=fam, z0=z0, base=base, eave=eave, g=g, s=s, n_up=n_up, street=street,
+                 wall=_pick(rng, walls), frame=_pick(rng, F["frames"]), layout=_pick(rng, F["layouts"]),
+                 bay=rng.uniform(*F["bay"]), win_frac=rng.uniform(*F["win_w"]), ribbon=rng.random() < F["ribbon"],
+                 balcony=rng.random() < F["balcony"] and n_up >= 1, bal_alt=rng.random() < 0.5,
+                 shop=shop, awning=rng.random() < 0.5,
+                 rail=F["rail"] if rng.random() < 0.5 else FT.RAILS[int(rng.integers(len(FT.RAILS)))], fascia=FT.FASCIAS[int(rng.integers(len(FT.FASCIAS)))],
+                 awning_kind=FT.AWNINGS[int(rng.integers(len(FT.AWNINGS)))],
+                 door=FT.DOORS[int(rng.integers(len(FT.DOORS) - 1))] if fam != "modern" else "glass_alu",
+                 glass=[FT.BARE_GLASS[int(k)] for k in rng.choice(len(FT.BARE_GLASS), 2, replace=False)],
+                 shop_cell=f"shop_{int(rng.integers(FT.SHOPS))}", lintel=rng.random() < F["lintel"],
+                 course=rng.random() < F["course"], cornice=rng.uniform(*F["cornice"]))
+        if not any(v is not None for v in street.values()) and segs:
+            P["front"] = int(np.argmax([s.length for s in segs]))
+        else:
+            P["front"] = None
+        P["info"] = {"rung": "generated", "family": {"value": fam, "source": fam_src},
+                     "wall": P["wall"], "frame": P["frame"],
+                     "use": {"value": "shop ground floor" if shop else "no shop", "source": use_src},
+                     "floors": {"value": n_up + 1, "ground_m": round(g, 2), "storey_m": round(s, 2), "source": fsrc},
+                     "eave_m": round(height, 2)}
+        return P
+
+    def _rec(self, seg, kind, mark):
+        """Record the emitted extent of one element in its wall frame (tests check it against the walls, F3)."""
+        X = self.out.since(mark)
+        if not len(X):
+            return
+        u = (X[:, :2] - seg.o) @ seg.r
+        w = (X[:, :2] - seg.o) @ seg.n
+        self.elements.append((self._fid, kind, float(u.min()), float(u.max()), float(X[:, 2].min()),
+                              float(X[:, 2].max()), float(w.min()), float(w.max()), seg.o.copy(), seg.r.copy(),
+                              seg.n.copy()))
+
+    # -- per building: LAYOUT (decisions, a JSON-able record) then BUILD (mesh from the record only) ----------------
+    def _building(self, fid, C, layout=None):
+        self._fid = fid
+        segs = wall_segments(C)
+        if layout is None:
+            rng = _rng(fid)
+            base = float(C[:, :, 2].min()) if len(C) else 0.0
+            B = self._plan(fid, segs, base, rng)
+            layout = self._layout(fid, segs, B, rng)
+            info = B["info"]
+        else:
+            check_layout(layout)
+            src = layout.get("source", "supplied layout")
+            info = {"rung": "layout record", "family": {"value": "from layout", "source": src},
+                    "wall": layout["wall_material"], "use": {"value": "from layout", "source": src}}
+        self.layouts[fid] = layout
+        info.update(self._build(segs, layout))
+        wm = wall_mat(layout["wall_material"])
+        for mat, soup, rep in ((wm, self.rest_wall[fid], FT.WALL_TYPES[layout["wall_material"]][3]),
+                               (MAT_ROOF, self.rest_roof[fid], (2.9, 2.9))):
+            Cs = np.concatenate(soup) if soup else np.zeros((0, 3, 3))
+            if not len(Cs):
+                continue
+            P = Cs.reshape(-1, 3)
+            T = np.arange(len(P)).reshape(-1, 3)
+            fn, _ = M.face_normals(P, T)
+            self.out.soup(mat, P, T, np.repeat(fn, 3, axis=0), M.corner_uvs(P, T, rep).reshape(-1, 2))
+        return info
+
+    def _free(self, seg, pts_local):
+        """F4: no building mass at the probe points (local u, v, w)."""
+        W = np.array([seg.world(*p) for p in pts_local])
+        return not self._mass_top(W).any()
+
+    def _fits(self, seg, u0, u1, v0, v1):
+        return seg.region.rect_inside(u0 - SIDE_MARGIN, u1 + SIDE_MARGIN, v0, v1 + TOP_MARGIN)
+
+    def _layout(self, fid, segs, B, rng):
+        rec = {"kind": LAYOUT_KIND, "feature_id": fid,
+               "source": "INVENTED (procedural, seeded by building id; " + STYLE_VERSION + ")",
+               "wall_material": B["wall"],
+               "floors": {"z0": B["z0"], "ground_m": B["g"], "storey_m": B["s"], "upper": B["n_up"]},
+               "walls": []}
+        for i, seg in enumerate(segs):
+            rec["walls"].append({"plane": {"n": [float(seg.n[0]), float(seg.n[1])], "d": seg.d},
+                                 "u": [seg.u0, seg.u1], "elements": self._layout_wall(seg, i, B, rng)})
+        rec = _rounded(rec)
+        for w, seg in zip(rec["walls"], segs):           # unit normal: keep it precise (metres are at 0.1 mm)
+            w["plane"]["n"] = [round(float(seg.n[0]), 7), round(float(seg.n[1]), 7)]
+        return rec
+
+    def _layout_wall(self, seg, si, B, rng):
+        F = B["F"]
+        els, holes = [], []
+        L = seg.length
+        street = B["street"].get(si)
+        is_front = street is not None or B["front"] == si
+        z0, g, s = B["z0"], B["g"], B["s"]
+        sk = self.report["skipped"]
+        if L >= MIN_WALL_M:
+            nb = max(1, int(round(L / B["bay"])))
+            b = L / nb
+            if b < MIN_BAY_M:
+                nb = max(1, int(L // MIN_BAY_M))
+                b = L / nb
+            floors = [(0, z0, z0 + g)]
+            k = 1
+            while z0 + g + (k - 1) * s + 1.5 < seg.v1:
+                floors.append((k, z0 + g + (k - 1) * s, z0 + g + k * s))
+                k += 1
+            shop = B["shop"] and street is not None and L >= 3.0
+            door_bays, shop_door = set(), None
+            if shop:
+                shop_door = int(rng.integers(nb))
+                if L > 9.0:
+                    door_bays.add(0 if shop_door != 0 else nb - 1)
+            elif is_front:
+                nd = max(1, int(round(L / 14.0)))
+                door_bays = {min(nb - 1, int((j + 0.5) * nb / nd)) for j in range(nd)}
+            bal_rows = B["balcony"] and (street is not None or rng.random() < 0.4)
+            for k, zlo, zhi in floors:
+                for i in range(nb):
+                    uc = seg.u0 + (i + 0.5) * b
+                    if k == 0:
+                        kind = "door" if i in door_bays else ("shop_door" if i == shop_door else "shop") if shop \
+                            else "window"
+                    else:
+                        kind = "window"
+                        if bal_rows and zlo - z0 >= CLEAR_ABOVE_GROUND_M + 0.2 and (not B["bal_alt"] or i % 2 == 0):
+                            kind = "balcony"
+                    made = self._layout_element(seg, kind, k, uc, b, zlo, zhi, B, rng)
+                    if made:
+                        els.extend(made)
+                        holes.extend(_opening(e) for e in made if e["type"] in OPENINGS)
+                    else:
+                        sk[kind] += 1
+            if shop:
+                els.extend(self._layout_shop_trims(seg, B, holes))
+        els.extend(self._layout_bands(seg, B, holes))
+        return els
+
+    def _layout_element(self, seg, kind, k, uc, b, zlo, zhi, B, rng):
+        """-> [element records] for one bay of one floor, or None. All checks (F3, F4, F5) happen here."""
+        F = B["F"]
+        z0 = B["z0"]
+        if kind in ("shop", "shop_door"):
+            w = b - 0.36 if kind == "shop" else min(b - 0.36, 1.5)
+            v0 = z0 + (0.45 if kind == "shop" else 0.02)
+            v1 = zhi - 0.85
+            if w < 0.8 or v1 - v0 < 1.8:
+                return None
+            if not self._fits(seg, uc - w / 2, uc + w / 2, v0, v1 + 0.6):
+                return None
+            if not self._free(seg, [(uc, 0.5 * (v0 + v1), MASS_PROBE_M)]):
+                return None
+            e = {"type": kind, "u": [uc - w / 2, uc + w / 2], "v": [v0, v1], "depth": 0.12,
+                 "material": B["shop_cell"] if kind == "shop" else "door_glass_alu"}
+            if kind == "shop":
+                e["kick"] = {"material": "solid_stone_dark", "h": 0.05, "over": 0.02, "out": 0.03}
+            return [e]
+        if kind == "door":
+            w = min(1.15, b - 0.6)
+            v0 = zlo
+            v1 = zlo + min(2.4, zhi - zlo - 0.6)
+            if w < 0.8 or v1 - v0 < 2.0:
+                return None
+            gz = self._ground_at([seg.world(uc, 0, GROUND_PROBE_M)[:2]], v0)[0]
+            if np.isfinite(gz) and gz > v0 + 0.25:
+                self.report["skipped"]["door_below_ground"] += 1
+                return None
+            if not self._fits(seg, uc - w / 2 - 0.1, uc + w / 2 + 0.1, v0, v1 + 0.15):
+                return None
+            if not self._free(seg, [(uc, v0 + 1.2, MASS_PROBE_M)]):
+                return None
+            return [{"type": "door", "u": [uc - w / 2, uc + w / 2], "v": [v0, v1], "depth": 0.25,
+                     "material": "door_" + B["door"],
+                     "head": {"material": "solid_" + F["trim"], "h": 0.12, "over": 0.1, "out": 0.04},
+                     "step": {"material": "solid_stone_light", "h": 0.03, "over": 0.05, "out": 0.25}}]
+        # windows and balconies
+        upper = k >= 1
+        if kind == "balcony":
+            w = min(max(0.95, B["win_frac"] * b), b - 0.6)
+            v0, v1 = zlo + 0.05, zlo + min(2.3, zhi - zlo - 0.55)
+        else:
+            w = (b - 0.36) if B["ribbon"] and upper else min(max(0.6, B["win_frac"] * b), b - 0.6)
+            if k == 0:
+                v0 = zlo + max(F["sill_h"], 0.9)
+                v1 = min(v0 + F["win_h"] * 3.0 + 0.2, zhi - 0.45)
+            else:
+                v0 = zlo + F["sill_h"]
+                v1 = min(v0 + F["win_h"] * B["s"], zhi - 0.4)
+        if w < 0.5 or v1 - v0 < 0.8:
+            return None
+        a, c = uc - w / 2, uc + w / 2
+        modelled = MODELLED_FLOORS is None or k < MODELLED_FLOORS
+        lintel = B["lintel"]
+        top_ext = 0.24 if lintel else 0.04
+        if not self._fits(seg, a - 0.08, c + 0.08, v0 - 0.1, v1 + top_ext):
+            return None
+        probes = [(a + 0.05, 0.5 * (v0 + v1), MASS_PROBE_M), (c - 0.05, 0.5 * (v0 + v1), MASS_PROBE_M),
+                  (uc, v1 + top_ext, MASS_PROBE_M), (a - 0.05, v0 - 0.12, MASS_PROBE_M),
+                  (c + 0.05, v0 - 0.12, MASS_PROBE_M)]
+        if not self._free(seg, probes):
+            self.report["skipped"]["blind_wall"] += 1
+            return None
+        if k == 0:
+            gz = self._ground_at([seg.world(uc, 0, GROUND_PROBE_M)[:2]], zlo)[0]
+            if np.isfinite(gz) and gz > v0 - 0.15:
+                self.report["skipped"]["window_below_ground"] += 1
+                return None
+        bal = self._layout_balcony(seg, uc, b, zlo, B) if kind == "balcony" else None
+        if kind == "balcony" and bal is None:
+            kind = "window"
+            v0 = zlo + F["sill_h"]
+            v1 = min(v0 + F["win_h"] * B["s"], zhi - 0.4)
+        door = bal is not None
+        lay = B["layout"]
+        if modelled:
+            near = k < 2                            # floors 0-1: frame 6 cm proud with closed sides
+            frame = {"style": "modelled", "material": "solid_frame_" + B["frame"], "width": 0.065,
+                     "depth": 0.06 if near else 0.03, "sides": near,
+                     "mullion": bool((lay == "casement" or c - a > 1.4) and not door),
+                     "transom": None if door else (0.5 if lay == "sash" else 0.72)}
+            glass = "bare_" + B["glass"][int(rng.integers(2))]
+        else:
+            frame = {"style": "painted"}
+            glass = f"glass_{B['frame']}_{lay}_{int(rng.integers(2))}"
+        e = {"type": "balcony_door" if door else "window", "u": [a, c], "v": [v0, v1],
+             "depth": F["reveal"] if modelled else 0.10, "frame": frame, "glass": glass,
+             "sill": None if door else {"material": "solid_" + F["sill"], "h": 0.07, "over": 0.06, "out": 0.06},
+             "lintel": {"material": "solid_" + F["trim"], "h": 0.22, "over": 0.1, "out": 0.025} if lintel else None}
+        return [e, bal] if bal is not None else [e]
+
+    def _layout_balcony(self, seg, uc, b, zlo, B):
+        F = B["F"]
+        kind = F["balcony_kind"]
+        depth = 0.25 if kind == "french" else 1.2
+        bw = min(b - 0.3, 3.4) if kind != "french" else min(b - 0.6, 1.6)
+        u0, u1 = uc - bw / 2, uc + bw / 2
+        if not seg.region.rect_inside(u0 - 0.05, u1 + 0.05, zlo - 0.25, zlo + 2.5):
+            return None
+        probe = [(u0 + 0.05, zlo + 0.5, depth + 0.1), (u1 - 0.05, zlo + 0.5, depth + 0.1),
+                 (uc, zlo + 0.5, depth + 0.1)]
+        if not self._free(seg, probe):
+            return None
+        gz = self._ground_at([seg.world(uc, 0, depth)[:2]], B["z0"])[0]
+        if np.isfinite(gz) and zlo - 0.2 - gz < CLEAR_ABOVE_GROUND_M:
+            return None
+        pts = [seg.world(u, v, w) for u in (u0, uc, u1) for v in (zlo - 0.2, zlo + 1.05) for w in (0.0, depth)]
+        if self.guard.hits(pts):
+            self.report["skipped"]["lane_guard"] += 1
+            return None
+        return {"type": "balcony", "u": [u0, u1], "v": [zlo - (0.12 if kind == "french" else 0.2), zlo],
+                "depth": depth, "kind": kind, "rail": "rail_" + B["rail"], "rail_h": 1.05 if kind != "french" else 0.93,
+                "material": "solid_" + (F["trim"] if kind == "french" else "slab")}
+
+    def _layout_shop_trims(self, seg, B, holes):
+        """Fascia (sign band) over the shopfront run and awnings over shop windows (visual only)."""
+        z0, g = B["z0"], B["g"]
+        top = z0 + g
+        v0, v1 = top - 0.75, top - 0.2
+        sh = [h for h in holes if h[2] < z0 + 0.5 and h[3] > z0 + 2.0]
+        out = []
+        if not sh:
+            return out
+        a, c = min(h[0] for h in sh) - 0.1, max(h[1] for h in sh) + 0.1
+        if seg.region.rect_inside(a, c, v0, v1 + 0.05) and self._free(seg, [(0.5 * (a + c), v0, 0.3)]):
+            out.append({"type": "band", "role": "fascia", "u": [a, c], "v": [v0, v1], "depth": 0.08,
+                        "material": "fascia_" + B["fascia"], "faces": "ftblr"})
+        if not B["awning"]:
+            return out
+        for (u0, u1, h0, h1) in sh:
+            if h1 - h0 < 2.5 or u1 - u0 < 1.2:
+                continue
+            ytop, ybot, depth = v0 - 0.05, v0 - 0.55, 1.2
+            gz = self._ground_at([seg.world(0.5 * (u0 + u1), 0.0, depth)[:2]], z0)[0]
+            gz = z0 if not np.isfinite(gz) else gz
+            if ybot - 0.2 - gz < CLEAR_ABOVE_GROUND_M - 0.2:
+                continue
+            if not self._free(seg, [(u0, ybot, depth + 0.1), (u1, ybot, depth + 0.1)]):
+                continue
+            pts = [seg.world(u, v, w) for u in (u0, u1) for v, w in ((ytop, 0.0), (ybot - 0.2, depth))]
+            if self.guard.hits(pts):
+                self.report["skipped"]["lane_guard"] += 1
+                continue
+            out.append({"type": "awning", "u": [u0 - 0.05, u1 + 0.05], "v": [ybot, ytop], "depth": depth,
+                        "valance": 0.2, "material": "awning_" + B["awning_kind"]})
+        return out
+
+    def _free_spans(self, seg, spans, v0, v1, w, step=0.25, min_len=0.3):
+        """F4 for bands: the parts of each u span whose probes (every <= step m, at the band's bottom and top, w in
+        front) are not inside a building mass; blocked samples are cut out with a margin of one step."""
+        out = []
+        for a, b in spans:
+            n = max(2, int(math.ceil((b - a) / step)) + 1)
+            us = np.linspace(a, b, n)
+            pts = [seg.world(u, v, w) for u in us for v in (v0 + 0.01, v1 - 0.01)]
+            free = ~self._mass_top(pts).reshape(n, 2).any(axis=1)
+            i = 0
+            while i < n:
+                if not free[i]:
+                    i += 1
+                    continue
+                j = i
+                while j + 1 < n and free[j + 1]:
+                    j += 1
+                lo = us[i] if i == 0 else us[i] + 1e-3          # a blocked neighbour sample: stop at this sample
+                hi = us[j] if j == n - 1 else us[j] - 1e-3
+                if hi - lo >= min_len:
+                    out.append((float(lo), float(hi)))
+                i = j + 1
+        return out
+
+    def _layout_bands(self, seg, B, holes):
+        F = B["F"]
+        z0 = B["z0"]
+        out = []
+
+        def minus_holes(spans, v0, v1):
+            cut = sorted((h[0] - 0.02, h[1] + 0.02) for h in holes if h[2] < v1 and h[3] > v0)
+            res = []
+            for a, b in spans:
+                cur = a
+                for c, d in cut:
+                    if d <= cur or c >= b:
+                        continue
+                    if c > cur:
+                        res.append((cur, c))
+                    cur = max(cur, d)
+                if b > cur:
+                    res.append((cur, b))
+            return [(a, b) for a, b in res if b - a >= 0.3]
+
+        def band(role, a, b, v0, v1, depth, mat, faces):
+            out.append({"type": "band", "role": role, "u": [a, b], "v": [v0, v1], "depth": depth,
+                        "material": mat, "faces": faces})
+        pv0, pv1 = max(seg.region.v0, B["base"]), z0 + (0.55 if F is not FAMILIES["modern"] else 0.35)
+        for a, b in self._free_spans(seg, minus_holes(seg.region.band_spans(pv0, pv1), pv0, pv1), pv0, pv1, 0.3):
+            band("plinth", a, b, pv0, pv1, 0.03, "solid_" + F["plinth"], "ftlr")
+        if B["course"]:
+            for k in range(1, B["n_up"] + 1):
+                zk = z0 + B["g"] + (k - 1) * B["s"]
+                v0, v1 = zk - 0.14, zk + 0.02
+                for a, b in self._free_spans(seg, minus_holes(seg.region.band_spans(v0, v1), v0, v1), v0, v1, 0.3):
+                    band("course", a, b, v0, v1, 0.04, "solid_" + F["trim"], "ftblr")
+        p = B["cornice"]
+        ch = 0.4 if p >= 0.2 else 0.22
+        for a, b, top in seg.region.top_runs():
+            if top - z0 < 2.5:
+                continue
+            v0 = top - ch
+            spans = self._free_spans(seg, minus_holes(seg.region.band_spans(v0, top - 1e-3, min_len=0.8), v0, top),
+                                     v0, top, p + 0.1)
+            for ua, ub in spans:
+                if p > 0.1 and self.guard.hits([seg.world(u, top - ch, p) for u in np.linspace(ua, ub, 8)]):
+                    self.report["skipped"]["lane_guard"] += 1
+                    continue
+                band("cornice", ua, ub, v0, top, p, "solid_" + (F["trim"] if p < 0.2 else "stone_light"), "ftblr")
+        return out
+
+    # -- builder: mesh from a layout record only ------------------------------------------------------------------------
+    def _build(self, segs, layout):
+        """Emit one building from its layout record. Each record wall is matched to a released wall segment by its
+        plane (normal within 0.5 deg, offset within PLANE_TOL) and u range; elements whose extent is not inside the
+        segment's region are rejected (counted), so a supplied (e.g. photo-derived) layout cannot cut a wall open."""
+        counts = dict.fromkeys(COUNT_KEYS, 0)
+        wtype = layout["wall_material"]
+        if wtype not in FT.WALL_TYPES:
+            raise ValueError(f"layout {layout.get('feature_id')}: unknown wall material {wtype!r}")
+        targets, foreign = defaultdict(list), defaultdict(list)
+        for w in layout.get("walls", []):
+            cand = [i for i, sg in enumerate(segs) if _matches(sg, w)]
+            for e in w["elements"]:
+                uc = 0.5 * (e["u"][0] + e["u"][1])
+                cs = [i for i in cand if segs[i].u0 - 1e-6 <= uc <= segs[i].u1 + 1e-6]
+                if not cs:
+                    counts["rejected"] += 1
+                    continue
+                best = min(cs, key=lambda i: (abs(segs[i].d - float(w["plane"]["d"])), i))
+                targets[best].append(e)
+                if e["type"] in OPENINGS:              # near-coplanar released slivers must not cover the opening
+                    for i in cand:
+                        if i != best:
+                            foreign[i].append(e)
+        for si, seg in enumerate(segs):
+            holes = []
+            for e in targets[si]:
+                op = e["type"] in OPENINGS
+                if op and not seg.region.rect_inside(e["u"][0] + 1e-3, e["u"][1] - 1e-3, e["v"][0] + 1e-3,
+                                                     e["v"][1] - 1e-3):     # 1 mm: the record is rounded
+                    counts["rejected"] += 1
+                    continue
+                mk = self.out.mark()
+                self._emit(seg, e, wtype)
+                self._rec(seg, REC_KIND.get(e["type"], e.get("role", e["type"])), mk)
+                key = COUNT_OF.get(e["type"]) or ("cornice_runs" if e.get("role") == "cornice" else None)
+                if key:
+                    counts[key] += 1
+                if op:
+                    holes.append(_opening(e))
+            extra = [_opening(e) for e in foreign[si]]
+            self._wall_pieces(seg, holes, wtype, extra)
+        return counts
+
+    def _emit(self, seg, e, wtype):
+        o, t = self.out, e["type"]
+        (a, c), (v0, v1) = e["u"], e["v"]
+        if t in ("window", "balcony_door"):
+            D = e["depth"]
+            self._reveals(seg, a, c, v0, v1, D, wtype, sill=e.get("sill") is not None)
+            if e["frame"]["style"] == "modelled":
+                self._frame(seg, a, c, v0, v1, D, e["frame"], e["glass"])
+            else:
+                o.quad(MAT_DETAIL, seg, [(a, v0, -D), (c, v0, -D), (c, v1, -D), (a, v1, -D)], (0, 0, 1),
+                       _cell(e["glass"]))
+            s = e.get("sill")
+            if s:
+                o.box(MAT_DETAIL, seg, a - s["over"], c + s["over"], v0 - s["h"], v0, -D, s["out"], "ftblr",
+                      _cell(s["material"]))
+            li = e.get("lintel")
+            if li:
+                o.box(MAT_DETAIL, seg, a - li["over"], c + li["over"], v1, v1 + li["h"], 0.0, li["out"], "fblr",
+                      _cell(li["material"]))
+        elif t == "door":
+            D = e["depth"]
+            self._reveals(seg, a, c, v0, v1, D, wtype, sill=False)
+            o.quad(MAT_DETAIL, seg, [(a, v0, -D), (c, v0, -D), (c, v1, -D), (a, v1, -D)], (0, 0, 1),
+                   _cell(e["material"]))
+            h = e.get("head")
+            if h:
+                o.box(MAT_DETAIL, seg, a - h["over"], c + h["over"], v1, v1 + h["h"], 0.0, h["out"], "ftblr",
+                      _cell(h["material"]))
+            st = e.get("step")
+            if st:
+                o.box(MAT_DETAIL, seg, a - st["over"], c + st["over"], v0, v0 + st["h"], -D, st["out"], "ftlr",
+                      _cell(st["material"]))
+        elif t in ("shop", "shop_door"):
+            D = e["depth"]
+            k = e.get("kick")
+            self._reveals(seg, a, c, v0, v1, D, wtype, sill=k is not None)
+            o.quad(MAT_DETAIL, seg, [(a, v0, -D), (c, v0, -D), (c, v1, -D), (a, v1, -D)], (0, 0, 1),
+                   _cell(e["material"]))
+            if k:
+                o.box(MAT_DETAIL, seg, a - k["over"], c + k["over"], v0 - k["h"], v0, -D, k["out"], "ftlr",
+                      _cell(k["material"]))
+        elif t == "balcony":
+            self._balcony(seg, e)
+        elif t == "band":
+            o.box(MAT_DETAIL, seg, a, c, v0, v1, 0.0, e["depth"], e.get("faces", "ftblr"), _cell(e["material"]))
+        elif t == "awning":
+            ybot, ytop, depth, val = v0, v1, e["depth"], e.get("valance", 0.2)
+            cell = _cell(e["material"])
+            o.quad(MAT_DETAIL, seg, [(a, ybot, depth), (c, ybot, depth), (c, ytop, 0.02), (a, ytop, 0.02)],
+                   (0.0, depth, ytop - ybot), cell, two_sided=True)
+            o.quad(MAT_DETAIL, seg, [(a, ybot - val, depth), (c, ybot - val, depth), (c, ybot, depth),
+                                     (a, ybot, depth)], (0, 0, 1), cell, two_sided=True)
+        else:
+            raise ValueError(f"unknown facade element type {t!r}")
+
+    def _reveals(self, seg, a, c, v0, v1, D, wtype, sill=True):
+        wm = wall_mat(wtype)
+        ru, rv = FT.WALL_TYPES[wtype][3]
+
+        def uv(pts):
+            return [((p[0] - p[2]) / ru, p[1] / rv) for p in pts]
+        o = self.out
+        for pts, n in (([(a, v0, 0), (a, v0, -D), (a, v1, -D), (a, v1, 0)], (1, 0, 0)),
+                       ([(c, v0, -D), (c, v0, 0), (c, v1, 0), (c, v1, -D)], (-1, 0, 0)),
+                       ([(a, v1, 0), (a, v1, -D), (c, v1, -D), (c, v1, 0)], (0, -1, 0))):
+            o.quad(wm, seg, pts, n, uv(pts))
+        if not sill:
+            pts = [(a, v0, -D), (a, v0, 0), (c, v0, 0), (c, v0, -D)]
+            o.quad(wm, seg, pts, (0, 1, 0), uv(pts))
+
+    def _frame(self, seg, a, c, v0, v1, D, fr, glass):
+        """Modelled frame: ring proud of the glass, inner sides, mullion/transom, glass pane behind."""
+        o = self.out
+        fm = _cell(fr["material"])
+        fw, fd = fr.get("width", 0.065), fr.get("depth", 0.06)
+        wf = -D + fd
+        o.quad(MAT_DETAIL, seg, [(a, v0, -D), (c, v0, -D), (c, v1, -D), (a, v1, -D)], (0, 0, 1), _cell(glass))
+        ai, ci, v0i, v1i = a + fw, c - fw, v0 + fw, v1 - fw
+        for u0, u1, w0, w1 in ((a, ai, v0, v1), (ci, c, v0, v1), (ai, ci, v1i, v1), (ai, ci, v0, v0i)):
+            o.quad(MAT_DETAIL, seg, [(u0, w0, wf), (u1, w0, wf), (u1, w1, wf), (u0, w1, wf)], (0, 0, 1), fm)
+        if fr.get("sides", True):
+            o.quad(MAT_DETAIL, seg, [(ai, v0i, -D), (ai, v0i, wf), (ai, v1i, wf), (ai, v1i, -D)], (1, 0, 0), fm)
+            o.quad(MAT_DETAIL, seg, [(ci, v0i, wf), (ci, v0i, -D), (ci, v1i, -D), (ci, v1i, wf)], (-1, 0, 0), fm)
+            o.quad(MAT_DETAIL, seg, [(ai, v1i, -D), (ai, v1i, wf), (ci, v1i, wf), (ci, v1i, -D)], (0, -1, 0), fm)
+            o.quad(MAT_DETAIL, seg, [(ai, v0i, wf), (ai, v0i, -D), (ci, v0i, -D), (ci, v0i, wf)], (0, 1, 0), fm)
+        wm_ = -D + fd * 0.7
+        if fr.get("mullion"):
+            m = 0.5 * (a + c)
+            o.quad(MAT_DETAIL, seg, [(m - 0.03, v0i, wm_), (m + 0.03, v0i, wm_), (m + 0.03, v1i, wm_),
+                                     (m - 0.03, v1i, wm_)], (0, 0, 1), fm)
+        if fr.get("transom") is not None:
+            t = v0 + (v1 - v0) * fr["transom"]
+            o.quad(MAT_DETAIL, seg, [(ai, t - 0.03, wm_), (ci, t - 0.03, wm_), (ci, t + 0.03, wm_),
+                                     (ai, t + 0.03, wm_)], (0, 0, 1), fm)
+
+    def _balcony(self, seg, e):
+        (u0, u1), (zb, z) = e["u"], e["v"]
+        depth, kind, h = e["depth"], e.get("kind", "slab"), z + e.get("rail_h", 1.05)
+        o = self.out
+        rail = _cell(e["rail"])
+        o.box(MAT_DETAIL, seg, u0, u1, zb, z + (0.02 if kind == "french" else 0.0), 0.0, depth, "ftblr",
+              _cell(e["material"]))
+        if kind == "french":
+            o.quad(MAT_DETAIL, seg, [(u0, z + 0.02, depth - 0.02), (u1, z + 0.02, depth - 0.02),
+                                     (u1, h, depth - 0.02), (u0, h, depth - 0.02)], (0, 0, 1), rail, two_sided=True)
+            return
+        wr = depth - 0.03
+        o.quad(MAT_DETAIL, seg, [(u0, z, wr), (u1, z, wr), (u1, h, wr), (u0, h, wr)], (0, 0, 1), rail, two_sided=True)
+        o.quad(MAT_DETAIL, seg, [(u0 + 0.03, z, 0.0), (u0 + 0.03, z, wr), (u0 + 0.03, h, wr), (u0 + 0.03, h, 0.0)],
+               (-1, 0, 0), rail, two_sided=True)
+        o.quad(MAT_DETAIL, seg, [(u1 - 0.03, z, wr), (u1 - 0.03, z, 0.0), (u1 - 0.03, h, 0.0), (u1 - 0.03, h, wr)],
+               (1, 0, 0), rail, two_sided=True)
+
+    def _wall_pieces(self, seg, holes, wtype, extra=()):
+        """F2: the released wall region minus the openings. Per horizontal band (between opening edges) the parts
+        where the band is a full rectangle of the region are emitted as rectangles cut at the openings; the rest
+        (gables, steps, slanted edges) as the released triangles clipped to the band. Every vertex is mapped through
+        a released triangle that contains it, so the wall stays exactly where it was."""
+        ru, rv = FT.WALL_TYPES[wtype][3]
+        wm = wall_mat(wtype)
+        reg = seg.region
+        own = list(holes)
+        holes = own + [h for h in extra if h[0] < reg.u1 and h[1] > reg.u0]   # openings of a coplanar neighbour
+        vs = sorted({h[2] for h in holes} | {h[3] for h in holes} | {reg.v0, reg.v1})
+        vs = [v for v in vs if reg.v0 <= v <= reg.v1]
+        d = self.out.m[wm]
+        nrm = seg.world_n(0, 0, 1)
+        acc = self.areas[self._fid]
+        acc[1] += sum((h[1] - h[0]) * (h[3] - h[2]) for h in own)
+
+        def emit(poly, A=None):
+            if len(poly) < 3 or abs(_area(poly)) < 1e-7:
+                return
+            acc[0] += abs(_area(poly))
+            P2 = np.asarray(poly, np.float64)
+            if A is None:
+                X = self._lift(seg, P2)
+            else:
+                X = np.c_[P2, np.ones(len(P2))] @ A.T
+            b0 = len(d["P"])
+            d["P"].extend(map(tuple, X))
+            d["N"].extend([nrm] * len(poly))
+            d["UV"].extend((u / ru, v / rv) for u, v in poly)
+            for k in range(1, len(poly) - 1):
+                d["T"].append((b0, b0 + k, b0 + k + 1))
+
+        for va, vb in zip(vs[:-1], vs[1:]):
+            if vb - va < 1e-6:
+                continue
+            hs = [(h[0], h[1]) for h in holes if h[2] <= va + 1e-9 and h[3] >= vb - 1e-9]
+            spans = reg.band_spans(va, vb, min_len=1e-3)
+            for a, b in spans:                                   # full rectangles minus openings
+                cur = a
+                for c, e in sorted(hs):
+                    if e <= cur or c >= b:
+                        continue
+                    if c > cur:
+                        emit([(cur, va), (c, va), (c, vb), (cur, vb)])
+                    cur = max(cur, e)
+                if b > cur:
+                    emit([(cur, va), (b, va), (b, vb), (cur, vb)])
+            excl = _merge(list(spans) + hs, tol=0.0)
+            gaps, cur = [], -1e9
+            for a, b in excl:
+                if a > cur:
+                    gaps.append((cur, a))
+                cur = max(cur, b)
+            gaps.append((cur, 1e9))
+            cand = np.nonzero((reg.lo[:, 1] < vb) & (reg.hi[:, 1] > va))[0]
+            for ti in cand:                                       # the rest: released triangles clipped to the band
+                poly = _clip(_clip(list(reg.tl[ti]), 1, va, True), 1, vb, False)
+                if len(poly) < 3:
+                    continue
+                A = _affine(seg, ti)
+                lo_u, hi_u = min(p[0] for p in poly), max(p[0] for p in poly)
+                for g0, g1 in gaps:
+                    if g1 <= lo_u or g0 >= hi_u:
+                        continue
+                    emit(_clip(_clip(poly, 0, g0, True), 0, g1, False), A)
+
+    def _lift(self, seg, P2):
+        """(k,2) region points -> (k,3) world, through a released triangle containing each point (ideal plane if
+        none does, e.g. on an edge within rounding)."""
+        X = np.array([seg.world(u, v, 0.0) for u, v in P2])
+        t = seg.region.t
+        for k, (u, v) in enumerate(P2):
+            for ti in np.nonzero((seg.region.lo[:, 0] <= u + 1e-6) & (seg.region.hi[:, 0] >= u - 1e-6) &
+                                 (seg.region.lo[:, 1] <= v + 1e-6) & (seg.region.hi[:, 1] >= v - 1e-6))[0]:
+                a, b, c = t[ti]
+                den = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+                l1 = ((u - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (v - a[1])) / den
+                l2 = ((b[0] - a[0]) * (v - a[1]) - (u - a[0]) * (b[1] - a[1])) / den
+                if l1 >= -1e-7 and l2 >= -1e-7 and l1 + l2 <= 1 + 1e-7:
+                    X[k] = _affine(seg, ti) @ np.array([u, v, 1.0])
+                    break
+        return X
+
+    # -- textures ---------------------------------------------------------------------------------------------------
+    def material_info(self, name):
+        if name == MAT_DETAIL:
+            return {"colour": [0.4, 0.4, 0.4], "roughness": 1.0, "metallic": 0.0}
+        if name == MAT_ROOF:
+            s = self.tex.get("roof_tile_dark")
+            return {"colour": [0.12, 0.1, 0.09], "roughness": 0.8, "metallic": 0.0,
+                    "set": "roof_tile_dark" if s else None, "repeat": tuple(s["repeat_m"]) if s and s["repeat_m"]
+                    else (2.9, 2.9)}
+        kind, col, _, rep = FT.WALL_TYPES[name[len("o3e_v_gen_wall_"):]]
+        lin = [round((c / 255.0) ** 2.2, 4) for c in col]
+        return {"colour": lin, "roughness": 0.9 if kind != "concrete" else 0.85, "metallic": 0.0}
+
+    def write_maps(self, name, out_dir, pkg_dir):
+        """Write the textures of one generated material (shared files once) -> {stage field: package path}."""
+        from PIL import Image
+        if name == MAT_ROOF:                        # no CC0 roof tile set: flat colour
+            return None
+        out_dir.mkdir(parents=True, exist_ok=True)
+        if name == MAT_DETAIL:
+            rgb, rough = FT.detail_atlas()
+            Image.fromarray(rgb, "RGB").save(out_dir / "facade_detail_b.color.png", format="PNG", compress_level=6)
+            Image.fromarray(rough, "L").save(out_dir / "facade_detail_r.data.png", format="PNG", compress_level=6)
+            self.report["atlas"] = {"px": FT.ATLAS_PX, "cells": len(FT.CELLS), "source": "procedural (open3dearth)"}
+            return {"baseColorMap": f"{pkg_dir}/facade_detail_b.color.png",
+                    "roughnessMap": f"{pkg_dir}/facade_detail_r.data.png"}
+        wname = name[len("o3e_v_gen_wall_"):]
+        kind = FT.WALL_TYPES[wname][0]
+        src = None
+        s = self.tex.get("facade_brick") if kind == "brick" else None
+        if s:
+            src = np.asarray(Image.open(s["files"]["color"]).convert("RGB"), np.float64)
+        rgb = FT.wall_texture(wname, src)
+        Image.fromarray(rgb, "RGB").save(out_dir / f"wall_{wname}_b.color.png", format="PNG", compress_level=6)
+        maps = {"baseColorMap": f"{pkg_dir}/wall_{wname}_b.color.png"}
+        wsrc = (s["licence"] + " " + str(s["source_page"]) + " (recoloured)") if s else "procedural (open3dearth)"
+        if s and "normal" in s["files"]:
+            nm = out_dir / "wall_brick_nm.normal.png"
+            if not nm.exists():
+                im = Image.open(s["files"]["normal"]).convert("RGB").resize((FT.WALL_PX, FT.WALL_PX), Image.LANCZOS)
+                if "OpenGL" in self.tex.normal_convention:
+                    a = np.asarray(im).copy()
+                    a[:, :, 1] = 255 - a[:, :, 1]
+                    im = Image.fromarray(a)
+                im.save(nm, format="PNG", compress_level=6)
+            maps["normalMap"] = f"{pkg_dir}/{nm.name}"
+        self.report.setdefault("wall_textures", {})[wname] = {"px": FT.WALL_PX, "source": wsrc,
+                                                               "repeat_m": list(FT.WALL_TYPES[wname][3])}
+        return maps

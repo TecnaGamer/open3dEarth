@@ -219,3 +219,72 @@ tested with both made to raise); the package is byte-identical to the build with
   lane. Each candidate triangle is sampled on a barycentric grid of pitch <= 0.1 m (vertices included), so walls with
   no vertex in the envelope are found. Synthetic tests: bollard, wall, low beam detected; side pole, kerb, wire not.
 - Determinism: pollard randomness from sha256("o3e-demo9-pollard:" + feature_id); everything else is geometric.
+
+## 15. Generated facades (DEMO-10, opt-in `--facades [STYLE_SET]`)
+Bottom rung of the walls ladder (docs/DATA_AVAILABILITY.md): buildings without a photo mesh get a generated facade
+instead of one repeated window texture. Without `--facades` the build path is untouched (`fac is None`; facade.py is
+never called, tested with it made to raise); the package is byte-identical to the build without this code. Owners:
+`facade.py` (geometry, plan, report), `facade_tex.py` (textures).
+
+- Inputs: the released building triangles only (walls = |n_z| < 0.01; roofs and eaves), released road surfaces
+  (which walls face a street: a road within 24 m in front), the delivered ground (collision without buildings), and
+  release attributes when present (`floors`, `usage`, construction year keys). Usage and era fall back to INFERRED
+  draws (era class from roof form and height), labelled per building in `build_report.json` `facades.buildings`.
+  Nothing is specific to one city; the regional choice is one parameter, the style set (`STYLE_SETS`: family weights
+  per era class, wall palettes per family; `temperate_brick` default, `rendered` alternative).
+- F1 Collision untouched (I1): only visual wall triangles are rebuilt.
+- F2 Walls stay where they were: vertical triangles are grouped into planar segments (normal within 0.5 deg, corners
+  within 3 cm, split where the plane has a gap); each segment's triangles form a 2D region (u along the wall, v = z).
+  The wall is re-emitted as the region minus the openings (horizontal bands at opening edges, cut at opening sides),
+  every piece mapped back through its own source triangle, so released vertices are reproduced exactly.
+- F3 Nothing crosses a wall or roof edge: floors are fitted to the eave (ground storey + n storeys + 0.30 m roof-edge
+  zone; release `floors` used when it gives a storey of 2.6-4.2 m), bays to each segment length; an element (opening
+  with its frame, sill, lintel; a balcony; fascia; plinth, string course or cornice run) is placed only if its full
+  extent plus margins (0.12 m sides, 0.30 m top) lies inside the region (exact clipped-area test plus point grid).
+  Gables, roof steps, corners and short walls therefore get fewer or no windows, never cut ones.
+- F4 No windows into neighbours: probes 0.5 m in front of an element (incl. its sill) must not lie under any released
+  building roof (party walls stay blind up to the neighbour's roof, photo-mesh neighbours included); ground-floor
+  windows and doors are dropped when the ground outside is above their bottom.
+- F5 Lane clear: balconies (slab 1.2 m deep) and awnings (1.2 m) are visual only, their lowest point at least 2.5 m
+  above the ground outside, and dropped when they would enter the lane envelope (`check.CLEAR_*` + 0.15 m). The build
+  then runs `check.route_obstruction` on all generated visual triangles and refuses the package if any is inside
+  (report `facades.lane_clearance`); the package check gates the collision clearance as with `--street`.
+- F6 Deterministic: per-building randomness from sha256("o3e-demo10-facade:" + feature_id); sorted iteration;
+  textures from fixed seeds.
+- Layout record, separate from the mesh builder (decision AD): the generator makes decisions only into one
+  JSON-able record per building, kind `o3e-facade-layout@1`; the builder (`Facades._build`) reads nothing else, so a
+  layout observed from photos can drive the same builder (`Facades.generate(layouts={feature_id: record})`).
+  A build writes the records it drew to `facade_layouts.json` (kind `o3e-facade-layout@1-set`, next to
+  build_report.json, not in the package). Units metres; frame = release-frame ENU. Record:
+  `{kind, feature_id, source (INVENTED / OBSERVED ...), wall_material (a WALL_TYPES name), floors {z0, ground_m,
+  storey_m, upper}, walls: [{plane {n: [nx, ny] outward unit, d: n.xy of the plane}, u: [u0, u1], elements: [...]}]}`.
+  Wall frame: u = xy . r with r = (-ny, nx) (to the right seen from outside), v = z, w = outward distance.
+  Element: `{type, u: [u0, u1], v: [v0, v1], depth, material, ...}`, type one of
+  `window | balcony_door | door | shop | shop_door` (openings: cut from the wall, recessed by `depth`),
+  `balcony` (slab v range, `depth` out, `kind` slab/french, `rail` cell, `rail_h`), `band` (`role`
+  plinth/course/cornice/fascia, protrudes `depth`, `faces`), `awning` (v = [bottom, top], `depth` out, `valance`).
+  Windows carry `frame {style modelled|painted, material, width, depth, sides, mullion, transom}`, `glass`, `sill
+  {material, h, over, out}` or null, `lintel {...}` or null; doors `head`, `step`; shops `kick`. Materials are
+  detail-atlas cell names (`facade_tex.CELLS`). The builder matches each record wall to one released segment
+  (normal within 1 deg, offset within PLANE_TOL, element centre inside its u range), cuts the opening also out of
+  near-coplanar released slivers, and rejects (counts `rejected`) any opening not inside the segment region, so a
+  supplied layout cannot cut a wall open (F2/F3 hold for any record). `check_layout` fails closed on a wrong kind,
+  unknown type or degenerate interval.
+- Depth on every floor: all windows and balcony doors have a reveal (0.12-0.20 m), a modelled frame ring proud of
+  the glass with mullion/transom, a projecting sill and (family) a lintel; floors 0-1 also close the frame's inner
+  sides (6 cm proud), higher floors have the ring 3 cm proud without inner sides (saves ~8 triangles per window).
+  `MODELLED_FLOORS` (None = all) is the switch to painted frames above a floor, the first LOD step if needed.
+- Detail: ground floor with doors (one per ~14 m of street frontage, or on the longest wall if no wall faces a
+  road) or shopfronts (glass bays, a glass shop door, a fascia, optional awnings); floors 0-1 have modelled frames
+  (ring, inner sides, mullion, transom), sills and lintels with depth (see above for higher floors); balconies (slab + railing, or French balconies); plinth, string courses, cornice/coping
+  along horizontal wall tops. Steep roof faces (0.2 <= n_z < 0.7) get the CC0 roof tile set; near-vertical roof
+  steps the building's wall material; up-facing roofs stay on the normal path (CC0 roof or aerial photo).
+- Materials (shared by every building): up to 8 tiling wall textures `o3e_v_gen_wall_*` (brick types recoloured from
+  the CC0 Bricks051 structure, sharing its normal map; render and concrete procedural), one 2048 px detail atlas
+  `o3e_v_gen_detail` (+ roughness map) and `o3e_v_gen_roof_tile`. All `.color.png`, power-of-two sides. No pixel
+  from the city model, the aerial photo or street photos; street photos were only looked at to set palette and
+  proportions by eye.
+- Report: `walls_rung` per building (`photo_mesh` / `generated` / `released_flat`), `facades.summary` (counts,
+  triangles), `facades.skipped` (blind walls, below ground, lane guard, no fit).
+- Labels: everything drawn is INVENTED appearance; family/use are INFERRED unless the release has the attribute;
+  `floors` is the release's own (INFERRED by the compiler) value when used.

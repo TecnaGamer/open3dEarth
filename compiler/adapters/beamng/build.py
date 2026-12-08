@@ -14,6 +14,7 @@ import numpy as np
 
 from . import check as CK
 from . import dae as D
+from . import facade as FA
 from . import level as LV
 from . import mesh as M
 from . import ortho as OR
@@ -109,7 +110,7 @@ def _ribbon(run, width):
 
 def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=None,
           level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print, ortho_root=None, ortho_ground=True,
-          trees=False, street=None) -> dict:
+          trees=False, street=None, facades=None) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     rel = Release(rel_dir)
@@ -129,14 +130,36 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
               "level": level, "tile_m": tile_m, "texture_problems": tex.problems, "replaced_features": sorted(repl)}
     drape = OR.Drape(rel, ortho_root, tile_m, rt["lane"], LV.ROOF_NZ, log, ortho_ground) if ortho_root else None   # DESIGN.md 12
     sd = ST.Street(rel, street, rt["lane"], rt["s"], log) if street else None                        # DESIGN.md 14
+    fac = FA.Facades(rel, feats["features"], tex, rt["lane"], rt["s"], facades, LV.ROOF_NZ, log) \
+        if facades else None                                                                          # DESIGN.md 15
 
     # ---- visual ------------------------------------------------------------------------------------------------------
     skip = rel.instance_feature_ids() | set(repl)
     n_vis = 0
     for vm in rel.visual_meshes(skip):
         T = drape.take(vm) if drape else vm["T"]
+        if fac is not None and vm["class"] == "building":
+            T = fac.take(vm, T)                     # walls -> generated facade; roofs stay on this path
         _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"])
         n_vis += 1
+    if fac is not None:                            # DESIGN.md 15: INVENTED facades, released walls and roofs
+        report["facades"] = fac.generate()
+        for name, (P, T, N, UV) in fac.out.arrays():
+            mi = fac.material_info(name)
+            col.mat_info[name] = {"colour": list(mi["colour"]), "roughness": mi["roughness"],
+                                  "metallic": mi["metallic"], "set": mi.get("set"), "wanted_set": mi.get("set"),
+                                  "repeat": tuple(mi.get("repeat", (1.0, 1.0))), "o3e_id": "procedural.facade",
+                                  "emissive": False, "double_sided": False, "facade": not mi.get("set")}
+            col.add_visual(name, P, T, N, UV)
+        gen = set(report["facades"]["buildings"])
+        report["walls_rung"] = {f["feature_id"]: ("photo_mesh" if f["feature_id"] in repl else
+                                                  "generated" if f["feature_id"] in gen else "released_flat")
+                                for f in feats["features"] if f["class"] == "building"}
+        cnt = {}
+        for v in report["walls_rung"].values():
+            cnt[v] = cnt.get(v, 0) + 1
+        report["facades"]["rungs"] = dict(sorted(cnt.items()))
+        log(f"facades: {report['facades']['summary']} rungs {report['facades']['rungs']}")
     made_trees = set()
     if sd:                                         # DESIGN.md 14: photo-observed pollards, INVENTED framework
         wood, leaves = [], []
@@ -229,6 +252,17 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
             col_mats[cname] = gt
             col.add_collision(cname, rm["P"][rm["T"]])
 
+    if fac is not None:                            # DESIGN.md 15 F5: generated visual geometry keeps the lane clear
+        allf = [np.concatenate([p[0] for p in parts]) for (a, b, m), parts in col.visual.items()
+                if m.startswith("o3e_v_gen_")]
+        allc1 = np.concatenate([np.concatenate(v) for v in col.collision.values()])
+        g1 = CK.Ground(allc1[CK.corridor_filter(allc1, rt["lane"], 12.0)])
+        ob = CK.route_obstruction(np.concatenate(allf) if allf else np.zeros((0, 3, 3)), None, g1,
+                                  {"lane": rt["lane"], "s": rt["s"]})
+        report["facades"]["lane_clearance"] = {k: v for k, v in ob.items() if k != "hits"}
+        report["facades"]["lane_clearance"]["hits"] = ob["hits"][:20]
+        if not ob["pass"]:
+            raise ValueError(f"generated facade geometry inside the lane envelope: {ob['hits'][:3]}")
     if sd:                                         # DESIGN.md 14: rails, wires, arms (visual only, after collision)
         allc0 = np.concatenate([np.concatenate(v) for v in col.collision.values()])
         g0 = CK.Ground(allc0[CK.corridor_filter(allc0, rt["lane"], ST.CORRIDOR_M + 10.0)])
@@ -271,6 +305,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         elif mi.get("trees"):
             maps, report["trees"]["atlas"] = _write_tree_atlas(tex, lvl / "art/o3e/textures/trees",
                                                                f"/{lvl_rel}/art/o3e/textures/trees")
+        elif mi.get("facade"):
+            maps = fac.write_maps(name, lvl / "art/o3e/textures/facade", f"/{lvl_rel}/art/o3e/textures/facade")
         elif mi.get("photo"):
             data, px, cov = drape.texture(*mi["photo"])
             p = lvl / "art/o3e/textures/photo" / f"{name}_b.color.png"
@@ -365,15 +401,19 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
                                                   "cameras": cams}, indent=1) + "\n")
 
     # ---- check, zip, README, atomic swap -----------------------------------------------------------------------------
-    rep = CK.check_package(tmp / "package", tmp / "route.json", obstruction=sd is not None)
+    rep = CK.check_package(tmp / "package", tmp / "route.json", obstruction=sd is not None or fac is not None)
     report["check"] = rep
     (tmp / "check_report.json").write_text(json.dumps(rep, indent=1, default=str) + "\n")
     (tmp / "build_report.json").write_text(json.dumps(report, indent=1, default=str) + "\n")
+    if fac is not None:                            # DESIGN.md 15: the layout records the builder drew (not packaged)
+        (tmp / "facade_layouts.json").write_text(json.dumps(
+            {"kind": FA.LAYOUT_KIND + "-set", "frame": rel.frame_digest,
+             "layouts": [fac.layouts[k] for k in sorted(fac.layouts)]}, separators=(",", ":")) + "\n")
     if write_zip:
         _zip(tmp / "package", tmp / f"{level}.zip")
     (tmp / "README.md").write_text(_readme(level, spawn, cams, rt, rep, report), newline="\n")
     for child in ("package", f"{level}.zip", "route.json", "cameras.json", "check_report.json", "build_report.json",
-                  "README.md"):
+                  "README.md") + (("facade_layouts.json",) if fac is not None else ()):
         dst = out_dir / child
         if dst.is_dir():
             shutil.rmtree(dst)
@@ -526,6 +566,25 @@ def _readme(level, spawn, cams, rt, rep, report) -> str:
                   f"{'pass' if ob.get('pass') else 'FAILED: ' + str(ob.get('hits', [])[:3])}.",
                   "- Not done: bollards (no open data near the route), litter bins and bike racks (sparse OSM points "
                   "only), dedicated catenary poles and span wires (no open data)."]
+    if "facades" in report:
+        f = report["facades"]
+        sm, rg = f["summary"], f.get("rungs", {})
+        lc = f.get("lane_clearance", {})
+        lines += ["", "## Generated facades (DEMO-10, opt-in `--facades`): INVENTED APPEARANCE",
+                  f"- Walls rung per building: {rg.get('photo_mesh', 0)} photo mesh, {rg.get('generated', 0)} "
+                  f"generated facade, {rg.get('released_flat', 0)} released flat (per building in "
+                  "`build_report.json` `walls_rung`).",
+                  f"- Generated: {sm['windows']} windows, {sm['doors']} doors, {sm['shopfronts']} shopfront bays, "
+                  f"{sm['balconies']} balconies, {sm['awnings']} awnings, {sm['cornice_runs']} cornice runs; "
+                  f"{sm['tris']} triangles. Style set `{f['style_set']}` ({f['style_version']}).",
+                  "- Only the wall planes, roof and eave geometry, height, floors (when the release has them) and "
+                  "which walls face a road come from the data. Wall material and colour, window layout, frames, "
+                  "doors, shopfronts, balconies, awnings and cornices are made up (seeded by the building id) and say "
+                  "nothing about the real building; building use and era are INFERRED where the release has no "
+                  "attribute (per building in `build_report.json` `facades.buildings`).",
+                  "- Collision is unchanged (released walls). Balconies and awnings are visual only and at least "
+                  f"{FA.CLEAR_ABOVE_GROUND_M} m above the ground; lane clearance of the generated geometry: "
+                  f"{'pass' if lc.get('pass') else 'FAILED'}."]
     lines += ["", "## Offline package check (this machine, before any game run)",
               f"- References: {'OK' if rep.get('references_ok') else 'FAILED: ' + '; '.join(rep.get('errors', [])[:5])}",
               f"- Route collision: {r.get('length_m')} m, wheel lines {r.get('wheel_offsets_m')} m, every "

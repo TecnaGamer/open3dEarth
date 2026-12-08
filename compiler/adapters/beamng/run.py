@@ -2,7 +2,8 @@
 
   <venv python> -I -B compiler/adapters/beamng/run.py build --release <release dir> --out <data>/out/demo2 \
       [--route compiler/adapters/beamng/routes/rotterdam_demo2.json] [--materials <data>/raw/materials] \
-      [--replacements <data>/out/demo4/index.json] [--ortho <data>/raw/ortho_rotterdam] [--trees] [--street <spec.json>] [--no-zip]
+      [--replacements <data>/out/demo4/index.json] [--ortho <data>/raw/ortho_rotterdam] [--trees] [--street <spec.json>]
+      [--facades [STYLE_SET]] [--no-zip]
   <venv python> -I -B compiler/adapters/beamng/run.py check --package <out>/package --route <out>/route.json
 """
 import argparse
@@ -33,6 +34,9 @@ def main(argv=None):
     b.add_argument("--street", default=None, metavar="SPEC_JSON",
                    help="opt-in (DEMO-9): tram rails, contact wires, pollarded trees from the open-data/observation "
                         "spec file (kind o3e-street-details@1)")
+    b.add_argument("--facades", nargs="?", const="temperate_brick", default=None, metavar="STYLE_SET",
+                   help="opt-in (DEMO-10): generated facades (INVENTED appearance) on buildings without a photo "
+                        "mesh; optional style set (temperate_brick, rendered)")
     b.add_argument("--level", default="o3e_rotterdam_demo2")
     b.add_argument("--no-zip", action="store_true")
     c = sub.add_parser("check")
@@ -43,7 +47,7 @@ def main(argv=None):
     if a.cmd == "build":
         rep = B.build(a.release, a.out, a.route, a.materials, a.replacements, a.level, write_zip=not a.no_zip,
                       ortho_root=a.ortho, ortho_ground=not a.ortho_roofs_only, trees=a.trees,
-                      street=a.street)
+                      street=a.street, facades=a.facades)
         return 0 if rep["check"]["references_ok"] else 2
     rep = CK.check_package(a.package, a.route, obstruction=a.obstruction)
     print(json.dumps({k: v for k, v in rep.items() if k != "route"}, indent=1, default=str))
