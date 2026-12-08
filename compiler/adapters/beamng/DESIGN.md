@@ -344,3 +344,40 @@ raise); the package is byte-identical to the build without this code. Owner: `fu
 - Orientation: OSM `direction` when present, else front towards the nearest released road vertex (DEDUCED). Shapes are
   INVENTED, sizes ESTIMATES (labelled in build_report.json `furniture.labels` and the README).
 - Determinism: sorted inputs, no randomness. Report: per kind built / dropped reasons, per rule hits, each object.
+
+## 17. Lidar-corrected building shapes (DEMO-14/14b, opt-in `--building-shapes <shapes.json>`)
+Building-shape ladder rung "lidar roof model" (docs/DATA_AVAILABILITY.md). Producer: `lidar_shapes.py`, standalone,
+run outside the build. The build only loads its result file.
+
+Without the flag, `LS.apply(rel, None)` returns the Release object itself, so the path is untouched and the package is
+byte-identical (measured).
+
+- One mechanism. `lidar_shapes.ShapedRelease` wraps the Release:
+  - `visual_meshes()` yields the corrected shell in place of a listed building's primitives;
+  - `collision_soup()` drops that building's released triangles and appends the shell, with the building's own
+    physics material.
+  - Every reader sees the corrected building: facades, ortho drape, street, furniture, trees and the checks.
+  - This is a DECLARED exception to I1 for listed buildings only, like section 10. A building both replaced
+    (section 10) and lidar-corrected is refused.
+- File `o3e-building-shapes@1`:
+  `{kind, version, frame, release, source, capture {first, last}, params, datum, summary, buildings: {feature_id:
+  {status corrected|kept, reasons, measure, error_before, error_after, levels, wall_planes, lane_clearance, mesh {V, T}
+  (corrected only)}}}`.
+  - Units are metres, release-frame ENU.
+  - `load_shapes` fails closed on a wrong kind, another frame, a sha256 mismatch, a feature that is not a building,
+    or an open or inverted mesh.
+- Shape:
+  - flat terraces from 1 m cell medians of ASPRS class-6 points (OBSERVED heights, INFERRED shape), on the released
+    footprint (kept within 0.05 m2);
+  - vertical walls; a closed 2-manifold shell, bottom-capped at the released base.
+  - Level outlines are regularised (DEMO-14b): chord directions are snapped to one direction family per outline
+    (the footprint's dominant directions or the outline's own), with least-squares line offsets.
+  - The overlay of the regularised outlines is reassigned by the original cells, so it stays an exact coverage.
+- Gates per building (handoffs/DEMO-14-1.md, DEMO-14b-1.md; fixed before results):
+  - G1 coverage; G2 stale; G3/G4 error against the released shape on a holdout half; G5 closed; G6 footprint;
+    G7 lane (`check.route_obstruction`); G8 no invented height;
+  - A1 wall planes (the generator's own `wall_segments`) against hand counts or the staircase fit;
+  - A2 error no worse than the staircase fit (20 % / 0.15 m).
+  - A failing building stays as released.
+  - Global D1/D2 datum checks abort the file.
+- Not built: overhangs, balconies and arcades (aerial lidar has no undersides), and sloped roofs (flat terraces only).

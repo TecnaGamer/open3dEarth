@@ -17,6 +17,7 @@ from . import dae as D
 from . import facade as FA
 from . import furniture as FU
 from . import level as LV
+from . import lidar_shapes as LS
 from . import mesh as M
 from . import ortho as OR
 from . import replace as RP
@@ -112,10 +113,13 @@ def _ribbon(run, width):
 def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=None,
           level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print, ortho_root=None, ortho_ground=True,
           trees=False, street=None, facades=None, furniture=None, facade_observations=None,
-          facade_obs_open_only=False) -> dict:
+          facade_obs_open_only=False, building_shapes=None, building_shapes_sha256=None) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     rel = Release(rel_dir)
+    # DESIGN.md 17: lidar-corrected building shells replace listed buildings, visual AND collision, for every reader
+    # below; without the flag `rel` is the Release itself
+    rel = LS.apply(rel, building_shapes, building_shapes_sha256)
     log(f"release {rel.dir.name[:12]} frame {rel.frame_digest[:20]}")
     feats = rel.features()
     spec = RT.load_spec(route_file)
@@ -127,9 +131,15 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     unknown = repl - {f["feature_id"] for f in feats["features"]}
     if unknown:
         raise ReleaseError(f"replacement index names features the release lacks: {sorted(unknown)[:5]}")
+    if building_shapes is not None and repl & set(rel.shapes):
+        raise ReleaseError(f"buildings both replaced and lidar-corrected: {sorted(repl & set(rel.shapes))[:5]}")
     col = Collector(tile_m)
     report = {"adapter": ADAPTER_VERSION, "target": TARGET_GAME, "release": rel.dir.name, "frame": rel.frame_digest,
               "level": level, "tile_m": tile_m, "texture_problems": tex.problems, "replaced_features": sorted(repl)}
+    if building_shapes is not None:
+        report["building_shapes"] = {"file": Path(building_shapes).name, "sha256": building_shapes_sha256,
+                                     "corrected": sorted(rel.shapes),
+                                     "label": "OBSERVED lidar heights, INFERRED terrace shape (DESIGN.md 17)"}
     drape = OR.Drape(rel, ortho_root, tile_m, rt["lane"], LV.ROOF_NZ, log, ortho_ground) if ortho_root else None   # DESIGN.md 12
     sd = ST.Street(rel, street, rt["lane"], rt["s"], log) if street else None                        # DESIGN.md 14
     if facade_observations and not facades:

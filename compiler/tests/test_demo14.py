@@ -208,6 +208,39 @@ class Demo14(unittest.TestCase):
         plan = LS._poly_of_tris(tri[up][:, :, :2])
         self.assertLess(plan.symmetric_difference(fp).area, 0.05)
 
+    def test_regularised_rotated_tower_has_straight_walls(self):
+        """DEMO-14b: a square tower turned 30 deg against its podium footprint. The staircase fit gives many short
+        walls; the regularised fit gives the tower's 4 walls plus the podium's 4 (A1), stays closed, and its height
+        error is no worse than the staircase one (A2)."""
+        import shapely
+        from beamng import release as _r  # noqa: F401  (package import path check)
+        fp = shapely.box(0, 0, 40, 30)
+        tower = shapely.affinity.rotate(shapely.box(12, 8, 26, 22), 30, origin="centroid")
+        rng = np.random.default_rng(3)
+        xy = np.stack([rng.uniform(0, 40, 24000), rng.uniform(0, 30, 24000)], 1)
+        z = np.where(shapely.contains_xy(tower, xy[:, 0], xy[:, 1]), 60.0, 12.0) + rng.normal(0, 0.03, len(xy))
+        cloud = LS.Cloud(np.c_[xy, z], np.full(len(xy), 6, np.uint8), None, np.full(len(xy), CAPTURE_T))
+        P = np.array([(0, 0, 0), (40, 0, 0), (40, 30, 0), (0, 30, 0), (0, 0, 5), (40, 0, 5), (40, 30, 5), (0, 30, 5)], float)
+        T = np.array([(4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6),
+                      (3, 0, 4), (3, 4, 7)])
+        b = LS.Building("f-rot", P, T, {})
+        rec_s, mesh_s = LS.assess(b, cloud, None, LS.P_STAIRCASE)
+        rec_r, mesh_r = LS.assess(b, cloud, None, LS.P)
+        self.assertEqual(rec_r["status"], "corrected", rec_r["reasons"])
+        self.assertTrue(LS.mesh_closed(*mesh_r)[0])
+        self.assertEqual(LS.shape_gates(rec_r, mesh_r, rec_s, mesh_s, expected=8), [])
+        self.assertLessEqual(rec_r["wall_planes"]["regularised"], 10)
+        self.assertGreater(rec_r["wall_planes"]["staircase"], 2 * rec_r["wall_planes"]["regularised"])
+
+    def test_shape_gates_reject_worse_or_busier(self):
+        V, T = self.meshes[TALL]
+        rs = {"error_after": {"mae_m": 0.2}}
+        bad = LS.shape_gates({"error_after": {"mae_m": 0.5}}, (V, T), rs, (V, T))
+        self.assertTrue(any(x.startswith("A2") for x in bad))                 # 0.5 > max(0.24, 0.35)
+        bad = LS.shape_gates({"error_after": {"mae_m": 0.2}}, (V, T), rs, (V, T), expected=40)
+        self.assertTrue(any(x.startswith("A1") for x in bad))                 # far fewer planes than hand-counted
+        self.assertEqual(LS.shape_gates({"error_after": {"mae_m": 0.3}}, (V, T), rs, (V, T)), [])
+
     def test_closed_check_detects_invalid_fixtures(self):
         V, T = self.meshes[TALL]
         self.assertFalse(LS.mesh_closed(V, T[1:])[0])                       # a hole
@@ -261,6 +294,32 @@ class Demo14(unittest.TestCase):
         # the tower part's walls reach the corrected height: the generator saw walls above the released 18 m
         walls = np.concatenate(fac.walls[TALL])
         self.assertAlmostEqual(float(walls[:, :, 2].max()), TRUE_HI, delta=0.06)
+
+    def test_build_with_flag(self):
+        """DESIGN.md 17: build.py with --building-shapes. The shell replaces the building (visual and collision), the
+        package check passes, the report names the file, and a building both replaced and corrected is refused."""
+        from beamng import build as B
+        route = self.tmp / "route.json"
+        route.write_text(json.dumps(T2.ROUTE))
+        sha = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        rep = B.build(self.reldir, self.tmp / "b_on", route, None, log=lambda *a: None, write_zip=False,
+                      facades="temperate_brick", building_shapes=self.path, building_shapes_sha256=sha)
+        self.assertTrue(rep["check"]["references_ok"])
+        self.assertEqual(rep["building_shapes"]["corrected"], [TALL])
+        self.assertGreater(rep["facades"]["buildings"][TALL]["windows"], 0)
+        off = B.build(self.reldir, self.tmp / "b_off", route, None, log=lambda *a: None, write_zip=False,
+                      facades="temperate_brick")
+        self.assertNotIn("building_shapes", off)
+        idx = self.tmp / "repl"
+        idx.mkdir(exist_ok=True)
+        P, T = T2._box(30, 50, 12, 26, Z0, Z0 + 18.0)
+        (idx / "a.glb").write_bytes(T2._glb([("a", [(P, T, 0)])], [{"name": "brick"}]))
+        (idx / "index.json").write_text(json.dumps({"frame_digest": T2.FD, "groups": [
+            {"file": "a.glb", "sha256": hashlib.sha256((idx / "a.glb").read_bytes()).hexdigest(), "usable": True,
+             "feature_ids": [TALL]}]}))
+        with self.assertRaises(Exception):
+            B.build(self.reldir, self.tmp / "b_both", route, None, idx / "index.json", log=lambda *a: None,
+                    write_zip=False, building_shapes=self.path)
 
     def test_deterministic(self):
         recs, meshes, _, sha = LS.produce(self.rel, self.cloud, self.lane, self.tmp / "out_again", log=lambda *a: None)

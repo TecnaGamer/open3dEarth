@@ -41,7 +41,7 @@ from pathlib import Path
 import numpy as np
 
 KIND = "o3e-building-shapes@1"
-VERSION = "lidar-shapes@1"
+VERSION = "lidar-shapes@2"
 CLS_BUILDING, CLS_GROUND = (6,), (2,)          # ASPRS LAS 1.4 standard classes (not survey-specific)
 GPS_EPOCH = _dt.datetime(1980, 1, 6, tzinfo=_dt.timezone.utc)
 
@@ -56,6 +56,10 @@ P = {
     "min_level_m2": 15.0,        # smaller levels merge into the nearest-height neighbour
     "merge_dz_m": 1.5,           # adjacent levels closer than this merge
     "simplify_m": 0.6,           # coverage simplification of level outlines (footprint boundary kept)
+    "grid": "dominant",          # DEMO-14b: cells aligned to the footprint's dominant wall direction ("global": axis grid)
+    "thin_m": 0.6,               # DEMO-14b: level strips narrower than 2 x thin_m go to the neighbour their points match
+    "regularise": True,          # DEMO-14b: level outlines -> straight walls snapped to dominant directions
+    "reg_tol_m": 1.0, "reg_min_edge_m": 1.5, "reg_snap_deg": 20.0,
     "round_m": 0.05,             # level heights rounded to this
     # gates
     "G1_min_coverage": 0.70,
@@ -70,8 +74,42 @@ P = {
 }
 
 
+# DEMO-14 staircase version (axis-aligned cells, no thin-strip cleanup), kept for comparison and regression tests
+P_STAIRCASE = dict(P, grid="global", thin_m=0.0, simplify_m=0.6, regularise=False)
+
+
 class ShapeError(ValueError):
     pass
+
+
+def dominant_frame(fp):
+    """(theta, origin): the length-weighted dominant wall direction of a footprint (mod 90 deg) and the start of the
+    longest edge in that direction, so that one family of cell lines runs along the walls."""
+    import shapely
+    segs = []
+    for q in shapely.get_parts(fp):
+        for ring in [q.exterior, *q.interiors]:
+            c = np.asarray(ring.coords)
+            segs.append(np.concatenate([c[:-1], c[1:]], axis=1))
+    S = np.concatenate(segs)
+    d = S[:, 2:] - S[:, :2]
+    L = np.hypot(d[:, 0], d[:, 1])
+    ang = np.degrees(np.arctan2(d[:, 1], d[:, 0])) % 90.0
+    hist = np.zeros(90)
+    np.add.at(hist, np.floor(ang).astype(int) % 90, L)
+    sm = hist + 0.5 * (np.roll(hist, 1) + np.roll(hist, -1))
+    k = int(np.argmax(sm))
+    near = (np.abs(((ang - (k + 0.5)) + 45) % 90 - 45) <= 1.5)
+    w = L * near
+    a4 = np.radians(4.0 * ang)
+    th = (math.degrees(math.atan2(float((w * np.sin(a4)).sum()), float((w * np.cos(a4)).sum()))) / 4.0) % 90.0
+    i = int(np.argmax(np.where(near, L, -1)))
+    return math.radians(th), S[i, :2].copy()
+
+
+def _rot(th):
+    c, s_ = math.cos(th), math.sin(th)
+    return np.array([[c, -s_], [s_, c]])
 
 
 # ======================================================================================================================
@@ -435,7 +473,250 @@ def clean_footprint(fp, min_m2=0.01):
     return g
 
 
-def terrace_mesh(footprint, gx, gy, lab, hz, base, prm=P):
+def footprint_dirs(fp, peaks=2):
+    """Dominant wall directions (radians, mod pi/2) of a footprint: up to `peaks` length-weighted histogram maxima at
+    least 10 deg apart."""
+    import shapely
+    segs = []
+    for q in shapely.get_parts(fp):
+        for ring in [q.exterior, *q.interiors]:
+            c = np.asarray(ring.coords)
+            segs.append(np.concatenate([c[:-1], c[1:]], axis=1))
+    S = np.concatenate(segs)
+    d = S[:, 2:] - S[:, :2]
+    L = np.hypot(d[:, 0], d[:, 1])
+    ang = np.degrees(np.arctan2(d[:, 1], d[:, 0])) % 90.0
+    hist = np.zeros(90)
+    np.add.at(hist, np.floor(ang).astype(int) % 90, L)
+    sm = hist + 0.5 * (np.roll(hist, 1) + np.roll(hist, -1))
+    out = []
+    for k in np.argsort(-sm, kind="stable"):
+        if sm[k] <= 0 or len(out) >= peaks:
+            break
+        if all(min(abs(k - j), 90 - abs(k - j)) >= 10 for j in out):
+            out.append(int(k))
+    res = []
+    for k in out:
+        near = np.abs(((ang - (k + 0.5)) + 45) % 90 - 45) <= 1.5
+        w = L * near
+        a4 = np.radians(4.0 * ang)
+        res.append(math.radians((math.degrees(math.atan2(float((w * np.sin(a4)).sum()),
+                                                          float((w * np.cos(a4)).sum()))) / 4.0) % 90.0))
+    return res
+
+
+def _reg_ring(c, dirs, min_edge, snap, dense=None, tol=1.0):
+    """One closed ring (n,2, not repeated) -> straight-edged ring: edges >= min_edge snapped to the nearest direction
+    (mod 90 deg) within `snap`, collinear neighbours merged, corners at line intersections; a step between two
+    parallel lines gets a perpendicular connector at the junction. None if fewer than 3 lines."""
+    n = len(c)
+    lines = []                                            # [unit u, offset along normal, start pt, end pt, length]
+    for i in range(n):
+        a, b = c[i], c[(i + 1) % n]
+        L = float(np.hypot(*(b - a)))
+        if L < min_edge:
+            continue
+        ang = math.atan2(b[1] - a[1], b[0] - a[0])
+        best = None
+        for d in dirs:
+            for k in range(4):
+                t = d + k * math.pi / 2
+                dd = (ang - t + math.pi) % (2 * math.pi) - math.pi
+                if abs(dd) <= snap and (best is None or abs(dd) < abs(best[1])):
+                    best = (t, dd)
+        if best is not None:
+            ang = best[0]
+        u = np.array([math.cos(ang), math.sin(ang)])
+        nv = np.array([-u[1], u[0]])
+        off = float(nv @ ((a + b) / 2))
+        if lines and abs(lines[-1][0] @ u - 1) < 1e-9 and abs(lines[-1][1] - off) < 0.5:
+            l0 = lines[-1]
+            l0[1] = (l0[1] * l0[4] + off * L) / (l0[4] + L)
+            l0[3], l0[4] = b, l0[4] + L
+            continue
+        lines.append([u, off, a, b, L])
+    if len(lines) >= 2 and abs(lines[-1][0] @ lines[0][0] - 1) < 1e-9 and abs(lines[-1][1] - lines[0][1]) < 0.5:
+        l0, l1 = lines[0], lines.pop()
+        l0[1] = (l0[1] * l0[4] + l1[1] * l1[4]) / (l0[4] + l1[4])
+        l0[2], l0[4] = l1[2], l0[4] + l1[4]
+    if len(lines) < 3:
+        return None
+    if dense is not None and len(dense):                 # offsets: least squares to the unsimplified cell outline
+        for ln in lines:
+            u, off = ln[0], ln[1]
+            nv = np.array([-u[1], u[0]])
+            t0, t1 = sorted((float(u @ ln[2]), float(u @ ln[3])))
+            t, dd = dense @ u, dense @ nv - off
+            m = (t >= t0 - 0.5) & (t <= t1 + 0.5) & (np.abs(dd) <= tol)
+            if m.sum() >= 3:
+                ln[1] = off + float(dd[m].mean())
+    pts = []
+    for i in range(len(lines)):
+        u1, o1, _, e1, _ = lines[i - 1]
+        u2, o2, s2, _, _ = lines[i]
+        n1, n2 = np.array([-u1[1], u1[0]]), np.array([-u2[1], u2[0]])
+        J = (e1 + s2) / 2
+        det = n1[0] * n2[1] - n1[1] * n2[0]
+        X = None
+        if abs(det) > math.sin(math.radians(10)):
+            X = np.linalg.solve(np.array([n1, n2]), np.array([o1, o2]))
+            if np.hypot(*(X - J)) > 5.0:
+                X = None
+        if X is None:                                     # parallel or nearly: step via the junction
+            pts.append(J + (o1 - n1 @ J) * n1)
+            pts.append(J + (o2 - n2 @ J) * n2)
+        else:
+            pts.append(X)
+    return np.array(pts)
+
+
+def _reg_ring_runs(ring, dirs, min_edge, step=0.25, half=1.5):
+    """A cell-staircase ring -> straight-edged ring. The ring is resampled every `step`; the local direction is the
+    chord over +-`half` of arc length (averages out cell steps), snapped to the nearest allowed direction; runs of one
+    direction shorter than min_edge join a neighbour; each run becomes a line at its least-squares offset; corners are
+    line intersections, and parallel neighbours get a connector at their junction. None if fewer than 3 runs."""
+    import shapely
+    q = np.asarray(shapely.segmentize(shapely.LinearRing(ring), step).coords)[:-1]
+    n = len(q)
+    if n < 8:
+        return None
+    k = max(1, int(round(half / step)))
+    ch = q[(np.arange(n) + k) % n] - q[(np.arange(n) - k) % n]
+    ang = np.arctan2(ch[:, 1], ch[:, 0])
+    w = np.hypot(*(q[(np.arange(n) + 1) % n] - q).T)
+
+    def dev(d):                                            # length-weighted deviation from one family (mod 90 deg)
+        return float((w * np.abs((ang - d + math.pi / 4) % (math.pi / 2) - math.pi / 4)).sum())
+    a4 = 4.0 * ang                                         # the ring's own mean direction (mod 90 deg), from chords
+    own = (math.atan2(float((w * np.sin(a4)).sum()), float((w * np.cos(a4)).sum())) / 4.0) % (math.pi / 2)
+    fam = min(list(dirs) + [own], key=dev)                 # ONE direction family per ring: no corner connectors
+    cand = np.array([fam + m * math.pi / 2 for m in range(4)])
+    diff = np.abs((ang[:, None] - cand[None, :] + math.pi) % (2 * math.pi) - math.pi)
+    lab = np.argmin(diff, axis=1)
+    seglen = np.hypot(*(q[(np.arange(n) + 1) % n] - q).T)
+
+    def runs_of(lab):
+        start = int(np.nonzero(lab != np.roll(lab, 1))[0][0]) if (lab != lab[0]).any() else 0
+        order = (np.arange(n) + start) % n
+        out, cur = [], [order[0]]
+        for i in order[1:]:
+            if lab[i] == lab[cur[-1]]:
+                cur.append(i)
+            else:
+                out.append(cur)
+                cur = [i]
+        out.append(cur)
+        return out
+    for _ in range(50):                                    # absorb short runs into the longer neighbour
+        runs = runs_of(lab)
+        if len(runs) < 2:
+            break
+        L = [float(seglen[r].sum()) for r in runs]
+        i = int(np.argmin(L))
+        if L[i] >= min_edge:
+            break
+        a, b = runs[i - 1], runs[(i + 1) % len(runs)]
+        lab[runs[i]] = lab[a[0]] if L[i - 1] >= L[(i + 1) % len(runs)] else lab[b[0]]
+    runs = runs_of(lab)
+    if len(runs) < 3:
+        return None
+    lines = []
+    for r in runs:
+        th = cand[lab[r[0]]]
+        u = np.array([math.cos(th), math.sin(th)])
+        nv = np.array([-u[1], u[0]])
+        lines.append((u, float((q[r] @ nv).mean()), q[r[0]], q[r[-1]]))
+    pts = []
+    for i in range(len(lines)):
+        u1, o1, _, e1 = lines[i - 1]
+        u2, o2, s2, _ = lines[i]
+        n1, n2 = np.array([-u1[1], u1[0]]), np.array([-u2[1], u2[0]])
+        J = (e1 + s2) / 2
+        det = n1[0] * n2[1] - n1[1] * n2[0]
+        X = np.linalg.solve(np.array([n1, n2]), np.array([o1, o2])) if abs(det) > 0.17 else None
+        if X is None or np.hypot(*(X - J)) > 5.0:
+            pts += [J + (o1 - n1 @ J) * n1, J + (o2 - n2 @ J) * n2]
+        else:
+            pts.append(X)
+    return np.array(pts)
+
+
+def regularise(poly, dirs, prm=P):
+    """A level polygon -> straight walls along dominant directions (its own minimum-rectangle direction added);
+    falls back to the plain simplification when the result is invalid or changes the area by more than 25 %."""
+    import shapely
+    out = []
+    for q in shapely.get_parts(poly):
+        if q.geom_type != "Polygon" or q.area <= 0:
+            continue
+        mrr = q.minimum_rotated_rectangle
+        mc = np.asarray(mrr.exterior.coords) if mrr.geom_type == "Polygon" else None
+        dd = list(dirs)
+        if mc is not None and len(mc) >= 3:
+            dd.append(math.atan2(mc[1][1] - mc[0][1], mc[1][0] - mc[0][0]) % (math.pi / 2))
+        simp = q.simplify(prm["reg_tol_m"], preserve_topology=True)
+        rings = []
+        for k, ring in enumerate([q.exterior, *q.interiors]):
+            r = _reg_ring_runs(np.asarray(ring.coords)[:-1], dd, prm["reg_min_edge_m"])
+            if r is None and k == 0:
+                rings = None
+                break
+            if r is not None:
+                rings.append(r)
+        cand = None
+        if rings:
+            cand = shapely.make_valid(shapely.Polygon(rings[0], rings[1:]))
+            cand = shapely.union_all([x for x in shapely.get_parts(cand) if x.geom_type == "Polygon"] or
+                                     [shapely.Polygon()])
+        if cand is None or cand.is_empty or abs(cand.area - q.area) > 0.25 * q.area:
+            cand = simp
+        out.append(cand)
+    return shapely.union_all(out) if out else shapely.Polygon()
+
+
+def _thin_cleanup(lv, hz, pts, r, polys, rounds=3):
+    """Level strips narrower than 2r (what a mitred opening of radius r removes) are edge-cell artefacts or real narrow
+    parts. A strip moves to an adjacent level only when its own points (median height) are closer to that level's
+    height than to its own; with no points in it, it joins the neighbour sharing the longest boundary."""
+    import shapely
+    lv = list(lv)
+    for _ in range(rounds):
+        changed = False
+        for i in sorted(range(len(lv)), key=lambda k: (lv[k].area, k)):
+            g = lv[i]
+            if g.is_empty:
+                continue
+            core = g.buffer(-r, join_style="mitre", mitre_limit=20.0).buffer(r, join_style="mitre", mitre_limit=20.0)
+            thin = polys(shapely.difference(g, core, grid_size=GRID_M))
+            for piece in shapely.get_parts(thin):
+                if piece.is_empty or piece.area < 0.05:
+                    continue
+                nb = [j for j in range(len(lv)) if j != i and not lv[j].is_empty and
+                      shapely.intersection(piece.buffer(2 * GRID_M), lv[j].boundary).length > 2 * GRID_M]
+                if not nb:
+                    continue
+                z = None
+                if pts is not None and len(pts):
+                    x0, y0, x1, y1 = piece.bounds
+                    m = (pts[:, 0] >= x0) & (pts[:, 0] <= x1) & (pts[:, 1] >= y0) & (pts[:, 1] <= y1)
+                    m[m] = shapely.contains_xy(piece, pts[m, 0], pts[m, 1])
+                    if m.sum() >= 3:
+                        z = float(np.median(pts[m, 2]))
+                if z is None:
+                    j = max(nb, key=lambda k: (shapely.intersection(piece.buffer(2 * GRID_M), lv[k].boundary).length, -k))
+                else:
+                    j = min(nb + [i], key=lambda k: (abs(float(hz[k]) - z), k))
+                    if j == i:
+                        continue
+                lv[i] = polys(shapely.difference(lv[i], piece, grid_size=GRID_M))
+                lv[j] = polys(shapely.union(lv[j], piece, grid_size=GRID_M))
+                changed = True
+        if not changed:
+            break
+    return lv
+
+
+def terrace_mesh(footprint, gx, gy, lab, hz, base, prm=P, pts=None):
     """Level cells -> one closed triangle shell on the (1 mm snapped) footprint. Faces of one exact noding get flat
     roofs; every face edge whose two sides differ (outside = base) gets a vertical wall split at every height incident
     to its end vertices (no T-junctions); the bottom is capped at `base`. Sides come from directed face edges (the
@@ -448,6 +729,28 @@ def terrace_mesh(footprint, gx, gy, lab, hz, base, prm=P):
                                         or [shapely.Polygon()], grid_size=GRID_M)
     lv = [polys(shapely.intersection(shapely.union_all(boxes[lab == i], grid_size=GRID_M), fp, grid_size=GRID_M))
           for i in range(len(hz))]
+    if prm.get("regularise") and len(lv) > 1:
+        # every level gets straight outlines (towers their own direction); the regularised outlines are overlaid and
+        # each face of the overlay goes to the level whose ORIGINAL cells cover most of it (lidar decides conflicts
+        # and gaps), so the levels stay an exact coverage of the footprint
+        dirs = footprint_dirs(fp)
+        regs = [polys(shapely.intersection(polys(regularise(g, dirs, prm)), fp, grid_size=GRID_M))
+                if not g.is_empty else g for g in lv]
+        lines = shapely.union_all([shapely.boundary(g) for g in regs if not g.is_empty] + [shapely.boundary(fp)],
+                                  grid_size=GRID_M)
+        pieces = [f for f in shapely.get_parts(shapely.polygonize(list(shapely.get_parts(shapely.node(lines)))))
+                  if f.area > 0 and fp.contains(f.representative_point())]
+        acc = [[] for _ in lv]
+        for f in pieces:
+            rp = f.representative_point()
+            cand = [i for i, g in enumerate(regs) if not g.is_empty and g.contains(rp)] or list(range(len(lv)))
+            ov = [(shapely.intersection(f, lv[i]).area if not lv[i].is_empty else 0.0, -i) for i in cand]
+            if max(ov)[0] <= 0:
+                ov = [(shapely.intersection(f, lv[i]).area if not lv[i].is_empty else 0.0, -i) for i in range(len(lv))]
+            acc[-max(ov)[1]].append(f)
+        lv = [polys(shapely.union_all(a, grid_size=GRID_M)) if a else shapely.Polygon() for a in acc]
+    if prm.get("thin_m", 0) > 0 and len(lv) > 1:
+        lv = _thin_cleanup(lv, hz, pts, prm["thin_m"], polys)
     if len(lv) > 1 and all(not g.is_empty for g in lv):
         simp = shapely.coverage_simplify(np.array(lv, object), prm["simplify_m"], simplify_boundary=False)
         simp = [polys(shapely.set_precision(q, GRID_M)) for q in simp]
@@ -667,8 +970,20 @@ def assess(b: Building, cloud: Cloud, others, prm=P, built_year=None, capture=(N
         rec.update(status="kept", reasons=reasons)
         return rec, None
     try:
-        lab, hz = segment_levels(gx, gy, med_a, prm)
-        V, T, lv = terrace_mesh(fp, gx, gy, lab, hz, b.base, prm)
+        if prm.get("grid", "global") == "dominant":
+            th, o = dominant_frame(fp)
+            Rm = _rot(th)                                         # local -> world: x_w = Rm @ x_l + o
+            fp_l = shapely.transform(fp, lambda c: (c - o) @ Rm)
+            xyz_l = np.c_[(xyz[:, :2] - o) @ Rm, xyz[:, 2]]
+            gxl, gyl, _ = cell_grid(fp_l, cell)
+            med_l, _, _ = cell_stats(xyz_l[half == 0], gxl, gyl, cell, prm["min_pts"])
+            lab, hz = segment_levels(gxl, gyl, med_l, prm)
+            V, T, lv = terrace_mesh(fp_l, gxl, gyl, lab, hz, b.base, prm, pts=xyz_l[half == 0])
+            V = np.c_[V[:, :2] @ Rm.T + o, V[:, 2]]
+            lv = [shapely.transform(g, lambda c: c @ Rm.T + o) for g in lv]
+        else:
+            lab, hz = segment_levels(gx, gy, med_a, prm)
+            V, T, lv = terrace_mesh(fp, gx, gy, lab, hz, b.base, prm)
     except Exception as ex:                                       # shapely / segmentation failure: fail closed
         rec.update(status="kept", reasons=[f"fit failed: {type(ex).__name__}: {ex}"])
         return rec, None
@@ -912,7 +1227,37 @@ def apply(rel, path, sha256=None):
 # ======================================================================================================================
 # producer
 # ======================================================================================================================
-def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, source=None):
+def wall_planes(V, T, min_len=1.0):
+    """Number of facade wall units of a shell: `facade.wall_segments` of its vertical triangles at least min_len long
+    (the generator lays out windows per segment, so this is what a staircase multiplies)."""
+    from . import facade as FA
+    tri = V[T]
+    n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    n /= np.maximum(np.linalg.norm(n, axis=1), 1e-12)[:, None]
+    return sum(1 for q in FA.wall_segments(tri[np.abs(n[:, 2]) < 0.01]) if q.length >= min_len)
+
+
+def shape_gates(rec, mesh, rec_s, mesh_s, expected=None):
+    """DEMO-14b A1/A2 (handoffs/DEMO-14b-1.md) of a regularised fit against the staircase fit of the same building.
+    -> list of failure reasons (empty: pass)."""
+    out = []
+    n_r = wall_planes(*mesh)
+    n_s = wall_planes(*mesh_s) if mesh_s is not None else None
+    rec["wall_planes"] = {"regularised": n_r, "staircase": n_s, "expected": expected}
+    if expected is not None:
+        if not (0.5 * expected <= n_r <= 1.5 * expected + 4):
+            out.append(f"A1 wall planes {n_r} outside [{0.5 * expected:g}, {1.5 * expected + 4:g}] (expected {expected})")
+    elif n_s is not None and n_r > n_s:
+        out.append(f"A1 wall planes {n_r} > staircase {n_s}")
+    m_r = (rec.get("error_after") or {}).get("mae_m")
+    m_s = (rec_s.get("error_after") or {}).get("mae_m")
+    rec["staircase_mae_m"] = m_s
+    if m_r is not None and m_s is not None and m_r > max(1.2 * m_s, m_s + 0.15):
+        out.append(f"A2 shape error {m_r} > staircase {m_s} (+20 % / +0.15 m)")
+    return out
+
+
+def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, source=None, expected_walls=None):
     import shapely
     from . import check as CK
     out_dir = Path(out_dir)
@@ -930,6 +1275,12 @@ def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, sourc
         others = shapely.union_all([o.footprint for k, o in allb.items() if k != fid and
                                     o.footprint.distance(b.footprint) < prm["ring_hi_m"] + 1])
         rec, mesh = assess(b, cloud, others, prm, (built_years or {}).get(fid), cap)
+        if prm.get("regularise") and mesh is not None:          # DEMO-14b A1/A2 against the staircase fit
+            rec_s, mesh_s = assess(b, cloud, others, P_STAIRCASE, (built_years or {}).get(fid), cap)
+            bad = shape_gates(rec, mesh, rec_s, mesh_s, (expected_walls or {}).get(fid))
+            if bad and rec["status"] == "corrected":
+                rec["status"] = "kept"
+            rec["reasons"] = rec.get("reasons", []) + bad
         rec["visibility_sr"] = vis.get(fid, 0.0)
         rec["distance_m"] = round(float(b.footprint.distance(ls)), 1)
         recs[fid] = rec
@@ -1155,6 +1506,7 @@ def main(argv=None):
     r.add_argument("--route", required=True)
     r.add_argument("--out", required=True)
     r.add_argument("--source-json", default=None)
+    r.add_argument("--expected-walls", default=None, help="JSON {feature_id: hand-counted wall planes} (A1)")
     v = sub.add_parser("render")
     v.add_argument("--release", required=True)
     v.add_argument("--points", required=True)
@@ -1178,7 +1530,8 @@ def main(argv=None):
         render_all(rel, cloud, lane, a.shapes, a.out, a.fids)
         return
     src = json.loads(Path(a.source_json).read_text()) if a.source_json else {}
-    recs, meshes, meta, sha = produce(rel, cloud, lane, a.out, source=src)
+    ew = json.loads(Path(a.expected_walls).read_text()) if a.expected_walls else None
+    recs, meshes, meta, sha = produce(rel, cloud, lane, a.out, source=src, expected_walls=ew)
     print(json.dumps({"summary": meta["summary"], "sha256": sha, "capture": meta["capture"], "datum": meta["datum"]}))
 
 
