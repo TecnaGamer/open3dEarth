@@ -371,6 +371,42 @@ handoffs/DEMO-20-final.md).
 - `attribution` (text or list of text) and `licence` (text) are validated on load; the README keeps each on one line.
 - Whether share-alike reaches facts read from CC BY-SA photos is unresolved, and the README says so.
 
+### 15.4 Shapes with depth: arches, oriels, balcony placement, frame colour, glazed ground storey (DEMO-29)
+Same mechanism (opt-in by fact, checked on load; new record fields checked by `check_layout`). A file without the new
+facts or values takes the DEMO-28 code path with no new random draw, record field or report key (A/B build of the
+demo27 inputs measured byte-identical: handoffs/DEMO-29-final.md). Design note: handoffs/DEMO-29-1.md.
+- `arches {kind round|segmental, floors? [k >= 0], top? bool, openings? all|windows|doors, trim? bool}`: windows,
+  balcony doors and doors of the chosen storeys get an arched head. Record: opening field `arch {rise, trim
+  {material, h, out} | null}`; the crown is the opening's v1, the spring v1 - rise (round: half the width; segmental:
+  0.22 x width, ESTIMATE; both at most 0.45 x the opening height). The wall hole is still the bounding rectangle (F2's
+  one hole rule); the two spandrels above the arch are re-emitted as wall through the released triangles, and the
+  area bookkeeping counts them as wall. The builder draws the curved reveal (full depth), the glass or door panel
+  under the arch, a frame ring following the arch with a transom at the spring, and an archivolt (0.15 m wide,
+  3.5 cm proud) in place of the lintel or door head; F3 is tested with the archivolt's extent. Arched doors are 2.4 m
+  plus the rise when the storey allows. Not arched: shop openings and band windows.
+- `oriels {shape box|canted|round, floors [k >= 1], bays? middle|first|last|ends|all, width_bays? 1-3, depth? 0.3-1.2,
+  wall? {material, rgb}}`: closed oriel bodies on the main facade only (the street-facing wall nearest a road, then the
+  longest), on bay groups counted from the left seen from outside, from the floor of the lowest observed storey to
+  just under the top of the highest. Record element `oriel {u, v, depth, shape, material, windows [[v0, v1]...],
+  frame, glass, cap}`. Checks: F3 (body and 5 cm cap inside the region with the side and top margins), F4 probes in
+  front, F5 `_headroom` over the full footprint (cap included), lane guard; drops counted (`oriel_fit`, `oriel_low`,
+  `blind_wall`, `lane_guard`); where no oriel is built the wall windows stay. Wall windows and balconies behind an
+  oriel are left out. One recessed window per face and storey (8 cm reveals, frame ring); a round oriel has a glass
+  band per facet. The builder rejects a supplied oriel whose wall rectangle is not inside the segment region.
+- `balconies` gains `bays: middle` (centre bay, or the two centre bays of an even count) and `door` (the bays of this
+  wall's ground-floor doors: a single balcony over an entrance; alternation does not apply), `run: true` (one slab run
+  along a punched storey, the windows stay), `shape: round` (half-ellipse slab and curved railing; `_headroom` is
+  judged over the bounding rectangle, a superset) and `slab: light` (`solid_stone_light`).
+- `frame` and a zone's `frame` also take a palette name (`white cream dark_grey brown dark_green alu`), with no draw.
+  No black entry was added: a new atlas cell would change the shared atlas (and every build); dark_grey is used.
+- `ground_windows: band`: the ground storey of every wall becomes a DEMO-20 band (sill 0.35 m, top 0.45 m under the
+  storey top, a transom at mid-height above 3.2 m) with the band's F3/F4 checks and the ground check; no doors or
+  shopfronts on those walls.
+- Not done: a pediment or gable top rising above the released wall top (02619) needs geometry outside the wall
+  region (against F3); rounded building corners stay the released facets.
+- Report: per building `oriels` / `arches` counts and the summary keys only when present; skipped counters as above.
+- Tests: `compiler/tests/test_demo29.py`.
+
 ## 16. Street furniture, fences and painted crossings (DEMO-13, opt-in `--furniture <spec.json>`)
 Without `--furniture` the build path is untouched (`fu is None`; furniture.py is never called, tested with it made to
 raise); the package is byte-identical to the build without this code. Owner: `furniture.py`.

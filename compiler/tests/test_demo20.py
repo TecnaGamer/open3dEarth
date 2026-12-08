@@ -311,7 +311,7 @@ class Demo20(unittest.TestCase):
     def test_bad_values_refused(self):
         bad = [("windows", "bands"), ("awning", {"kind": "plaid"}), ("awning", {"run": "yes"}),
                ("awning", {"depth": 2.0}), ("balconies", {"kind": "slab", "floors": []}),
-               ("balconies", {"kind": "slab", "floors": [0]}), ("balconies", {"kind": "slab", "bays": "middle"}),
+               ("balconies", {"kind": "slab", "floors": [0]}), ("balconies", {"kind": "slab", "bays": "centre"}),   # "middle" became valid in DEMO-29
                ("zones", {}), ("zones", {"middle": {"floors": 2, "windows": "none"}}),
                ("zones", {"lower": {"floors": 0, "windows": "none"}}), ("zones", {"lower": {"floors": 2}}),
                ("zones", {"lower": {"floors": True, "windows": "none"}}),

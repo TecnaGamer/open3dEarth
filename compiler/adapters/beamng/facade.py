@@ -19,8 +19,8 @@ Invariants (DESIGN.md 15):
   building mass (party walls stay blind), or when the ground outside is above its bottom.
 - F5 The lane stays clear: protruding elements (balconies, awnings, cornices) are dropped when they come within the
   lane clearance envelope (check.CLEAR_*); the generated visual geometry is then checked with
-  check.route_obstruction (reported, gated by the build). Overhead room: balconies, awnings, shop fascias, string
-  courses and cornices keep their underside CLEAR_ABOVE_GROUND_M above the ground under their whole footprint, all
+  check.route_obstruction (reported, gated by the build). Overhead room: balconies, awnings, oriels, shop fascias,
+  string courses and cornices keep their underside CLEAR_ABOVE_GROUND_M above the ground under their whole footprint, all
   through Facades._headroom. Parts that start at the ground by design (plinth, door step) and the shallow trims of
   an opening (sill, lintel, door head) are not overhead protrusions.
 - F6 Deterministic: per-building randomness from sha256("o3e-demo10-facade:" + feature_id); sorted iteration.
@@ -54,12 +54,13 @@ CLEAR_ABOVE_GROUND_M = 2.5     # overhead protrusions: underside at least this h
 MODELLED_FLOORS = None         # None: modelled frames on every floor; k: floors >= k get painted frames (LOD option)
 LAYOUT_KIND = "o3e-facade-layout@1"
 OPENINGS = ("window", "balcony_door", "door", "shop", "shop_door")
-ELEMENT_TYPES = OPENINGS + ("balcony", "band", "awning")
+ELEMENT_TYPES = OPENINGS + ("balcony", "band", "awning", "oriel")      # oriel: DEMO-29
 COUNT_KEYS = ("windows", "balcony_doors", "doors", "shopfronts", "balconies", "awnings", "cornice_runs", "rejected")
+EXTRA_COUNT_KEYS = ("oriels", "arches")                                # DEMO-29: reported only when present
 COUNT_OF = {"window": "windows", "balcony_door": "balcony_doors", "door": "doors", "shop_door": "doors",
-            "shop": "shopfronts", "balcony": "balconies", "awning": "awnings"}
+            "shop": "shopfronts", "balcony": "balconies", "awning": "awnings", "oriel": "oriels"}
 REC_KIND = {"window": "windows", "balcony_door": "balcony_door", "door": "doors", "shop_door": "doors",
-            "shop": "shopfronts", "balcony": "balconies", "awning": "awning"}
+            "shop": "shopfronts", "balcony": "balconies", "awning": "awning", "oriel": "oriel"}
 MIN_BAY_M = 1.5
 MIN_WALL_M = 1.6
 
@@ -119,8 +120,22 @@ LIGHT_FRAMES = ("white", "cream", "alu")
 OBS_KIND = "o3e-facade-observations@1"
 OBS_FACTS = ("wall", "floors", "storey_m", "bay_m", "win_frac", "shop", "frame", "construction_year",
              "windows", "balconies", "course", "awning",      # DEMO-19 (DESIGN.md 15.1)
-             "zones")                                         # DEMO-20 (DESIGN.md 15.2)
+             "zones",                                         # DEMO-20 (DESIGN.md 15.2)
+             "arches", "oriels", "ground_windows")            # DEMO-29 (DESIGN.md 15.4)
 BALCONY_KINDS = ("none", "slab", "french")
+BALCONY_BAYS = ("all", "ends", "middle", "door")              # middle, door: DEMO-29
+FRAME_VALUES = ("light", "dark") + tuple(FT.FRAMES)           # a palette name: DEMO-29
+ARCH_KINDS = ("round", "segmental")
+ARCH_OPENINGS = ("all", "windows", "doors")
+SEGMENTAL_RISE = 0.22          # x opening width (ESTIMATE: segmental heads of the photographed terraces)
+ARCH_MAX_RISE = 0.45           # x opening height: the spring stays above the lower 55 % of the opening
+ARCH_TRIM_H, ARCH_TRIM_OUT = 0.15, 0.035                      # archivolt band (replaces lintel / door head)
+ORIEL_SHAPES = ("box", "canted", "round")
+ORIEL_BAYS = ("middle", "first", "last", "ends", "all")
+ORIEL_DEPTH = 0.7              # m, default oriel projection (ESTIMATE)
+ORIEL_CAP = (0.05, 0.08)       # cap overhang and thickness (m)
+ORIEL_REVEAL = 0.08            # window reveal in an oriel face
+GROUND_BAND_SILL = 0.35        # m above z0: ground-storey glazing (DEMO-29)
 WINDOW_MODES = ("punched", "ribbon", "band")                  # band: DEMO-20 continuous glazing per storey
 ZONE_WINDOWS = WINDOW_MODES + ("none",)
 WALL_CLASSES = ("brick", "render", "concrete", "glass")
@@ -148,12 +163,35 @@ MAX_FLOORS = 200
 
 def _ok_balconies(v):
     return isinstance(v, dict) and v.get("kind") in BALCONY_KINDS \
-        and set(v) <= {"kind", "rail", "every_bay", "floors", "bays"} \
+        and set(v) <= {"kind", "rail", "every_bay", "floors", "bays", "run", "shape", "slab"} \
         and v.get("rail", "glass") in FT.RAILS and isinstance(v.get("every_bay", False), bool) \
-        and v.get("bays", "all") in ("all", "ends") \
-        and ("floors" not in v or (isinstance(v["floors"], list) and v["floors"] and
-                                   len(v["floors"]) <= MAX_FLOORS and
-                                   all(_is_int(k) and 1 <= k <= MAX_FLOORS for k in v["floors"])))
+        and v.get("bays", "all") in BALCONY_BAYS and isinstance(v.get("run", False), bool) \
+        and v.get("shape", "rect") in ("rect", "round") and v.get("slab", "grey") in ("grey", "light") \
+        and ("floors" not in v or _ok_floors(v["floors"], 1))
+
+
+def _ok_floors(fl, lo):
+    return isinstance(fl, list) and fl and len(fl) <= MAX_FLOORS and all(_is_int(k) and lo <= k <= MAX_FLOORS
+                                                                         for k in fl)
+
+
+def _ok_arches(v):
+    """DEMO-29: {kind round|segmental, floors? [k >= 0], top? bool, openings? all|windows|doors, trim? bool}."""
+    return isinstance(v, dict) and v.get("kind") in ARCH_KINDS \
+        and set(v) <= {"kind", "floors", "top", "openings", "trim"} \
+        and ("floors" not in v or _ok_floors(v["floors"], 0)) and isinstance(v.get("top", False), bool) \
+        and v.get("openings", "all") in ARCH_OPENINGS and isinstance(v.get("trim", True), bool)
+
+
+def _ok_oriels(v):
+    """DEMO-29: {shape box|canted|round, floors [k >= 1], bays? middle|first|last|ends|all, width_bays? 1-3,
+    depth? 0.3-1.2 m, wall? {material, rgb}}."""
+    return isinstance(v, dict) and v.get("shape") in ORIEL_SHAPES \
+        and set(v) <= {"shape", "floors", "bays", "width_bays", "depth", "wall"} \
+        and _ok_floors(v.get("floors"), 1) and v.get("bays", "middle") in ORIEL_BAYS \
+        and _is_int(v.get("width_bays", 1)) and 1 <= v.get("width_bays", 1) <= 3 \
+        and _num(v.get("depth", ORIEL_DEPTH)) and 0.3 <= v.get("depth", ORIEL_DEPTH) <= 1.2 \
+        and ("wall" not in v or _ok_wall(v["wall"]))
 
 
 def _ok_wall(v):
@@ -168,7 +206,7 @@ def _ok_zone(z):
         and _is_int(z.get("floors")) and 1 <= z["floors"] <= MAX_FLOORS and len(z) >= 2 \
         and ("wall" not in z or _ok_wall(z["wall"])) and z.get("windows", "none") in ZONE_WINDOWS \
         and ("win_frac" not in z or (_num(z["win_frac"]) and 0.0 < z["win_frac"] < 1.0)) \
-        and z.get("frame", "light") in ("light", "dark") and ("balconies" not in z or _ok_balconies(z["balconies"]))
+        and z.get("frame", "light") in FRAME_VALUES and ("balconies" not in z or _ok_balconies(z["balconies"]))
 
 
 def _check_fact_value(fid, name, v):
@@ -188,7 +226,7 @@ def _check_fact_value(fid, name, v):
     elif name == "shop":
         ok = isinstance(v, bool)
     elif name == "frame":
-        ok = v in ("light", "dark")
+        ok = isinstance(v, str) and v in FRAME_VALUES
     elif name == "wall":
         ok = _ok_wall(v)
     elif name == "windows":
@@ -202,6 +240,12 @@ def _check_fact_value(fid, name, v):
                                      v.get("kind", "white") in AWNING_KINDS and isinstance(v.get("run", False), bool))
     elif name == "zones":
         ok = isinstance(v, dict) and v and set(v) <= {"lower", "upper"} and all(_ok_zone(z) for z in v.values())
+    elif name == "arches":
+        ok = _ok_arches(v)
+    elif name == "oriels":
+        ok = _ok_oriels(v)
+    elif name == "ground_windows":
+        ok = v == "band"
     if not ok:
         raise ValueError(f"bad value for observed fact {name!r} on {fid}: {v!r}")
 
@@ -555,6 +599,29 @@ def _matches(seg, wall):
                 wall["u"][0] < seg.u1 and wall["u"][1] > seg.u0)
 
 
+def _check_shape_fields(e):
+    """DEMO-29 record fields (fail closed): an opening's `arch`, a balcony's `shape`, an oriel's body."""
+    (a, c), (v0, v1) = e["u"], e["v"]
+    ar = e.get("arch")
+    if ar is not None:
+        t = ar.get("trim") if isinstance(ar, dict) else None
+        if not (e["type"] in OPENINGS and isinstance(ar, dict) and _num(ar.get("rise")) and
+                0.0 < ar["rise"] <= 0.5 * (c - a) + 1e-4 and ar["rise"] < v1 - v0 and
+                (t is None or (isinstance(t, dict) and t.get("material") in FT.CELLS and _num(t.get("h")) and
+                               0 < t["h"] <= 0.5 and _num(t.get("out")) and 0 < t["out"] <= 0.2))):
+            raise ValueError(f"bad arch {ar} for element u {e['u']} v {e['v']}")
+    if e["type"] == "balcony" and e.get("shape", "rect") not in ("rect", "round"):
+        raise ValueError(f"bad balcony shape {e.get('shape')!r}")
+    if e["type"] == "oriel":
+        ws = e.get("windows")
+        if not (e.get("shape") in ORIEL_SHAPES and e.get("material") in FT.WALL_TYPES and
+                _num(e["depth"]) and e["depth"] <= 1.5 and
+                all(e.get(k) in FT.CELLS for k in ("frame", "glass", "cap")) and isinstance(ws, list) and
+                all(isinstance(w, list) and len(w) == 2 and all(_num(x) for x in w) and v0 <= w[0] < w[1] <= v1
+                    for w in ws)):
+            raise ValueError(f"bad oriel {e}")
+
+
 def check_layout(rec):
     """Fail closed on a malformed layout record (kind, types, intervals)."""
     if rec.get("kind") != LAYOUT_KIND:
@@ -565,10 +632,12 @@ def check_layout(rec):
                 raise ValueError(f"unknown element type {e.get('type')!r}")
             if not (e["u"][1] > e["u"][0] and e["v"][1] > e["v"][0] and e["depth"] > 0):
                 raise ValueError(f"degenerate element {e}")
-            ms = (e.get("frame") or {}).get("mullions")                  # DEMO-20 band windows
+            fr = e.get("frame")
+            ms = fr.get("mullions") if isinstance(fr, dict) else None   # DEMO-20 band windows
             if ms is not None and not (isinstance(ms, list) and ms == sorted(ms) and
                                        all(e["u"][0] + BAND_MULLION_W < m < e["u"][1] - BAND_MULLION_W for m in ms)):
                 raise ValueError(f"bad mullions {ms} for element u {e['u']}")
+            _check_shape_fields(e)                                         # DEMO-29
     for z in rec.get("wall_zones") or []:                                  # DEMO-20 storey zones
         if z.get("material") not in FT.WALL_TYPES or not (z["v"][1] > z["v"][0]):
             raise ValueError(f"bad wall zone {z}")
@@ -710,6 +779,67 @@ class Out:
 def _cell(name):
     s0, t0, s1, t1 = FT.cell_uv(name)
     return [(s0, t0), (s1, t0), (s1, t1), (s0, t1)]
+
+
+def _cell_map(name, a, c, v0, v1, pts):
+    """UV of local (u, v, ...) points stretched over a cell's rectangle (the cell spans [a, c] x [v0, v1])."""
+    s0, t0, s1, t1 = FT.cell_uv(name)
+    return [(s0 + (p[0] - a) / (c - a) * (s1 - s0), t0 + (p[1] - v0) / (v1 - v0) * (t1 - t0)) for p in pts]
+
+
+# ---- DEMO-29 shapes: arches and plan outlines (DESIGN.md 15.4) -----------------------------------------------------------
+def _arch_geom(a, c, v1, rise):
+    """Circle through the springs (a, v1 - rise), (c, v1 - rise) and the crown (uc, v1) -> (uc, cy, R, vs, angles
+    left spring -> right spring, an even count so the crown is a vertex)."""
+    h, uc = 0.5 * (c - a), 0.5 * (a + c)
+    R = (h * h + rise * rise) / (2.0 * rise)
+    cy, vs = v1 - R, v1 - rise
+    ta = math.atan2(vs - cy, h)
+    nh = max(2, int(math.ceil((0.5 * math.pi - ta) / (math.pi / 12) - 1e-9)))
+    th = [math.pi - ta - (math.pi - 2 * ta) * i / (2 * nh) for i in range(2 * nh + 1)]
+    return uc, cy, R, vs, th
+
+
+def _arc(uc, cy, R, th):
+    return [(uc + R * math.cos(t), cy + R * math.sin(t)) for t in th]
+
+
+def _spandrels(e):
+    """The two wall pieces between an arch and its bounding rectangle's top corners, counter-clockwise in (u, v),
+    fanned from the corner."""
+    (a, c), (v0, v1) = e["u"], e["v"]
+    uc, cy, R, vs, th = _arch_geom(a, c, v1, e["arch"]["rise"])
+    P = _arc(uc, cy, R, th)
+    m = len(P) // 2
+    return [[(a, v1)] + P[:m + 1], [(c, v1)] + P[m:]]
+
+
+def _arch_outline(a, c, v0, v1, rise):
+    """Opening outline: bottom corners then the arch from the right spring to the left one (convex, CCW)."""
+    uc, cy, R, vs, th = _arch_geom(a, c, v1, rise)
+    return [(a, v0), (c, v0)] + _arc(uc, cy, R, th)[::-1]
+
+
+def _plan_pts(u0, u1, d, shape, n=8):
+    """Plan outline (u, w) of an oriel or round balcony from the wall at u0 out and back to the wall at u1."""
+    if shape == "box":
+        return [(u0, 0.0), (u0, d), (u1, d), (u1, 0.0)]
+    if shape == "canted":
+        return [(u0, 0.0), (u0 + d, d), (u1 - d, d), (u1, 0.0)]
+    uc, h = 0.5 * (u0 + u1), 0.5 * (u1 - u0)
+    return [(uc - h * math.cos(math.pi * i / n), d * math.sin(math.pi * i / n)) for i in range(n + 1)]
+
+
+def _edges(plan):
+    """[(p, tangent, outward normal, length)] of a plan outline (normal in (u, w): to the right of the walk)."""
+    out = []
+    for p, q in zip(plan[:-1], plan[1:]):
+        L = math.hypot(q[0] - p[0], q[1] - p[1])
+        if L < 1e-6:
+            continue
+        t = ((q[0] - p[0]) / L, (q[1] - p[1]) / L)
+        out.append((p, t, (-t[1], t[0]), L))
+    return out
 
 
 # ---- lane guard (F5) ---------------------------------------------------------------------------------------------------
@@ -888,8 +1018,9 @@ class Facades:
             self.report["buildings"][fid] = info
         rep = self.report
         b = rep["buildings"].values()
+        extra = tuple(k for k in EXTRA_COUNT_KEYS if any(k in x for x in b))     # DEMO-29: only when present
         rep["summary"] = {k: int(sum(x.get(k, 0) for x in b)) for k in
-                          COUNT_KEYS + ("tris",)}
+                          COUNT_KEYS + ("tris",) + extra}
         rep["summary"]["buildings"] = len(rep["buildings"])
         for key in ("family", "wall", "use"):
             c = defaultdict(int)
@@ -1078,8 +1209,11 @@ class Facades:
                           "material": mat, "palette": P["wall"]})
         if "frame" in facts:
             want = facts["frame"]["value"]
-            opts = {k: w for k, w in P["F"]["frames"].items() if (k in LIGHT_FRAMES) == (want == "light")}
-            P["frame"] = _pick(rng, opts or ({"white": 1} if want == "light" else {"dark_grey": 1}))
+            if want in FT.FRAMES:                        # DEMO-29: a palette name, no draw
+                P["frame"] = want
+            else:
+                opts = {k: w for k, w in P["F"]["frames"].items() if (k in LIGHT_FRAMES) == (want == "light")}
+                P["frame"] = _pick(rng, opts or ({"white": 1} if want == "light" else {"dark_grey": 1}))
             take("frame", want)
         # DEMO-19 (DESIGN.md 15.1): arrangement facts read from street photos; no random draw happens here, so a
         # file without them gives exactly the DEMO-12 plan
@@ -1104,6 +1238,22 @@ class Facades:
         if "zones" in facts:                                      # DEMO-20: after floors are final
             P["zones"], info["zones"] = self._zones_plan(P, facts["zones"]["value"])
             take("zones", facts["zones"]["value"])
+        # DEMO-29 (DESIGN.md 15.4): shapes with depth; plan values only, no random draw
+        if "arches" in facts:
+            v = facts["arches"]["value"]
+            P["arches"] = {"kind": v["kind"], "floors": set(v["floors"]) if "floors" in v else None,
+                           "top": bool(v.get("top", False)), "openings": v.get("openings", "all"),
+                           "trim": bool(v.get("trim", True))}
+            take("arches", dict(sorted(v.items())))
+        if "oriels" in facts:
+            v = facts["oriels"]["value"]
+            P["oriel"] = {"shape": v["shape"], "floors": sorted(set(v["floors"])), "bays": v.get("bays", "middle"),
+                          "width_bays": int(v.get("width_bays", 1)), "depth": float(v.get("depth", ORIEL_DEPTH)),
+                          "material": self._zone_wall(P, v["wall"]) if "wall" in v else None}
+            take("oriels", dict(sorted(v.items())))
+        if "ground_windows" in facts:
+            P["ground_band"] = facts["ground_windows"]["value"] == "band"
+            take("ground_windows", facts["ground_windows"]["value"])
         info["observed"] = used
 
     @staticmethod
@@ -1120,6 +1270,14 @@ class Facades:
                 out["bal_floors"] = sorted(set(v["floors"]))
             if v.get("bays", "all") != "all":
                 out["bal_bays"] = v["bays"]
+            if v.get("run"):                                    # DEMO-29: one slab run along a punched storey
+                out["bal_run"] = True
+                if "every_bay" not in v:
+                    out["bal_alt"] = False
+            if v.get("shape", "rect") != "rect":
+                out["bal_shape"] = v["shape"]
+            if v.get("slab", "grey") != "grey":
+                out["bal_slab"] = "solid_stone_light"
         return out
 
     def _zone_wall(self, P, v):
@@ -1153,7 +1311,8 @@ class Facades:
             if "win_frac" in z:
                 ovr["win_frac"] = float(np.clip(z["win_frac"], 0.3, 0.9))
             if "frame" in z:
-                ovr["frame"] = "white" if z["frame"] == "light" else "dark_grey"
+                ovr["frame"] = z["frame"] if z["frame"] in FT.FRAMES else "white" if z["frame"] == "light" \
+                    else "dark_grey"
             if "balconies" in z:
                 ovr.update(self._balcony_plan(z["balconies"], n_up))
                 if z["balconies"]["kind"] == "none":
@@ -1265,6 +1424,9 @@ class Facades:
             wz = self._wall_zones(B, segs)
             if wz:
                 rec["wall_zones"] = wz
+        if B.get("oriel"):                                # DEMO-29: oriels on the main facade only: the street-
+            st = [i for i, d in B["street"].items() if d is not None]     # facing wall nearest a road (then longest)
+            B["oriel_wall"] = min(st, key=lambda i: (B["street"][i], -segs[i].length, i)) if st else B["front"]
         for i, seg in enumerate(segs):
             rec["walls"].append({"plane": {"n": [float(seg.n[0]), float(seg.n[1])], "d": seg.d},
                                  "u": [seg.u0, seg.u1], "elements": self._layout_wall(seg, i, B, rng)})
@@ -1304,26 +1466,44 @@ class Facades:
             zones = B.get("zones")                         # DEMO-20 storey zones (None: the DEMO-19 path)
             bal_any = B["balcony"] or bool(zones and any(z["ovr"].get("balcony") for z in zones.values()))
             bal_rows = bal_any and (street is not None or rng.random() < 0.4)
+            doors = sorted(door_bays) if not shop else sorted(door_bays | ({shop_door} if shop_door is not None
+                                                                           else set()))
+            ori, ori_spans = [], []
+            if B.get("oriel") and si == B.get("oriel_wall"):  # DEMO-29 oriels on the main facade
+                ori, ori_spans = self._layout_oriels(seg, nb, b, floors, B)
+                els.extend(ori)
             for k, zlo, zhi in floors:
                 Bk = self._zone_plan(B, k) if zones else B
-                if k >= 1 and Bk.get("band"):              # DEMO-20 continuous glazing for this storey
-                    made = self._layout_band(seg, k, nb, b, zlo, zhi, Bk, bal_rows)
+                if k == 0 and Bk.get("ground_band"):       # DEMO-29 continuous glazing of the ground storey
+                    made = self._layout_band(seg, 0, nb, b, zlo, zhi, Bk, False)
                     els.extend(made)
                     holes.extend(_opening(e) for e in made if e["type"] in OPENINGS)
                     continue
+                if k >= 1 and Bk.get("band"):              # DEMO-20 continuous glazing for this storey
+                    made = self._layout_band(seg, k, nb, b, zlo, zhi, Bk, bal_rows, doors)
+                    els.extend(made)
+                    holes.extend(_opening(e) for e in made if e["type"] in OPENINGS)
+                    continue
+                bal_ok = bal_rows and zlo - z0 >= CLEAR_ABOVE_GROUND_M + 0.2 and Bk["balcony"]
+                if k >= 1 and bal_ok and Bk.get("bal_run"):  # DEMO-29: a slab run along this punched storey
+                    els.extend(self._layout_balcony_runs(seg, k, nb, b, zlo, Bk, doors, ori_spans))
+                    bal_ok = False
                 for i in range(nb):
                     uc = seg.u0 + (i + 0.5) * b
+                    if k >= 1 and ori_spans and self._under_oriel(ori_spans, k, uc - 0.5 * b + 0.3,
+                                                                  uc + 0.5 * b - 0.3):
+                        continue
                     if k == 0:
                         kind = "door" if i in door_bays else ("shop_door" if i == shop_door else "shop") if shop \
                             else "window"
                     else:
                         kind = "window"
-                        if bal_rows and zlo - z0 >= CLEAR_ABOVE_GROUND_M + 0.2 and (not Bk["bal_alt"] or i % 2 == 0) \
-                                and Bk["balcony"] and self._bal_here(Bk, k, i, nb):
+                        if bal_ok and (not Bk["bal_alt"] or i % 2 == 0 or Bk.get("bal_bays") in ("middle", "door")) \
+                                and self._bal_here(Bk, k, i, nb, doors):
                             kind = "balcony"
                     if kind == "window" and Bk.get("nowin"):
                         continue
-                    made = self._layout_element(seg, kind, k, uc, b, zlo, zhi, Bk, rng)
+                    made = self._layout_element(seg, kind, k, uc, b, zlo, zhi, Bk, rng, len(floors) - 1)
                     if made:
                         els.extend(made)
                         holes.extend(_opening(e) for e in made if e["type"] in OPENINGS)
@@ -1334,10 +1514,38 @@ class Facades:
         els.extend(self._layout_bands(seg, B, holes))
         return els
 
-    def _layout_element(self, seg, kind, k, uc, b, zlo, zhi, B, rng):
+    @staticmethod
+    def _arch_here(B, k, kind, top_k):
+        """DEMO-29: the arches fact for an opening of this kind on storey k, or None."""
+        A = B.get("arches")
+        if A is None or kind not in ("window", "balcony", "door"):
+            return None
+        if A["openings"] == "windows" and kind == "door" or A["openings"] == "doors" and kind != "door":
+            return None
+        if A["floors"] is not None and k not in A["floors"] and not (A["top"] and k == top_k):
+            return None
+        if A["floors"] is None and A["top"] and k != top_k:
+            return None
+        return A
+
+    @staticmethod
+    def _arch_rec(A, a, c, v0, v1, trim):
+        """Record field of an arched opening: rise from the kind, capped by the opening height; None when the spring
+        would fall below the lower 55 % of the opening."""
+        w = c - a
+        rise = min(0.5 * w if A["kind"] == "round" else SEGMENTAL_RISE * w, ARCH_MAX_RISE * (v1 - v0))
+        if rise < 0.05:
+            return None
+        t = None
+        if A["trim"] and trim:
+            t = {"material": trim, "h": ARCH_TRIM_H, "out": ARCH_TRIM_OUT}
+        return {"rise": rise, "trim": t}
+
+    def _layout_element(self, seg, kind, k, uc, b, zlo, zhi, B, rng, top_k=None):
         """-> [element records] for one bay of one floor, or None. All checks (F3, F4, F5) happen here."""
         F = B["F"]
         z0 = B["z0"]
+        A = self._arch_here(B, k, kind, top_k)                  # DEMO-29 (None: the DEMO-20 path)
         if kind in ("shop", "shop_door"):
             w = b - 0.36 if kind == "shop" else min(b - 0.36, 1.5)
             v0 = z0 + (0.45 if kind == "shop" else 0.02)
@@ -1357,20 +1565,28 @@ class Facades:
             w = min(1.15, b - 0.6)
             v0 = zlo
             v1 = zlo + min(2.4, zhi - zlo - 0.6)
+            if A is not None:                                    # DEMO-29: the arch sits on a 2.4 m door if room
+                v1 = zlo + min(2.4 + (0.5 * w if A["kind"] == "round" else SEGMENTAL_RISE * w),
+                               zhi - zlo - 0.6 - ARCH_TRIM_H)
             if w < 0.8 or v1 - v0 < 2.0:
                 return None
             gz = self._ground_at([seg.world(uc, 0, GROUND_PROBE_M)[:2]], v0)[0]
             if np.isfinite(gz) and gz > v0 + 0.25:
                 self.report["skipped"]["door_below_ground"] += 1
                 return None
-            if not self._fits(seg, uc - w / 2 - 0.1, uc + w / 2 + 0.1, v0, v1 + 0.15):
+            ext = (max(0.1, ARCH_TRIM_H), ARCH_TRIM_H + 0.02) if A is not None else (0.1, 0.15)
+            if not self._fits(seg, uc - w / 2 - ext[0], uc + w / 2 + ext[0], v0, v1 + ext[1]):
                 return None
             if not self._free(seg, [(uc, v0 + 1.2, MASS_PROBE_M)]):
                 return None
-            return [{"type": "door", "u": [uc - w / 2, uc + w / 2], "v": [v0, v1], "depth": 0.25,
-                     "material": "door_" + B["door"],
-                     "head": {"material": "solid_" + F["trim"], "h": 0.12, "over": 0.1, "out": 0.04},
-                     "step": {"material": "solid_stone_light", "h": 0.03, "over": 0.05, "out": 0.25}}]
+            e = {"type": "door", "u": [uc - w / 2, uc + w / 2], "v": [v0, v1], "depth": 0.25,
+                 "material": "door_" + B["door"],
+                 "head": {"material": "solid_" + F["trim"], "h": 0.12, "over": 0.1, "out": 0.04},
+                 "step": {"material": "solid_stone_light", "h": 0.03, "over": 0.05, "out": 0.25}}
+            arch = self._arch_rec(A, uc - w / 2, uc + w / 2, v0, v1, "solid_" + F["trim"]) if A is not None else None
+            if arch is not None:
+                e["arch"], e["head"] = arch, None
+            return [e]
         # windows and balconies
         upper = k >= 1
         if kind == "balcony":
@@ -1390,7 +1606,10 @@ class Facades:
         modelled = MODELLED_FLOORS is None or k < MODELLED_FLOORS
         lintel = B["lintel"]
         top_ext = 0.24 if lintel else 0.04
-        if not self._fits(seg, a - 0.08, c + 0.08, v0 - 0.1, v1 + top_ext):
+        side_ext = 0.08
+        if A is not None and A["trim"]:                          # DEMO-29: room for the archivolt
+            top_ext, side_ext = max(top_ext, ARCH_TRIM_H + 0.02), max(side_ext, ARCH_TRIM_H)
+        if not self._fits(seg, a - side_ext, c + side_ext, v0 - 0.1, v1 + top_ext):
             return None
         probes = [(a + 0.05, 0.5 * (v0 + v1), MASS_PROBE_M), (c - 0.05, 0.5 * (v0 + v1), MASS_PROBE_M),
                   (uc, v1 + top_ext, MASS_PROBE_M), (a - 0.05, v0 - 0.12, MASS_PROBE_M),
@@ -1424,17 +1643,33 @@ class Facades:
              "depth": F["reveal"] if modelled else 0.10, "frame": frame, "glass": glass,
              "sill": None if door else {"material": "solid_" + F["sill"], "h": 0.07, "over": 0.06, "out": 0.06},
              "lintel": {"material": "solid_" + F["trim"], "h": 0.22, "over": 0.1, "out": 0.025} if lintel else None}
+        if A is not None:                                        # DEMO-29: arched head, archivolt for the lintel
+            arch = self._arch_rec(A, a, c, v0, v1, "solid_" + F["trim"])
+            if arch is not None:
+                e["arch"], e["lintel"] = arch, None
         return [e, bal] if bal is not None else [e]
 
     @staticmethod
-    def _bal_here(B, k, i, nb):
-        """DEMO-20 balcony limits: observed storeys (`floors`) and bays (`ends`: first and last bay of the wall)."""
+    def _bal_here(B, k, i, nb, doors=()):
+        """DEMO-20 balcony limits: observed storeys (`floors`) and bays (`ends`: first and last bay of the wall).
+        DEMO-29: `middle` (the centre bay, or the two centre bays of an even count), `door` (the bays of this wall's
+        ground-floor doors: a single balcony over an entrance)."""
         fl = B.get("bal_floors")
         if fl is not None and k not in fl:
             return False
-        return B.get("bal_bays", "all") != "ends" or i in (0, nb - 1)
+        bays = B.get("bal_bays", "all")
+        if bays == "middle":
+            return i in ((nb - 1) // 2, nb // 2)
+        if bays == "door":
+            return i in doors
+        return bays != "ends" or i in (0, nb - 1)
 
-    def _layout_band(self, seg, k, nb, b, zlo, zhi, B, bal_rows):
+    @staticmethod
+    def _under_oriel(spans, k, a, c):
+        """DEMO-29: does the u interval [a, c] of storey k lie (partly) behind an oriel?"""
+        return any(k0 <= k <= k1 and a < u1 + 0.15 and c > u0 - 0.15 for u0, u1, k0, k1 in spans)
+
+    def _layout_band(self, seg, k, nb, b, zlo, zhi, B, bal_rows, doors=()):
         """DEMO-20 (DESIGN.md 15.2): one storey of continuous glazing. Every bay cell gets the per-window checks
         (F3 region with the top margin, F4 mass probes); neighbouring accepted cells merge into one opening whose ends
         keep the side margins, with a mullion at every bay line (and mid-bay when a bay is wider than 1.8 m). With
@@ -1445,6 +1680,8 @@ class Facades:
         sk = self.report["skipped"]
         v0 = zlo + F["sill_h"]
         v1 = min(v0 + F["win_h"] * B["s"], zhi - 0.4)
+        if k == 0:                                    # DEMO-29 ground-storey glazing (ground_windows: band)
+            v0, v1 = zlo + GROUND_BAND_SILL, zhi - 0.45
         out = []
         if v1 - v0 < 0.8:
             sk["band"] += 1
@@ -1455,6 +1692,11 @@ class Facades:
         for i in range(nb):
             a, c = seg.u0 + i * b, seg.u0 + (i + 1) * b
             good = seg.region.rect_inside(a + p, c - p, v0 - 0.1, v1 + top_ext + TOP_MARGIN)
+            if good and k == 0:                       # F4: not below the ground outside
+                gz = self._ground_at([seg.world(0.5 * (a + c), 0, GROUND_PROBE_M)[:2]], zlo)[0]
+                if np.isfinite(gz) and gz > v0 - 0.15:
+                    sk["window_below_ground"] += 1
+                    good = False
             if good:
                 um, vm = 0.5 * (a + c), 0.5 * (v0 + v1)
                 good = self._free(seg, [(a + 0.05, vm, MASS_PROBE_M), (c - 0.05, vm, MASS_PROBE_M),
@@ -1484,19 +1726,24 @@ class Facades:
             frame = {"style": "modelled", "material": "solid_frame_" + B["frame"], "width": 0.065,
                      "depth": 0.06 if near else 0.03, "sides": near, "mullion": False, "transom": None,
                      "mullions": ms}
+            if k == 0 and v1 - v0 > 3.2:              # DEMO-29: a tall glazed ground storey gets a transom
+                frame["transom"] = 0.5
             out.append({"type": "window", "u": [wa, wc], "v": [v0, v1], "depth": F["reveal"], "frame": frame,
                         "glass": "bare_" + next((g for g in B["glass"] if g in BAND_GLASS), "sky2"),
                         "sill": {"material": "solid_" + F["sill"], "h": 0.07, "over": 0.06, "out": 0.06},
                         "lintel": None})
         if bal_rows and B["balcony"] and zlo - z0 >= CLEAR_ABOVE_GROUND_M + 0.2:
-            out.extend(self._layout_balcony_runs(seg, k, nb, b, zlo, B))
+            out.extend(self._layout_balcony_runs(seg, k, nb, b, zlo, B, doors))
         return out
 
-    def _layout_balcony_runs(self, seg, k, nb, b, zlo, B):
-        """Balconies along a band storey: slab balconies merge over neighbouring accepted cells (0.15 m in from the
-        run ends); French balconies stay one per cell."""
+    def _layout_balcony_runs(self, seg, k, nb, b, zlo, B, doors=(), skip=()):
+        """Balconies along a band storey (DEMO-20) or, with `run`, a punched storey (DEMO-29): slab balconies merge
+        over neighbouring accepted cells (0.15 m in from the run ends); French balconies stay one per cell. Cells
+        behind an oriel (`skip`, DEMO-29) are not used."""
         kind = B.get("balcony_kind") or B["F"]["balcony_kind"]
-        want = [(not B["bal_alt"] or i % 2 == 0) and self._bal_here(B, k, i, nb) for i in range(nb)]
+        want = [(not B["bal_alt"] or i % 2 == 0 or B.get("bal_bays") in ("middle", "door")) and
+                self._bal_here(B, k, i, nb, doors) and
+                not (skip and self._under_oriel(skip, k, seg.u0 + i * b, seg.u0 + (i + 1) * b)) for i in range(nb)]
         if kind == "french":
             out = []
             for i in range(nb):
@@ -1534,8 +1781,11 @@ class Facades:
                 runs.extend((i, i) for i in range(i0, i1 + 1))
         for i0, i1 in runs:
             u0, u1 = seg.u0 + i0 * b + 0.15, seg.u0 + (i1 + 1) * b - 0.15
-            out.append({"type": "balcony", "u": [u0, u1], "v": [zlo - 0.2, zlo], "depth": depth, "kind": kind,
-                        "rail": "rail_" + B["rail"], "rail_h": 1.05, "material": "solid_slab"})
+            e = {"type": "balcony", "u": [u0, u1], "v": [zlo - 0.2, zlo], "depth": depth, "kind": kind,
+                 "rail": "rail_" + B["rail"], "rail_h": 1.05, "material": B.get("bal_slab") or "solid_slab"}
+            if B.get("bal_shape"):                              # DEMO-29 round plan
+                e["shape"] = B["bal_shape"]
+            out.append(e)
         return out
 
     def _layout_balcony(self, seg, uc, b, zlo, B):
@@ -1557,9 +1807,74 @@ class Facades:
         if self.guard.hits(pts):
             self.report["skipped"]["lane_guard"] += 1
             return None
-        return {"type": "balcony", "u": [u0, u1], "v": [zlo - (0.12 if kind == "french" else 0.2), zlo],
-                "depth": depth, "kind": kind, "rail": "rail_" + B["rail"], "rail_h": 1.05 if kind != "french" else 0.93,
-                "material": "solid_" + (F["trim"] if kind == "french" else "slab")}
+        e = {"type": "balcony", "u": [u0, u1], "v": [zlo - (0.12 if kind == "french" else 0.2), zlo],
+             "depth": depth, "kind": kind, "rail": "rail_" + B["rail"], "rail_h": 1.05 if kind != "french" else 0.93,
+             "material": "solid_" + (F["trim"] if kind == "french" else "slab")}
+        if B.get("bal_slab"):                                   # DEMO-29 observed light slab
+            e["material"] = B["bal_slab"]
+        if B.get("bal_shape") and kind != "french":             # DEMO-29 round plan
+            e["shape"] = B["bal_shape"]
+        return e
+
+    def _layout_oriels(self, seg, nb, b, floors, B):
+        """DEMO-29 (DESIGN.md 15.4): oriels / bay windows on bay groups of a street-facing wall, over the observed
+        storeys. The body hangs from the floor of its lowest storey to just under the top of its highest one. F3
+        (body and cap inside the wall region with margins), F4 (no building mass in front), F5 (underside clear of the
+        ground over the whole footprint, through _headroom) and the lane guard; drops are counted. -> (elements,
+        spans [(u0, u1, k0, k1)] whose wall windows are left out)."""
+        O, F, z0 = B["oriel"], B["F"], B["z0"]
+        sk = self.report["skipped"]
+        have = {k: (zlo, zhi) for k, zlo, zhi in floors if k >= 1}
+        ks = [k for k in O["floors"] if k in have]
+        if not ks:
+            return [], []
+        k0, k1 = min(ks), max(ks)
+        if any(k not in have for k in range(k0, k1 + 1)):
+            return [], []
+        wb = min(O["width_bays"], nb)
+        groups = {"first": [0], "last": [nb - wb], "middle": [(nb - wb) // 2], "ends": sorted({0, nb - wb}),
+                  "all": list(range(0, nb - wb + 1, wb))}[O["bays"]]
+        vb, vt = have[k0][0], have[k1][1] - 0.05
+        co, ct = ORIEL_CAP
+        out, spans = [], []
+        for i0 in groups:
+            u0, u1 = seg.u0 + i0 * b + 0.25, seg.u0 + (i0 + wb) * b - 0.25
+            d = O["depth"]
+            if O["shape"] == "canted":
+                d = min(d, (u1 - u0 - 0.6) / 2)
+            if u1 - u0 < 1.2 or d < 0.3 or vt - vb < 2.0:
+                sk["oriel_fit"] += 1
+                continue
+            if not seg.region.rect_inside(u0 - co - SIDE_MARGIN, u1 + co + SIDE_MARGIN, vb - 0.05, vt + ct + TOP_MARGIN):
+                sk["oriel_fit"] += 1
+                continue
+            uc = 0.5 * (u0 + u1)
+            probes = [(u, v, d + co + 0.1) for u in (u0 + 0.05, uc, u1 - 0.05) for v in (vb + 0.5, vt - 0.3)]
+            if not self._free(seg, probes):
+                sk["blind_wall"] += 1
+                continue
+            if self._headroom(seg, u0 - co, u1 + co, d + co, z0, vt + ct, vb) < CLEAR_ABOVE_GROUND_M:
+                sk["oriel_low"] += 1
+                continue
+            pts = [seg.world(u, v, w) for u in np.linspace(u0 - co, u1 + co, 5) for v in (vb, vt + ct)
+                   for w in (0.0, 0.5 * (d + co), d + co)]
+            if self.guard.hits(pts):
+                sk["lane_guard"] += 1
+                continue
+            wins = []
+            for k in range(k0, k1 + 1):
+                zlo, zhi = have[k]
+                a = zlo + F["sill_h"]
+                c = min(a + F["win_h"] * B["s"], zhi - 0.4, vt - 0.25)
+                if c - a >= 0.8 and a >= vb + 0.2:
+                    wins.append([a, c])
+            out.append({"type": "oriel", "u": [u0, u1], "v": [vb, vt], "depth": d, "shape": O["shape"],
+                        "material": O["material"] or B["wall"], "windows": wins,
+                        "frame": "solid_frame_" + B["frame"],
+                        "glass": "bare_" + next((g for g in B["glass"] if g in BAND_GLASS), "sky2"),
+                        "cap": "solid_" + F["trim"]})
+            spans.append((u0, u1, k0, k1))
+        return out, spans
 
     def _layout_shop_trims(self, seg, B, holes):
         """Fascia (sign band) over the shopfront run and awnings over shop windows (visual only)."""
@@ -1745,11 +2060,12 @@ class Facades:
                         if i != best:
                             foreign[i].append(e)
         for si, seg in enumerate(segs):
-            holes = []
+            holes, fills = [], []
             for e in targets[si]:
                 op = e["type"] in OPENINGS
-                if op and not seg.region.rect_inside(e["u"][0] + 1e-3, e["u"][1] - 1e-3, e["v"][0] + 1e-3,
-                                                     e["v"][1] - 1e-3):     # 1 mm: the record is rounded
+                if (op or e["type"] == "oriel") and \
+                        not seg.region.rect_inside(e["u"][0] + 1e-3, e["u"][1] - 1e-3, e["v"][0] + 1e-3,
+                                                   e["v"][1] - 1e-3):     # 1 mm: the record is rounded
                     counts["rejected"] += 1
                     continue
                 mk = self.out.mark()
@@ -1757,21 +2073,28 @@ class Facades:
                 self._rec(seg, REC_KIND.get(e["type"], e.get("role", e["type"])), mk)
                 key = COUNT_OF.get(e["type"]) or ("cornice_runs" if e.get("role") == "cornice" else None)
                 if key:
-                    counts[key] += 1
+                    counts[key] = counts.get(key, 0) + 1
                 if op:
                     holes.append(_opening(e))
+                    if e.get("arch"):                    # DEMO-29: the spandrels above the arch stay wall
+                        fills.extend(_spandrels(e))
+                        counts["arches"] = counts.get("arches", 0) + 1
             extra = [_opening(e) for e in foreign[si]]
-            self._wall_pieces(seg, holes, wtype, extra, zones)
+            self._wall_pieces(seg, holes, wtype, extra, zones, fills)
         return counts
 
     def _emit(self, seg, e, wtype):
         o, t = self.out, e["type"]
         (a, c), (v0, v1) = e["u"], e["v"]
+        ar = e.get("arch")                                         # DEMO-29 arched head (None: as before)
         if t in ("window", "balcony_door"):
             D = e["depth"]
-            self._reveals(seg, a, c, v0, v1, D, wtype, sill=e.get("sill") is not None)
+            self._reveals(seg, a, c, v0, v1, D, wtype, sill=e.get("sill") is not None, arch=ar)
             if e["frame"]["style"] == "modelled":
-                self._frame(seg, a, c, v0, v1, D, e["frame"], e["glass"])
+                self._frame(seg, a, c, v0, v1, D, e["frame"], e["glass"], arch=ar)
+            elif ar:
+                pts = [(u, v, -D) for u, v in _arch_outline(a, c, v0, v1, ar["rise"])]
+                o.quad(MAT_DETAIL, seg, pts, (0, 0, 1), _cell_map(e["glass"], a, c, v0, v1, pts))
             else:
                 o.quad(MAT_DETAIL, seg, [(a, v0, -D), (c, v0, -D), (c, v1, -D), (a, v1, -D)], (0, 0, 1),
                        _cell(e["glass"]))
@@ -1783,11 +2106,19 @@ class Facades:
             if li:
                 o.box(MAT_DETAIL, seg, a - li["over"], c + li["over"], v1, v1 + li["h"], 0.0, li["out"], "fblr",
                       _cell(li["material"]))
+            if ar and ar.get("trim"):
+                self._archivolt(seg, a, c, v1, ar["rise"], ar["trim"])
         elif t == "door":
             D = e["depth"]
-            self._reveals(seg, a, c, v0, v1, D, wtype, sill=False)
-            o.quad(MAT_DETAIL, seg, [(a, v0, -D), (c, v0, -D), (c, v1, -D), (a, v1, -D)], (0, 0, 1),
-                   _cell(e["material"]))
+            self._reveals(seg, a, c, v0, v1, D, wtype, sill=False, arch=ar)
+            if ar:
+                pts = [(u, v, -D) for u, v in _arch_outline(a, c, v0, v1, ar["rise"])]
+                o.quad(MAT_DETAIL, seg, pts, (0, 0, 1), _cell_map(e["material"], a, c, v0, v1, pts))
+                if ar.get("trim"):
+                    self._archivolt(seg, a, c, v1, ar["rise"], ar["trim"])
+            else:
+                o.quad(MAT_DETAIL, seg, [(a, v0, -D), (c, v0, -D), (c, v1, -D), (a, v1, -D)], (0, 0, 1),
+                       _cell(e["material"]))
             h = e.get("head")
             if h:
                 o.box(MAT_DETAIL, seg, a - h["over"], c + h["over"], v1, v1 + h["h"], 0.0, h["out"], "ftblr",
@@ -1807,6 +2138,8 @@ class Facades:
                       _cell(k["material"]))
         elif t == "balcony":
             self._balcony(seg, e)
+        elif t == "oriel":
+            self._oriel(seg, e)
         elif t == "band":
             o.box(MAT_DETAIL, seg, a, c, v0, v1, 0.0, e["depth"], e.get("faces", "ftblr"), _cell(e["material"]))
         elif t == "awning":
@@ -1819,23 +2152,37 @@ class Facades:
         else:
             raise ValueError(f"unknown facade element type {t!r}")
 
-    def _reveals(self, seg, a, c, v0, v1, D, wtype, sill=True):
+    def _reveals(self, seg, a, c, v0, v1, D, wtype, sill=True, arch=None):
         wm = wall_mat(wtype)
         ru, rv = FT.WALL_TYPES[wtype][3]
 
         def uv(pts):
             return [((p[0] - p[2]) / ru, p[1] / rv) for p in pts]
         o = self.out
-        for pts, n in (([(a, v0, 0), (a, v0, -D), (a, v1, -D), (a, v1, 0)], (1, 0, 0)),
-                       ([(c, v0, -D), (c, v0, 0), (c, v1, 0), (c, v1, -D)], (-1, 0, 0)),
-                       ([(a, v1, 0), (a, v1, -D), (c, v1, -D), (c, v1, 0)], (0, -1, 0))):
-            o.quad(wm, seg, pts, n, uv(pts))
+        if arch:                                                   # DEMO-29: straight sides up to the spring, then
+            uc, cy, R, vs, th = _arch_geom(a, c, v1, arch["rise"])  # the curved head (intrados) with full depth
+            for pts, n in (([(a, v0, 0), (a, v0, -D), (a, vs, -D), (a, vs, 0)], (1, 0, 0)),
+                           ([(c, v0, -D), (c, v0, 0), (c, vs, 0), (c, vs, -D)], (-1, 0, 0))):
+                o.quad(wm, seg, pts, n, uv(pts))
+            P = _arc(uc, cy, R, th)
+            for (pu, pv), (qu, qv) in zip(P[:-1], P[1:]):
+                mu, mv = 0.5 * (pu + qu), 0.5 * (pv + qv)
+                ln = math.hypot(uc - mu, cy - mv)
+                pts = [(pu, pv, 0), (pu, pv, -D), (qu, qv, -D), (qu, qv, 0)]
+                o.quad(wm, seg, pts, ((uc - mu) / ln, (cy - mv) / ln, 0), uv(pts))
+        else:
+            for pts, n in (([(a, v0, 0), (a, v0, -D), (a, v1, -D), (a, v1, 0)], (1, 0, 0)),
+                           ([(c, v0, -D), (c, v0, 0), (c, v1, 0), (c, v1, -D)], (-1, 0, 0)),
+                           ([(a, v1, 0), (a, v1, -D), (c, v1, -D), (c, v1, 0)], (0, -1, 0))):
+                o.quad(wm, seg, pts, n, uv(pts))
         if not sill:
             pts = [(a, v0, -D), (a, v0, 0), (c, v0, 0), (c, v0, -D)]
             o.quad(wm, seg, pts, (0, 1, 0), uv(pts))
 
-    def _frame(self, seg, a, c, v0, v1, D, fr, glass):
+    def _frame(self, seg, a, c, v0, v1, D, fr, glass, arch=None):
         """Modelled frame: ring proud of the glass, inner sides, mullion/transom, glass pane behind."""
+        if arch:
+            return self._frame_arched(seg, a, c, v0, v1, D, fr, glass, arch["rise"])
         o = self.out
         fm = _cell(fr["material"])
         fw, fd = fr.get("width", 0.065), fr.get("depth", 0.06)
@@ -1870,11 +2217,158 @@ class Facades:
             o.quad(MAT_DETAIL, seg, [(ai, t - 0.03, wm_), (ci, t - 0.03, wm_), (ci, t + 0.03, wm_),
                                      (ai, t + 0.03, wm_)], (0, 0, 1), fm)
 
+    def _frame_arched(self, seg, a, c, v0, v1, D, fr, glass, rise):
+        """DEMO-29: the modelled frame of an arched opening: glass under the whole arch, the ring following the arch
+        (outer radius R, inner R - frame width) with closed inner sides, a transom at the spring (fanlight) and the
+        mullion below it."""
+        o = self.out
+        fm = _cell(fr["material"])
+        fw, fd = fr.get("width", 0.065), fr.get("depth", 0.06)
+        wf = -D + fd
+        wm_ = -D + fd * 0.7
+        uc, cy, R, vs, th = _arch_geom(a, c, v1, rise)
+        pts = [(u, v, -D) for u, v in _arch_outline(a, c, v0, v1, rise)]
+        o.quad(MAT_DETAIL, seg, pts, (0, 0, 1), _cell_map(glass, a, c, v0, v1, pts))
+        ai, ci, v0i = a + fw, c - fw, v0 + fw
+        for u0, u1, w0, w1 in ((a, ai, v0, vs), (ci, c, v0, vs), (ai, ci, v0, v0i)):
+            o.quad(MAT_DETAIL, seg, [(u0, w0, wf), (u1, w0, wf), (u1, w1, wf), (u0, w1, wf)], (0, 0, 1), fm)
+        P, Q = _arc(uc, cy, R, th), _arc(uc, cy, max(R - fw, 1e-3), th)
+        for i in range(len(P) - 1):
+            o.quad(MAT_DETAIL, seg, [(P[i][0], P[i][1], wf), (P[i + 1][0], P[i + 1][1], wf),
+                                     (Q[i + 1][0], Q[i + 1][1], wf), (Q[i][0], Q[i][1], wf)], (0, 0, 1), fm)
+        if fr.get("sides", True):
+            o.quad(MAT_DETAIL, seg, [(ai, v0i, -D), (ai, v0i, wf), (ai, vs, wf), (ai, vs, -D)], (1, 0, 0), fm)
+            o.quad(MAT_DETAIL, seg, [(ci, v0i, wf), (ci, v0i, -D), (ci, vs, -D), (ci, vs, wf)], (-1, 0, 0), fm)
+            o.quad(MAT_DETAIL, seg, [(ai, v0i, wf), (ai, v0i, -D), (ci, v0i, -D), (ci, v0i, wf)], (0, 1, 0), fm)
+            for i in range(len(Q) - 1):
+                mu, mv = 0.5 * (Q[i][0] + Q[i + 1][0]), 0.5 * (Q[i][1] + Q[i + 1][1])
+                ln = max(math.hypot(uc - mu, cy - mv), 1e-9)
+                o.quad(MAT_DETAIL, seg, [(Q[i][0], Q[i][1], wf), (Q[i][0], Q[i][1], -D),
+                                         (Q[i + 1][0], Q[i + 1][1], -D), (Q[i + 1][0], Q[i + 1][1], wf)],
+                       ((uc - mu) / ln, (cy - mv) / ln, 0), fm)
+        t = vs if rise >= 0.2 or fr.get("transom") is not None else None
+        if t is not None and t - 0.03 > v0i + 0.2:
+            o.quad(MAT_DETAIL, seg, [(ai, t - 0.03, wm_), (ci, t - 0.03, wm_), (ci, t + 0.03, wm_),
+                                     (ai, t + 0.03, wm_)], (0, 0, 1), fm)
+        if fr.get("mullion"):
+            m = uc
+            top = t if t is not None else vs
+            o.quad(MAT_DETAIL, seg, [(m - 0.03, v0i, wm_), (m + 0.03, v0i, wm_), (m + 0.03, top, wm_),
+                                     (m - 0.03, top, wm_)], (0, 0, 1), fm)
+
+    def _archivolt(self, seg, a, c, v1, rise, trim):
+        """DEMO-29: a band of trim following the arch (the lintel / door head of an arched opening): front face, outer
+        (extrados) and inner faces and the two end faces, `out` proud of the wall, `h` wide."""
+        o = self.out
+        cm = _cell(trim["material"])
+        h, out = trim["h"], trim["out"]
+        uc, cy, R, vs, th = _arch_geom(a, c, v1, rise)
+        P, Q = _arc(uc, cy, R, th), _arc(uc, cy, R + h, th)
+        for i in range(len(P) - 1):
+            o.quad(MAT_DETAIL, seg, [(P[i][0], P[i][1], out), (P[i + 1][0], P[i + 1][1], out),
+                                     (Q[i + 1][0], Q[i + 1][1], out), (Q[i][0], Q[i][1], out)], (0, 0, 1), cm)
+            for A_, sgn in ((P, 1.0), (Q, -1.0)):             # intrados faces the centre, extrados away from it
+                mu, mv = 0.5 * (A_[i][0] + A_[i + 1][0]), 0.5 * (A_[i][1] + A_[i + 1][1])
+                ln = max(math.hypot(uc - mu, cy - mv), 1e-9)
+                o.quad(MAT_DETAIL, seg, [(A_[i][0], A_[i][1], 0.0), (A_[i][0], A_[i][1], out),
+                                         (A_[i + 1][0], A_[i + 1][1], out), (A_[i + 1][0], A_[i + 1][1], 0.0)],
+                       (sgn * (uc - mu) / ln, sgn * (cy - mv) / ln, 0), cm)
+        for i, j in ((0, 1), (len(P) - 1, len(P) - 2)):        # end faces at the springs
+            du, dv = P[i][0] - P[j][0], P[i][1] - P[j][1]
+            ln = max(math.hypot(du, dv), 1e-9)
+            o.quad(MAT_DETAIL, seg, [(P[i][0], P[i][1], 0.0), (P[i][0], P[i][1], out), (Q[i][0], Q[i][1], out),
+                                     (Q[i][0], Q[i][1], 0.0)], (du / ln, dv / ln, 0), cm)
+
+    def _oriel(self, seg, e):
+        """DEMO-29: a closed oriel body in front of the wall: faces in the oriel's wall material with one recessed
+        window per face and storey (reveals, glass, frame ring; a round oriel gets a glass band per facet), soffit and
+        a cap overhanging by ORIEL_CAP[0]."""
+        o = self.out
+        (u0, u1), (vb, vt) = e["u"], e["v"]
+        d, shape = e["depth"], e["shape"]
+        mat = e["material"]
+        wm = wall_mat(mat)
+        ru, rv = FT.WALL_TYPES[mat][3]
+        fm, gl, cap = _cell(e["frame"]), e["glass"], _cell(e["cap"])
+        wins = [tuple(w) for w in e.get("windows", [])]
+        plan = _plan_pts(u0, u1, d, shape)
+        rd = ORIEL_REVEAL
+
+        def at(p, t, n, s, v, inset=0.0):
+            return (p[0] + t[0] * s - n[0] * inset, v, p[1] + t[1] * s - n[1] * inset)
+
+        def wall_quad(p, t, n, s0, s1, a, b):
+            if s1 - s0 < 1e-4 or b - a < 1e-4:
+                return
+            pts = [at(p, t, n, s0, a), at(p, t, n, s1, a), at(p, t, n, s1, b), at(p, t, n, s0, b)]
+            o.quad(wm, seg, pts, (n[0], 0.0, n[1]), [(s / ru, v / rv) for s, v in ((s0, a), (s1, a), (s1, b), (s0, b))])
+
+        for p, t, n, L in _edges(plan):
+            nl = (n[0], 0.0, n[1])
+            if shape == "round" or L < 0.7:              # glass band across the facet (round) or a plain face
+                s0, s1 = 0.0, L
+            else:
+                s0 = max(0.15, 0.5 * (L - 1.6))
+                s1 = L - s0
+            cuts = sorted(wins) if (shape == "round" or L >= 0.7) else []
+            vprev = vb
+            for a, b in cuts:                            # wall between the windows, full face width
+                wall_quad(p, t, n, 0.0, L, vprev, a)
+                if s0 > 0:
+                    wall_quad(p, t, n, 0.0, s0, a, b)
+                    wall_quad(p, t, n, s1, L, a, b)
+                vprev = b
+                ins = rd if shape != "round" else 0.5 * rd
+                g = [at(p, t, n, s0, a, ins), at(p, t, n, s1, a, ins), at(p, t, n, s1, b, ins), at(p, t, n, s0, b, ins)]
+                o.quad(MAT_DETAIL, seg, g, nl, _cell(gl))
+                for (sa, va), (sb, vb_), rn in (((s0, b), (s1, b), (0.0, -1.0, 0.0)),      # head, faces down
+                                                ((s1, a), (s0, a), (0.0, 1.0, 0.0))):      # sill, faces up
+                    q = [at(p, t, n, sa, va), at(p, t, n, sb, vb_), at(p, t, n, sb, vb_, ins), at(p, t, n, sa, va, ins)]
+                    o.quad(wm, seg, q, rn, [(x[0] / ru, x[1] / rv) for x in q])
+                if s0 > 0:                               # side reveals and a frame ring proud of the glass
+                    for sx, sgn in ((s0, 1.0), (s1, -1.0)):
+                        q = [at(p, t, n, sx, a), at(p, t, n, sx, a, ins), at(p, t, n, sx, b, ins), at(p, t, n, sx, b)]
+                        o.quad(wm, seg, q, (sgn * t[0], 0.0, sgn * t[1]), [(x[2] / ru, x[1] / rv) for x in q])
+                    fw, wf = 0.05, ins - 0.03
+                    for fa, fb, ga, gb in ((s0, s0 + fw, a, b), (s1 - fw, s1, a, b), (s0, s1, a, a + fw),
+                                           (s0, s1, b - fw, b)):
+                        o.quad(MAT_DETAIL, seg, [at(p, t, n, fa, ga, wf), at(p, t, n, fb, ga, wf),
+                                                 at(p, t, n, fb, gb, wf), at(p, t, n, fa, gb, wf)], nl, fm)
+                else:                                    # round: a thin bar at each facet edge
+                    for fa, fb in ((0.0, min(0.03, L / 4)), (L - min(0.03, L / 4), L)):
+                        o.quad(MAT_DETAIL, seg, [at(p, t, n, fa, a, 0.005), at(p, t, n, fb, a, 0.005),
+                                                 at(p, t, n, fb, b, 0.005), at(p, t, n, fa, b, 0.005)], nl, fm)
+            wall_quad(p, t, n, 0.0, L, vprev, vt)
+        soff = [(u, vb, w) for u, w in plan]
+        o.quad(wm, seg, soff, (0.0, -1.0, 0.0), [(x[0] / ru, x[2] / rv) for x in soff])
+        co, ct = ORIEL_CAP
+        cp = _plan_pts(u0 - co, u1 + co, d + co, shape)
+        uvc = [cap[0]] * len(cp)
+        o.quad(MAT_DETAIL, seg, [(u, vt + ct, w) for u, w in cp], (0.0, 1.0, 0.0), uvc)
+        o.quad(MAT_DETAIL, seg, [(u, vt, w) for u, w in cp], (0.0, -1.0, 0.0), uvc)
+        for p, t, n, L in _edges(cp):
+            o.quad(MAT_DETAIL, seg, [at(p, t, n, 0.0, vt), at(p, t, n, L, vt), at(p, t, n, L, vt + ct),
+                                     at(p, t, n, 0.0, vt + ct)], (n[0], 0.0, n[1]), cap)
+
     def _balcony(self, seg, e):
         (u0, u1), (zb, z) = e["u"], e["v"]
         depth, kind, h = e["depth"], e.get("kind", "slab"), z + e.get("rail_h", 1.05)
         o = self.out
         rail = _cell(e["rail"])
+        if e.get("shape") == "round":                              # DEMO-29: half-ellipse slab, curved railing
+            plan = _plan_pts(u0, u1, depth, "round")
+            sm = _cell(e["material"])
+            o.quad(MAT_DETAIL, seg, [(u, z, w) for u, w in plan], (0.0, 1.0, 0.0), [sm[0]] * len(plan))
+            o.quad(MAT_DETAIL, seg, [(u, zb, w) for u, w in plan], (0.0, -1.0, 0.0), [sm[0]] * len(plan))
+            rp = _plan_pts(u0 + 0.03, u1 - 0.03, depth - 0.03, "round")
+            for (p, t, n, L), (rq, rt, rn, RL) in zip(_edges(plan), _edges(rp)):
+                o.quad(MAT_DETAIL, seg, [(p[0], zb, p[1]), (p[0] + t[0] * L, zb, p[1] + t[1] * L),
+                                         (p[0] + t[0] * L, z, p[1] + t[1] * L), (p[0], z, p[1])],
+                       (n[0], 0.0, n[1]), sm)
+                o.quad(MAT_DETAIL, seg, [(rq[0], z, rq[1]), (rq[0] + rt[0] * RL, z, rq[1] + rt[1] * RL),
+                                         (rq[0] + rt[0] * RL, h, rq[1] + rt[1] * RL), (rq[0], h, rq[1])],
+                       (rn[0], 0.0, rn[1]), rail, two_sided=True)
+            return
         o.box(MAT_DETAIL, seg, u0, u1, zb, z + (0.02 if kind == "french" else 0.0), 0.0, depth, "ftblr",
               _cell(e["material"]))
         if kind == "french":
@@ -1888,7 +2382,7 @@ class Facades:
         o.quad(MAT_DETAIL, seg, [(u1 - 0.03, z, wr), (u1 - 0.03, z, 0.0), (u1 - 0.03, h, 0.0), (u1 - 0.03, h, wr)],
                (1, 0, 0), rail, two_sided=True)
 
-    def _wall_pieces(self, seg, holes, wtype, extra=(), zones=None):
+    def _wall_pieces(self, seg, holes, wtype, extra=(), zones=None, fills=()):
         """F2: the released wall region minus the openings. Per horizontal band (between opening edges) the parts
         where the band is a full rectangle of the region are emitted as rectangles cut at the openings; the rest
         (gables, steps, slanted edges) as the released triangles clipped to the band. Every vertex is mapped through
@@ -1906,6 +2400,8 @@ class Facades:
         nrm = seg.world_n(0, 0, 1)
         acc = self.areas[self._fid]
         acc[1] += sum((h[1] - h[0]) * (h[3] - h[2]) for h in own)
+        if fills:                                                 # DEMO-29: spandrels are wall, not opening
+            acc[1] -= sum(abs(_area(p)) for p in fills)
 
         def emit(poly, A=None):
             if len(poly) < 3 or abs(_area(poly)) < 1e-7:
@@ -1960,6 +2456,11 @@ class Facades:
                     if g1 <= lo_u or g0 >= hi_u:
                         continue
                     emit(_clip(_clip(poly, 0, g0, True), 0, g1, False), A)
+        for poly in fills:                                        # DEMO-29 arch spandrels, lifted like the rest
+            zt = _zone_mat(zones, sum(p[1] for p in poly) / len(poly), wtype) if zones else wtype
+            ru, rv = FT.WALL_TYPES[zt][3]
+            d = self.out.m[wall_mat(zt)]
+            emit(poly)
 
     def _lift(self, seg, P2):
         """(k,2) region points -> (k,3) world, through a released triangle containing each point (ideal plane if
