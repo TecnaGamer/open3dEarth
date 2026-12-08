@@ -157,6 +157,25 @@ class Demo30Lane(unittest.TestCase):
         np.testing.assert_allclose(s, [10.125, 0.0, 20.0], atol=1e-9)
 
 
+class Demo33Phase(unittest.TestCase):
+    def test_wall_texture_runs_on_across_facets(self):
+        ang = np.linspace(0.0, np.pi / 2, 7)                          # a quarter column, far from the origin
+        ring = np.c_[200 + 2 * np.cos(ang), 300 + 2 * np.sin(ang)]
+        tris = []
+        for p, q in zip(ring[:-1], ring[1:]):
+            tris += [[(*p, 0), (*q, 0), (*q, 3)], [(*p, 0), (*q, 3), (*p, 3)]]
+        segs = FA.wall_segments(np.array(tris, float))
+        self.assertEqual(len(segs), 6)
+        at = defaultdict(list)                                         # plan corner -> texture u on each side
+        for s in segs:
+            for u in (s.u0, s.u1):
+                at[tuple(np.round(s.o + u * s.r, 2))].append(u + s.phase)
+        shared = [v for v in at.values() if len(v) == 2]
+        self.assertEqual(len(shared), 5)
+        for a, b in shared:
+            self.assertAlmostEqual(a, b, delta=0.01)
+
+
 class Demo30Facades(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

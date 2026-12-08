@@ -107,7 +107,8 @@ class Demo22(unittest.TestCase):
         self.assertEqual((sky["elevation"], sky["azimuth"]), (el, az))          # same instant as the TimeOfDay
         self.assertEqual(self.on["daylight"]["sun"], {"elevation_deg": el, "azimuth_deg": az})
         readme = (self.tmp / "on" / "README.md").read_text()
-        self.assertEqual((sky["atmoMieScattering"], sky["atmoMieExtinction"]), (0.079992, 0.1776))
+        self.assertEqual((sky["atmoMieScattering"], sky["atmoMieExtinction"]),
+                         ([0.079992] * 3, [0.1776] * 3))                      # vec3 fields (demo32: scalars gave 0)
         for s in (f"`elevation` = {el}", f"`azimuth` = {az}", "atmoMieScattering"):
             self.assertIn(s, readme)
 

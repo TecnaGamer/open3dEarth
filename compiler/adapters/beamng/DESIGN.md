@@ -633,3 +633,5 @@ applied per call site; each is now one mechanism that every producer goes throug
 - Shop glazing: a dim interior with muted display units; the saturated confetti read as a placeholder.
 - Render and concrete: fainter, wider weathering streaks and mottling.
 - `--daylight` sets the measured haze (look.py ATMO_MIE_*). NOT yet judged in game for the sky and far view.
+- DEMO-33 (demo32 in game): the haze fields are vec3 and are written as such; wall texture `u` is chained across
+  adjoining facets (`_chain_phase`), so columns and curved walls no longer sample a different strip per facet.

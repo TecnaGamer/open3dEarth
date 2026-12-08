@@ -37,7 +37,8 @@ AXIS_TILT = 10.0                  # unchanged from the default sky (only used by
 FOG_DENSITY = 0.0004              # ESTIMATE: between Italy (2e-4) and Utah (3e-4) / Johnson Valley (1.5e-3)
 # Haze (DEMO-32). LOCAL-MEASURED in game (demo29, 2026-12-08): 20x / 40x the engine defaults (0.003996, 0.00444) cut
 # the blue excess of shaded asphalt from 72 to 29 levels (sunlit unchanged) at the cost of some contrast; of the
-# settings tried it was the only one that did. The far view under this haze has NOT been judged.
+# settings tried it was the only one that did. Both fields are vec3: a scalar in the level file loaded as 0 0 0
+# (demo32). Hand-set as vec3 the far view read as moderate haze, grey-lilac at the horizon.
 ATMO_MIE_SCATTERING, ATMO_MIE_EXTINCTION = 0.079992, 0.1776
 FOG_HEIGHT_M = 200                # ESTIMATE: official levels use 76-257 m
 ENV_MAP = "BNG_Sky_02_cubemap"    # unchanged: the tester saw it resolve (session 3, no missing-map warning)
@@ -90,7 +91,7 @@ def sky_objects(lat: float, lon: float) -> list:
          "position": [0, 0, 50], "elevation": el, "azimuth": az, "skyBrightness": 40, "sunScale": [1, 0.94, 0.86, 1],
          "ambientScale": [1, 0.894118, 0.780392, 1], "colorize": [0.219608, 0.34902, 0.607843, 1],
          "fogScale": [0.396078, 0.666667, 1, 1], "mieScattering": 0.00043,
-         "atmoMieScattering": ATMO_MIE_SCATTERING, "atmoMieExtinction": ATMO_MIE_EXTINCTION,
+         "atmoMieScattering": [ATMO_MIE_SCATTERING] * 3, "atmoMieExtinction": [ATMO_MIE_EXTINCTION] * 3,
          "nightColor": [0, 0, 0, 1], "nightFogColor": [0, 0, 0, 1],
          "ambientScaleGradientFile": GRADIENTS.format("ambient"),
          "colorizeGradientFile": GRADIENTS.format("colorize"),
@@ -291,7 +292,8 @@ def readme_lines(rep, cams) -> list:
              f"{rep['date']}); confirmed applied in game on demo29. No need to recheck.",
              "",
              "### B. Haze against blue shade (changed since demo29)",
-             "`atmoMieScattering` / `atmoMieExtinction` are now 20x / 40x the engine defaults. Please judge: "
+             "`atmoMieScattering` / `atmoMieExtinction` are 20x / 40x the engine defaults, now written as "
+             "3-element vectors (demo32 wrote scalars, which loaded as 0). Read them back first, then judge: "
              "(1) the shaded road crops, after the exposure has settled (at least 15 s after moving the camera); "
              "(2) the SKY and the FAR view (towers, level edge): too hazy, washed out or fine; (3) contrast of "
              "the sunlit facades. If it is too hazy, try 10x / 20x live and report which looks better.",

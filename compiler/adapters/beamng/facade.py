@@ -581,6 +581,7 @@ class Segment:
         self.r = np.array([-n[1], n[0]])
         self.o = self.n * d
         self.d = float(d)
+        self.phase = 0.0                                          # texture offset along u (_chain_phase)
         src = np.array(tris3, np.float64).reshape(-1, 3, 3)       # released triangles
         U = (src[:, :, :2] - self.o) @ self.r
         t2 = np.stack([U, src[:, :, 2]], axis=2)
@@ -811,7 +812,38 @@ def wall_segments(C):
         comps.append(cur)
         for cidx in comps:
             segs.append(Segment(n, d0, C[same][cidx]))
+    _chain_phase(segs)
     return segs
+
+
+def _chain_phase(segs, tol=0.1):
+    """Set seg.phase so the wall texture runs on around the outline: where one segment ends (u1) and another starts
+    (u0) at the same plan point, u + phase is equal on both (DEMO-33). Without it every facet of a curved wall or
+    column sampled its own strip of the texture, which read as vertical streaks. A closed outline keeps one seam."""
+    ends = [[s.o + u * s.r for u in (s.u0, s.u1)] for s in segs]
+
+    def meets(i, j):                                          # segment j starts where segment i ends
+        a, b = segs[i], segs[j]
+        return np.hypot(*(ends[i][1] - ends[j][0])) <= tol and min(a.v1, b.v1) > max(a.v0, b.v0)
+    done = [False] * len(segs)
+    for first in range(len(segs)):
+        if done[first]:
+            continue
+        done[first] = True
+        todo = [first]
+        while todo:
+            i = todo.pop()
+            for j in range(len(segs)):
+                if done[j]:
+                    continue
+                if meets(i, j):
+                    segs[j].phase = segs[i].phase + segs[i].u1 - segs[j].u0
+                elif meets(j, i):
+                    segs[j].phase = segs[i].phase + segs[i].u0 - segs[j].u1
+                else:
+                    continue
+                done[j] = True
+                todo.append(j)
 
 
 def fit_floors(height, g, s_target, n_floors=None):
@@ -2676,7 +2708,7 @@ class Facades:
             b0 = len(d["P"])
             d["P"].extend(map(tuple, X))
             d["N"].extend([nrm] * len(poly))
-            d["UV"].extend((u / ru, v / rv) for u, v in poly)
+            d["UV"].extend(((u + seg.phase) / ru, v / rv) for u, v in poly)
             for k in range(1, len(poly) - 1):
                 d["T"].append((b0, b0 + k, b0 + k + 1))
 
