@@ -407,6 +407,25 @@ demo27 inputs measured byte-identical: handoffs/DEMO-29-final.md). Design note: 
 - Report: per building `oriels` / `arches` counts and the summary keys only when present; skipped counters as above.
 - Tests: `compiler/tests/test_demo29.py`.
 
+### 15.5 Building use (USE-1, same mechanism, opt-in by fact)
+Without it a release with usage "unknown" gives offices and workshops residential balconies. Fact `use`, value
+`{"main": C, "also"?: [C, ...]}` (distinct, none equal to main), C one of `residential office retail commercial
+industrial assembly lodging education healthcare sport other` (`facade.USE_CATEGORIES`; no register's own words, so
+parcel land use of another city can feed it). Checked on load, fail closed; no random draw; a file without it takes
+the previous code path.
+- Applied after `construction_year` (the family redraw) and before every fact about what is seen, so observed `shop`,
+  `balconies`, `zones`, `awning`, `ground_windows` win over the register.
+- Ground floor: `retail` present -> shop; else `assembly` or `commercial` present -> the draw stands; else no shop.
+- `main` not `residential`: no guessed balconies, curtain and net glass replaced by blind / plain glass, and a glazed
+  entrance door unless the family is masonry_old or the main use is industrial / other (ESTIMATE).
+- Producer for the Netherlands: `tools/acquire/bag_use.py` (BAG verblijfsobject gebruiksdoel per pand, PDM 1.0).
+  `main` is residential when homes hold at least half the unit floor area, else the largest other use (DEDUCED);
+  a pand without a standing unit, or with a listed unit outside the download, gets no fact. Units are fetched 200 m
+  beyond the building box (units are points).
+- Limits: use is per pand, not per storey; a mixed building whose main use is not residential loses balconies on its
+  dwellings too; a register's retail unit gives a shop front on every street wall.
+- Tests: `compiler/tests/test_use1.py`.
+
 ## 16. Street furniture, fences and painted crossings (DEMO-13, opt-in `--furniture <spec.json>`)
 Without `--furniture` the build path is untouched (`fu is None`; furniture.py is never called, tested with it made to
 raise); the package is byte-identical to the build without this code. Owner: `furniture.py`.

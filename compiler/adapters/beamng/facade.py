@@ -123,7 +123,13 @@ OBS_KIND = "o3e-facade-observations@1"
 OBS_FACTS = ("wall", "floors", "storey_m", "bay_m", "win_frac", "shop", "frame", "construction_year",
              "windows", "balconies", "course", "awning",      # DEMO-19 (DESIGN.md 15.1)
              "zones",                                         # DEMO-20 (DESIGN.md 15.2)
-             "arches", "oriels", "ground_windows")            # DEMO-29 (DESIGN.md 15.4)
+             "arches", "oriels", "ground_windows",            # DEMO-29 (DESIGN.md 15.4)
+             "use")                                           # USE-1 (DESIGN.md 15.5)
+# USE-1: what a building is used for, in words that fit any city's register or parcel data
+USE_CATEGORIES = ("residential", "office", "retail", "commercial", "industrial", "assembly", "lodging", "education",
+                  "healthcare", "sport", "other")
+SHOP_UNDECIDED_USES = ("assembly", "commercial")              # may or may not have a shopfront: the draw stands
+HOMELY_GLASS = {"curtain": "blind", "net": "sky", "net2": "sky2"}   # window dressing of homes -> plain stand-in
 BALCONY_KINDS = ("none", "slab", "french")
 BALCONY_BAYS = ("all", "ends", "middle", "door")              # middle, door: DEMO-29
 FRAME_VALUES = ("light", "dark") + tuple(FT.FRAMES)           # a palette name: DEMO-29
@@ -211,6 +217,14 @@ def _ok_zone(z):
         and z.get("frame", "light") in FRAME_VALUES and ("balconies" not in z or _ok_balconies(z["balconies"]))
 
 
+def _ok_use(v):
+    if not (isinstance(v, dict) and set(v) <= {"main", "also"} and v.get("main") in USE_CATEGORIES):
+        return False
+    also = v.get("also")
+    return "also" not in v or (isinstance(also, list) and bool(also) and all(a in USE_CATEGORIES for a in also)
+                               and len(set(also) | {v["main"]}) == len(also) + 1)
+
+
 def _check_fact_value(fid, name, v):
     """Every fact value is checked on load (fail closed): type, finiteness and a plausible range, so no later
     arithmetic meets NaN, a zero storey height or an absurd count."""
@@ -248,6 +262,8 @@ def _check_fact_value(fid, name, v):
         ok = _ok_oriels(v)
     elif name == "ground_windows":
         ok = v == "band"
+    elif name == "use":
+        ok = _ok_use(v)
     if not ok:
         raise ValueError(f"bad value for observed fact {name!r} on {fid}: {v!r}")
 
@@ -1440,6 +1456,12 @@ class Facades:
                     P["door"] = "glass_alu"
             take("construction_year", y)
             info["family"] = {"value": fam, "source": f"{facts['construction_year']['source']}: year {y}"}
+        if "use" in facts:             # after the family redraw, before every fact that describes what is seen
+            v = facts["use"]["value"]
+            shop_as_drawn = self._use_plan(P, v)
+            take("use", dict(sorted(v.items())))
+            info["use"] = {"value": "shop ground floor" if P["shop"] else "no shop",
+                           "source": facts["use"]["source"] + ("; ground floor as drawn" if shop_as_drawn else "")}
         if "shop" in facts:
             P["shop"] = bool(facts["shop"]["value"])
             take("shop", P["shop"])
@@ -1527,6 +1549,26 @@ class Facades:
             P["ground_band"] = facts["ground_windows"]["value"] == "band"
             take("ground_windows", facts["ground_windows"]["value"])
         info["observed"] = used
+
+    @staticmethod
+    def _use_plan(P, v):
+        """USE-1 (DESIGN.md 15.5): plan values of a use fact, no random draw. -> whether the shop draw stands.
+        A retail unit means a shop floor; assembly or unspecified commercial leave the draw; anything else means no
+        shop. When the main use is not residential: no guessed balconies, no home curtains and (for newer buildings
+        that are not sheds) a glazed entrance door. Facts about what is seen are applied afterwards and win."""
+        uses = {v["main"], *v.get("also", ())}
+        as_drawn = False
+        if "retail" in uses:
+            P["shop"] = True
+        elif uses.isdisjoint(SHOP_UNDECIDED_USES):
+            P["shop"] = False
+        else:
+            as_drawn = True
+        if v["main"] != "residential":
+            P.update(balcony=False, nonres=True, glass=[HOMELY_GLASS.get(g, g) for g in P["glass"]])
+            if P["fam"] != "masonry_old" and v["main"] not in ("industrial", "other"):
+                P["door"] = "glass_alu"
+        return as_drawn
 
     @staticmethod
     def _balcony_plan(v, n_up):
@@ -1911,7 +1953,7 @@ class Facades:
             glass = "bare_" + B["glass"][int(rng.integers(2))]
         else:
             frame = {"style": "painted"}
-            glass = f"glass_{B['frame']}_{lay}_{int(rng.integers(2))}"
+            glass = f"glass_{B['frame']}_{lay}_{0 if B.get('nonres') else int(rng.integers(2))}"
         e = {"type": "balcony_door" if door else "window", "u": [a, c], "v": [v0, v1],
              "depth": F["reveal"] if modelled else 0.10, "frame": frame, "glass": glass,
              "sill": None if door else {"material": "solid_" + F["sill"], "h": 0.07, "over": 0.06, "out": 0.06},
