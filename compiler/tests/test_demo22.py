@@ -92,6 +92,24 @@ class Demo22(unittest.TestCase):
         self.assertGreater(objs["LevelInfo"]["fogDensity"], 0.0002)
         self.assertEqual(self.on["daylight"]["place"]["latitude"], lat)
 
+    def test_sky_declares_its_own_afternoon_sun(self):
+        # DEMO-24: in game the TimeOfDay did not move the sun (it stayed at the ScatterSky defaults 35 / 0), so the
+        # ScatterSky itself must carry the sun's position
+        _, text = _sky(self.tmp / "on")
+        objs = {o["class"]: o for o in map(json.loads, text.splitlines())}
+        sky, tod = objs["ScatterSky"], objs["TimeOfDay"]
+        self.assertIn("elevation", sky)
+        self.assertIn("azimuth", sky)
+        self.assertTrue(30.0 <= sky["elevation"] <= 60.0, sky["elevation"])
+        self.assertTrue(200.0 <= sky["azimuth"] <= 290.0, sky["azimuth"])        # afternoon: south-west to west
+        el, az = LK.solar_position(*LK.SKY_DATE, LK.SOLAR_HOUR - tod["longitude"] / 15.0, tod["latitude"],
+                                   tod["longitude"])
+        self.assertEqual((sky["elevation"], sky["azimuth"]), (el, az))          # same instant as the TimeOfDay
+        self.assertEqual(self.on["daylight"]["sun"], {"elevation_deg": el, "azimuth_deg": az})
+        readme = (self.tmp / "on" / "README.md").read_text()
+        for s in (f"`elevation` = {el}", f"`azimuth` = {az}", "core_celestial", "cam06 37,55,85"):
+            self.assertIn(s, readme)
+
     def test_sun_models_agree_on_daylight(self):
         # the chosen time gives a ~45 deg sun under all three candidate engine models at the demo place (Rotterdam)
         sm = LK.sun_models(51.9081, 4.4833)

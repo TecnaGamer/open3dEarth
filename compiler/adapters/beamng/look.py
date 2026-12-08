@@ -3,7 +3,14 @@
 ONE owner for everything the flag changes: the three Sky objects (LevelInfo, ScatterSky, TimeOfDay) and the ground
 texture sets listed in GROUND. Without the flag nothing here is called and the package is byte-identical.
 
+The sun is placed by the ScatterSky's own `elevation` / `azimuth` (DEMO-24): in game (0.40.6, 2026-12-08) the
+TimeOfDay did not move it, and it stayed at the engine defaults 35 / 0. The TimeOfDay describes the same instant.
+
 Evidence labels (details in DESIGN.md 18):
+- ScatterSky `elevation` / `azimuth`, degrees: setting them in game moves the sun and shadows (tester, demo23).
+  Azimuth is clockwise from +Y (north): LOCAL-MEASURED, a shadow fit on those shots (DESIGN.md 18.1b). That the
+  LEVEL FILE values hold at load is not yet seen in game.
+- Shaded ground stays strongly blue in game; the warm ambient fields did not change it. No fix is made here.
 - TimeOfDay `time` = civil clock of the TimeOfDay's utcOffset as a day fraction with NOON = 0 (0.5 = midnight):
   DEDUCED from the sibling BeamNG.Earth project (its reading of core_celestial in 0.39.4 and its use on 0.40.6). The
   tester's 2026-12-07 sessions are not fully consistent with it (HYPOTHESIS: the game's level-start logic replaced
@@ -62,15 +69,21 @@ def place(rel) -> tuple:
     return round(lat, 4), round(lon, 4)
 
 
+def sun_position(lat: float, lon: float) -> tuple:
+    """(elevation, azimuth) of the sun on SKY_DATE at SOLAR_HOUR local mean solar time, degrees."""
+    return solar_position(*SKY_DATE, SOLAR_HOUR - lon / 15.0, lat, lon)
+
+
 def sky_objects(lat: float, lon: float) -> list:
     """The Sky group objects (same names and persistentIds as level.scene_tree's default sky)."""
     y, mo, d = SKY_DATE
+    el, az = sun_position(lat, lon)
     return [
         {"name": "theLevelInfo", "class": "LevelInfo", "persistentId": LV.pid("LevelInfo"), "__parent": "Sky",
          "canvasClearColor": "black", "fogDensity": FOG_DENSITY, "fogAtmosphereHeight": FOG_HEIGHT_M,
          "gravity": -9.81, "visibleDistance": 3000, "globalEnviromentMap": ENV_MAP},
         {"name": "sunsky", "class": "ScatterSky", "persistentId": LV.pid("ScatterSky"), "__parent": "Sky",
-         "position": [0, 0, 50], "skyBrightness": 40, "sunScale": [1, 0.94, 0.86, 1],
+         "position": [0, 0, 50], "elevation": el, "azimuth": az, "skyBrightness": 40, "sunScale": [1, 0.94, 0.86, 1],
          "ambientScale": [1, 0.894118, 0.780392, 1], "colorize": [0.219608, 0.34902, 0.607843, 1],
          "fogScale": [0.396078, 0.666667, 1, 1], "mieScattering": 0.00043,
          "nightColor": [0, 0, 0, 1], "nightFogColor": [0, 0, 0, 1],
@@ -248,48 +261,58 @@ def _save(a, path, mode):
 
 def report(lat, lon, sets_info) -> dict:
     y, mo, d = SKY_DATE
-    return {"style": STYLE, "place": {"latitude": lat, "longitude": lon, "source": "release frame origin"},
+    el, az = sun_position(lat, lon)
+    return {"style": STYLE, "sun": {"elevation_deg": el, "azimuth_deg": az}, "place": {"latitude": lat, "longitude": lon, "source": "release frame origin"},
             "date": f"{y:04d}-{mo:02d}-{d:02d}", "time": TIME, "utcOffset": round(lon / 15.0, 4),
             "clock": f"{SOLAR_HOUR:.0f}:00 local mean solar time (noon = 0 convention, DEDUCED)",
             "sun_models": sun_models(lat, lon), "fog": {"density": FOG_DENSITY, "height_m": FOG_HEIGHT_M},
             "env_map": ENV_MAP, "ground_sets": sets_info,
-            "labels": "time convention DEDUCED (sibling project), field names copied from a working 0.40.6 level "
-                      "(not verified by us), roughness/fog values ESTIMATES, macro patterns INVENTED"}
+            "labels": "sun azimuth clockwise from +Y (shadow fit on in-game shots), time convention DEDUCED (sibling project), field names "
+                      "copied from a working 0.40.6 level (not verified by us), roughness/fog values ESTIMATES, "
+                      "macro patterns INVENTED"}
 
 
 def readme_lines(rep, cams) -> list:
-    sm = rep["sun_models"]
-    c = sm["celestial_noon0"]
+    sun = rep["sun"]
+    el, az = sun["elevation_deg"], sun["azimuth_deg"]
     by = {cm["name"]: cm for cm in cams}
     pick = [x for x in ("o3e_cam03", "o3e_cam04", "o3e_cam06", "o3e_cam08") if x in by]
     lines = ["", "## Daylight look (DEMO-22, opt-in `--daylight`): what to compare",
              "Compare against shots of a build WITHOUT this flag (demo9 shots in the last report, or a demo21 "
              "build); camera poses moved a little with the DEMO-21 route, so compare views, not pixels.",
              "",
-             "### A. Time of day at load (most important; do NOT set the time before step 3)",
-             f"1. Level file: TimeOfDay `time` = {rep['time']} (= {rep['clock']}), `play` false, date "
-             f"{rep['date']}, latitude {rep['place']['latitude']}, longitude {rep['place']['longitude']}, utcOffset "
-             f"{rep['utcOffset']}, dstRule none. Expected sun if the engine reads it as we assume: elevation about "
-             f"{c['elevation_deg']} deg, azimuth about {c['azimuth_deg']} deg (WSW; level +Y = north). The two "
-             f"legacy sun models give {sm['torque_simplified_noon0']['elevation_deg']} and "
-             f"{sm['torque_azimuth_override']['elevation_deg']} deg for the same value.",
-             "2. Without touching anything, read back at +5 s and again at +30 s after 'Level loaded' (the game's "
-             "level-start logic is believed to change the time within ~20 s; HYPOTHESIS): every TimeOfDay field "
-             "(`time`, `startTime`, `play`, `dayLength`, `latitude`, `longitude`, `year`, `month`, `day`, "
-             "`utcOffset`, `dstRule`, `axisTilt`, `azimuthOverride`) and ScatterSky `elevation`, `azimuth`. "
-             "Screenshot cam03 at +30 s. Report whether it is day, and what the time-of-day UI clock shows.",
-             "3. Convention test (settles the 0.85/0.5 question): set `time` 0.0, wait 30 s, read `time` back and "
-             "ScatterSky `elevation`/`azimuth`, screenshot cam03; repeat for 0.25, 0.5 and 0.75. Our assumption "
-             "(DEDUCED, from the BeamNG.Earth project): 0.0 = noon, 0.5 = midnight. If 0.5 is the bright one "
-             "instead, tell us: the constant is one line (look.py TIME).",
+             "### A. Where the sun is (DEMO-24; most important, do these before setting anything)",
+             "In demo23 the sun stayed at the engine defaults (ScatterSky elevation 35, azimuth 0) whatever "
+             "TimeOfDay `time` said; setting `sunsky` by hand moved it (session 6b). This build writes the same "
+             f"sun into the level file: `elevation` = {el}, `azimuth` = {az} (15:00 local mean solar time, "
+             f"{rep['date']}). Do NOT set time or sky fields before steps 1-3.",
+             "1. At +5 s and +30 s after 'Level loaded', read `sunsky` `elevation` and `azimuth`. "
+             f"Expected {el} / {az} both times. 35 / 0 = the file values were not applied; other values = "
+             "something else drives the sun (report them).",
+             "2. At the same moments read `tostring(core_celestial ~= nil)`, and if it exists "
+             "`core_celestial.isEnabled and core_celestial.isEnabled()` (read only; do not load or enable it). "
+             "Also TimeOfDay `time` and `startTime`.",
+             "3. Screenshot cam03 at +30 s (or when textures have finished importing). Expected: the same shadow "
+             "layout as demo23 `o3e_cam03` taken with the hand-set sun.",
              "",
-             "### B. Look (with the sun as in A.1 if it held, else after setting `time` " f"{rep['time']})",
+             "### B. Blue shade (open problem; the build does not change it)",
+             "1. Read the same fixed bottom-centre road crop as in session 6b, same cameras, after cooking has "
+             "finished. Session 6b: cam04 34,52,80; cam06 37,55,85; cam08 50,73,108; sunlit cam03 167,163,159. "
+             "Expected: about the same (this checks that the file sun reproduces the hand-set one).",
+             "2. Then, live, one change at a time (read the old value first, setField, postApply, wait for the "
+             "exposure to settle ~5 s, read the cam04, cam06, cam08 and cam03 crops, note the sky colour, restore):",
+             "   a. `sunsky` `colorize` = `0.5 0.5 0.5 1` and `colorizeGradientFile` = empty;",
+             "   b. `sunsky` `ambientScale` = `1 0.6 0.4 1` and `ambientScaleGradientFile` = empty;",
+             "   c. `sunsky` `atmoMieScattering` x20 and `atmoMieExtinction` x40 (report the old numbers);",
+             "   d. `sunsky` `skyBrightness` = 20, then 80;",
+             "   e. `theLevelInfo` `globalEnviromentMap` = `BNG_Sky_01_cubemap`.",
+             "   Report which of them makes the shaded road less blue without spoiling the sunlit road or the sky.",
+             "",
+             "### C. Look",
              "- Asphalt and pavements: before, blue-grey and glossy with a grainy sun sheen and white sheen on "
              "the soil mounds (demo9 cam08). Expected now: neutral grey, matte (roughness about 0.86-0.92), no "
              "grainy glare; faint large blotches (wear/stains) every few metres instead of a uniform 2 m repeat.",
              "- Grass verges: before glossy (roughness 0.26). Expected: matte with some drier yellowish patches.",
-             "- Shadows and shade: before strongly blue. Expected: less blue (warm ambient from the stock sky "
-             "gradients), still readable.",
              f"- Distance: light haze (fog {rep['fog']['density']}, height {rep['fog']['height_m']} m): far towers "
              "slightly paler than near ones; the level edge less visible. Too foggy or no haze: say which.",
              "- Night colours set to black (only matters if it is night).",
