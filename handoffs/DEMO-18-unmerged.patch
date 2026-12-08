@@ -1,0 +1,383 @@
+diff --git a/compiler/adapters/beamng/DESIGN.md b/compiler/adapters/beamng/DESIGN.md
+index af4016b..1b2d8b5 100644
+--- a/compiler/adapters/beamng/DESIGN.md
++++ b/compiler/adapters/beamng/DESIGN.md
+@@ -373,6 +373,13 @@ byte-identical (measured).
+   - Level outlines are regularised (DEMO-14b): chord directions are snapped to one direction family per outline
+     (the footprint's dominant directions or the outline's own), with least-squares line offsets.
+   - The overlay of the regularised outlines is reassigned by the original cells, so it stays an exact coverage.
++  - Towers (DEMO-18) are buildings where two adjacent level heights differ by >= 40 m.
++    - Their levels split into tiers at every height gap >= 5 m.
++    - Each tier boundary is a polygon whose edges are lines fitted to the high/low labels of the points
++      themselves: per-edge angle, and the offset with the fewest misclassified points.
++    - Inside a tier, the DEMO-14b construction is unchanged.
++    - Same gates. In the first run all three route towers still fail A1, so they stay as released
++      (handoffs/DEMO-18-final.md).
+ - Gates per building (handoffs/DEMO-14-1.md, DEMO-14b-1.md; fixed before results):
+   - G1 coverage; G2 stale; G3/G4 error against the released shape on a holdout half; G5 closed; G6 footprint;
+     G7 lane (`check.route_obstruction`); G8 no invented height;
+diff --git a/compiler/adapters/beamng/lidar_shapes.py b/compiler/adapters/beamng/lidar_shapes.py
+index 6bf8fa8..59075b5 100644
+--- a/compiler/adapters/beamng/lidar_shapes.py
++++ b/compiler/adapters/beamng/lidar_shapes.py
+@@ -41,7 +41,7 @@ from pathlib import Path
+ import numpy as np
+ 
+ KIND = "o3e-building-shapes@1"
+-VERSION = "lidar-shapes@2"
++VERSION = "lidar-shapes@3"
+ CLS_BUILDING, CLS_GROUND = (6,), (2,)          # ASPRS LAS 1.4 standard classes (not survey-specific)
+ GPS_EPOCH = _dt.datetime(1980, 1, 6, tzinfo=_dt.timezone.utc)
+ 
+@@ -61,6 +61,11 @@ P = {
+     "regularise": True,          # DEMO-14b: level outlines -> straight walls snapped to dominant directions
+     "reg_tol_m": 1.0, "reg_min_edge_m": 1.5, "reg_snap_deg": 20.0,
+     "round_m": 0.05,             # level heights rounded to this
++    # DEMO-18 towers (handoffs/DEMO-18-1.md, fixed before results): tier walls placed from the points
++    "tower_gap_m": 40.0,         # a building is a tower when two adjacent level heights differ by at least this
++    "tier_gap_m": 5.0,           # tower tiers split at every level-height gap of at least this
++    "tower_simplify_m": 1.0, "tower_strip_m": 2.0, "tower_trim_m": 0.75, "tower_angle_deg": 6.0,
++    "tower_angle_step_deg": 0.25, "tower_open_push_m": 3.0, "tower_min_pts": 20,
+     # gates
+     "G1_min_coverage": 0.70,
+     "G3_ratio": 0.5, "G3_abs_m": 0.5,
+@@ -75,7 +80,7 @@ P = {
+ 
+ 
+ # DEMO-14 staircase version (axis-aligned cells, no thin-strip cleanup), kept for comparison and regression tests
+-P_STAIRCASE = dict(P, grid="global", thin_m=0.0, simplify_m=0.6, regularise=False)
++P_STAIRCASE = dict(P, grid="global", thin_m=0.0, simplify_m=0.6, regularise=False, tower_gap_m=None)
+ 
+ 
+ class ShapeError(ValueError):
+@@ -716,17 +721,202 @@ def _thin_cleanup(lv, hz, pts, r, polys, rounds=3):
+     return lv
+ 
+ 
+-def terrace_mesh(footprint, gx, gy, lab, hz, base, prm=P, pts=None):
+-    """Level cells -> one closed triangle shell on the (1 mm snapped) footprint. Faces of one exact noding get flat
+-    roofs; every face edge whose two sides differ (outside = base) gets a vertical wall split at every height incident
+-    to its end vertices (no T-junctions); the bottom is capped at `base`. Sides come from directed face edges (the
+-    face lies left of its counter-clockwise ring), not from point location. -> (V (n,3), T (m,3), level polygons)."""
++def _polys(g):
++    import shapely
++    return shapely.union_all([q for q in shapely.get_parts(g) if q.geom_type == "Polygon"] or [shapely.Polygon()],
++                             grid_size=GRID_M)
++
++
++def tier_splits(hz, prm=P):
++    """DEMO-18: split heights of a tower. [] unless the largest gap between adjacent level heights is at least
++    tower_gap_m; otherwise the midpoints of every gap of at least tier_gap_m (ascending)."""
++    if not prm.get("tower_gap_m") or not prm.get("regularise"):
++        return []
++    hs = np.sort(np.unique(np.asarray(hz, np.float64)))
++    if len(hs) < 2:
++        return []
++    g = np.diff(hs)
++    if g.max() < prm["tower_gap_m"]:
++        return []
++    return [float((hs[i] + hs[i + 1]) / 2) for i in np.nonzero(g >= prm["tier_gap_m"])[0]]
++
++
++def _fit_edge(a, b, pts, hi, parent, prm):
++    """DEMO-18: one coarse edge a->b (region on its left) -> (unit u, outward normal n, offset o with n.p = o, kind).
++    The line is fitted to the points in a strip around the edge: angle grid +-tower_angle_deg, and for each angle the
++    offset with the fewest misclassified points (high outside + low inside), at the middle of the optimal gap; ties
++    go to the coarse offset. kind: 'fit', 'open' (nothing low beyond it and the parent boundary is near: pushed out
++    so the parent clip decides), 'coarse' (too few points)."""
++    import shapely
++    L = float(np.hypot(*(b - a)))
++    u0 = (b - a) / L
++    n0 = np.array([u0[1], -u0[0]])
++    th0 = math.atan2(u0[1], u0[0])
++    trim, strip = prm["tower_trim_m"], prm["tower_strip_m"]
++    rel = pts[:, :2] - a
++    t, d = rel @ u0, rel @ n0
++    m = (t >= trim) & (t <= L - trim) & (np.abs(d) <= strip + 0.5)
++    P2, H = pts[m, :2], hi[m]
++    o_coarse = float(n0 @ a)
++    if len(P2) < prm["tower_min_pts"] or not H.any():
++        return u0, n0, o_coarse, "coarse"
++    mid = (a + b) / 2
++    best = None
++    step = prm["tower_angle_step_deg"]
++    k = int(round(prm["tower_angle_deg"] / step))
++    for j in range(-k, k + 1):
++        th = th0 + math.radians(j * step)
++        u = np.array([math.cos(th), math.sin(th)])
++        n = np.array([u[1], -u[0]])
++        pr = P2 @ n
++        oc = float(n @ mid)
++        keep = np.abs(pr - oc) <= strip
++        v, h = pr[keep], H[keep]
++        if len(v) < prm["tower_min_pts"] or not h.any():
++            continue
++        order = np.argsort(v, kind="stable")
++        v, h = v[order], h[order]
++        cl = np.concatenate([[0], np.cumsum(~h)])            # low points inside for a cut before index j
++        ch = np.concatenate([[0], np.cumsum(h)])
++        cost = cl + (ch[-1] - ch)
++        cmin = int(cost.min())
++        js = np.nonzero(cost == cmin)[0]
++        edges = np.concatenate([[v[0] - strip], v, [v[-1] + strip]])
++        mids = (edges[js] + edges[js + 1]) / 2                # j = len(v): beyond every point (open)
++        q = int(np.argmin(np.abs(mids - oc)))
++        cand = (cmin, abs(j), j, int(js[q]) == len(v), float(mids[q]), u, n, float(v[-1]))
++        if best is None or cand[:3] < best[:3]:
++            best = cand
++    if best is None:
++        return u0, n0, o_coarse, "coarse"
++    _, _, _, beyond, o, u, n, vmax = best
++    if beyond:
++        probe = shapely.points(np.array([mid + n * 1.0 + u * s for s in np.linspace(-L / 2 + trim, L / 2 - trim, 9)]))
++        if shapely.contains(parent, probe).mean() < 0.5:     # the parent boundary is right there: flush
++            return u, n, max(o, vmax) + prm["tower_open_push_m"], "open"
++        return u, n, max(float(n @ mid), vmax), "fit"          # no data beyond (inside the parent): keep coarse
++    return u, n, o, "fit"
++
++
++def _fit_ring(c, pts, hi, parent, prm, stats):
++    """Coarse ring (n,2, region on the left, not repeated) -> fitted ring or None (fewer than 3 lines)."""
++    n = len(c)
++    lines = []
++    for i in range(n):
++        a, b = c[i], c[(i + 1) % n]
++        if float(np.hypot(*(b - a))) < prm["reg_min_edge_m"]:
++            continue
++        u, nv, o, kind = _fit_edge(a, b, pts, hi, parent, prm)
++        stats[kind] = stats.get(kind, 0) + 1
++        lines.append((u, nv, o, a, b))
++    if len(lines) < 3:
++        return None
++    out = []
++    for i in range(len(lines)):
++        _, n1, o1, _, e1 = lines[i - 1]
++        _, n2, o2, s2, _ = lines[i]
++        J = (e1 + s2) / 2
++        det = n1[0] * n2[1] - n1[1] * n2[0]
++        X = np.linalg.solve(np.array([n1, n2]), np.array([o1, o2])) if abs(det) > math.sin(math.radians(10)) else None
++        if X is None or np.hypot(*(X - J)) > 5.0:
++            out += [J + (o1 - n1 @ J) * n1, J + (o2 - n2 @ J) * n2]
++        else:
++            out.append(X)
++    return np.array(out)
++
++
++def fit_region(coarse, parent, pts, split, prm, stats):
++    """DEMO-18: the part of `parent` above `split` with walls placed from the points (see `_fit_edge`). `coarse` is
++    its cell-precision outline. Parts whose fit is invalid or moves the area by more than 25 % stay coarse."""
++    import shapely
++    hi = pts[:, 2] >= split
++    out = []
++    for q in shapely.get_parts(coarse):
++        if q.geom_type != "Polygon" or q.area < prm["min_level_m2"]:
++            continue
++        s = shapely.orient_polygons(q.simplify(prm["tower_simplify_m"], preserve_topology=True))
++        rings, ok = [], True
++        for k, ring in enumerate([s.exterior, *s.interiors]):
++            r = _fit_ring(np.asarray(ring.coords)[:-1], pts, hi, parent, prm, stats)
++            if r is None:
++                ok = ok and k > 0
++                continue
++            rings.append(r)
++        cand = None
++        if ok and rings:
++            cand = _polys(shapely.make_valid(shapely.Polygon(rings[0], rings[1:])))
++            cand = _polys(shapely.intersection(cand, parent, grid_size=GRID_M))
++        if cand is None or cand.is_empty or abs(cand.area - q.area) > 0.25 * q.area:
++            stats["coarse_parts"] = stats.get("coarse_parts", 0) + 1
++            cand = q
++        out.append(cand)
++    R = _polys(shapely.intersection(_polys(shapely.union_all(out) if out else shapely.Polygon()), parent,
++                                    grid_size=GRID_M))
++    r = prm["thin_m"]
++    op = lambda g: g.buffer(-r, join_style="mitre", mitre_limit=20.0).buffer(r, join_style="mitre", mitre_limit=20.0)
++
++    def zmed(piece):
++        x0, y0, x1, y1 = piece.bounds
++        mm = (pts[:, 0] >= x0) & (pts[:, 0] <= x1) & (pts[:, 1] >= y0) & (pts[:, 1] <= y1)
++        mm[mm] = shapely.contains_xy(piece, pts[mm, 0], pts[mm, 1])
++        return float(np.median(pts[mm, 2])) if mm.sum() >= 3 else None
++    # thin high strips whose points are low (or absent) leave; thin low strips whose points are high (or absent) join
++    for piece in shapely.get_parts(_polys(shapely.difference(R, op(R), grid_size=GRID_M))):
++        z = zmed(piece) if piece.area >= 0.05 else 0.0
++        if piece.area >= 0.05 and (z is None or z < split):
++            R = _polys(shapely.difference(R, piece, grid_size=GRID_M))
++    low = _polys(shapely.difference(parent, R, grid_size=GRID_M))
++    for piece in shapely.get_parts(_polys(shapely.difference(low, op(low), grid_size=GRID_M))):
++        z = zmed(piece) if piece.area >= 0.05 else None
++        if piece.area >= 0.05 and (z is None or z >= split):
++            R = _polys(shapely.union(R, piece, grid_size=GRID_M))
++    R = _polys([q for q in shapely.get_parts(R) if q.area >= prm["min_level_m2"]] or shapely.Polygon())
++    return R
++
++
++def tower_levels(fp, gx, gy, lab, hz, prm, pts, splits, info=None):
++    """DEMO-18: level polygons of a tower. Nested tier regions R0 = footprint, R(k) = `fit_region` of the cells at or
++    above split k inside R(k-1), then the DEMO-14b level construction inside each tier part R(k) - R(k+1) with that
++    tier's levels only (cells of other tiers there take the tier level nearest in height)."""
+     import shapely
+     cell = prm["cell_m"]
+-    fp = clean_footprint(footprint)
++    hz = np.asarray(hz, np.float64)
+     boxes = shapely.box(gx * cell, gy * cell, (gx + 1) * cell, (gy + 1) * cell)
+-    polys = lambda g: shapely.union_all([q for q in shapely.get_parts(g) if q.geom_type == "Polygon"]
+-                                        or [shapely.Polygon()], grid_size=GRID_M)
++    ch = hz[lab]
++    pts = np.zeros((0, 3)) if pts is None else np.asarray(pts, np.float64)
++    stats = {}
++    R = [fp]
++    for s in splits:
++        coarse = _polys(shapely.intersection(shapely.union_all(boxes[ch >= s], grid_size=GRID_M), R[-1],
++                                             grid_size=GRID_M))
++        pin = pts[shapely.contains_xy(R[-1], pts[:, 0], pts[:, 1])] if len(pts) else pts
++        R.append(fit_region(coarse, R[-1], pin, s, prm, stats))
++    tier = np.searchsorted(np.asarray(splits), hz)                 # tier of each level
++    lv = [shapely.Polygon()] * len(hz)
++    for k in range(len(R)):
++        Pk = _polys(shapely.difference(R[k], R[k + 1], grid_size=GRID_M)) if k + 1 < len(R) else R[k]
++        idx = [i for i in range(len(hz)) if tier[i] == k]
++        if Pk.is_empty or not idx:
++            continue
++        sel = shapely.intersects(Pk, boxes) & ~shapely.touches(Pk, boxes)
++        near = {i: min(idx, key=lambda j: (abs(hz[j] - hz[i]), j)) for i in range(len(hz))}
++        ren = {i: n for n, i in enumerate(idx)}
++        lab_k = np.array([ren[near[int(c)]] for c in lab[sel]], np.int64)
++        lv_k = level_polys(Pk, gx[sel], gy[sel], lab_k, hz[idx], prm, pts)
++        for j, i in enumerate(idx):
++            lv[i] = lv_k[j]
++    if info is not None:
++        info.update(splits=[round(s, 2) for s in splits], edges=stats,
++                    tiers_m2=[round(float(g.area), 1) for g in R])
++    return lv
++
++
++def level_polys(fp, gx, gy, lab, hz, prm=P, pts=None):
++    """Level cells -> one polygon per level, an exact coverage of `fp` (DEMO-14 cell unions, DEMO-14b regularised)."""
++    import shapely
++    cell = prm["cell_m"]
++    boxes = shapely.box(gx * cell, gy * cell, (gx + 1) * cell, (gy + 1) * cell)
++    polys = _polys
+     lv = [polys(shapely.intersection(shapely.union_all(boxes[lab == i], grid_size=GRID_M), fp, grid_size=GRID_M))
+           for i in range(len(hz))]
+     if prm.get("regularise") and len(lv) > 1:
+@@ -758,6 +948,23 @@ def terrace_mesh(footprint, gx, gy, lab, hz, base, prm=P, pts=None):
+                 abs(shapely.union_all(simp, grid_size=GRID_M).area - fp.area) < 1e-6 * max(1.0, fp.area) and \
+                 abs(sum(q.area for q in simp) - fp.area) < 1e-6 * max(1.0, fp.area):
+             lv = list(simp)
++    return lv
++
++
++def terrace_mesh(footprint, gx, gy, lab, hz, base, prm=P, pts=None, info=None):
++    """Level cells -> one closed triangle shell on the (1 mm snapped) footprint. Faces of one exact noding get flat
++    roofs; every face edge whose two sides differ (outside = base) gets a vertical wall split at every height incident
++    to its end vertices (no T-junctions); the bottom is capped at `base`. Sides come from directed face edges (the
++    face lies left of its counter-clockwise ring), not from point location. -> (V (n,3), T (m,3), level polygons).
++    Towers (`tier_splits`, DEMO-18) get their tier walls from the points (`tower_levels`); `info` collects how."""
++    import shapely
++    fp = clean_footprint(footprint)
++    polys = _polys
++    splits = tier_splits(hz, prm) if len(hz) > 1 else []
++    if splits:
++        lv = tower_levels(fp, gx, gy, lab, hz, prm, pts, splits, info)
++    else:
++        lv = level_polys(fp, gx, gy, lab, hz, prm, pts)
+     # one polygon per distinct height, un-pinched (levels touching themselves at a corner would give a 4-wall edge)
+     hs = sorted({float(z) for z in hz})
+     grp = [_unpinch(polys(shapely.union_all([g for g, z in zip(lv, hz) if float(z) == h], grid_size=GRID_M)))
+@@ -978,7 +1185,10 @@ def assess(b: Building, cloud: Cloud, others, prm=P, built_year=None, capture=(N
+             gxl, gyl, _ = cell_grid(fp_l, cell)
+             med_l, _, _ = cell_stats(xyz_l[half == 0], gxl, gyl, cell, prm["min_pts"])
+             lab, hz = segment_levels(gxl, gyl, med_l, prm)
+-            V, T, lv = terrace_mesh(fp_l, gxl, gyl, lab, hz, b.base, prm, pts=xyz_l[half == 0])
++            tw = {}
++            V, T, lv = terrace_mesh(fp_l, gxl, gyl, lab, hz, b.base, prm, pts=xyz_l[half == 0], info=tw)
++            if tw:
++                rec["tower"] = tw
+             V = np.c_[V[:, :2] @ Rm.T + o, V[:, 2]]
+             lv = [shapely.transform(g, lambda c: c @ Rm.T + o) for g in lv]
+         else:
+diff --git a/compiler/tests/test_demo14.py b/compiler/tests/test_demo14.py
+index 45a7110..aa855b2 100644
+--- a/compiler/tests/test_demo14.py
++++ b/compiler/tests/test_demo14.py
+@@ -232,6 +232,79 @@ class Demo14(unittest.TestCase):
+         self.assertLessEqual(rec_r["wall_planes"]["regularised"], 10)
+         self.assertGreater(rec_r["wall_planes"]["staircase"], 2 * rec_r["wall_planes"]["regularised"])
+ 
++    # ---- DEMO-18: tower tier walls from the points (handoffs/DEMO-18-1.md) --------------------------------------------
++    @staticmethod
++    def _tower(shift_tower=(0.0, 0.0), density=15.0, seed=5):
++        """A 40 x 30 m podium (15 m) with a non-orthogonal pentagon tower (70 m) inside; returns (building, cloud,
++        tower polygon). Sides at 0, 75, 150, 215 and 290 deg-ish: no single mod-90 direction family fits them."""
++        import shapely
++        fp = shapely.box(0, 0, 40, 30)
++        tower = shapely.Polygon([(9.3, 6.1), (27.7, 7.9), (31.2, 19.4), (19.6, 25.3), (8.1, 18.2)])
++        rng = np.random.default_rng(seed)
++        n = int(density * fp.area)
++        xy = np.stack([rng.uniform(0, 40, n), rng.uniform(0, 30, n)], 1)
++        t = shapely.affinity.translate(tower, *shift_tower)
++        z = np.where(shapely.contains_xy(t, xy[:, 0], xy[:, 1]), 70.0, 15.0) + rng.normal(0, 0.03, n)
++        cloud = LS.Cloud(np.c_[xy, z], np.full(n, 6, np.uint8), None, np.full(n, CAPTURE_T))
++        P = np.array([(0, 0, 0), (40, 0, 0), (40, 30, 0), (0, 30, 0), (0, 0, 5), (40, 0, 5), (40, 30, 5), (0, 30, 5)], float)
++        T = np.array([(4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6),
++                      (3, 0, 4), (3, 4, 7)])
++        return LS.Building("f-tower", P, T, {}), cloud, tower
++
++    def test_tier_splits_only_for_towers(self):
++        self.assertEqual(LS.tier_splits([10.0, 12.0, 30.45]), [])               # 20.45 m: the largest shipped gap
++        self.assertEqual(LS.tier_splits([15.0, 17.0, 70.0, 76.0]), [43.5, 73.0])  # tower: every gap >= 5 m splits
++        self.assertEqual(LS.tier_splits([15.0, 70.0], LS.P_STAIRCASE), [])      # the staircase never uses it
++
++    def test_tower_walls_from_points(self):
++        """The tower's walls come from the points: A1 (hand count 4 outline + 5 tower planes) and A2 against the
++        staircase pass, the tier boundary is within a few cm of the true pentagon, and the shell is closed. Known
++        limit (LOCAL-MEASURED, handoffs/DEMO-18-final.md): the 1 m Douglas-Peucker coarse outline splits two sides,
++        so the tower gets 7 lines, not 5."""
++        b, cloud, tower = self._tower()
++        rec_s, mesh_s = LS.assess(b, cloud, None, LS.P_STAIRCASE)
++        rec, mesh = LS.assess(b, cloud, None, LS.P)
++        self.assertEqual(rec["status"], "corrected", rec["reasons"])
++        self.assertEqual(rec["tower"]["splits"], [42.5])
++        self.assertTrue(LS.mesh_closed(*mesh)[0])
++        self.assertEqual(LS.shape_gates(rec, mesh, rec_s, mesh_s, expected=9), [])
++        V, T = mesh
++        tri = V[T]
++        up = (np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])[:, 2] > 0) & (tri[:, :, 2].min(1) > 60)
++        top = LS._poly_of_tris(tri[up][:, :, :2])
++        self.assertLess(top.symmetric_difference(tower).area, 0.05 * tower.length)   # < 5 cm mean wall error
++
++    def test_tower_one_family_regulariser_is_worse(self):
++        """Fail-first record of the DEMO-14b defect: with the tower path off, one mod-90 direction family cannot
++        follow a pentagon. The tower comes out as a 4-gon, so A2 fails, and its outline error is many times the
++        DEMO-18 one."""
++        b, cloud, tower = self._tower()
++        rec_s, mesh_s = LS.assess(b, cloud, None, LS.P_STAIRCASE)
++        rec_o, mesh_o = LS.assess(b, cloud, None, dict(LS.P, tower_gap_m=None))
++        rec_n, mesh_n = LS.assess(b, cloud, None, LS.P)
++        self.assertNotIn("tower", rec_o)
++        self.assertTrue(any(x.startswith("A2") for x in LS.shape_gates(rec_o, mesh_o, rec_s, mesh_s, expected=9)))
++        self.assertEqual(LS.shape_gates(rec_n, mesh_n, rec_s, mesh_s, expected=9), [])
++
++        def top_error(mesh):
++            tri = mesh[0][mesh[1]]
++            up = (np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])[:, 2] > 0) & (tri[:, :, 2].min(1) > 60)
++            return LS._poly_of_tris(tri[up][:, :, :2]).symmetric_difference(tower).area
++        self.assertGreater(top_error(mesh_o), 10 * top_error(mesh_n))
++
++    def test_misplaced_tower_wall_is_rejected(self):
++        """Invalid fixture: every fitted tier wall pushed 0.6 m outward. A2 against the staircase must catch it."""
++        b, cloud, _ = self._tower()
++        rec_s, mesh_s = LS.assess(b, cloud, None, LS.P_STAIRCASE)
++        real = LS._fit_edge
++
++        def wrong(*a, **k):
++            u, n, o, kind = real(*a, **k)
++            return u, n, (o + 0.6 if kind == "fit" else o), kind
++        with mock.patch.object(LS, "_fit_edge", wrong):
++            rec, mesh = LS.assess(b, cloud, None, LS.P)
++        self.assertTrue(any(x.startswith("A2") for x in LS.shape_gates(rec, mesh, rec_s, mesh_s, expected=9)))
++
+     def test_shape_gates_reject_worse_or_busier(self):
+         V, T = self.meshes[TALL]
+         rs = {"error_after": {"mae_m": 0.2}}
