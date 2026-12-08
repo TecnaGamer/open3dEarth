@@ -227,17 +227,19 @@ class Demo23Fix(unittest.TestCase):
         f._bal_here = lambda *a: True
         return f, seg
 
-    BAL = {"F": {"balcony_kind": "slab", "trim": "x"}, "z0": 0.0, "rail": "glass", "bal_alt": False}
+    # DEMO-30: decisions are taken on the emitted geometry, so fixture materials must be real atlas cells
+    BAL = {"F": {"balcony_kind": "slab", "trim": "stone_light"}, "z0": 0.0, "rail": "glass", "bal_alt": False}
 
     def test_balcony_sees_strip_between_probes(self):
         for z, made in ((0.4, 1), (0.6, 0)):                       # underside 3.0 m: 2.6 m kept, 2.4 m dropped
             f, seg = self.over(z, (0.5, 0.7))
             self.assertEqual(f._layout_balcony(seg, 2.0, 3.0, 3.2, self.BAL) is not None, bool(made), z)
+            f._occ = []                                    # DEMO-30: a fresh wall (that balcony occupies the cell)
             self.assertEqual(len(f._layout_balcony_runs(seg, 1, 1, 3.0, 3.2, self.BAL)), made, z)
         self.assertEqual(f.report["skipped"]["balcony_low"], 2)
 
     def test_drawn_awning_sees_strip_and_keeps_the_full_rule(self):
-        B = {"z0": 0.0, "g": 4.2, "awning": True, "awning_obs": None, "awning_kind": "white", "fascia": "x"}
+        B = {"z0": 0.0, "g": 4.2, "awning": True, "awning_obs": None, "awning_kind": "black", "fascia": "black"}
         low = 4.2 - 1.5                                             # underside of the valance as drawn
         for z, lift in ((0.1, 0.0), (0.3, 0.1), (0.5, None), (1.0, None)):   # clear; mounted higher; dropped
             f, seg = self.over(z, (1.0, 1.4))
@@ -253,7 +255,7 @@ class Demo23Fix(unittest.TestCase):
             return [e["u"] for e in els if e.get("role") == role and e["u"][0] < 1.8 and e["u"][1] > 1.6]
         for z in (0.0, 1.0):
             f, seg = self.over(z, (0.0, 0.03), top=3.6)
-            B = {"z0": 0.0, "g": 3.5, "awning": False, "fascia": "x"}
+            B = {"z0": 0.0, "g": 3.5, "awning": False, "fascia": "black"}
             fascia = f._layout_shop_trims(seg, B, self.SH)
             B = {"F": FA.FAMILIES["masonry_old"], "z0": 0.0, "base": 0.0, "g": 3.5, "s": 3.0, "n_up": 1,
                  "course": True, "cornice": 0.3}

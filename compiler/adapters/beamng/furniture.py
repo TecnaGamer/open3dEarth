@@ -528,9 +528,7 @@ class Furniture:
         """Add visual and collision geometry to the collector `col` (build.Collector, after the released collision is
         in it); `col_mats` is build.py's collision material name -> groundType dict. -> report."""
         from .level import collision_material_name
-        from .route import resample
         rel = self.rel
-        L, _ = resample(self.lane, self.s, CK.CLEAR_LANE_STEP_M)
         allc = np.concatenate([np.concatenate(v) for v in col.collision.values()])
         ground = CK.Ground(allc[CK.corridor_filter(allc, self.lane, self.corridor + 10.0)])
         road_t, bld_t, road_asph = [], [], []
@@ -547,9 +545,11 @@ class Furniture:
             np.zeros((0, 2))
         clear = CK.CLEAR_HALF_W_M + LANE_MARGIN_M
 
+        env = CK.LaneEnvelope(self.lane, self.s, None)        # DEMO-30: distance to the lane polyline, not samples
+
         def lane_d(xy):
-            d, k = CK._nearest(np.asarray(xy, float).reshape(-1, 2), L[:, :2])
-            return d, L[k, 2]
+            d, z, _ = env.distance(xy)
+            return d, z
 
         def floor(xy, zr):
             return ground.floor(np.asarray(xy, float).reshape(-1, 2), zr)[0]

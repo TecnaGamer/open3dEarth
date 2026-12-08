@@ -21,8 +21,9 @@ Invariants (DESIGN.md 15):
   lane clearance envelope (check.CLEAR_*); the generated visual geometry is then checked with
   check.route_obstruction (reported, gated by the build). Overhead room: balconies, awnings, oriels, shop fascias,
   string courses and cornices keep their underside CLEAR_ABOVE_GROUND_M above the ground under their whole footprint, all
-  through Facades._headroom. Parts that start at the ground by design (plinth, door step) and the shallow trims of
-  an opening (sill, lintel, door head) are not overhead protrusions.
+  through Facades._admit (DEMO-30: one decision on the rounded record and its emitted geometry: headroom, occupancy,
+  lane). Parts that start at the ground by design (plinth, door step) and the shallow trims of an opening (sill,
+  lintel, door head) are not overhead protrusions.
 - F6 Deterministic: per-building randomness from sha256("o3e-demo10-facade:" + feature_id); sorted iteration.
 """
 from __future__ import annotations
@@ -321,10 +322,53 @@ def credit_readme_lines(credits) -> list:
     return lines
 
 
+FACT_KEYS = ("value", "source", "licence_class", "licence", "attribution", "label", "ids", "confidence", "note",
+             "method", "replaces")        # DEMO-30: a fact record holds these and nothing else
+RELEASE_ID_NAMESPACES = ("wall",)        # ids naming parts of the release itself, not a file source
+CLASS_RANK = {"OPEN": 0, "PRIVATE": 1}
+
+
+def _source_class(rec):
+    """Licence class of a file-level source record: OPEN only on positive evidence (_open_source); anything else
+    (PRIVATE, not cleared, no licence, unknown) is not OPEN, so PRIVATE."""
+    return "OPEN" if _open_source(rec) else "PRIVATE"
+
+
+def fact_class(f, sources):
+    """DEMO-30: the ONE effective licence class of a fact: the most restrictive of its own licence_class, its licence
+    text (when it has one) and every file source it cites (an `ids` entry `<source key>:...`). A cited key that the
+    file does not declare (and that is not a release namespace) is unknown, so not OPEN."""
+    cls = [f["licence_class"]]
+    if f.get("licence") is not None:
+        cls.append(_source_class(f["licence"]))
+    for i in f.get("ids") or ():
+        ns, sep, _ = i.partition(":")
+        if sep and ns not in RELEASE_ID_NAMESPACES:
+            cls.append(_source_class(sources[ns]) if ns in sources else "PRIVATE")
+    return max(cls, key=CLASS_RANK.__getitem__)
+
+
+def _check_fact_record(fid, name, f):
+    """One fact record (fail closed): known keys only, and the type of every field read later (source and label
+    text, licence_class, licence and attribution text, ids a list of text) besides the value itself."""
+    if not isinstance(f, dict) or not set(f) <= set(FACT_KEYS):
+        raise ValueError(f"bad fact record {name!r} on {fid}")
+    if name not in OBS_FACTS:
+        raise ValueError(f"unknown observed fact {name!r} on {fid}")
+    if not (isinstance(f.get("source"), str) and f["source"].strip()) or f.get("licence_class") not in CLASS_RANK:
+        raise ValueError(f"fact {name!r} on {fid} lacks a source text or licence class")
+    if not isinstance(f.get("label", ""), str) or \
+            not (f.get("ids") is None or (isinstance(f["ids"], list) and all(isinstance(i, str) for i in f["ids"]))):
+        raise ValueError(f"bad label or ids on fact {name!r} of {fid}")
+    _check_fact_value(fid, name, f.get("value"))
+    _check_credit(fid, name, f)
+
+
 def load_observations(src, frame_digest, open_only=False):
     """Read an o3e-facade-observations@1 file (path or dict) -> ({feature id: {fact: record}}, report).
-    Fails closed on a wrong kind, a different release frame, an unknown fact or a fact without source/licence class.
-    open_only drops every fact whose licence_class is PRIVATE (decision AB: city-texture facts)."""
+    Fails closed on a wrong kind, a different release frame, or any malformed building, fact or source record (one
+    schema: every field read later). Every kept fact carries its effective licence class (fact_class); open_only
+    drops every fact whose effective class is not OPEN (decision AB: city-texture facts)."""
     from pathlib import Path
     doc = SP.parse(SP.read_bytes(src), Path(src).name) if not isinstance(src, dict) else src
     if not isinstance(doc, dict) or doc.get("kind") != OBS_KIND:
@@ -332,32 +376,29 @@ def load_observations(src, frame_digest, open_only=False):
     if doc.get("frame") != frame_digest:
         raise ValueError(f"observations are for release frame {doc.get('frame')!r}, not {frame_digest!r}")
     out, dropped, kept = {}, 0, defaultdict(int)
-    buildings = doc.get("buildings", {})
-    if not isinstance(buildings, dict) or not isinstance(doc.get("sources", {}), dict):
-        raise ValueError("buildings and sources must be objects")
+    buildings, sources = doc.get("buildings", {}), doc.get("sources", {})
+    if not isinstance(buildings, dict) or not isinstance(sources, dict) or \
+            not all(isinstance(v, (str, dict)) for v in sources.values()):
+        raise ValueError("buildings and sources must be objects (source records text or objects)")
     for fid, b in sorted(buildings.items()):
         facts = {}
-        if not isinstance(b, dict) or not isinstance(b.get("facts", {}), dict):
+        if not isinstance(b, dict) or not isinstance(b.get("facts", {}), dict) or not set(b) <= {"facts", "bag_id"}:
             raise ValueError(f"bad building record {fid}")
         for name, f in sorted(b.get("facts", {}).items()):
-            if not isinstance(f, dict):
-                raise ValueError(f"bad fact record {name!r} on {fid}")
-            if name not in OBS_FACTS:
-                raise ValueError(f"unknown observed fact {name!r} on {fid}")
-            if not f.get("source") or f.get("licence_class") not in ("PRIVATE", "OPEN"):
-                raise ValueError(f"fact {name!r} on {fid} lacks a source or licence class")
-            _check_fact_value(fid, name, f.get("value"))
-            _check_credit(fid, name, f)
-            if open_only and f["licence_class"] == "PRIVATE":
+            _check_fact_record(fid, name, f)
+            cls = fact_class(f, sources)
+            if cls != f["licence_class"]:
+                f = dict(f, licence_class=cls)
+            if open_only and cls != "OPEN":
                 dropped += 1
                 continue
             facts[name] = f
-            kept[f["licence_class"]] += 1
+            kept[cls] += 1
         if facts:
             out[fid] = facts
     rep = {"file_kind": OBS_KIND, "open_only": bool(open_only), "buildings": len(out),
            "facts_kept": dict(sorted(kept.items())), "private_facts_dropped": dropped,
-           "sources": {k: v for k, v in doc.get("sources", {}).items() if not open_only or _open_source(v)}}
+           "sources": {k: v for k, v in sources.items() if not open_only or _open_source(v)}}
     return out, rep
 
 
@@ -599,47 +640,116 @@ def _matches(seg, wall):
                 wall["u"][0] < seg.u1 and wall["u"][1] > seg.u0)
 
 
-def _check_shape_fields(e):
-    """DEMO-29 record fields (fail closed): an opening's `arch`, a balcony's `shape`, an oriel's body."""
+def _pair(x, strict=True):
+    return isinstance(x, list) and len(x) == 2 and all(_num(c) for c in x) and (x[1] > x[0] if strict else True)
+
+
+def _trim(t, out_pos=True):
+    """sill / lintel / door head / step / kick: {material, h, over, out}."""
+    return isinstance(t, dict) and set(t) <= {"material", "h", "over", "out"} and t.get("material") in FT.CELLS \
+        and _num(t.get("h")) and 0 < t["h"] <= 1.0 and _num(t.get("over")) and 0 <= t["over"] <= 1.0 \
+        and _num(t.get("out")) and (0 < t["out"] if out_pos else 0 <= t["out"]) and t["out"] <= 1.0
+
+
+def _frame_ok(fr, e):
+    if not isinstance(fr, dict) or fr.get("style") not in ("modelled", "painted"):
+        return False
+    if fr["style"] == "painted":
+        return set(fr) == {"style"}
+    ms = fr.get("mullions")
+    return set(fr) <= {"style", "material", "width", "depth", "sides", "mullion", "transom", "mullions"} \
+        and fr.get("material") in FT.CELLS and _num(fr.get("width", 0.065)) and 0 < fr.get("width", 0.065) <= 0.3 \
+        and _num(fr.get("depth", 0.06)) and 0 < fr.get("depth", 0.06) <= e["depth"] \
+        and isinstance(fr.get("sides", True), bool) and isinstance(fr.get("mullion", False), bool) \
+        and (fr.get("transom") is None or (_num(fr["transom"]) and 0 < fr["transom"] < 1)) \
+        and (ms is None or (isinstance(ms, list) and all(_num(m) for m in ms) and ms == sorted(ms) and
+                            all(e["u"][0] + BAND_MULLION_W < m < e["u"][1] - BAND_MULLION_W for m in ms)))
+
+
+ELEMENT_KEYS = {           # DEMO-30: every field the builder reads, per element type (anything else is refused)
+    "window": {"frame", "glass", "sill", "lintel", "arch"}, "balcony_door": {"frame", "glass", "sill", "lintel", "arch"},
+    "door": {"material", "head", "step", "arch"}, "shop": {"material", "kick"}, "shop_door": {"material", "kick"},
+    "balcony": {"kind", "rail", "rail_h", "material", "shape"},
+    "oriel": {"shape", "material", "windows", "frame", "glass", "cap"},
+    "band": {"role", "material", "faces"}, "awning": {"valance", "material"}}
+BALCONY_RECORD_KINDS = ("slab", "french", "glass")        # observed kinds and the families' (glass: modern)
+
+
+def _check_element(e):
+    """One layout element record (fail closed): its type, the type and range of every field the builder reads, and
+    the DEMO-29 shapes (an opening's arch, a balcony's plan, an oriel's body)."""
+    t = e.get("type") if isinstance(e, dict) else None
+    if t not in ELEMENT_TYPES:
+        raise ValueError(f"unknown element type {t!r}")
+    if not (set(e) <= {"type", "u", "v", "depth"} | ELEMENT_KEYS[t] and _pair(e.get("u")) and _pair(e.get("v"))
+            and _num(e.get("depth")) and 0 < e["depth"] <= 2.0):
+        raise ValueError(f"degenerate or malformed element {e}")
     (a, c), (v0, v1) = e["u"], e["v"]
+    ok = True
+    if t in ("window", "balcony_door"):
+        ok = _frame_ok(e.get("frame"), e) and e.get("glass") in FT.CELLS and \
+            all(e.get(k) is None or _trim(e[k]) for k in ("sill", "lintel"))
+    elif t == "door":
+        ok = e.get("material") in FT.CELLS and all(e.get(k) is None or _trim(e[k]) for k in ("head", "step"))
+    elif t in ("shop", "shop_door"):
+        ok = e.get("material") in FT.CELLS and (e.get("kick") is None or _trim(e["kick"]))
+    elif t == "balcony":
+        ok = e.get("kind", "slab") in BALCONY_RECORD_KINDS and e.get("rail") in FT.CELLS and \
+            e.get("material") in FT.CELLS and _num(e.get("rail_h", 1.05)) and 0 < e.get("rail_h", 1.05) <= 2.0 and \
+            e.get("shape", "rect") in ("rect", "round")
+    elif t == "band":
+        f = e.get("faces", "ftblr")
+        ok = isinstance(e.get("role"), str) and e.get("material") in FT.CELLS and isinstance(f, str) and \
+            0 < len(f) and set(f) <= set("ftblr") and len(set(f)) == len(f)
+    elif t == "awning":
+        ok = e.get("material") in FT.CELLS and _num(e.get("valance", 0.2)) and 0 <= e.get("valance", 0.2) <= 1.0
+    if not ok:
+        raise ValueError(f"bad {t} record {e}")
     ar = e.get("arch")
     if ar is not None:
-        t = ar.get("trim") if isinstance(ar, dict) else None
-        if not (e["type"] in OPENINGS and isinstance(ar, dict) and _num(ar.get("rise")) and
+        tr = ar.get("trim") if isinstance(ar, dict) else None
+        if not (t in OPENINGS and isinstance(ar, dict) and set(ar) <= {"rise", "trim"} and _num(ar.get("rise")) and
                 0.0 < ar["rise"] <= 0.5 * (c - a) + 1e-4 and ar["rise"] < v1 - v0 and
-                (t is None or (isinstance(t, dict) and t.get("material") in FT.CELLS and _num(t.get("h")) and
-                               0 < t["h"] <= 0.5 and _num(t.get("out")) and 0 < t["out"] <= 0.2))):
+                (tr is None or (isinstance(tr, dict) and set(tr) <= {"material", "h", "out"} and
+                                tr.get("material") in FT.CELLS and _num(tr.get("h")) and
+                                0 < tr["h"] <= 0.5 and _num(tr.get("out")) and 0 < tr["out"] <= 0.2))):
             raise ValueError(f"bad arch {ar} for element u {e['u']} v {e['v']}")
-    if e["type"] == "balcony" and e.get("shape", "rect") not in ("rect", "round"):
-        raise ValueError(f"bad balcony shape {e.get('shape')!r}")
-    if e["type"] == "oriel":
+    if t == "oriel":
         ws = e.get("windows")
-        if not (e.get("shape") in ORIEL_SHAPES and e.get("material") in FT.WALL_TYPES and
-                _num(e["depth"]) and e["depth"] <= 1.5 and
+        d = e.get("depth")
+        if not (e.get("shape") in ORIEL_SHAPES and e.get("material") in FT.WALL_TYPES and d <= 1.5 and
                 all(e.get(k) in FT.CELLS for k in ("frame", "glass", "cap")) and isinstance(ws, list) and
-                all(isinstance(w, list) and len(w) == 2 and all(_num(x) for x in w) and v0 <= w[0] < w[1] <= v1
-                    for w in ws)):
+                all(_pair(w) and v0 <= w[0] < w[1] <= v1 for w in ws) and
+                # a canted front keeps 0.6 m (as laid out); else the cap and soffit fold over (DEMO-30)
+                (e["shape"] != "canted" or (c - a) - 2.0 * d >= 0.6 - 1e-3)):
             raise ValueError(f"bad oriel {e}")
 
 
 def check_layout(rec):
-    """Fail closed on a malformed layout record (kind, types, intervals)."""
-    if rec.get("kind") != LAYOUT_KIND:
-        raise ValueError(f"not an {LAYOUT_KIND} record: {rec.get('kind')!r}")
+    """Fail closed on a malformed layout record: ONE schema for generated and supplied records (DEMO-30), covering
+    the type and range of every field the builder reads (kind, wall material, floors, walls and their planes, every
+    element, storey zones)."""
+    if not isinstance(rec, dict) or rec.get("kind") != LAYOUT_KIND:
+        raise ValueError(f"not an {LAYOUT_KIND} record: {rec.get('kind') if isinstance(rec, dict) else rec!r}")
+    if rec.get("wall_material") not in FT.WALL_TYPES:
+        raise ValueError(f"layout {rec.get('feature_id')}: unknown wall material {rec.get('wall_material')!r}")
+    fl = rec.get("floors")
+    if not (isinstance(fl, dict) and _num(fl.get("z0")) and all(_num(v) for v in fl.values())) or \
+            not isinstance(rec.get("source", ""), str) or not isinstance(rec.get("walls", []), list):
+        raise ValueError("layout floors (z0), source or walls malformed")
     for w in rec.get("walls", []):
+        pl = w.get("plane") if isinstance(w, dict) else None
+        if not (isinstance(pl, dict) and _pair(pl.get("n"), False) and _num(pl.get("d")) and
+                abs(math.hypot(*pl["n"]) - 1.0) < 1e-3 and _pair(w.get("u"), False) and
+                isinstance(w.get("elements", []), list)):
+            raise ValueError(f"bad layout wall {w if not isinstance(w, dict) else {k: w[k] for k in w if k != 'elements'}}")
         for e in w.get("elements", []):
-            if e.get("type") not in ELEMENT_TYPES:
-                raise ValueError(f"unknown element type {e.get('type')!r}")
-            if not (e["u"][1] > e["u"][0] and e["v"][1] > e["v"][0] and e["depth"] > 0):
-                raise ValueError(f"degenerate element {e}")
-            fr = e.get("frame")
-            ms = fr.get("mullions") if isinstance(fr, dict) else None   # DEMO-20 band windows
-            if ms is not None and not (isinstance(ms, list) and ms == sorted(ms) and
-                                       all(e["u"][0] + BAND_MULLION_W < m < e["u"][1] - BAND_MULLION_W for m in ms)):
-                raise ValueError(f"bad mullions {ms} for element u {e['u']}")
-            _check_shape_fields(e)                                         # DEMO-29
-    for z in rec.get("wall_zones") or []:                                  # DEMO-20 storey zones
-        if z.get("material") not in FT.WALL_TYPES or not (z["v"][1] > z["v"][0]):
+            _check_element(e)
+    zs = rec.get("wall_zones") or []
+    if not isinstance(zs, list):
+        raise ValueError("wall_zones must be a list")
+    for z in zs:
+        if not (isinstance(z, dict) and z.get("material") in FT.WALL_TYPES and _pair(z.get("v"))):
             raise ValueError(f"bad wall zone {z}")
 
 
@@ -843,34 +953,79 @@ def _edges(plan):
 
 
 # ---- lane guard (F5) ---------------------------------------------------------------------------------------------------
-class LaneGuard:
-    def __init__(self, lane, lane_s, ground):
-        from .route import resample
-        if lane is None:
-            self.L = np.zeros((0, 2))
-            self.z = np.zeros(0)
-            return
-        L, _ = resample(np.asarray(lane, np.float64), np.asarray(lane_s, np.float64), 0.25)
-        zf, _, _ = CK.sample_line(ground, L, float(L[0, 2])) if ground is not None else (L[:, 2], None, None)
-        ok = np.isfinite(zf)
-        zf = np.interp(np.arange(len(zf)), np.nonzero(ok)[0], zf[ok]) if ok.any() else L[:, 2]
-        self.L, self.z = L[:, :2], zf
-        self.lo, self.hi = self.L.min(axis=0) - 5, self.L.max(axis=0) + 5
+LANE_GUARD_MARGIN = (0.15, 0.1, 0.1)       # m: wider, lower start and higher top than check.CLEAR_* (as since DEMO-10)
 
-    def hits(self, pts):
-        """pts (k,3) world points sampling an element: True if any is inside the lane envelope (+0.15 m)."""
-        if not len(self.L):
+
+class LaneGuard:
+    """F5 before placement: THE lane envelope (check.LaneEnvelope: exact distance to the lane polyline) widened by
+    LANE_GUARD_MARGIN, asked about an element's emitted triangles (DEMO-30; it was a few points per element against
+    lane samples 0.25 m apart)."""
+
+    def __init__(self, lane, lane_s, ground):
+        dw, dlo, dhi = LANE_GUARD_MARGIN
+        self.env = None if lane is None else CK.LaneEnvelope(lane, lane_s, ground, CK.CLEAR_HALF_W_M + dw,
+                                                             CK.CLEAR_LO_M - dlo, CK.CLEAR_HI_M + dhi)
+
+    def hits(self, geom):
+        """geom: (k,3,3) world triangles, or (k,3) points -> True if any of it is inside the widened envelope."""
+        if self.env is None:
             return False
-        pts = np.asarray(pts, np.float64)
-        lo, hi = pts[:, :2].min(axis=0) - 1.5, pts[:, :2].max(axis=0) + 1.5
-        sel = np.nonzero(np.all((self.L >= lo) & (self.L <= hi), axis=1))[0]
-        if not len(sel):
+        X = np.asarray(geom, np.float64)
+        if not X.size:
             return False
-        d = np.linalg.norm(pts[:, None, :2] - self.L[sel][None], axis=2)
-        k = np.argmin(d, axis=1)
-        h = pts[:, 2] - self.z[sel][k]
-        return bool(((d.min(axis=1) <= CK.CLEAR_HALF_W_M + 0.15) & (h >= CK.CLEAR_LO_M - 0.1) &
-                     (h <= CK.CLEAR_HI_M + 0.1)).any())
+        if X.ndim == 2:
+            X = np.repeat(X.reshape(-1, 3)[:, None, :], 3, axis=1)
+        return self.env.any_hit(X)
+
+
+class _Scratch(Out):
+    """DEMO-30: geometry only. The builder's own emission of one element (Facades._emit) is kept as world triangles
+    and wall-frame (u, v, w) points, so every placement decision is taken on the geometry as it will be emitted."""
+
+    def __init__(self):
+        super().__init__()
+        self.W, self.loc = [], []
+
+    def _emit(self, mat, seg, pts, nrm, uv):
+        Wp = [seg.world(*p) for p in pts]
+        self.W.extend((Wp[0], Wp[k], Wp[k + 1]) for k in range(1, len(pts) - 1))
+        self.loc.extend(pts)
+
+    def soup(self, *a):
+        raise ValueError("an element emits quads only")
+
+
+OCCUPYING = ("oriel", "balcony", "awning")   # bodies that nothing else may enter (bands may pass under or behind
+#                                              balconies and awnings, as string courses do; nothing enters an oriel)
+PROTRUDING = ("oriel", "balcony", "awning", "band")       # band role plinth starts at the ground by design (exempt)
+
+
+def _overlap(a, b, tol=1e-4):
+    return all(min(a[2 * i + 1], b[2 * i + 1]) - max(a[2 * i], b[2 * i]) > tol for i in range(3))
+
+
+def _footprint(P, eps=1e-6):
+    """Convex hull (counter-clockwise) of planar points (monotone chain). A degenerate hull (collinear points: the
+    footprint of vertical faces) becomes a rectangle eps around the segment between its two ends, so clipping
+    against it keeps the segment and nothing beyond its ends."""
+    pts = sorted(set(map(tuple, np.asarray(P, np.float64).reshape(-1, 2).tolist())))
+
+    def half(seq):
+        h = []
+        for p in seq:
+            while len(h) >= 2 and (h[-1][0] - h[-2][0]) * (p[1] - h[-2][1]) - \
+                    (h[-1][1] - h[-2][1]) * (p[0] - h[-2][0]) <= 0:
+                h.pop()
+            h.append(p)
+        return h
+    hull = np.asarray(half(pts)[:-1] + half(pts[::-1])[:-1], np.float64) if len(pts) >= 3 else np.asarray(pts)
+    if len(hull) >= 3 and abs(_area([tuple(x) for x in hull])) > 1e-12:
+        return hull
+    p, q = np.asarray(pts[0], np.float64), np.asarray(pts[-1], np.float64)
+    L = float(np.linalg.norm(q - p))
+    t = (q - p) / L if L > 0 else np.array([1.0, 0.0])
+    m = np.array([-t[1], t[0]])
+    return np.array([p - eps * t - eps * m, q + eps * t - eps * m, q + eps * t + eps * m, p - eps * t + eps * m])
 
 
 # ---- the generator -----------------------------------------------------------------------------------------------------
@@ -954,42 +1109,106 @@ class Facades:
         z, _, _ = self.ground.floor(np.asarray(xy, np.float64).reshape(-1, 2), z_ref)
         return z
 
-    # -- clearance (DESIGN.md F5): the only headroom rule for protruding elements -------------------------------------
-    def _headroom(self, seg, u0, u1, depth, z_ref, v_top, v_wall, v_edge=None, valance=0.0):
-        """Least height of a protrusion's underside above the ground below it, over its whole footprint
-        [u0, u1] x [0, depth]. The underside is at v_wall at the wall and falls (or stays) to v_edge at `depth`; a
-        valance hangs `valance` below v_edge along the outer 0.05 m. Exact over every up-facing surface no steeper
-        than 60 degrees (narrow raised strips count; near-vertical mesh faces are not ground). Surfaces wholly more
-        than the 2.5 m rule above the element's top v_top are other levels; those below it are ground even when the
-        element would be buried in them. Without any ground there, the ground is taken at z_ref."""
-        v_edge = v_wall if v_edge is None else v_edge
-        found = []
-        if self.ground is not None:
-            o = np.asarray(seg.world(0.0, 0.0, 0.0)[:2], np.float64)
-            k = (v_edge - v_wall) / depth * (np.asarray(seg.world(0.0, 0.0, 1.0)[:2], np.float64) - o)
-            z_lo, z_hi = z_ref - CK.RAY_BELOW_M, v_top + CLEAR_ABOVE_GROUND_M
-            parts = [(0.0, (k[0], k[1], v_wall - float(k @ o)))]                       # (from w, underside plane)
-            if valance:
-                parts.append((max(depth - 0.05, 0.0), (0.0, 0.0, v_edge - valance)))
-            for w0, under in parts:
-                quad = [seg.world(u, 0.0, w)[:2] for u, w in ((u0, w0), (u1, w0), (u1, depth), (u0, depth))]
-                found.append(self.ground.max_z_within(quad, z_lo, z_hi, 0.5, under))
-        found = [v for v in found if v is not None]
-        return -max(found) if found else min(v_wall, v_edge - valance) - z_ref
+    # -- placement (DESIGN.md F5, F7): the one decision for protruding elements -----------------------------------
+    def _geometry(self, seg, e):
+        """The builder's own emission of element record e -> ((k,3,3) world triangles, (m,3) wall-frame points)."""
+        sc = _Scratch()
+        keep = self.__dict__.get("out")
+        self.out = sc
+        try:
+            self._emit(seg, e, None)
+        finally:
+            if keep is None:
+                del self.out
+            else:
+                self.out = keep
+        return np.asarray(sc.W, np.float64).reshape(-1, 3, 3), np.asarray(sc.loc, np.float64).reshape(-1, 3)
 
-    def _clear_spans(self, seg, spans, depth, z_ref, v0, v1, step=0.5, min_len=0.3):
-        """F5 for bands and signs: each u span as it is when it clears the ground, else the parts of it that do (in
-        pieces of at most `step`). Cut or dropped spans are counted (skipped band_low)."""
-        out = []
-        for a, b in spans:
-            if self._headroom(seg, a, b, depth, z_ref, v1, v0) >= CLEAR_ABOVE_GROUND_M:
-                out.append((a, b))
+    def _headroom(self, X, z_ref, need=CLEAR_ABOVE_GROUND_M):
+        """Least height of emitted geometry X (k,3,3) above the ground below it: exact per triangle (its own plane over
+        its own footprint; a vertical triangle at its lowest z over its footprint line) against every up-facing surface
+        no steeper than 60 degrees (narrow raised strips count; near-vertical mesh faces are not ground). Surfaces
+        wholly more than CLEAR_ABOVE_GROUND_M above the element's top are other levels; those below it are ground even
+        when the element would be buried in them. Without any ground under it, the ground is taken at z_ref.
+        Exact whenever the result is below `need`; otherwise any value >= need. z_ref is taken as the layout record
+        stores it (0.1 mm), so a record decides the same when it is laid out and when it is supplied."""
+        z_ref = round(float(z_ref), 4)
+        zmin = float(X[:, :, 2].min())
+        if self.ground is None:
+            return zmin - z_ref
+        z_lo, z_hi = z_ref - CK.RAY_BELOW_M, float(X[:, :, 2].max()) + CLEAR_ABOVE_GROUND_M
+        G = self.ground.max_z_within(_footprint(X[:, :, :2]), z_lo, z_hi, 0.5)
+        if G is None:
+            return zmin - z_ref
+        tmin = X[:, :, 2].min(axis=1)
+        best = None
+        for i in np.argsort(tmin, kind="stable"):
+            bound = float(tmin[i]) - G                  # no ground under triangle i is higher than G
+            if bound >= min(need if best is None else best, need):
+                return bound if best is None else min(best, bound)
+            t = X[i]
+            n = np.cross(t[1] - t[0], t[2] - t[0])
+            if np.linalg.norm(n) < 1e-12:               # no area: its edges belong to other triangles
                 continue
-            self.report["skipped"]["band_low"] += 1
+            if abs(n[2]) > 1e-6 * np.linalg.norm(n):    # its plane over its footprint
+                v = self.ground.max_z_within(t[:, :2], z_lo, z_hi, 0.5,
+                                             (-n[0] / n[2], -n[1] / n[2], float(n @ t[0]) / n[2]))
+            else:                                       # vertical: its lowest z along its footprint line
+                v = self.ground.max_z_within(_footprint(t[:, :2]), z_lo, z_hi, 0.5, (0.0, 0.0, float(tmin[i])))
+            if v is not None and (best is None or -v < best):
+                best = -v
+        return best if best is not None else zmin - z_ref
+
+    def _behind_oriel(self, k, a, c):
+        """Does the u interval [a, c] of storey k lie (partly) behind an oriel admitted on this wall?"""
+        return any(k0 <= k <= k1 and a < u1 + 0.15 and c > u0 - 0.15
+                   for u0, u1, k0, k1 in self.__dict__.get("_ori", ()))
+
+    def _admit(self, seg, e, z_ref, register=True, probe=None):
+        """THE placement decision for a protruding element (oriel, balcony, awning, band; DESIGN.md 15 F5/F7), taken
+        on the record as it will be stored (rounded) and the geometry the builder emits from it:
+        headroom (_headroom >= CLEAR_ABOVE_GROUND_M), occupancy (its wall-frame box must not enter an oriel, nor,
+        for an oriel/balcony/awning, any admitted oriel/balcony/awning body of this wall: these all start at the wall,
+        so their boxes overlap only where the bodies meet), optional F4 probe points, then the lane guard.
+        -> (rounded record, None) or (None, reason: low | occupied | blind | lane)."""
+        e = _rounded(e)
+        X, loc = self._geometry(seg, e)
+        if self._headroom(X, z_ref) < CLEAR_ABOVE_GROUND_M:
+            return None, "low"
+        box = (loc[:, 0].min(), loc[:, 0].max(), loc[:, 1].min(), loc[:, 1].max(), loc[:, 2].min(), loc[:, 2].max())
+        occ = self.__dict__.setdefault("_occ", [])
+        if any(_overlap(box, ob) for kind, ob in occ if kind == "oriel" or e["type"] in OCCUPYING):
+            return None, "occupied"
+        if probe is not None and not self._free(seg, probe):
+            return None, "blind"
+        if self.guard.hits(X):
+            return None, "lane"
+        if register and e["type"] in OCCUPYING:
+            occ.append((e["type"], box))
+        return e, None
+
+    def _clear_spans(self, seg, spans, make, z_ref, step=0.5, min_len=0.3):
+        """Bands and signs: each u span's record make(a, b) as it is when _admit takes it, else the parts of it that
+        it takes (in pieces of at most `step`). Cut or dropped spans are counted (skipped band_low, lane_guard,
+        band_occupied). -> admitted records."""
+        out = []
+        sk = self.report["skipped"]
+        for a, b in spans:
+            e, why = self._admit(seg, make(a, b), z_ref)
+            if e is not None:
+                out.append(e)
+                continue
+            sk[{"low": "band_low", "lane": "lane_guard"}.get(why, "band_" + why)] += 1
             us = [float(u) for u in np.linspace(a, b, max(1, int(math.ceil((b - a) / step))) + 1)]
-            ok = [self._headroom(seg, c, d, depth, z_ref, v1, v0) >= CLEAR_ABOVE_GROUND_M
-                  for c, d in zip(us, us[1:])]
-            out.extend((us[i], us[j + 1]) for i, j in _runs(ok) if us[j + 1] - us[i] >= min_len)
+            got = [self._admit(seg, make(c, d), z_ref)[0] for c, d in zip(us, us[1:])]
+            for i, j in _runs([g is not None for g in got]):
+                if us[j + 1] - us[i] < min_len:
+                    continue
+                e = got[i] if i == j else self._admit(seg, make(us[i], us[j + 1]), z_ref)[0]
+                if e is not None:
+                    out.append(e)
+                else:                                   # the merged run is not taken: its pieces are
+                    out.extend(got[i:j + 1])
         return out
 
     def _street(self, seg, z_ref):
@@ -1383,14 +1602,17 @@ class Facades:
             base = float(C[:, :, 2].min()) if len(C) else 0.0
             B = self._plan(fid, segs, base, rng)
             layout = self._layout(fid, segs, B, rng)
+            check_layout(layout)                         # DEMO-30: generated records pass the same schema
             info = B["info"]
+            supplied = False
         else:
             check_layout(layout)
             src = layout.get("source", "supplied layout")
             info = {"rung": "layout record", "family": {"value": "from layout", "source": src},
                     "wall": layout["wall_material"], "use": {"value": "from layout", "source": src}}
+            supplied = True
         self.layouts[fid] = layout
-        info.update(self._build(segs, layout))
+        info.update(self._build(segs, layout, supplied))
         wm = wall_mat(layout["wall_material"])
         for mat, soup, rep in ((wm, self.rest_wall[fid], FT.WALL_TYPES[layout["wall_material"]][3]),
                                (MAT_ROOF, self.rest_roof[fid], (2.9, 2.9))):
@@ -1443,6 +1665,7 @@ class Facades:
         is_front = street is not None or B["front"] == si
         z0, g, s = B["z0"], B["g"], B["s"]
         sk = self.report["skipped"]
+        self._occ, self._ori = [], []                  # DEMO-30: this wall's admitted bodies and oriel spans
         if L >= MIN_WALL_M:
             nb = max(1, int(round(L / B["bay"])))
             b = L / nb
@@ -1468,10 +1691,8 @@ class Facades:
             bal_rows = bal_any and (street is not None or rng.random() < 0.4)
             doors = sorted(door_bays) if not shop else sorted(door_bays | ({shop_door} if shop_door is not None
                                                                            else set()))
-            ori, ori_spans = [], []
-            if B.get("oriel") and si == B.get("oriel_wall"):  # DEMO-29 oriels on the main facade
-                ori, ori_spans = self._layout_oriels(seg, nb, b, floors, B)
-                els.extend(ori)
+            if B.get("oriel") and si == B.get("oriel_wall"):  # DEMO-29 oriels on the main facade (first: every
+                els.extend(self._layout_oriels(seg, nb, b, floors, B))   # later placement on this wall sees them)
             for k, zlo, zhi in floors:
                 Bk = self._zone_plan(B, k) if zones else B
                 if k == 0 and Bk.get("ground_band"):       # DEMO-29 continuous glazing of the ground storey
@@ -1486,12 +1707,11 @@ class Facades:
                     continue
                 bal_ok = bal_rows and zlo - z0 >= CLEAR_ABOVE_GROUND_M + 0.2 and Bk["balcony"]
                 if k >= 1 and bal_ok and Bk.get("bal_run"):  # DEMO-29: a slab run along this punched storey
-                    els.extend(self._layout_balcony_runs(seg, k, nb, b, zlo, Bk, doors, ori_spans))
+                    els.extend(self._layout_balcony_runs(seg, k, nb, b, zlo, Bk, doors))
                     bal_ok = False
                 for i in range(nb):
                     uc = seg.u0 + (i + 0.5) * b
-                    if k >= 1 and ori_spans and self._under_oriel(ori_spans, k, uc - 0.5 * b + 0.3,
-                                                                  uc + 0.5 * b - 0.3):
+                    if k >= 1 and self._behind_oriel(k, uc - 0.5 * b + 0.3, uc + 0.5 * b - 0.3):
                         continue
                     if k == 0:
                         kind = "door" if i in door_bays else ("shop_door" if i == shop_door else "shop") if shop \
@@ -1664,11 +1884,6 @@ class Facades:
             return i in doors
         return bays != "ends" or i in (0, nb - 1)
 
-    @staticmethod
-    def _under_oriel(spans, k, a, c):
-        """DEMO-29: does the u interval [a, c] of storey k lie (partly) behind an oriel?"""
-        return any(k0 <= k <= k1 and a < u1 + 0.15 and c > u0 - 0.15 for u0, u1, k0, k1 in spans)
-
     def _layout_band(self, seg, k, nb, b, zlo, zhi, B, bal_rows, doors=()):
         """DEMO-20 (DESIGN.md 15.2): one storey of continuous glazing. Every bay cell gets the per-window checks
         (F3 region with the top margin, F4 mass probes); neighbouring accepted cells merge into one opening whose ends
@@ -1691,6 +1906,9 @@ class Facades:
         p = BAND_CELL_INSET
         for i in range(nb):
             a, c = seg.u0 + i * b, seg.u0 + (i + 1) * b
+            if k >= 1 and self._behind_oriel(k, a + 0.3, c - 0.3):   # DEMO-30: as punched windows
+                ok.append(False)
+                continue
             good = seg.region.rect_inside(a + p, c - p, v0 - 0.1, v1 + top_ext + TOP_MARGIN)
             if good and k == 0:                       # F4: not below the ground outside
                 gz = self._ground_at([seg.world(0.5 * (a + c), 0, GROUND_PROBE_M)[:2]], zlo)[0]
@@ -1736,14 +1954,15 @@ class Facades:
             out.extend(self._layout_balcony_runs(seg, k, nb, b, zlo, B, doors))
         return out
 
-    def _layout_balcony_runs(self, seg, k, nb, b, zlo, B, doors=(), skip=()):
+    def _layout_balcony_runs(self, seg, k, nb, b, zlo, B, doors=()):
         """Balconies along a band storey (DEMO-20) or, with `run`, a punched storey (DEMO-29): slab balconies merge
         over neighbouring accepted cells (0.15 m in from the run ends); French balconies stay one per cell. Cells
-        behind an oriel (`skip`, DEMO-29) are not used."""
+        behind an oriel of this wall are not used. Each cell (as a full-width slab) and each merged run (as drawn)
+        goes through _admit; a run it refuses falls back to one balcony per cell."""
         kind = B.get("balcony_kind") or B["F"]["balcony_kind"]
         want = [(not B["bal_alt"] or i % 2 == 0 or B.get("bal_bays") in ("middle", "door")) and
                 self._bal_here(B, k, i, nb, doors) and
-                not (skip and self._under_oriel(skip, k, seg.u0 + i * b, seg.u0 + (i + 1) * b)) for i in range(nb)]
+                not self._behind_oriel(k, seg.u0 + i * b, seg.u0 + (i + 1) * b) for i in range(nb)]
         if kind == "french":
             out = []
             for i in range(nb):
@@ -1753,6 +1972,14 @@ class Facades:
                         out.append(e)
             return out
         depth = 1.2
+        sk = self.report["skipped"]
+
+        def rec(u0, u1, shaped=True):
+            e = {"type": "balcony", "u": [u0, u1], "v": [zlo - 0.2, zlo], "depth": depth, "kind": kind,
+                 "rail": "rail_" + B["rail"], "rail_h": 1.05, "material": B.get("bal_slab") or "solid_slab"}
+            if shaped and B.get("bal_shape"):                   # DEMO-29 round plan
+                e["shape"] = B["bal_shape"]
+            return e
         ok = []
         for i in range(nb):
             if not want[i]:
@@ -1763,13 +1990,10 @@ class Facades:
             good = seg.region.rect_inside(a + 0.1, c - 0.1, zlo - 0.25, zlo + 2.5) and \
                 self._free(seg, [(a + 0.05, zlo + 0.5, depth + 0.1), (c - 0.05, zlo + 0.5, depth + 0.1),
                                  (uc, zlo + 0.5, depth + 0.1)])
-            if good and self._headroom(seg, a, c, depth, B["z0"], zlo + 1.05, zlo - 0.2) < CLEAR_ABOVE_GROUND_M:
-                self.report["skipped"]["balcony_low"] += 1
-                good = False
             if good:
-                pts = [seg.world(u, v, w) for u in (a, uc, c) for v in (zlo - 0.2, zlo + 1.05) for w in (0.0, depth)]
-                if self.guard.hits(pts):
-                    self.report["skipped"]["lane_guard"] += 1
+                _, why = self._admit(seg, rec(a, c, False), B["z0"], register=False)
+                if why is not None:
+                    sk[{"low": "balcony_low", "lane": "lane_guard"}.get(why, "balcony_" + why)] += 1
                     good = False
             ok.append(good)
         out = []
@@ -1780,12 +2004,16 @@ class Facades:
             else:
                 runs.extend((i, i) for i in range(i0, i1 + 1))
         for i0, i1 in runs:
-            u0, u1 = seg.u0 + i0 * b + 0.15, seg.u0 + (i1 + 1) * b - 0.15
-            e = {"type": "balcony", "u": [u0, u1], "v": [zlo - 0.2, zlo], "depth": depth, "kind": kind,
-                 "rail": "rail_" + B["rail"], "rail_h": 1.05, "material": B.get("bal_slab") or "solid_slab"}
-            if B.get("bal_shape"):                              # DEMO-29 round plan
-                e["shape"] = B["bal_shape"]
-            out.append(e)
+            e, why = self._admit(seg, rec(seg.u0 + i0 * b + 0.15, seg.u0 + (i1 + 1) * b - 0.15), B["z0"])
+            if e is not None:
+                out.append(e)
+                continue
+            for i in range(i0, i1 + 1):
+                e, why = self._admit(seg, rec(seg.u0 + i * b + 0.15, seg.u0 + (i + 1) * b - 0.15), B["z0"])
+                if e is not None:
+                    out.append(e)
+                else:
+                    sk[{"low": "balcony_low", "lane": "lane_guard"}.get(why, "balcony_" + why)] += 1
         return out
 
     def _layout_balcony(self, seg, uc, b, zlo, B):
@@ -1800,13 +2028,6 @@ class Facades:
                  (uc, zlo + 0.5, depth + 0.1)]
         if not self._free(seg, probe):
             return None
-        if self._headroom(seg, u0, u1, depth, B["z0"], zlo + 1.05, zlo - 0.2) < CLEAR_ABOVE_GROUND_M:
-            self.report["skipped"]["balcony_low"] += 1
-            return None
-        pts = [seg.world(u, v, w) for u in (u0, uc, u1) for v in (zlo - 0.2, zlo + 1.05) for w in (0.0, depth)]
-        if self.guard.hits(pts):
-            self.report["skipped"]["lane_guard"] += 1
-            return None
         e = {"type": "balcony", "u": [u0, u1], "v": [zlo - (0.12 if kind == "french" else 0.2), zlo],
              "depth": depth, "kind": kind, "rail": "rail_" + B["rail"], "rail_h": 1.05 if kind != "french" else 0.93,
              "material": "solid_" + (F["trim"] if kind == "french" else "slab")}
@@ -1814,29 +2035,32 @@ class Facades:
             e["material"] = B["bal_slab"]
         if B.get("bal_shape") and kind != "french":             # DEMO-29 round plan
             e["shape"] = B["bal_shape"]
+        e, why = self._admit(seg, e, B["z0"])                   # DEMO-30: occupancy, headroom, lane
+        if why is not None:
+            self.report["skipped"][{"low": "balcony_low", "lane": "lane_guard"}.get(why, "balcony_" + why)] += 1
         return e
 
     def _layout_oriels(self, seg, nb, b, floors, B):
         """DEMO-29 (DESIGN.md 15.4): oriels / bay windows on bay groups of a street-facing wall, over the observed
         storeys. The body hangs from the floor of its lowest storey to just under the top of its highest one. F3
         (body and cap inside the wall region with margins), F4 (no building mass in front), F5 (underside clear of the
-        ground over the whole footprint, through _headroom) and the lane guard; drops are counted. -> (elements,
-        spans [(u0, u1, k0, k1)] whose wall windows are left out)."""
+        ground under the emitted body) and the lane guard through _admit; drops are counted. Admitted oriels are this
+        wall's bodies (_occ) and spans (_ori, whose wall windows are left out). -> elements."""
         O, F, z0 = B["oriel"], B["F"], B["z0"]
         sk = self.report["skipped"]
         have = {k: (zlo, zhi) for k, zlo, zhi in floors if k >= 1}
         ks = [k for k in O["floors"] if k in have]
         if not ks:
-            return [], []
+            return []
         k0, k1 = min(ks), max(ks)
         if any(k not in have for k in range(k0, k1 + 1)):
-            return [], []
+            return []
         wb = min(O["width_bays"], nb)
         groups = {"first": [0], "last": [nb - wb], "middle": [(nb - wb) // 2], "ends": sorted({0, nb - wb}),
                   "all": list(range(0, nb - wb + 1, wb))}[O["bays"]]
         vb, vt = have[k0][0], have[k1][1] - 0.05
         co, ct = ORIEL_CAP
-        out, spans = [], []
+        out = []
         for i0 in groups:
             u0, u1 = seg.u0 + i0 * b + 0.25, seg.u0 + (i0 + wb) * b - 0.25
             d = O["depth"]
@@ -1853,14 +2077,6 @@ class Facades:
             if not self._free(seg, probes):
                 sk["blind_wall"] += 1
                 continue
-            if self._headroom(seg, u0 - co, u1 + co, d + co, z0, vt + ct, vb) < CLEAR_ABOVE_GROUND_M:
-                sk["oriel_low"] += 1
-                continue
-            pts = [seg.world(u, v, w) for u in np.linspace(u0 - co, u1 + co, 5) for v in (vb, vt + ct)
-                   for w in (0.0, 0.5 * (d + co), d + co)]
-            if self.guard.hits(pts):
-                sk["lane_guard"] += 1
-                continue
             wins = []
             for k in range(k0, k1 + 1):
                 zlo, zhi = have[k]
@@ -1868,13 +2084,17 @@ class Facades:
                 c = min(a + F["win_h"] * B["s"], zhi - 0.4, vt - 0.25)
                 if c - a >= 0.8 and a >= vb + 0.2:
                     wins.append([a, c])
-            out.append({"type": "oriel", "u": [u0, u1], "v": [vb, vt], "depth": d, "shape": O["shape"],
-                        "material": O["material"] or B["wall"], "windows": wins,
-                        "frame": "solid_frame_" + B["frame"],
-                        "glass": "bare_" + next((g for g in B["glass"] if g in BAND_GLASS), "sky2"),
-                        "cap": "solid_" + F["trim"]})
-            spans.append((u0, u1, k0, k1))
-        return out, spans
+            e, why = self._admit(seg, {"type": "oriel", "u": [u0, u1], "v": [vb, vt], "depth": d,
+                                       "shape": O["shape"], "material": O["material"] or B["wall"], "windows": wins,
+                                       "frame": "solid_frame_" + B["frame"],
+                                       "glass": "bare_" + next((g for g in B["glass"] if g in BAND_GLASS), "sky2"),
+                                       "cap": "solid_" + F["trim"]}, z0)
+            if e is None:
+                sk[{"low": "oriel_low", "lane": "lane_guard"}.get(why, "oriel_" + why)] += 1
+                continue
+            out.append(e)
+            self.__dict__.setdefault("_ori", []).append((e["u"][0], e["u"][1], k0, k1))
+        return out
 
     def _layout_shop_trims(self, seg, B, holes):
         """Fascia (sign band) over the shopfront run and awnings over shop windows (visual only)."""
@@ -1887,9 +2107,9 @@ class Facades:
             return out
         a, c = min(h[0] for h in sh) - 0.1, max(h[1] for h in sh) + 0.1
         if seg.region.rect_inside(a, c, v0, v1 + 0.05) and self._free(seg, [(0.5 * (a + c), v0, 0.3)]):
-            for ua, ub in self._clear_spans(seg, [(a, c)], 0.08, z0, v0, v1):
-                out.append({"type": "band", "role": "fascia", "u": [ua, ub], "v": [v0, v1], "depth": 0.08,
-                            "material": "fascia_" + B["fascia"], "faces": "ftblr"})
+            out.extend(self._clear_spans(seg, [(a, c)], lambda ua, ub: {
+                "type": "band", "role": "fascia", "u": [ua, ub], "v": [v0, v1], "depth": 0.08,
+                "material": "fascia_" + B["fascia"], "faces": "ftblr"}, z0))
         if not B["awning"]:
             return out
         if B.get("awning_obs") is not None:              # DEMO-20 observed placement (the bool fact keeps DEMO-19's)
@@ -1898,23 +2118,26 @@ class Facades:
             if h1 - h0 < 2.5 or u1 - u0 < 1.2:
                 continue
             ytop, ybot, depth = v0 - 0.05, v0 - 0.55, 1.2
-            a, c = u0 - 0.05, u1 + 0.05
-            lift = CLEAR_ABOVE_GROUND_M - self._headroom(seg, a, c, depth, z0, ytop, ytop, ybot, 0.2)
+            e = _rounded({"type": "awning", "u": [u0 - 0.05, u1 + 0.05], "v": [ybot, ytop], "depth": depth,
+                          "valance": 0.2, "material": "awning_" + B["awning_kind"]})
+            lift = CLEAR_ABOVE_GROUND_M - self._headroom(self._geometry(seg, e)[0], z0)
             if lift > DRAWN_AWNING_MAX_LIFT:
                 self.report["skipped"]["awning_low"] += 1
                 continue
-            lift = lift + 1e-6 if lift > 0 else 0.0                 # mounted higher, so the full rule holds
-            ytop, ybot = ytop + lift, ybot + lift
-            if not self._free(seg, [(u0, ybot, depth + 0.1), (u1, ybot, depth + 0.1)]):
+            if lift > 0:                                # mounted higher, so the full rule holds on the stored
+                for bump in (0.0, 1e-4):                # (0.1 mm) values: one grid step more if rounding took it
+                    e2 = dict(e, v=[round(x + lift + 1e-6 + bump, 4) for x in e["v"]])
+                    if self._headroom(self._geometry(seg, e2)[0], z0) >= CLEAR_ABOVE_GROUND_M:
+                        break
+                e = e2
+            e, why = self._admit(seg, e, z0, probe=[(u0, e["v"][0], depth + 0.1), (u1, e["v"][0], depth + 0.1)])
+            if e is None:
+                if why != "blind":
+                    self.report["skipped"][{"low": "awning_low", "lane": "lane_guard"}.get(why, "awning_" + why)] += 1
                 continue
-            pts = [seg.world(u, v, w) for u in (u0, u1) for v, w in ((ytop, 0.0), (ybot - 0.2, depth))]
-            if self.guard.hits(pts):
-                self.report["skipped"]["lane_guard"] += 1
-                continue
-            if lift:
+            if lift > 0:
                 self.report["skipped"]["awning_raised"] += 1
-            out.append({"type": "awning", "u": [a, c], "v": [ybot, ytop], "depth": depth,
-                        "valance": 0.2, "material": "awning_" + B["awning_kind"]})
+            out.append(e)
         return out
 
     def _layout_awnings_obs(self, seg, B, sh):
@@ -1927,7 +2150,6 @@ class Facades:
         sk = self.report["skipped"]
         ytop = z0 + g - AWNING_OBS_DROP
         ybot, depth, val = ytop - 0.5, 1.2, 0.2
-        low = ybot - val
         spans = sorted((h[0], h[1]) for h in sh)
         if B["awning_obs"]["run"]:
             merged = []
@@ -1947,19 +2169,13 @@ class Facades:
             if not seg.region.rect_inside(a, c, ytop - 0.6, ytop + 0.05):
                 sk["awning_wall"] += 1
                 continue
-            us = np.linspace(a, c, max(2, int(math.ceil((c - a) / 1.0)) + 1))
-            if self._headroom(seg, a, c, depth, z0, ytop, ytop, ybot, val) < CLEAR_ABOVE_GROUND_M:
-                sk["awning_low"] += 1
+            e, why = self._admit(seg, {"type": "awning", "u": [a, c], "v": [ybot, ytop], "depth": depth,
+                                       "valance": val, "material": mat}, z0,
+                                 probe=[(u, ybot, depth + 0.1) for u in (a, 0.5 * (a + c), c)])
+            if e is None:
+                sk[{"low": "awning_low", "lane": "lane_guard", "blind": "blind_wall"}.get(why, "awning_" + why)] += 1
                 continue
-            if not self._free(seg, [(u, ybot, depth + 0.1) for u in (a, 0.5 * (a + c), c)]):
-                sk["blind_wall"] += 1
-                continue
-            pts = [seg.world(u, v, w) for u in us for v, w in ((ytop, 0.0), (low, depth))]
-            if self.guard.hits(pts):
-                sk["lane_guard"] += 1
-                continue
-            out.append({"type": "awning", "u": [a, c], "v": [ybot, ytop], "depth": depth, "valance": val,
-                        "material": mat})
+            out.append(e)
         return out
 
     def _free_spans(self, seg, spans, v0, v1, w, step=0.25, min_len=0.3):
@@ -2007,18 +2223,19 @@ class Facades:
             return [(a, b) for a, b in res if b - a >= 0.3]
 
         def band(role, a, b, v0, v1, depth, mat, faces):
-            out.append({"type": "band", "role": role, "u": [a, b], "v": [v0, v1], "depth": depth,
-                        "material": mat, "faces": faces})
+            return {"type": "band", "role": role, "u": [a, b], "v": [v0, v1], "depth": depth, "material": mat,
+                    "faces": faces}
         pv0, pv1 = max(seg.region.v0, B["base"]), z0 + (0.55 if F is not FAMILIES["modern"] else 0.35)
         for a, b in self._free_spans(seg, minus_holes(seg.region.band_spans(pv0, pv1), pv0, pv1), pv0, pv1, 0.3):
-            band("plinth", a, b, pv0, pv1, 0.03, "solid_" + F["plinth"], "ftlr")
+            out.append(band("plinth", a, b, pv0, pv1, 0.03, "solid_" + F["plinth"], "ftlr"))   # starts at the
+            #                                                          ground by design: not an overhead protrusion
         if B["course"]:
             for k in range(1, B["n_up"] + 1):
                 zk = z0 + B["g"] + (k - 1) * B["s"]
                 v0, v1 = zk - 0.14, zk + 0.02
                 spans = self._free_spans(seg, minus_holes(seg.region.band_spans(v0, v1), v0, v1), v0, v1, 0.3)
-                for a, b in self._clear_spans(seg, spans, 0.04, z0, v0, v1):
-                    band("course", a, b, v0, v1, 0.04, "solid_" + F["trim"], "ftblr")
+                out.extend(self._clear_spans(seg, spans, lambda a, b: band(
+                    "course", a, b, v0, v1, 0.04, "solid_" + F["trim"], "ftblr"), z0))
         p = B["cornice"]
         ch = 0.4 if p >= 0.2 else 0.22
         for a, b, top in seg.region.top_runs():
@@ -2027,18 +2244,17 @@ class Facades:
             v0 = top - ch
             spans = self._free_spans(seg, minus_holes(seg.region.band_spans(v0, top - 1e-3, min_len=0.8), v0, top),
                                      v0, top, p + 0.1)
-            for ua, ub in self._clear_spans(seg, spans, p, z0, v0, top):
-                if p > 0.1 and self.guard.hits([seg.world(u, top - ch, p) for u in np.linspace(ua, ub, 8)]):
-                    self.report["skipped"]["lane_guard"] += 1
-                    continue
-                band("cornice", ua, ub, v0, top, p, "solid_" + (F["trim"] if p < 0.2 else "stone_light"), "ftblr")
+            out.extend(self._clear_spans(seg, spans, lambda a, b: band(
+                "cornice", a, b, v0, top, p, "solid_" + (F["trim"] if p < 0.2 else "stone_light"), "ftblr"), z0))
         return out
 
     # -- builder: mesh from a layout record only ------------------------------------------------------------------------
-    def _build(self, segs, layout):
+    def _build(self, segs, layout, supplied=False):
         """Emit one building from its layout record. Each record wall is matched to a released wall segment by its
         plane (normal within 0.5 deg, offset within PLANE_TOL) and u range; elements whose extent is not inside the
-        segment's region are rejected (counted), so a supplied (e.g. photo-derived) layout cannot cut a wall open."""
+        segment's region are rejected (counted), so a supplied (e.g. photo-derived) layout cannot cut a wall open.
+        DEMO-30: a supplied layout's protruding elements go through the same placement decision as generated ones
+        (_admit: occupancy, headroom, lane; oriels first), and its openings behind an admitted oriel are rejected."""
         counts = dict.fromkeys(COUNT_KEYS, 0)
         wtype = layout["wall_material"]
         if wtype not in FT.WALL_TYPES:
@@ -2059,9 +2275,33 @@ class Facades:
                     for i in cand:
                         if i != best:
                             foreign[i].append(e)
+        z_ref = float(layout["floors"]["z0"])
         for si, seg in enumerate(segs):
             holes, fills = [], []
-            for e in targets[si]:
+            todo = targets[si]
+            if supplied:                                 # DEMO-30: the one placement decision, as when laid out
+                self._occ, oris, kept = [], [], []
+                todo = sorted(todo, key=lambda e: e["type"] != "oriel")
+                for e in todo:
+                    if e["type"] in OPENINGS + ("oriel",) and not seg.region.rect_inside(
+                            e["u"][0] + 1e-3, e["u"][1] - 1e-3, e["v"][0] + 1e-3, e["v"][1] - 1e-3):
+                        counts["rejected"] += 1             # F3 first, as below: a rejected oriel occupies nothing
+                        continue
+                    if e["type"] in PROTRUDING and e.get("role") != "plinth":
+                        e, why = self._admit(seg, e, z_ref)
+                        if e is None:
+                            counts["rejected"] += 1
+                            continue
+                        if e["type"] == "oriel":
+                            oris.append((e["u"][0], e["u"][1], e["v"][0], e["v"][1]))
+                    elif e["type"] in OPENINGS and any(a < u1 + 0.15 and c > u0 - 0.15 and v0 < v1_ and v1 > v0_
+                                                       for u0, u1, v0_, v1_ in oris
+                                                       for (a, c), (v0, v1) in [(e["u"], e["v"])]):
+                        counts["rejected"] += 1
+                        continue
+                    kept.append(e)
+                todo = kept
+            for e in todo:
                 op = e["type"] in OPENINGS
                 if (op or e["type"] == "oriel") and \
                         not seg.region.rect_inside(e["u"][0] + 1e-3, e["u"][1] - 1e-3, e["v"][0] + 1e-3,

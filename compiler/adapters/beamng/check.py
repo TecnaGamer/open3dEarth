@@ -6,6 +6,7 @@ Run: <venv python> -I -B compiler/adapters/beamng/check_cli.py <package root> <r
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -257,51 +258,221 @@ CLEAR_STEP_M = 0.1            # triangle sampling pitch
 CLEAR_LANE_STEP_M = 0.25
 
 
+def _pt_seg(P, A, B):
+    """Planar closest point on segments A-B to points P (all (n,2)) -> (distance, parameter on A-B)."""
+    d = B - A
+    dd = (d * d).sum(axis=1)
+    t = np.where(dd > 0, ((P - A) * d).sum(axis=1) / np.where(dd > 0, dd, 1.0), 0.0)
+    t = np.clip(t, 0.0, 1.0)
+    return np.linalg.norm(P - (A + t[:, None] * d), axis=1), t
+
+
+def _seg_seg(P0, P1, Q0, Q1):
+    """Exact planar distance between segments P0-P1 and Q0-Q1 (all (n,2)) -> (distance, parameter on P, parameter
+    on Q) of a closest pair (the crossing point when they cross)."""
+    r, s = P1 - P0, Q1 - Q0
+    den = r[:, 0] * s[:, 1] - r[:, 1] * s[:, 0]
+    w = Q0 - P0
+    safe = np.where(np.abs(den) > 1e-18, den, 1.0)
+    tp = (w[:, 0] * s[:, 1] - w[:, 1] * s[:, 0]) / safe
+    tq = (w[:, 0] * r[:, 1] - w[:, 1] * r[:, 0]) / safe
+    cross = (np.abs(den) > 1e-18) & (tp >= 0) & (tp <= 1) & (tq >= 0) & (tq <= 1)
+    d1, t1 = _pt_seg(P0, Q0, Q1)
+    d2, t2 = _pt_seg(P1, Q0, Q1)
+    d3, t3 = _pt_seg(Q0, P0, P1)
+    d4, t4 = _pt_seg(Q1, P0, P1)
+    D = np.stack([d1, d2, d3, d4], axis=1)
+    k = D.argmin(axis=1)
+    TP = np.stack([np.zeros_like(t1), np.ones_like(t2), t3, t4], axis=1)
+    TQ = np.stack([t1, t2, np.zeros_like(t3), np.ones_like(t4)], axis=1)
+    rows = np.arange(len(k))
+    dist, tpp, tqq = D[rows, k], TP[rows, k], TQ[rows, k]
+    return np.where(cross, 0.0, dist), np.where(cross, tp, tpp), np.where(cross, tq, tqq)
+
+
+class LaneEnvelope:
+    """DEMO-30: THE lane clearance region (DESIGN.md 7 and 15 F5); every producer and the package check use it.
+    A point is inside when its planar distance to the lane POLYLINE (segments between the 0.25 m lane samples, not
+    the samples) is at most half_w and, for a segment within that distance, its height lies in
+    [min floor + z_lo, max floor + z_hi] of that segment (floor = the delivered floor under the two sample ends,
+    linear in between). A triangle is inside when any of its points is: exact, from its boundary clipped to the
+    height band and its interior (no sampling of the triangle or of the lane)."""
+
+    def __init__(self, lane, s, ground, half_w=CLEAR_HALF_W_M, z_lo=CLEAR_LO_M, z_hi=CLEAR_HI_M):
+        from .route import resample
+        lane = np.asarray(lane, np.float64)
+        L, ss = resample(lane, np.asarray(s, np.float64), CLEAR_LANE_STEP_M)
+        if ground is not None:
+            zf, _, _ = sample_line(ground, L, float(lane[0, 2]))
+            ok = np.isfinite(zf)
+            zf = np.interp(np.arange(len(zf)), np.nonzero(ok)[0], zf[ok]) if ok.any() else L[:, 2]
+        else:
+            zf = L[:, 2]
+        self.L, self.ss, self.zf = L, ss, zf
+        self.half_w, self.z_lo, self.z_hi = float(half_w), float(z_lo), float(z_hi)
+        self.A, self.B = L[:-1, :2], L[1:, :2]
+        self.blo = np.minimum(zf[:-1], zf[1:]) + self.z_lo
+        self.bhi = np.maximum(zf[:-1], zf[1:]) + self.z_hi
+        self.lo = np.minimum(self.A, self.B) - self.half_w
+        self.hi = np.maximum(self.A, self.B) + self.half_w
+        self.cell = 2.0
+        c0 = np.floor(self.lo / self.cell).astype(np.int64)
+        c1 = np.floor(self.hi / self.cell).astype(np.int64)
+        self.grid = defaultdict(list)
+        for j in range(len(self.A)):
+            for cx in range(c0[j, 0], c1[j, 0] + 1):
+                for cy in range(c0[j, 1], c1[j, 1] + 1):
+                    self.grid[(cx, cy)].append(j)
+
+    def _segments_near(self, lo, hi):
+        c0 = np.floor(lo / self.cell).astype(np.int64)
+        c1 = np.floor(hi / self.cell).astype(np.int64)
+        out = set()
+        for cx in range(c0[0], c1[0] + 1):
+            for cy in range(c0[1], c1[1] + 1):
+                out.update(self.grid.get((cx, cy), ()))
+        if not out:
+            return np.zeros(0, np.int64)
+        j = np.fromiter(sorted(out), np.int64, len(out))
+        return j[np.all((self.lo[j] <= hi) & (self.hi[j] >= lo), axis=1)]
+
+    def distance(self, xy):
+        """Exact planar distance of points to the lane polyline -> (distance, lane z there, arc length there)."""
+        P = np.asarray(xy, np.float64).reshape(-1, 2)
+        d = np.full(len(P), np.inf)
+        z = np.zeros(len(P))
+        sa = np.zeros(len(P))
+        if not len(self.A):
+            return d, z, sa
+        for i in range(0, len(P), 256):
+            q = P[i:i + 256]
+            n, m = len(q), len(self.A)
+            A = np.broadcast_to(self.A[None], (n, m, 2)).reshape(-1, 2)
+            B = np.broadcast_to(self.B[None], (n, m, 2)).reshape(-1, 2)
+            dd, t = _pt_seg(np.repeat(q, m, axis=0), A, B)
+            dd, t = dd.reshape(n, m), t.reshape(n, m)
+            k = dd.argmin(axis=1)
+            tt = t[np.arange(n), k]
+            d[i:i + n] = dd[np.arange(n), k]
+            z[i:i + n] = self.L[k, 2] + tt * (self.L[k + 1, 2] - self.L[k, 2])
+            sa[i:i + n] = self.ss[k] + tt * (self.ss[k + 1] - self.ss[k])
+        return d, z, sa
+
+    def pairs(self, tris):
+        """Candidate (triangle, segment) pairs whose boxes and height bands overlap."""
+        T = np.asarray(tris, np.float64).reshape(-1, 3, 3)
+        ti, sj = [], []
+        if not len(self.A) or not len(T):
+            return np.zeros(0, np.int64), np.zeros(0, np.int64)
+        lo, hi = T[:, :, :2].min(axis=1), T[:, :, :2].max(axis=1)
+        zlo, zhi = T[:, :, 2].min(axis=1), T[:, :, 2].max(axis=1)
+        for i in range(len(T)):
+            j = self._segments_near(lo[i], hi[i])
+            j = j[(self.blo[j] <= zhi[i]) & (self.bhi[j] >= zlo[i])]
+            if len(j):
+                ti.append(np.full(len(j), i, np.int64))
+                sj.append(j)
+        if not ti:
+            return np.zeros(0, np.int64), np.zeros(0, np.int64)
+        return np.concatenate(ti), np.concatenate(sj)
+
+    def test(self, tris, ti, sj):
+        """Exact test of pairs -> (inside mask, lateral distance, closest point xyz (n,3), parameter on the segment)."""
+        T = np.asarray(tris, np.float64).reshape(-1, 3, 3)[ti]
+        A, B = self.A[sj], self.B[sj]
+        zl, zh = self.blo[sj], self.bhi[sj]
+        n = len(ti)
+        best = np.full(n, np.inf)
+        bp = np.zeros((n, 3))
+        bt = np.zeros(n)
+
+        def take(d, P3, tq):
+            nonlocal best
+            better = d < best
+            best = np.where(better, d, best)
+            bp[better] = P3[better]
+            bt[better] = tq[better]
+
+        def edge(p, q):                                  # the part of edge p-q inside the height band
+            dz = q[:, 2] - p[:, 2]
+            flat = np.abs(dz) < 1e-12
+            sdz = np.where(flat, 1.0, dz)
+            t1, t2 = (zl - p[:, 2]) / sdz, (zh - p[:, 2]) / sdz
+            a = np.where(flat, 0.0, np.maximum(0.0, np.minimum(t1, t2)))
+            b = np.where(flat, 1.0, np.minimum(1.0, np.maximum(t1, t2)))
+            ok = np.where(flat, (p[:, 2] >= zl) & (p[:, 2] <= zh), a <= b)
+            return p + a[:, None] * (q - p), p + b[:, None] * (q - p), ok
+
+        def seg(P0, P1, ok):
+            d, tp, tq = _seg_seg(P0[:, :2], P1[:, :2], A, B)
+            take(np.where(ok, d, np.inf), P0 + tp[:, None] * (P1 - P0), tq)
+        V = [T[:, 0], T[:, 1], T[:, 2]]
+        for i in range(3):                               # triangle edges clipped to the band
+            seg(*edge(V[i], V[(i + 1) % 3]))
+        for lev in (zl, zh):                             # cross-sections of the triangle at the band's two levels
+            pts, oks = [], []
+            for i in range(3):
+                p, q = V[i], V[(i + 1) % 3]
+                dz = q[:, 2] - p[:, 2]
+                ok = (np.abs(dz) > 1e-12) & (np.minimum(p[:, 2], q[:, 2]) <= lev) & (np.maximum(p[:, 2], q[:, 2]) >= lev)
+                t = np.clip((lev - p[:, 2]) / np.where(ok, dz, 1.0), 0.0, 1.0)
+                pts.append(p + t[:, None] * (q - p))
+                oks.append(ok)
+            for i, j in ((0, 1), (1, 2), (0, 2)):
+                seg(pts[i], pts[j], oks[i] & oks[j])
+        # interior: a lane segment end inside the triangle's projection where the triangle is inside the band
+        a, b, c = V
+        den = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])
+        good = np.abs(den) > 1e-12
+        sd = np.where(good, den, 1.0)
+        l1 = ((A[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (A[:, 1] - a[:, 1])) / sd
+        l2 = ((b[:, 0] - a[:, 0]) * (A[:, 1] - a[:, 1]) - (A[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])) / sd
+        zA = a[:, 2] + l1 * (b[:, 2] - a[:, 2]) + l2 * (c[:, 2] - a[:, 2])
+        ins = good & (l1 >= 0) & (l2 >= 0) & (l1 + l2 <= 1) & (zA >= zl) & (zA <= zh)
+        take(np.where(ins, 0.0, np.inf), np.c_[A, zA], np.zeros(n))
+        return best <= self.half_w, best, bp, bt
+
+    def hits(self, tris, labels=None):
+        """-> (number of candidate triangles, [hit per triangle inside the envelope]) sorted by s."""
+        T = np.asarray(tris, np.float64).reshape(-1, 3, 3)
+        ti, sj = self.pairs(T)
+        out = []
+        if not len(ti):
+            return 0, out
+        parts = [self.test(T, ti[k:k + 100000], sj[k:k + 100000]) for k in range(0, len(ti), 100000)]
+        inside, d, P, t = (np.concatenate([p[r] for p in parts]) for r in range(4))
+        for i in np.unique(ti[inside]):
+            m = np.nonzero(inside & (ti == i))[0]
+            q = m[np.argmin(d[m])]
+            j = sj[q]
+            fl = self.zf[j] + t[q] * (self.zf[j + 1] - self.zf[j])
+            out.append({"s_m": round(float(self.ss[j] + t[q] * (self.ss[j + 1] - self.ss[j])), 2),
+                        "x": round(float(P[q, 0]), 2), "y": round(float(P[q, 1]), 2),
+                        "lateral_m": round(float(d[q]), 3), "above_floor_m": round(float(P[q, 2] - fl), 3),
+                        "ground_type": str(labels[i]) if labels is not None else ""})
+        out.sort(key=lambda h: (h["s_m"], h["x"], h["y"]))
+        return int(len(np.unique(ti))), out
+
+    def any_hit(self, tris):
+        T = np.asarray(tris, np.float64).reshape(-1, 3, 3)
+        ti, sj = self.pairs(T)
+        return any(self.test(T, ti[k:k + 100000], sj[k:k + 100000])[0].any() for k in range(0, len(ti), 100000))
+
+
 def route_obstruction(tris, labels, ground: Ground, route: dict) -> dict:
-    """Collision triangles inside the vehicle envelope along the lane path: |lateral| <= CLEAR_HALF_W_M and
-    CLEAR_LO_M..CLEAR_HI_M above the delivered floor under the lane (nearest lane sample). Every triangle is sampled
-    on a barycentric grid of pitch <= CLEAR_STEP_M (vertices included), so thin poles and large walls are both found."""
-    from .route import resample
-    lane = np.asarray(route["lane"], np.float64)
-    s = np.asarray(route["s"], np.float64)
-    L, ss = resample(lane, s, CLEAR_LANE_STEP_M)
-    zf, _, _ = sample_line(ground, L, float(lane[0, 2]))
-    ok = np.isfinite(zf)
-    zf = np.interp(np.arange(len(zf)), np.nonzero(ok)[0], zf[ok]) if ok.any() else L[:, 2]
+    """Triangles inside the vehicle envelope along the lane path (LaneEnvelope: planar distance to the lane polyline
+    <= CLEAR_HALF_W_M, CLEAR_LO_M..CLEAR_HI_M above the delivered floor under the lane). Exact per triangle (DEMO-30;
+    it was sampled at 0.1 m against lane samples 0.25 m apart)."""
+    env = LaneEnvelope(route["lane"], route["s"], ground)
     out = {"half_width_m": CLEAR_HALF_W_M, "z_from_m": CLEAR_LO_M, "z_to_m": CLEAR_HI_M, "hits": [], "pass": True}
     tris = np.asarray(tris, np.float64).reshape(-1, 3, 3)
-    cand = np.nonzero(corridor_filter(tris, L, CLEAR_HALF_W_M + 0.5, cell=1.0))[0]
+    cand = np.nonzero(corridor_filter(tris, env.L, CLEAR_HALF_W_M + 0.5, cell=1.0))[0] if len(tris) else \
+        np.zeros(0, np.int64)
     if not len(cand):
         out["candidates"] = 0
         return out
-    # coarse prefilter: triangle z range against the floor near its centroid (ground/kerb triangles drop out here)
-    _, k = _nearest(tris[cand].mean(axis=1)[:, :2], L[:, :2])
-    zt = tris[cand][:, :, 2]
-    cand = cand[(zt.max(axis=1) >= zf[k] + CLEAR_LO_M - 0.3) & (zt.min(axis=1) <= zf[k] + CLEAR_HI_M + 0.3)]
-    out["candidates"] = int(len(cand))
-    hits = []
-    for ti in cand:
-        a, b, c = tris[ti]
-        e = max(np.linalg.norm(b - a), np.linalg.norm(c - a), np.linalg.norm(c - b))
-        n = int(min(max(np.ceil(e / CLEAR_STEP_M), 1), 400))
-        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1))
-        m = (i + j) <= n
-        u, v = i[m] / n, j[m] / n
-        P = a + u[:, None] * (b - a) + v[:, None] * (c - a)
-        lo, hi = tris[ti, :, :2].min(axis=0) - 3.0, tris[ti, :, :2].max(axis=0) + 3.0
-        near = np.nonzero(np.all((L[:, :2] >= lo) & (L[:, :2] <= hi), axis=1))[0]
-        if not len(near):
-            continue
-        d, kk = _nearest(P[:, :2], L[near, :2])
-        kk = near[kk]
-        h = P[:, 2] - zf[kk]
-        inside = (d <= CLEAR_HALF_W_M) & (h >= CLEAR_LO_M) & (h <= CLEAR_HI_M) & (kk > 0) & (kk < len(L) - 1)
-        if inside.any():
-            q = int(np.nonzero(inside)[0][np.argmin(d[inside])])
-            hits.append({"s_m": round(float(ss[kk[q]]), 2), "x": round(float(P[q, 0]), 2), "y": round(float(P[q, 1]), 2),
-                         "lateral_m": round(float(d[q]), 3), "above_floor_m": round(float(h[q]), 3),
-                         "ground_type": str(labels[ti]) if labels is not None else ""})
-    hits.sort(key=lambda h: (h["s_m"], h["x"], h["y"]))
+    _, hits = env.hits(tris[cand], None if labels is None else np.asarray(labels, dtype=object)[cand])
+    out["candidates"] = int(len(cand))           # every triangle in the corridor is tested exactly
     out["hits"] = hits
     out["pass"] = not hits
     return out

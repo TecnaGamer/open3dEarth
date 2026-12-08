@@ -587,3 +587,36 @@ flag set, HEAD vs HEAD + DEMO-22, `diff -rq` empty (handoffs/DEMO-22-final.md).
 - **`--facade-observations-open-only`** copies a file-level source record into the report only on positive evidence
   that it is open.
 - Tests: `compiler/tests/test_demo23.py`.
+
+## 20. Second repair round: one rule each (DEMO-30-FIX; reviews/DEMO-REV2-codex.md)
+
+The second round on clearance, input handling and private-fact filtering. Each defect came from a rule that was
+applied per call site; each is now one mechanism that every producer goes through (replacing the parts of 19 named).
+- **Lane envelope** (`check.LaneEnvelope`; replaces nearest-sample distance and barycentric triangle sampling in
+  `route_obstruction`, the facade `LaneGuard` points and furniture's `lane_d`): a point is inside when its planar
+  distance to the lane POLYLINE (segments between the 0.25 m floor samples) is at most CLEAR_HALF_W_M and its height
+  is in [min floor + CLEAR_LO_M, max floor + CLEAR_HI_M] of such a segment. A triangle is tested exactly: its edges
+  clipped to the height band, its cross-sections at the two band levels, and its interior over a lane vertex. This is
+  a superset of the old region (never weaker); the old exclusion of points nearest the route's first and last sample
+  is gone. The facade guard is the same envelope widened by LANE_GUARD_MARGIN (0.15 m, 0.1 m, 0.1 m), asked about an
+  element's emitted triangles. `candidates` in reports now counts every triangle within CLEAR_HALF_W_M + 0.5 m of
+  the lane (all are tested exactly; the old count was after a heuristic height prefilter).
+- **Placement decision** (`Facades._admit`; replaces `_headroom` on a planar model, per-path lane points and the
+  `skip`/`ori_spans` arguments): every protruding element (oriel, balcony, awning, band except the plinth) is decided
+  on its record rounded as stored (0.1 mm, z0 too) and the triangles the builder's own `_emit` makes from it:
+  headroom exact per emitted triangle (vertical faces at their lowest z along their footprint line), then occupancy
+  (wall-frame boxes; nothing enters an oriel, and oriels, balconies and awnings do not enter each other; openings of
+  a storey behind an oriel are left out, punched and band storeys alike), then F4 probes where the element had them,
+  then the lane guard. A drawn awning that is lifted is stored at the 0.1 mm value that passes. Layouts supplied to
+  `generate(layouts=...)` go through the same decision in the builder (oriels first; refused elements count as
+  rejected).
+- **One layout schema** (`check_layout`, `_check_element`): type and range of every field the builder reads, unknown
+  element fields refused; generated records are validated too. A canted oriel keeps a 0.6 m front
+  (width - 2 x depth), as laid out, so its cap and soffit cannot fold over.
+- **One observation schema** (`_check_fact_record`): known fact keys only; source a non-empty text, label text, ids a
+  list of text, licence and attribution text; source records text or objects; building records facts and bag_id only.
+- **One licence class per fact** (`fact_class`): the most restrictive of the fact's licence_class, its licence text
+  and every file source it cites (`ids` entry `<source key>:...`; `wall:` names the release). A cited key the file
+  does not declare, or a text without positive evidence of an open licence, is not OPEN. Every kept fact carries this
+  class into the report, layouts and credits; `--facade-observations-open-only` keeps only OPEN.
+- Tests: `compiler/tests/test_demo30.py`.
