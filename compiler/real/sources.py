@@ -36,10 +36,12 @@ ADAPTER_VERSIONS = {"raster": "ahn-dtm@1", "bgt": "bgt-ogc@1", "nwb": "nwb-ogc@1
                     # lidar surface raster (max z of unclassified returns, compiler/real/places/derive.py)
                     "dem": "dem-geotiff@1", "lidar_surface": "lidar-surface-raster@1",
                     # KERB-1: derived curb-edge document (compiler/real/places/kerb_measure.py), read by kerb_osm.py
-                    "kerb_obs": "kerb-obs-document@1"}
+                    "kerb_obs": "kerb-obs-document@1",
+                    # PIER-1: derived pier deck / quay band document (compiler/real/places/shore_measure.py)
+                    "shore_obs": "shore-obs-document@1"}
 # Kinds whose payload digest MUST also be pinned in the region JSON (derived sidecars: the region declares exactly which
 # derived document it was validated against; a regenerated sidecar is a new input, never silently picked up).
-PINNED_KINDS = {"deck_obs", "veg_obs", "furn_obs", "lidar_surface", "kerb_obs"}
+PINNED_KINDS = {"deck_obs", "veg_obs", "furn_obs", "lidar_surface", "kerb_obs", "shore_obs"}
 BGT_CURRENT_STATUS = {"bestaand"}
 BAG3D_CURRENT_STATUS = {"Pand in gebruik", "Pand in gebruik (niet ingemeten)", "Verbouwing pand",
                         "Bouw gestart", "Sloopvergunning verleend"}

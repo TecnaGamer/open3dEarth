@@ -32,6 +32,7 @@ from . import scene_osm                                  # PLACE-2: generic prof
 from . import crs_evidence
 from . import scene_refline
 from . import corridor_v1                                # TERR-3-V1: params.corridor_v1 (DESIGN_TERR3_V1.md)
+from . import shore_surface                              # PIER-1: params.shore_surface (DESIGN_PIER1.md)
 from .assets import instances as m3v_instances          # M3-V: region switch params.instances (DESIGN_M3V.md)
 from .markings import release as mk_release              # INT-3: derived_products.markings (DESIGN_INT3.md)
 from .markings import blas                              # DET-1/2: BLAS thread count is part of a release
@@ -110,6 +111,8 @@ def step_effects(region: dict) -> dict:
         eff.update(m3v_instances.STEP_EVIDENCE)
     if corridor_v1.enabled(region):                       # TERR-3-V1: region switch params.corridor_v1
         eff.update(corridor_v1.step_evidence(region))   # + TERR-3-V2 inferred-width step when opted in
+    if shore_surface.enabled(region.get("params", {})):   # PIER-1: region switch params.shore_surface
+        eff.update(shore_surface.STEP_EVIDENCE)
     return eff
 
 

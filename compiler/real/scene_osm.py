@@ -23,7 +23,7 @@ import numpy as np
 import shapely
 
 from ..observations import Kind, meet
-from . import crs_evidence, kerb_osm, meshing
+from . import crs_evidence, kerb_osm, meshing, shore_surface
 from .scene import combine_prov
 from .scene_no import PREC, WALK_ROLES, Cand, NorwaySceneBuilder, _num
 from . import scene_no
@@ -239,6 +239,27 @@ class OsmSceneBuilder(NorwaySceneBuilder):
 
     def _terrain_contrib(self):
         return [self.osm_prov()]
+
+    # ---- PIER-1: quay edges and pier decks (opt-in: param shore_surface; DESIGN_PIER1.md) ----------------------------
+    def build_ground(self):
+        super().build_ground()
+        if shore_surface.enabled(self.P):
+            shore_surface.apply(self)
+
+    def water_cands(self):
+        out = super().water_cands()
+        pu = getattr(self, "_shore_piers", None)
+        if pu is None or pu.is_empty:
+            return out
+        res = []
+        for c in out:
+            if c[2].data == "sea":
+                res.append(c)                       # self.sea already lost the accepted piers (shore_surface.apply)
+                continue
+            g = shapely.difference(c[3], pu)
+            if not g.is_empty and g.area > 0:
+                res.append((c[0], c[1], c[2], g))
+        return res
 
     # ---- footprints and shore ----------------------------------------------------------------------------------------
     def building_cands(self):
@@ -552,6 +573,12 @@ class OsmSceneBuilder(NorwaySceneBuilder):
     def _add(self, source, key, cls, kind, v, t, attrs, prov, lines=False, fp=None, assertions=()):
         if getattr(self, "_kerb", None) is not None and cls == "terrain" and not lines:
             prov = self._kerb_raise(np.asarray(v, np.float64), attrs, prov)
+        if getattr(self, "_shore_field0", None) is not None and cls != "water":       # PIER-1 S6
+            dz = shore_surface.field_dz(self, v)
+            if dz > 0.0005:
+                attrs["shore_surface_max_mm"] = int(round(dz * 1000))
+                ex = [self.inputs["shore_obs"].provenance()] if "shore_obs" in self.inputs else []
+                prov = kerb_osm.extend_prov(prov, ex, (shore_surface.SHORE_SURFACE_VERSION,))
         return super()._add(source, key, cls, kind, v, t, attrs, prov, lines=lines, fp=fp, assertions=assertions)
 
     def _kerb_ramp(self, p, attrs, cell_step):
