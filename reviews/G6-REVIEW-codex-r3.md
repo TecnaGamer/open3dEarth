@@ -1,0 +1,17 @@
+## G6 Round 3 verdict — CHANGES-REQUIRED
+
+| Round 2 finding | Status | Evidence |
+|---|---|---|
+| 1. **P1** · A valid global cap can hide a floating shell | **PARTLY** | **LOCAL-MEASURED.** The closed 1 mm prism floating over the cube now fails per-component support. Two grounded parts pass. A raised tetrahedron sharing just one vertex with the cube still passes mesh closure and all proposed G6 geometry checks. |
+| 2. **P2** · AC1 fails across raw and serialized representations | **FIXED** | **LOCAL-MEASURED.** The 1 × 37 m shell shifted 0.65 mm scored **0.0518 m² raw** and **0.0481 m² serialized**. Containment and base support passed. **DEDUCED.** `b_raw` retains the old strict `< 0.05 m²` check on the original geometry for every S1 small building, so a new producer pass implies an old pass. |
+| 3. **P2** · Precision claims exceed the sweep evidence | **FIXED** | **LOCAL-MEASURED.** Reran `sweep2.py` through `_poly_of_tris`. All six families reproduced **0 false passes in 540 above-limit cases** for each evaluation. Point-to-set witnesses confirmed all 540 labels on the resulting plans. In the 360 nominal near-limit cases, the snapped evaluation refused 10 and the floating evaluation refused zero. **DEDUCED.** The design explicitly uses `grid_size=0` and withdraws the general precision and cross-version claims. |
+| 4. **P2** · AC6, AC8, and the fail-first plan mismatch the contract | **PARTLY** | **DEDUCED.** AC6 now compares the shared verdict on identical shipped geometry and code-owned parameters. The fail-first table specifies old outcomes and stages predicate assertions after the rule switch. AC8 still omits a field change on candidates refused by G7. |
+
+### Blocking findings
+
+1. **P1 · LOCAL-MEASURED — Vertex connectivity lets a raised shell borrow the cube’s base.** A closed tetrahedron touching the grounded cube only at `(0, 0, 1)` passed `mesh_closed`. Its XY projection lay entirely inside the cube footprint. The proposed support check merged the shells and passed, with zero roof and cap symmetric difference against the footprint. Use shared-edge connectivity for base support and add L5b to require refusal of this fixture while preserving grounded multipart acceptance. [DESIGN_G6.md §4.1](/home/tecnagamer/Documents/open3dearth/compiler/adapters/beamng/DESIGN_G6.md:151)
+2. **P2 · DEDUCED — AC8 can reject an output that AC7 explicitly permits.** `produce` writes `lane_clearance` before G7 can return a candidate to `kept`. AC8 allows that field only on newly corrected records. Allow `lane_clearance` on every newly G7-evaluated record, including refusals, and scope `mesh` to records that finish corrected. [Producer G7 loop](/home/tecnagamer/Documents/open3dearth/compiler/adapters/beamng/lidar_shapes.py:1907)
+
+**Residuals · DEDUCED.** Base support on the seven unsaved refits, G7 outcomes for the candidates, compatibility of the three other legacy files, cross-version GEOS behavior, and unseen-building evaluation remain unverified. They affect recovery counts, compatibility, or the scope of the evidence. The specified gate still requires every check to pass in the running environment.
+
+**LOCAL-MEASURED.** The reruns exercised the current geometry helpers and the proposed predicates in memory. No files were written.
