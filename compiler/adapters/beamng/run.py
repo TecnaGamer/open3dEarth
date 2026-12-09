@@ -47,7 +47,7 @@ def main(argv=None):
                         "spec file (kind o3e-street-details@1)")
     b.add_argument("--facades", nargs="?", const="temperate_brick", default=None, metavar="STYLE_SET",
                    help="opt-in (DEMO-10): generated facades (INVENTED appearance) on buildings without a photo "
-                        "mesh; optional style set (temperate_brick, rendered)")
+                        "mesh; optional style set (temperate_brick, rendered, midatlantic_rowhouse)")
     b.add_argument("--furniture", default=None, metavar="SPEC_JSON",
                    help="opt-in (DEMO-13): street furniture, fences and painted crossings from OSM/BGT (spec kind "
                         "o3e-street-furniture@1); INVENTED shapes, positions from data")

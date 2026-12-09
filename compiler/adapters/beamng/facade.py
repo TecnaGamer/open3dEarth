@@ -56,9 +56,10 @@ CLEAR_ABOVE_GROUND_M = 2.5     # overhead protrusions: underside at least this h
 MODELLED_FLOORS = None         # None: modelled frames on every floor; k: floors >= k get painted frames (LOD option)
 LAYOUT_KIND = "o3e-facade-layout@1"
 OPENINGS = ("window", "balcony_door", "door", "shop", "shop_door")
-ELEMENT_TYPES = OPENINGS + ("balcony", "band", "awning", "oriel")      # oriel: DEMO-29
+ELEMENT_TYPES = OPENINGS + ("balcony", "band", "awning", "oriel",       # oriel: DEMO-29
+                            "stoop", "shutter", "cornice")             # FAC-FP
 COUNT_KEYS = ("windows", "balcony_doors", "doors", "shopfronts", "balconies", "awnings", "cornice_runs", "rejected")
-EXTRA_COUNT_KEYS = ("oriels", "arches")                                # DEMO-29: reported only when present
+EXTRA_COUNT_KEYS = ("oriels", "arches", "stoops", "shutters")           # reported only when present
 COUNT_OF = {"window": "windows", "balcony_door": "balcony_doors", "door": "doors", "shop_door": "doors",
             "shop": "shopfronts", "balcony": "balconies", "awning": "awnings", "oriel": "oriels"}
 REC_KIND = {"window": "windows", "balcony_door": "balcony_door", "door": "doors", "shop_door": "doors",
@@ -114,6 +115,77 @@ STYLE_SETS = {
                   "modern": {"render_white": 3, "concrete_light": 2, "render_grey": 1, "brick_grey": 1}}},
 }
 DEFAULT_STYLE = "temperate_brick"
+
+# FAC-FP (DESIGN.md 15.6): narrow brick rowhouses. A style set may add "families" (overrides of a family), "pool"
+# (extra wall colours observed colours may snap to) and "rowhouse" (defaults of the per-house variation). All
+# proportions are ESTIMATE; the character follows docs/places/FELLS_POINT.md section 4, partly unsourced.
+_ROW_WALLS = {"brick_red": 6, "brick_redbrown": 4, "brick_salmon": 3, "brick_orange": 1, "brick_brown": 2,
+              "brick_painted_white": 2, "brick_painted_cream": 1, "brick_painted_grey": 1, "brick_painted_blue": 1,
+              "brick_painted_green": 1, "brick_painted_yellow": 1, "brick_painted_red": 1}
+STYLE_SETS["midatlantic_rowhouse"] = {
+    "era": {"old_low": {"masonry_old": 1.0}, "tall": {"masonry_old": 0.2, "postwar": 0.2, "modern": 0.6},
+            "other": {"masonry_old": 0.85, "postwar": 0.1, "modern": 0.05}},
+    "walls": {"masonry_old": _ROW_WALLS},
+    "pool": tuple(FT.STYLE_WALL_TYPES),
+    "families": {"masonry_old": dict(
+        FAMILIES["masonry_old"], frames={"white": 6, "cream": 2, "dark_green": 1, "dark_grey": 1},
+        layouts={"sash": 1}, bay=(1.8, 2.3), win_w=(0.42, 0.47), win_h=0.64, ground=(3.6, 4.1), storey=(2.9, 3.3),
+        lintel=1.0, course=0.0, cornice=(0.2, 0.34), balcony=0.0, shop=0.12, reveal=0.14, sill_h=0.7)},
+    "rowhouse": {"families": ("masonry_old",), "max_upper": 3, "width_m": (3.8, 5.0),
+                 "lintels": {"stone": 4, "brownstone": 2, "brick": 2}, "steps": {1: 2, 2: 3, 3: 4, 4: 2},
+                 "stoop_material": {"marble": 4, "stone": 1, "brick": 1}, "rail": 0.4, "shutters": 0.35,
+                 "shutter_colour": {"dark_green": 3, "black": 3, "red": 1, "blue": 1, "white": 1},
+                 "cornice": {"bracketed": 5, "plain": 1},
+                 "cornice_colour": {"white": 5, "cream": 3, "brown": 1, "dark_green": 1, "dark_grey": 1},
+                 "transom": 0.85},
+}
+TRIM_COLOURS = tuple(FT.FRAMES) + ("black", "red", "blue")        # shutter and cornice paint
+LINTEL_CELLS = {"stone": ("solid_stone_light", "solid_stone_light"),           # (lintel, sill)
+                "brownstone": ("solid_sandstone_red", "solid_sandstone_red"),
+                "brick": ("solid_brick_lintel", "solid_stone_light")}
+STOOP_CELLS = {"marble": "solid_stone_light", "stone": "solid_slab", "brick": "solid_brick_lintel"}
+CORNICE_KINDS = ("bracketed", "plain", "none")
+SHUTTER_KINDS = ("louvred", "panel", "none")
+STOOP_RISER = 0.18             # m, nominal rise of one step (ESTIMATE)
+STOOP_MAX_RISER = 0.23
+STOOP_TREAD = 0.27
+STOOP_MAX_STEPS = 6
+STOOP_MAX_H = 1.5              # m, door sill above the foot of the steps
+STOOP_BASE_TOL = 0.3           # m, a stoop's foot may be this far above the ground under it, no more
+STOOP_ROAD_CLEAR_M = 0.1       # m, steps keep at least this far from any road surface
+SHUTTER_MAX_DEPTH = 0.1        # m, shutters are shallow trims of an opening (like sills)
+GROUND_STANDING = ("stoop", "shutter")        # placed without the overhead rule (see _admit)
+TRANSOM_H = 0.38
+
+
+def trim_cell(colour):
+    return ("solid_frame_" if colour in FT.FRAMES else "solid_paint_") + colour
+
+
+def _ok_houses(v):
+    return isinstance(v, dict) and bool(v) and set(v) <= {"width_m", "bays", "colours", "vary"} \
+        and ("width_m" not in v or (_num(v["width_m"]) and 2.5 <= v["width_m"] <= 12.0)) \
+        and ("bays" not in v or (_is_int(v["bays"]) and 1 <= v["bays"] <= 4)) \
+        and isinstance(v.get("vary", True), bool) \
+        and ("colours" not in v or (isinstance(v["colours"], list) and 0 < len(v["colours"]) <= 64
+                                    and all(_ok_wall(c) for c in v["colours"])))
+
+
+def _ok_stoop(v):
+    return isinstance(v, dict) and set(v) <= {"steps", "material", "rail"} and _is_int(v.get("steps")) \
+        and 0 <= v["steps"] <= STOOP_MAX_STEPS and v.get("material", "marble") in STOOP_CELLS \
+        and isinstance(v.get("rail", False), bool)
+
+
+def _ok_cornice(v):
+    return isinstance(v, dict) and set(v) <= {"kind", "colour"} and v.get("kind") in CORNICE_KINDS \
+        and v.get("colour", "white") in TRIM_COLOURS
+
+
+def _ok_shutters(v):
+    return isinstance(v, dict) and set(v) <= {"kind", "colour", "floors"} and v.get("kind") in SHUTTER_KINDS \
+        and v.get("colour", "black") in TRIM_COLOURS and ("floors" not in v or _ok_floors(v["floors"], 0))
+
 MAT_DETAIL = "o3e_v_gen_detail"
 MAT_ROOF = "o3e_v_gen_roof_tile"
 
@@ -124,7 +196,8 @@ OBS_FACTS = ("wall", "floors", "storey_m", "bay_m", "win_frac", "shop", "frame",
              "windows", "balconies", "course", "awning",      # DEMO-19 (DESIGN.md 15.1)
              "zones",                                         # DEMO-20 (DESIGN.md 15.2)
              "arches", "oriels", "ground_windows",            # DEMO-29 (DESIGN.md 15.4)
-             "use")                                           # USE-1 (DESIGN.md 15.5)
+             "use",                                           # USE-1 (DESIGN.md 15.5)
+             "houses", "stoop", "cornice", "shutters", "lintels", "door_transom")      # FAC-FP (DESIGN.md 15.6)
 # USE-1: what a building is used for, in words that fit any city's register or parcel data
 USE_CATEGORIES = ("residential", "office", "retail", "commercial", "industrial", "assembly", "lodging", "education",
                   "healthcare", "sport", "other")
@@ -264,6 +337,18 @@ def _check_fact_value(fid, name, v):
         ok = v == "band"
     elif name == "use":
         ok = _ok_use(v)
+    elif name == "houses":
+        ok = _ok_houses(v)
+    elif name == "stoop":
+        ok = _ok_stoop(v)
+    elif name == "cornice":
+        ok = _ok_cornice(v)
+    elif name == "shutters":
+        ok = _ok_shutters(v)
+    elif name == "lintels":
+        ok = v in LINTEL_CELLS
+    elif name == "door_transom":
+        ok = isinstance(v, bool)
     if not ok:
         raise ValueError(f"bad value for observed fact {name!r} on {fid}: {v!r}")
 
@@ -277,12 +362,13 @@ def _lab(rgb):
     return np.array([116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])])
 
 
-def nearest_wall(rgb, material=None):
+def nearest_wall(rgb, material=None, pool=()):
     """Observed wall colour (sRGB albedo estimate) -> the nearest WALL_TYPES entry in CIELAB, within the material
     class when given (bounded palette: the material count does not grow with observations)."""
-    names = sorted(n for n, t in FT.WALL_TYPES.items() if material is None or t[0] == material) or sorted(FT.WALL_TYPES)
+    names = sorted(n for n in tuple(FT.WALL_TYPES) + tuple(pool)
+                   if material is None or FT.ALL_WALLS[n][0] == material) or sorted(FT.WALL_TYPES)
     lab = _lab(rgb)
-    return min(names, key=lambda n: (float(np.sum((_lab(FT.WALL_TYPES[n][1]) - lab) ** 2)), n))
+    return min(names, key=lambda n: (float(np.sum((_lab(FT.ALL_WALLS[n][1]) - lab) ** 2)), n))
 
 
 OPEN_LICENCE_MARKS = ("Public Domain", "CC0", "CC BY ", "CC BY-SA", "ODbL")
@@ -444,6 +530,12 @@ def wall_mat(name):
 def _rng(fid):
     h = hashlib.sha256(("o3e-demo10-facade:" + str(fid)).encode()).digest()
     return np.random.Generator(np.random.PCG64(int.from_bytes(h[:8], "little")))
+
+
+def _house_rng(key, h):
+    """FAC-FP: one house's own seed, so its variation never moves another building's or house's draws."""
+    d = hashlib.sha256(f"o3e-facfp-house:{key}:{h}".encode()).digest()
+    return np.random.Generator(np.random.PCG64(int.from_bytes(d[:8], "little")))
 
 
 def _pick(rng, weights):
@@ -655,6 +747,14 @@ def _zone_mat(zones, v, wtype):
     return wtype
 
 
+def _span_mat(spans, u, wtype):
+    """FAC-FP: the wall material at position u along the wall (the span containing it, else the building's)."""
+    for s in spans or ():
+        if s["u"][0] <= u < s["u"][1]:
+            return s["material"]
+    return wtype
+
+
 def _rounded(x):
     """JSON-able copy with floats rounded to 0.1 mm (the builder always works from this form)."""
     if isinstance(x, dict):
@@ -680,9 +780,12 @@ def _pair(x, strict=True):
     return isinstance(x, list) and len(x) == 2 and all(_num(c) for c in x) and (x[1] > x[0] if strict else True)
 
 
-def _trim(t, out_pos=True):
-    """sill / lintel / door head / step / kick: {material, h, over, out}."""
-    return isinstance(t, dict) and set(t) <= {"material", "h", "over", "out"} and t.get("material") in FT.CELLS \
+def _trim(t, out_pos=True, splay=False):
+    """sill / lintel / door head / step / kick: {material, h, over, out}; a lintel may splay (flat jack arch)."""
+    keys = {"material", "h", "over", "out"} | ({"splay"} if splay else set())
+    if splay and isinstance(t, dict) and "splay" in t and not (_num(t["splay"]) and 0 <= t["splay"] <= 0.2):
+        return False
+    return isinstance(t, dict) and set(t) <= keys and t.get("material") in FT.CELLS \
         and _num(t.get("h")) and 0 < t["h"] <= 1.0 and _num(t.get("over")) and 0 <= t["over"] <= 1.0 \
         and _num(t.get("out")) and (0 < t["out"] if out_pos else 0 <= t["out"]) and t["out"] <= 1.0
 
@@ -704,7 +807,10 @@ def _frame_ok(fr, e):
 
 ELEMENT_KEYS = {           # DEMO-30: every field the builder reads, per element type (anything else is refused)
     "window": {"frame", "glass", "sill", "lintel", "arch"}, "balcony_door": {"frame", "glass", "sill", "lintel", "arch"},
-    "door": {"material", "head", "step", "arch"}, "shop": {"material", "kick"}, "shop_door": {"material", "kick"},
+    "door": {"material", "head", "step", "arch", "transom"}, "shop": {"material", "kick"},
+    "shop_door": {"material", "kick"},
+    "stoop": {"steps", "material", "rail"}, "shutter": {"material", "style"},
+    "cornice": {"material", "brackets", "dentils"},
     "balcony": {"kind", "rail", "rail_h", "material", "shape"},
     "oriel": {"shape", "material", "windows", "frame", "glass", "cap"},
     "band": {"role", "material", "faces"}, "awning": {"valance", "material"}}
@@ -724,9 +830,28 @@ def _check_element(e):
     ok = True
     if t in ("window", "balcony_door"):
         ok = _frame_ok(e.get("frame"), e) and e.get("glass") in FT.CELLS and \
-            all(e.get(k) is None or _trim(e[k]) for k in ("sill", "lintel"))
+            (e.get("sill") is None or _trim(e["sill"])) and \
+            (e.get("lintel") is None or _trim(e["lintel"], splay=True))
     elif t == "door":
         ok = e.get("material") in FT.CELLS and all(e.get(k) is None or _trim(e[k]) for k in ("head", "step"))
+        tr = e.get("transom")
+        if tr is not None:
+            ok = ok and isinstance(tr, dict) and set(tr) == {"h", "material", "glass"} and _num(tr["h"]) and \
+                0.1 <= tr["h"] <= min(0.8, v1 - v0 - 1.0) and tr["material"] in FT.CELLS and \
+                tr["glass"] in FT.CELLS and not e.get("arch")
+    elif t == "stoop":
+        ok = e.get("material") in FT.CELLS and e.get("rail") in (None, *FT.CELLS) and _is_int(e.get("steps")) and \
+            1 <= e["steps"] <= STOOP_MAX_STEPS and v1 - v0 <= STOOP_MAX_H + 1e-3 and \
+            (v1 - v0) / e["steps"] <= STOOP_MAX_RISER + 0.1 and c - a <= 3.0
+    elif t == "shutter":
+        ok = e.get("material") in FT.CELLS and e.get("style") in ("louvred", "panel") and \
+            e["depth"] <= SHUTTER_MAX_DEPTH and c - a <= 1.5 and v1 - v0 <= 3.5
+    elif t == "cornice":
+        br = e.get("brackets")
+        ok = e.get("material") in FT.CELLS and e["depth"] <= 0.6 and v1 - v0 <= 1.0 and \
+            isinstance(e.get("dentils", False), bool) and \
+            (br is None or (isinstance(br, dict) and set(br) == {"spacing", "width"} and _num(br["spacing"]) and
+                            0.25 <= br["spacing"] <= 5.0 and _num(br["width"]) and 0.04 <= br["width"] <= 0.3))
     elif t in ("shop", "shop_door"):
         ok = e.get("material") in FT.CELLS and (e.get("kick") is None or _trim(e["kick"]))
     elif t == "balcony":
@@ -754,7 +879,7 @@ def _check_element(e):
     if t == "oriel":
         ws = e.get("windows")
         d = e.get("depth")
-        if not (e.get("shape") in ORIEL_SHAPES and e.get("material") in FT.WALL_TYPES and d <= 1.5 and
+        if not (e.get("shape") in ORIEL_SHAPES and e.get("material") in FT.ALL_WALLS and d <= 1.5 and
                 all(e.get(k) in FT.CELLS for k in ("frame", "glass", "cap")) and isinstance(ws, list) and
                 all(_pair(w) and v0 <= w[0] < w[1] <= v1 for w in ws) and
                 # a canted front keeps 0.6 m (as laid out); else the cap and soffit fold over (DEMO-30)
@@ -769,7 +894,7 @@ def check_layout(rec):
     element, storey zones)."""
     if not isinstance(rec, dict) or rec.get("kind") != LAYOUT_KIND:
         raise ValueError(f"not an {LAYOUT_KIND} record: {rec.get('kind') if isinstance(rec, dict) else rec!r}")
-    if rec.get("wall_material") not in FT.WALL_TYPES:
+    if rec.get("wall_material") not in FT.ALL_WALLS:
         raise ValueError(f"layout {rec.get('feature_id')}: unknown wall material {rec.get('wall_material')!r}")
     fl = rec.get("floors")
     if not (isinstance(fl, dict) and _num(fl.get("z0")) and all(_num(v) for v in fl.values())) or \
@@ -783,11 +908,17 @@ def check_layout(rec):
             raise ValueError(f"bad layout wall {w if not isinstance(w, dict) else {k: w[k] for k in w if k != 'elements'}}")
         for e in w.get("elements", []):
             _check_element(e)
+        sp = w.get("spans")                    # FAC-FP: per-house wall material along u, disjoint and in order
+        if sp is not None:
+            if not (isinstance(sp, list) and all(isinstance(s, dict) and set(s) == {"u", "material"} and
+                                                 _pair(s["u"]) and s["material"] in FT.ALL_WALLS for s in sp) and
+                    all(p["u"][1] <= q["u"][0] + 1e-4 for p, q in zip(sp, sp[1:]))):
+                raise ValueError(f"bad wall spans {sp}")
     zs = rec.get("wall_zones") or []
     if not isinstance(zs, list):
         raise ValueError("wall_zones must be a list")
     for z in zs:
-        if not (isinstance(z, dict) and z.get("material") in FT.WALL_TYPES and _pair(z.get("v"))):
+        if not (isinstance(z, dict) and z.get("material") in FT.ALL_WALLS and _pair(z.get("v"))):
             raise ValueError(f"bad wall zone {z}")
 
 
@@ -1030,10 +1161,11 @@ class LaneGuard:
     LANE_GUARD_MARGIN, asked about an element's emitted triangles (DEMO-30; it was a few points per element against
     lane samples 0.25 m apart)."""
 
-    def __init__(self, lane, lane_s, ground):
+    def __init__(self, lane, lane_s, ground, lo=None):
         dw, dlo, dhi = LANE_GUARD_MARGIN
         self.env = None if lane is None else CK.LaneEnvelope(lane, lane_s, ground, CK.CLEAR_HALF_W_M + dw,
-                                                             CK.CLEAR_LO_M - dlo, CK.CLEAR_HI_M + dhi)
+                                                             CK.CLEAR_LO_M - dlo if lo is None else lo,
+                                                             CK.CLEAR_HI_M + dhi)
 
     def hits(self, geom):
         """geom: (k,3,3) world triangles, or (k,3) points -> True if any of it is inside the widened envelope."""
@@ -1064,9 +1196,9 @@ class _Scratch(Out):
         raise ValueError("an element emits quads only")
 
 
-OCCUPYING = ("oriel", "balcony", "awning")   # bodies that nothing else may enter (bands may pass under or behind
+OCCUPYING = ("oriel", "balcony", "awning", "stoop", "shutter")   # bodies that nothing else may enter (bands may pass under or behind
 #                                              balconies and awnings, as string courses do; nothing enters an oriel)
-PROTRUDING = ("oriel", "balcony", "awning", "band")       # band role plinth starts at the ground by design (exempt)
+PROTRUDING = ("oriel", "balcony", "awning", "band", "stoop", "shutter", "cornice")       # band role plinth starts at the ground by design (exempt)
 
 
 def _overlap(a, b, tol=1e-4):
@@ -1131,6 +1263,7 @@ class Facades:
         nz = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])[:, 2]
         self.ground = CK.Ground(tris[nz > 0]) if (nz > 0).any() else None
         self.guard = LaneGuard(lane, lane_s, self.ground)
+        self._lane, self._ground_guard = (lane, lane_s), None
         self.walls, self.rest_wall, self.rest_roof = defaultdict(list), defaultdict(list), defaultdict(list)
         self.out = Out()
         self.layouts = {}                    # feature id -> o3e-facade-layout@1 record (what the builder drew)
@@ -1242,7 +1375,12 @@ class Facades:
         -> (rounded record, None) or (None, reason: low | occupied | blind | lane)."""
         e = _rounded(e)
         X, loc = self._geometry(seg, e)
-        if self._headroom(X, z_ref) < CLEAR_ABOVE_GROUND_M:
+        t = e["type"]
+        if t in GROUND_STANDING:              # FAC-FP: no overhead rule; off the road, a stoop standing on ground
+            why = self._ground_standing(seg, e, X, loc, z_ref)
+            if why:
+                return None, why
+        elif self._headroom(X, z_ref) < CLEAR_ABOVE_GROUND_M:
             return None, "low"
         box = (loc[:, 0].min(), loc[:, 0].max(), loc[:, 1].min(), loc[:, 1].max(), loc[:, 2].min(), loc[:, 2].max())
         occ = self.__dict__.setdefault("_occ", [])
@@ -1255,6 +1393,33 @@ class Facades:
         if register and e["type"] in OCCUPYING:
             occ.append((e["type"], box))
         return e, None
+
+    def _ground_standing(self, seg, e, X, loc, z_ref):
+        """FAC-FP part of the placement decision for elements that are at ground level by design (stoop) or are
+        shallow opening trims (shutter): the plan footprint, widened by STOOP_ROAD_CLEAR_M, touches no road surface;
+        nothing is inside the lane envelope reaching down to below the lane floor; and a stoop stands on the ground
+        (so the missing overhead rule cannot be used to hang a solid body in the air). -> reason or None."""
+        (a, c), (v0, v1) = e["u"], e["v"]
+        w = float(loc[:, 2].max()) + STOOP_ROAD_CLEAR_M
+        plan = np.array([seg.world(u, 0.0, d)[:2] for u, d in ((a - STOOP_ROAD_CLEAR_M, 0.02),
+                                                              (c + STOOP_ROAD_CLEAR_M, 0.02),
+                                                              (c + STOOP_ROAD_CLEAR_M, w),
+                                                              (a - STOOP_ROAD_CLEAR_M, w))])
+        if self.road is not None and self.road.max_z_within(plan, z_ref - 4.0, z_ref + 4.0) is not None:
+            return "road"
+        if e["type"] == "stoop":
+            pts = [seg.world(u, 0.0, d)[:2] for u in (a, 0.5 * (a + c), c) for d in (0.05, e["depth"])]
+            g = self._ground_at(pts, v1)
+            g = g[np.isfinite(g)]
+            lowest = float(g.min()) if len(g) else z_ref
+            if v0 > lowest + STOOP_BASE_TOL or v1 > lowest + STOOP_MAX_H + 0.2:
+                return "floating"
+        if self._lane[0] is not None:
+            if self._ground_guard is None:
+                self._ground_guard = LaneGuard(*self._lane, self.ground, lo=-1.0)
+            if self._ground_guard.hits(X):
+                return "lane"
+        return None
 
     def _clear_spans(self, seg, spans, make, z_ref, step=0.5, min_len=0.3):
         """Bands and signs: each u span's record make(a, b) as it is when _admit takes it, else the parts of it that
@@ -1306,6 +1471,8 @@ class Facades:
             self.report["buildings"][fid] = info
         rep = self.report
         b = rep["buildings"].values()
+        if self.style.get("rowhouse"):
+            rep["appearance"] += ", per-house wall colour, stoops, shutters, bracketed cornices"
         extra = tuple(k for k in EXTRA_COUNT_KEYS if any(k in x for x in b))     # DEMO-29: only when present
         rep["summary"] = {k: int(sum(x.get(k, 0) for x in b)) for k in
                           COUNT_KEYS + ("tris",) + extra}
@@ -1332,6 +1499,9 @@ class Facades:
                                           "buildings_with_private_facts": priv, "by_fact": dict(sorted(by_fact.items())),
                                           "by_licence_class": dict(sorted(by_lic.items()))}
         return rep
+
+    def _family(self, fam):
+        return self.style.get("families", {}).get(fam) or FAMILIES[fam]
 
     def _plan(self, fid, segs, base, rng):
         a = self.attrs.get(fid, {})
@@ -1373,7 +1543,7 @@ class Facades:
             fam = _pick(rng, self.style["era"][cls])
             fam_src = f"INFERRED (no construction year): era class {cls} from roof form '{roof}' and height " \
                       f"{height:.1f} m, weighted draw"
-        F = FAMILIES[fam]
+        F = self._family(fam)
         walls = self.style["walls"].get(fam) or F["walls"]
         usage = str(a.get("usage", "unknown")).lower()
         if any(w in usage for w in SHOP_WORDS):
@@ -1445,7 +1615,7 @@ class Facades:
             y = int(facts["construction_year"]["value"])
             fam = "masonry_old" if y < 1940 else "postwar" if y < 1975 else "modern"
             if fam != P["fam"]:                      # family follows the year; its own draws come from the family
-                F = FAMILIES[fam]
+                F = self._family(fam)
                 P.update(F=F, fam=fam, layout=_pick(rng, F["layouts"]), bay=rng.uniform(*F["bay"]),
                          win_frac=rng.uniform(*F["win_w"]), ribbon=rng.random() < F["ribbon"],
                          balcony=rng.random() < F["balcony"] and P["n_up"] >= 1, lintel=rng.random() < F["lintel"],
@@ -1491,10 +1661,10 @@ class Facades:
             v = facts["wall"]["value"]
             mat = v.get("material")
             if v.get("rgb") is not None:                 # a colour: nearest palette entry within the class
-                P["wall"] = nearest_wall(v["rgb"], mat)
+                P["wall"] = nearest_wall(v["rgb"], mat, self.style.get("pool", ()))
             else:                                        # a class only: the family's own weights within that class
                 table = self.style["walls"].get(P["fam"]) or P["F"]["walls"]
-                opts = {k: w for k, w in table.items() if FT.WALL_TYPES[k][0] == mat} or \
+                opts = {k: w for k, w in table.items() if FT.ALL_WALLS[k][0] == mat} or \
                     {k: 1 for k, t in FT.WALL_TYPES.items() if t[0] == mat and k not in FT.OBSERVED_ONLY}
                 if not opts:
                     raise ValueError(f"observed wall material {mat!r} has no palette entry")
@@ -1548,6 +1718,35 @@ class Facades:
         if "ground_windows" in facts:
             P["ground_band"] = facts["ground_windows"]["value"] == "band"
             take("ground_windows", facts["ground_windows"]["value"])
+        # FAC-FP (DESIGN.md 15.6): plan values only, no random draw
+        if "houses" in facts:
+            v = facts["houses"]["value"]
+            P["houses_obs"] = v
+            take("houses", dict(sorted(v.items())))
+        if "stoop" in facts:
+            v = facts["stoop"]["value"]
+            P["stoop"] = None if v["steps"] == 0 else {"steps": v["steps"], "rail": bool(v.get("rail", False)),
+                                                       "material": STOOP_CELLS[v.get("material", "marble")]}
+            take("stoop", dict(sorted(v.items())))
+        if "cornice" in facts:
+            v = facts["cornice"]["value"]
+            P["cornice_kind"] = v["kind"]
+            if "colour" in v:
+                P["cornice_cell"] = trim_cell(v["colour"])
+            take("cornice", dict(sorted(v.items())))
+        if "shutters" in facts:
+            v = facts["shutters"]["value"]
+            P["shutters"] = None if v["kind"] == "none" else {
+                "style": v["kind"], "material": trim_cell(v.get("colour", "black")),
+                "floors": set(v["floors"]) if "floors" in v else None}
+            take("shutters", dict(sorted(v.items())))
+        if "lintels" in facts:
+            v = facts["lintels"]["value"]
+            P.update(self._lintel_plan(v))
+            take("lintels", v)
+        if "door_transom" in facts:
+            P["transom"] = facts["door_transom"]["value"]
+            take("door_transom", P["transom"])
         info["observed"] = used
 
     @staticmethod
@@ -1599,9 +1798,9 @@ class Facades:
         family's heaviest entry of that class, else the first non-observed-only entry of the class)."""
         mat = v.get("material")
         if v.get("rgb") is not None:
-            return nearest_wall(v["rgb"], mat)
+            return nearest_wall(v["rgb"], mat, self.style.get("pool", ()))
         table = self.style["walls"].get(P["fam"]) or P["F"]["walls"]
-        opts = sorted((-w, k) for k, w in table.items() if FT.WALL_TYPES[k][0] == mat)
+        opts = sorted((-w, k) for k, w in table.items() if FT.ALL_WALLS[k][0] == mat)
         if opts:
             return opts[0][1]
         names = sorted(k for k, t in FT.WALL_TYPES.items() if t[0] == mat and k not in FT.OBSERVED_ONLY) or \
@@ -1709,7 +1908,7 @@ class Facades:
         self.layouts[fid] = layout
         info.update(self._build(segs, layout, supplied))
         wm = wall_mat(layout["wall_material"])
-        for mat, soup, rep in ((wm, self.rest_wall[fid], FT.WALL_TYPES[layout["wall_material"]][3]),
+        for mat, soup, rep in ((wm, self.rest_wall[fid], FT.ALL_WALLS[layout["wall_material"]][3]),
                                (MAT_ROOF, self.rest_roof[fid], (2.9, 2.9))):
             Cs = np.concatenate(soup) if soup else np.zeros((0, 3, 3))
             if not len(Cs):
@@ -1744,9 +1943,17 @@ class Facades:
         if B.get("oriel"):                                # DEMO-29: oriels on the main facade only: the street-
             st = [i for i, d in B["street"].items() if d is not None]     # facing wall nearest a road (then longest)
             B["oriel_wall"] = min(st, key=lambda i: (B["street"][i], -segs[i].length, i)) if st else B["front"]
+        house_walls = self._house_walls(segs, B)
         for i, seg in enumerate(segs):
+            spans = None
+            if i in house_walls:
+                els, spans = self._layout_houses(fid, seg, i, B, rng)
+            else:
+                els = self._layout_wall(seg, i, B, rng)
             rec["walls"].append({"plane": {"n": [float(seg.n[0]), float(seg.n[1])], "d": seg.d},
-                                 "u": [seg.u0, seg.u1], "elements": self._layout_wall(seg, i, B, rng)})
+                                 "u": [seg.u0, seg.u1], "elements": els})
+            if spans:
+                rec["walls"][-1]["spans"] = spans
         rec = _rounded(rec)
         for w, seg in zip(rec["walls"], segs):           # unit normal: keep it precise (metres are at 0.1 mm)
             w["plane"]["n"] = [round(float(seg.n[0]), 7), round(float(seg.n[1]), 7)]
@@ -1826,6 +2033,8 @@ class Facades:
                         sk[kind] += 1
             if shop:
                 els.extend(self._layout_shop_trims(seg, B, holes))
+            if B.get("shutters"):                          # FAC-FP: after every opening of the wall is known
+                els.extend(self._layout_shutters(seg, els, holes, B, seg.u0, seg.u1))
         els.extend(self._layout_bands(seg, B, holes))
         return els
 
@@ -1876,6 +2085,10 @@ class Facades:
             if kind == "shop":
                 e["kick"] = {"material": "solid_stone_dark", "h": 0.05, "over": 0.02, "out": 0.03}
             return [e]
+        if kind == "door" and (B.get("stoop") or B.get("transom")):
+            made = self._layout_row_door(seg, uc, b, zlo, zhi, B, A)
+            if made:
+                return made                                    # else the plain door below
         if kind == "door":
             w = min(1.15, b - 0.6)
             v0 = zlo
@@ -1910,7 +2123,7 @@ class Facades:
         else:
             w = (b - 0.36) if B["ribbon"] and upper else min(max(0.6, B["win_frac"] * b), b - 0.6)
             if k == 0:
-                v0 = zlo + max(F["sill_h"], 0.9)
+                v0 = zlo + max(F["sill_h"], 0.9) + B.get("raise", 0.0)
                 v1 = min(v0 + F["win_h"] * 3.0 + 0.2, zhi - 0.45)
             else:
                 v0 = zlo + F["sill_h"]
@@ -1922,6 +2135,9 @@ class Facades:
         lintel = B["lintel"]
         top_ext = 0.24 if lintel else 0.04
         side_ext = 0.08
+        splay = B.get("splay", 0.0) if lintel else 0.0
+        if lintel and "lintel_cell" in B:                        # FAC-FP: room for a wider or splayed lintel
+            side_ext = max(side_ext, 0.1 + splay)
         if A is not None and A["trim"]:                          # DEMO-29: room for the archivolt
             top_ext, side_ext = max(top_ext, ARCH_TRIM_H + 0.02), max(side_ext, ARCH_TRIM_H)
         if not self._fits(seg, a - side_ext, c + side_ext, v0 - 0.1, v1 + top_ext):
@@ -1956,8 +2172,12 @@ class Facades:
             glass = f"glass_{B['frame']}_{lay}_{0 if B.get('nonres') else int(rng.integers(2))}"
         e = {"type": "balcony_door" if door else "window", "u": [a, c], "v": [v0, v1],
              "depth": F["reveal"] if modelled else 0.10, "frame": frame, "glass": glass,
-             "sill": None if door else {"material": "solid_" + F["sill"], "h": 0.07, "over": 0.06, "out": 0.06},
-             "lintel": {"material": "solid_" + F["trim"], "h": 0.22, "over": 0.1, "out": 0.025} if lintel else None}
+             "sill": None if door else {"material": B.get("sill_cell", "solid_" + F["sill"]), "h": 0.07,
+                                        "over": 0.06, "out": 0.06},
+             "lintel": {"material": B.get("lintel_cell", "solid_" + F["trim"]), "h": 0.22, "over": 0.1,
+                        "out": 0.05 if "lintel_cell" in B else 0.025} if lintel else None}
+        if splay:
+            e["lintel"].update(over=0.02, splay=splay)
         if A is not None:                                        # DEMO-29: arched head, archivolt for the lintel
             arch = self._arch_rec(A, a, c, v0, v1, "solid_" + F["trim"])
             if arch is not None:
@@ -2333,6 +2553,18 @@ class Facades:
                     "course", a, b, v0, v1, 0.04, "solid_" + F["trim"], "ftblr"), z0))
         p = B["cornice"]
         ch = 0.4 if p >= 0.2 else 0.22
+        kind = B.get("cornice_kind")                    # FAC-FP (None: the older plain band)
+        cell = B.get("cornice_cell", "solid_" + (F["trim"] if p < 0.2 else "stone_light"))
+        if kind == "none":
+            return out
+        if kind == "bracketed":
+            for a, b, top in seg.region.top_runs():
+                if top - z0 < 2.5:
+                    continue
+                heads = [h[3] for h in holes if h[0] < b and h[1] > a and h[3] < top]     # clear of the lintels
+                ch = float(np.clip(top - max(heads, default=top - 1.0) - 0.26, 0.16, 0.42))
+                out.extend(self._layout_cornice(seg, a, b, top, 0.0, ch, max(p, 0.26), cell, holes, z0, True))
+            return out
         for a, b, top in seg.region.top_runs():
             if top - z0 < 2.5:
                 continue
@@ -2340,8 +2572,435 @@ class Facades:
             spans = self._free_spans(seg, minus_holes(seg.region.band_spans(v0, top - 1e-3, min_len=0.8), v0, top),
                                      v0, top, p + 0.1)
             out.extend(self._clear_spans(seg, spans, lambda a, b: band(
-                "cornice", a, b, v0, top, p, "solid_" + (F["trim"] if p < 0.2 else "stone_light"), "ftblr"), z0))
+                "cornice", a, b, v0, top, p, cell, "ftblr"), z0))
         return out
+
+    # -- FAC-FP (DESIGN.md 15.6): rowhouses, stoops, shutters, cornices -------------------------------------------
+    @staticmethod
+    def _lintel_plan(kind):
+        lintel, sill = LINTEL_CELLS[kind]
+        return {"lintel": True, "lintel_cell": lintel, "sill_cell": sill, "splay": 0.1 if kind == "brick" else 0.0}
+
+    def _house_walls(self, segs, B):
+        """The walls that are split into houses: with a `houses` fact or a rowhouse style set (matching family, low
+        building, not a non-residential building without a shop), the street-facing walls (else the front) within
+        45 degrees of the longest of them. Flanks and backs keep the ordinary layout."""
+        obs = B.get("houses_obs")
+        R = self.style.get("rowhouse")
+        if obs is None and not (R and B["fam"] in R["families"] and B["n_up"] <= R["max_upper"]
+                                and not (B.get("nonres") and not B["shop"])):
+            return set()
+        cand = [i for i, s in enumerate(segs) if s.length >= 3.0 and (B["street"].get(i) is not None
+                                                                      or B["front"] == i)]
+        if not cand:
+            return set()
+        ref = segs[max(cand, key=lambda i: (segs[i].length, -i))].n
+        return {i for i in cand if float(segs[i].n @ ref) > math.cos(math.radians(45.0))}
+
+    def _house_plan(self, B, rng, index):
+        """One house's plan: the building plan with the style set's drawn variation (from the house's own seed), and
+        every observed fact (already in B) kept."""
+        obs = B.get("houses_obs") or {}
+        R = self.style.get("rowhouse")
+        used = set(B["info"].get("observed") or ())
+        H = dict(B)
+        H.pop("_zplans", None)
+        wall = B["wall"]
+        if R is None:                       # a `houses` fact under another style set: its walls and bays only
+            vary = False
+        else:
+            vary = obs.get("vary", True)
+        if vary:
+            F = B["F"]
+            table = self.style["walls"].get(B["fam"]) or F["walls"]
+            if "wall" not in used:
+                wall = _pick(rng, table)
+            if "frame" not in used:
+                H["frame"] = _pick(rng, F["frames"])
+            H["door"] = FT.DOORS[int(rng.integers(len(FT.DOORS) - 1))]
+            glass = [FT.BARE_GLASS[int(k)] for k in rng.choice(len(FT.BARE_GLASS), 2, replace=False)]
+            H["glass"] = [HOMELY_GLASS.get(g, g) for g in glass] if B.get("nonres") else glass
+            H["F"] = dict(F, sill_h=F["sill_h"] + rng.uniform(-0.06, 0.06),
+                          win_h=F["win_h"] + rng.uniform(-0.03, 0.03))
+            lint = _pick(rng, R["lintels"])
+            stoop = {"steps": _pick(rng, R["steps"]), "material": STOOP_CELLS[_pick(rng, R["stoop_material"])],
+                     "rail": bool(rng.random() < R["rail"])}
+            has_sh = rng.random() < R["shutters"]
+            sh = {"style": "louvred" if rng.random() < 0.6 else "panel",
+                  "material": trim_cell(_pick(rng, R["shutter_colour"])), "floors": None}
+            ck, cc = _pick(rng, R["cornice"]), trim_cell(_pick(rng, R["cornice_colour"]))
+            transom = bool(rng.random() < R["transom"])
+            if "lintels" not in used:
+                H.update(self._lintel_plan(lint))
+            H.setdefault("stoop", stoop)
+            H.setdefault("shutters", sh if has_sh else None)
+            H.setdefault("cornice_kind", ck)
+            H.setdefault("cornice_cell", cc)
+            H.setdefault("transom", transom)
+            H["cornice_h"], H["cornice_drop"] = float(rng.uniform(0.3, 0.56)), float(rng.uniform(0.0, 0.16))
+            H["cornice"] = float(rng.uniform(*F["cornice"]))
+        if obs.get("colours"):
+            c = obs["colours"][index % len(obs["colours"])]
+            wall = self._zone_wall(B, c)
+        H["raise"] = H["stoop"]["steps"] * STOOP_RISER if H.get("stoop") and not B["shop"] else 0.0
+        return H, wall
+
+    def _layout_houses(self, fid, seg, si, B, rng):
+        """A street wall as a row of narrow houses -> (elements, wall material spans). Storeys that are observed as
+        continuous glazing, and observed oriels, are laid out over the whole wall as before."""
+        obs = B.get("houses_obs") or {}
+        R = self.style.get("rowhouse") or {}
+        z0, g, s = B["z0"], B["g"], B["s"]
+        L = seg.length
+        sk = self.report["skipped"]
+        self._occ, self._ori = [], []
+        nums = [float(seg.n[0]), float(seg.n[1]), float(seg.d)]
+        key = f"{fid}:{nums[0]:.2f},{nums[1]:.2f},{nums[2]:.1f}"
+        width = float(obs.get("width_m") or _house_rng(key, "w").uniform(*R.get("width_m", (4.0, 5.0))))
+        nh = max(1, int(round(L / width)))
+        hw = L / nh
+        floors = [(0, z0, z0 + g)]
+        k = 1
+        while z0 + g + (k - 1) * s + 1.5 < seg.v1:
+            floors.append((k, z0 + g + (k - 1) * s, z0 + g + k * s))
+            k += 1
+        shop = B["shop"] and B["street"].get(si) is not None and L >= 3.0
+        zones = B.get("zones")
+        els, holes, spans, houses = [], [], [], []
+        prev = None
+        for h in range(nh):
+            hr = _house_rng(key, h)
+            H, wall = self._house_plan(B, hr, h)
+            if wall == prev and "colours" not in obs and obs.get("vary", True) and R and \
+                    "wall" not in (B["info"].get("observed") or ()):
+                table = {k: w for k, w in (self.style["walls"].get(B["fam"]) or B["F"]["walls"]).items() if k != prev}
+                wall = _pick(hr, table)
+            prev = wall
+            u0, u1 = seg.u0 + h * hw, seg.u0 + (h + 1) * hw
+            spans.append({"u": [u0, u1], "material": wall})
+            nb = int(obs.get("bays") or (2 if hw < 5.2 else 3))
+            nb = max(1, min(nb, int(hw // MIN_BAY_M)))
+            door_bay = 0 if hr.random() < 0.5 else nb - 1
+            houses.append((H, u0, u1, nb, door_bay, hr))
+        B["info"]["houses"] = B["info"].get("houses", 0) + nh
+        nbt = sum(x[3] for x in houses)
+        if B.get("oriel") and si == B.get("oriel_wall"):
+            els.extend(self._layout_oriels(seg, nbt, L / nbt, floors, B))
+        whole = set()
+        for k, zlo, zhi in floors:                          # observed continuous glazing: whole-wall storeys
+            Bk = self._zone_plan(B, k) if zones else B
+            if (k == 0 and Bk.get("ground_band")) or (k >= 1 and Bk.get("band")):
+                made = self._layout_band(seg, k, nbt, L / nbt, zlo, zhi, Bk, False if k == 0 else Bk["balcony"], ())
+                els.extend(made)
+                holes.extend(_opening(e) for e in made if e["type"] in OPENINGS)
+                whole.add(k)
+        for H, u0, u1, nb, door_bay, hr in houses:
+            b = (u1 - u0) / nb
+            mine = []
+            for k, zlo, zhi in floors:
+                if k in whole:
+                    continue
+                Hk = self._zone_plan(H, k) if zones else H
+                for i in range(nb):
+                    uc = u0 + (i + 0.5) * b
+                    if k >= 1 and self._behind_oriel(k, uc - 0.5 * b + 0.3, uc + 0.5 * b - 0.3):
+                        continue
+                    kind = "window"
+                    if k == 0 and shop:
+                        kind = "shop_door" if i == door_bay else "shop"
+                    elif k == 0 and i == door_bay:
+                        kind = "door"
+                    elif k >= 1 and Hk["balcony"] and zlo - z0 >= CLEAR_ABOVE_GROUND_M + 0.2 \
+                            and self._bal_here(Hk, k, i, nb, (door_bay,)):
+                        kind = "balcony"
+                    if kind == "window" and Hk.get("nowin"):
+                        continue
+                    made = self._layout_element(seg, kind, k, uc, b, zlo, zhi, Hk, hr, len(floors) - 1)
+                    if made is None and kind == "window" and k == 0 and Hk.get("raise"):
+                        made = self._layout_element(seg, kind, k, uc, b, zlo, zhi, dict(Hk, **{"raise": 0.0}), hr,
+                                                    len(floors) - 1)
+                    if not made:
+                        sk[kind] += 1
+                        continue
+                    mine.extend(made)
+                    door = next((e for e in made if e["type"] == "door"), None)
+                    if door is not None and door["v"][0] - zlo >= 0.5:      # raised floor: cellar windows
+                        for j in range(nb):
+                            if j != i:
+                                mine.extend(self._layout_cellar(seg, u0 + (j + 0.5) * b, b, zlo, door["v"][0], H))
+            els.extend(mine)
+            holes.extend(_opening(e) for e in mine if e["type"] in OPENINGS)
+        for H, u0, u1, nb, door_bay, hr in houses:
+            own = [e for e in els if e["type"] == "window" and u0 <= 0.5 * (e["u"][0] + e["u"][1]) < u1]
+            if H.get("shutters"):
+                els.extend(self._layout_shutters(seg, own, holes, H, u0, u1))
+        if shop:
+            els.extend(self._layout_shop_trims(seg, B, holes))
+        els.extend(self._layout_bands(seg, dict(B, course=B["course"], cornice_kind="none"), holes))   # plinth
+        for H, u0, u1, nb, door_bay, hr in houses:
+            els.extend(self._house_cornice(seg, H, u0, u1, els, holes))
+        return els, spans
+
+    def _house_cornice(self, seg, H, u0, u1, els, holes):
+        z0 = H["z0"]
+        kind = H.get("cornice_kind") or "plain"
+        if kind == "none":
+            return []
+        out = []
+        cell = H.get("cornice_cell", "solid_stone_light")
+        for a, b, top in seg.region.top_runs():
+            a, b = max(a, u0 + 0.03), min(b, u1 - 0.03)
+            if b - a < 0.6 or top - z0 < 2.5:
+                continue
+            heads = [e["v"][1] + (e["lintel"]["h"] if e.get("lintel") else 0.0) for e in els
+                     if e["type"] in ("window", "balcony_door") and a < e["u"][1] and b > e["u"][0]
+                     and e["v"][1] < top]
+            drop = H.get("cornice_drop", 0.0)
+            room = top - (max(heads) if heads else top - 1.0) - 0.02
+            ch = min(H.get("cornice_h", 0.42), room - drop)
+            if ch < 0.2:
+                drop, ch = 0.0, max(0.16, min(H.get("cornice_h", 0.42), room))
+            out.extend(self._layout_cornice(seg, a, b, top, drop, ch, max(H["cornice"], 0.22), cell, holes, z0,
+                                            kind == "bracketed"))
+        return out
+
+    def _layout_cornice(self, seg, a, b, top, drop, ch, depth, cell, holes, z0, bracketed):
+        """A cornice on the flat wall top over [a, b]: bracketed (frieze, brackets, dentils, crown) or a plain
+        moulded band; its top `drop` below the wall top. Placement as every protrusion (cut back by _clear_spans)."""
+        v1 = top - drop - 1e-3
+        v0 = v1 - ch
+        if any(h[0] < b and h[1] > a and h[2] < v1 and h[3] > v0 for h in holes):
+            return []
+        spans = [(x, y) for x, y in seg.region.band_spans(v0, v1, min_len=0.6)]
+        spans = [(max(a, x), min(b, y)) for x, y in spans if min(b, y) - max(a, x) >= 0.6]
+        spans = self._free_spans(seg, spans, v0, v1, depth + 0.1)
+
+        def make(x, y):
+            return {"type": "cornice", "u": [x, y], "v": [v0, v1], "depth": depth, "material": cell,
+                    "brackets": {"spacing": 0.9, "width": 0.11} if bracketed else None, "dentils": bracketed}
+        return self._clear_spans(seg, spans, make, z0)
+
+    def _layout_row_door(self, seg, uc, b, zlo, zhi, B, A):
+        """A door with a stoop (raised sill, steps down to the ground) and/or a transom light. -> [door, stoop?] or
+        None (the caller then lays out the plain door). Steps that the placement decision refuses (road, lane,
+        occupied) are tried with fewer risers, and finally left out."""
+        F = B["F"]
+        w = min(1.1, b - 0.6)
+        if w < 0.8:
+            return None
+        a, c = uc - w / 2, uc + w / 2
+        st = B.get("stoop")
+        gz = float(self._ground_at([seg.world(uc, 0, GROUND_PROBE_M)[:2]], zlo)[0])
+        if not np.isfinite(gz):
+            gz = zlo
+        tries = list(range(st["steps"], 0, -1)) if st else []
+        for n in tries + [0]:
+            if n:
+                depth = n * STOOP_TREAD
+                su = [a - 0.08, c + 0.08]
+                pts = [seg.world(u, 0.0, d)[:2] for u in (su[0], uc, su[1]) for d in (0.05, depth)]
+                g = self._ground_at(pts, zlo)
+                g = g[np.isfinite(g)]
+                foot = float(g.min()) if len(g) else gz
+                v0 = max(gz, foot) + n * STOOP_RISER
+                if v0 - foot > STOOP_MAX_H:
+                    continue
+                count = max(n, int(math.ceil((v0 - foot) / STOOP_MAX_RISER - 1e-6)))
+                if count > STOOP_MAX_STEPS:
+                    continue
+            else:
+                v0 = zlo
+                if gz > v0 + 0.25:
+                    return None
+            th = TRANSOM_H if B.get("transom") and A is None else 0.0
+            v1 = min(v0 + 2.2 + th, zhi - 0.4)
+            if v1 - th - v0 < 1.95:
+                th = 0.0
+                v1 = min(v0 + 2.2, zhi - 0.4)
+            if v0 < seg.region.v0 - 0.002 or v1 - v0 < 1.95 \
+                    or not self._fits(seg, a - 0.1, c + 0.1, max(v0, seg.region.v0), v1 + 0.15):
+                continue
+            if not self._free(seg, [(uc, v0 + 1.2, MASS_PROBE_M)]):
+                return None
+            head = B.get("lintel_cell", "solid_" + F["trim"])
+            e = {"type": "door", "u": [a, c], "v": [v0, v1], "depth": 0.25, "material": "door_" + B["door"],
+                 "head": {"material": head, "h": 0.14, "over": 0.1, "out": 0.05},
+                 "step": None if n else {"material": "solid_stone_light", "h": 0.03, "over": 0.05, "out": 0.25}}
+            if not n and self._step_blocked(seg, a - 0.05, c + 0.05, v0, 0.25, zlo):
+                e["step"] = None
+            arch = self._arch_rec(A, a, c, v0, v1, head) if A is not None else None
+            if arch is not None:
+                e["arch"], e["head"] = arch, None
+            if th:
+                e["transom"] = {"h": th, "material": "solid_frame_" + B["frame"], "glass": "bare_dark"}
+            if not n:
+                return [e]
+            stoop, why = self._admit(seg, {"type": "stoop", "u": su, "v": [foot - 0.02, v0], "depth": depth,
+                                           "steps": count, "material": st["material"],
+                                           "rail": "solid_metal_dark" if st["rail"] else None}, zlo,
+                                     probe=[(su[0], v0 + 0.2, depth + 0.1), (su[1], v0 + 0.2, depth + 0.1)])
+            if stoop is not None:
+                return [e, stoop]
+            self.report["skipped"]["stoop_" + why] += 1
+        return None
+
+    def _step_blocked(self, seg, a, c, v0, out, z_ref):
+        """The 3 cm door step beside a stoop rule: a new-style door that keeps no stoop gets its step only where a
+        stoop could stand (off the road, outside the ground-level lane envelope)."""
+        e = {"type": "step", "u": [a, c], "v": [v0, v0 + 0.03], "depth": out}
+        loc = np.array([(u, v, w) for u in (a, c) for v in e["v"] for w in (0.0, out)], np.float64)
+        X = np.array([[seg.world(a, v0 + 0.03, out), seg.world(c, v0 + 0.03, out), seg.world(c, v0 + 0.03, 0.0)],
+                      [seg.world(a, v0 + 0.03, out), seg.world(c, v0 + 0.03, 0.0), seg.world(a, v0 + 0.03, 0.0)]])
+        return self._ground_standing(seg, e, X, loc, z_ref) is not None
+
+    def _layout_cellar(self, seg, uc, b, zlo, sill, B):
+        """A small basement window between the ground and the raised floor."""
+        w = min(0.7, b - 0.7)
+        gz = float(self._ground_at([seg.world(uc, 0, GROUND_PROBE_M)[:2]], zlo)[0])
+        v0 = (gz if np.isfinite(gz) else zlo) + 0.1
+        v1 = sill - 0.1
+        a, c = uc - w / 2, uc + w / 2
+        if w < 0.4 or v1 - v0 < 0.28 or not self._fits(seg, a, c, max(v0, seg.region.v0), v1 - 0.2) \
+                or not seg.region.rect_inside(a, c, v0, v1) or not self._free(seg, [(uc, v1, MASS_PROBE_M)]):
+            return []
+        v1 = min(v1, v0 + 0.5)
+        return [{"type": "window", "u": [a, c], "v": [v0, v1], "depth": 0.12, "glass": "bare_dark",
+                 "frame": {"style": "modelled", "material": "solid_frame_" + B["frame"], "width": 0.05,
+                           "depth": 0.04, "sides": False, "mullion": True, "transom": None},
+                 "sill": None, "lintel": {"material": B.get("lintel_cell", "solid_" + B["F"]["trim"]), "h": 0.1,
+                                          "over": 0.06, "out": 0.03}}]
+
+    def _layout_shutters(self, seg, els, holes, B, u_lo, u_hi):
+        """A pair of open leaves beside each window of the chosen storeys. Both or neither: each leaf must lie on the
+        wall inside [u_lo, u_hi], cover no opening, and pass the placement decision."""
+        S = B["shutters"]
+        z0, g, s = B["z0"], B["g"], B["s"]
+        out = []
+        for e in [e for e in els if e["type"] == "window" and not e.get("arch")]:
+            (a, c), (v0, v1) = e["u"], e["v"]
+            k = 0 if v0 < z0 + g else 1 + int((v0 - z0 - g) // s)
+            if v1 - v0 < 0.8 or (S["floors"] is not None and k not in S["floors"]):
+                continue
+            w = 0.47 * (c - a)
+            leaves = [(a - 0.015 - w, a - 0.015), (c + 0.015, c + 0.015 + w)]
+            if any(x < u_lo + 0.005 or y > u_hi - 0.005 or not seg.region.rect_inside(x - 0.01, y + 0.01, v0, v1 + 0.02)
+                   or any(h[0] < y and h[1] > x and h[2] < v1 and h[3] > v0 for h in holes) for x, y in leaves):
+                self.report["skipped"]["shutter_fit"] += 1
+                continue
+            got = [self._admit(seg, {"type": "shutter", "u": [x, y], "v": [v0, v1], "depth": 0.06,
+                                     "material": S["material"], "style": S["style"]}, z0, register=False,
+                               probe=[(x, 0.5 * (v0 + v1), MASS_PROBE_M), (y, 0.5 * (v0 + v1), MASS_PROBE_M)])
+                   for x, y in leaves]
+            if any(g_[0] is None for g_ in got):
+                self.report["skipped"]["shutter_" + next(g_[1] for g_ in got if g_[0] is None)] += 1
+                continue
+            for g_, _ in got:
+                self._occ.append(("shutter", (g_["u"][0], g_["u"][1], v0, v1, 0.0, g_["depth"])))
+                out.append(g_)
+        return out
+
+    def _jack_arch(self, seg, a, c, v0, v1, out, splay, material):
+        """Flat (jack) arch lintel: a slab whose ends lean outwards, wider at the top."""
+        o, uv = self.out, _cell(material)
+        o.quad(MAT_DETAIL, seg, [(a, v0, out), (c, v0, out), (c + splay, v1, out), (a - splay, v1, out)], (0, 0, 1), uv)
+        o.quad(MAT_DETAIL, seg, [(a - splay, v1, out), (c + splay, v1, out), (c + splay, v1, 0.0),
+                                 (a - splay, v1, 0.0)], (0, 1, 0), uv)
+        h = v1 - v0
+        n = math.hypot(h, splay)
+        o.quad(MAT_DETAIL, seg, [(a, v0, 0.0), (a, v0, out), (a - splay, v1, out), (a - splay, v1, 0.0)],
+               (-h / n, -splay / n, 0.0), uv)
+        o.quad(MAT_DETAIL, seg, [(c, v0, out), (c, v0, 0.0), (c + splay, v1, 0.0), (c + splay, v1, out)],
+               (h / n, -splay / n, 0.0), uv)
+
+    def _stoop(self, seg, e):
+        """Solid steps: one slab per riser, the lowest reaching furthest out; optional iron handrails."""
+        o = self.out
+        (a, c), (v0, v1) = e["u"], e["v"]
+        n, depth = e["steps"], e["depth"]
+        r, t = (v1 - v0) / n, depth / n
+        uv = _cell(e["material"])
+        for i in range(n):
+            o.box(MAT_DETAIL, seg, a, c, v0 + i * r, v0 + (i + 1) * r, 0.0, depth - i * t, "ftlr", uv)
+        if e.get("rail"):
+            ruv = _cell(e["rail"])
+            h = 0.9
+            for u in (a + 0.02, c - 0.06):
+                for w, base in ((depth - 0.5 * t, v0 + r), (0.04, v1)):
+                    o.box(MAT_DETAIL, seg, u, u + 0.04, base, base + h, w - 0.02, w + 0.02, "ftlr", ruv)
+                lo, hi = (depth - 0.5 * t, v0 + r + h), (0.04, v1 + h)          # sloped handrail: top and sides
+                for du, nrm in ((0.0, (-1, 0, 0)), (0.04, (1, 0, 0))):
+                    o.quad(MAT_DETAIL, seg, [(u + du, lo[1] - 0.05, lo[0]), (u + du, lo[1], lo[0]),
+                                             (u + du, hi[1], hi[0]), (u + du, hi[1] - 0.05, hi[0])], nrm, ruv)
+                o.quad(MAT_DETAIL, seg, [(u, lo[1], lo[0]), (u + 0.04, lo[1], lo[0]), (u + 0.04, hi[1], hi[0]),
+                                         (u, hi[1], hi[0])], (0, 1, 0), ruv)
+
+    def _shutter(self, seg, e):
+        """One open shutter leaf: a thin board with a raised rim, then louvre slats or two raised panels."""
+        o = self.out
+        (a, c), (v0, v1) = e["u"], e["v"]
+        d, uv = e["depth"], _cell(e["material"])
+        base = 0.45 * d
+        o.box(MAT_DETAIL, seg, a, c, v0, v1, 0.0, base, "ftblr", uv)
+        rim = min(0.06, 0.18 * (c - a))
+        for u0, u1 in ((a, a + rim), (c - rim, c)):
+            o.box(MAT_DETAIL, seg, u0, u1, v0, v1, base, d, "flr", uv)
+        vm = v0 + 0.46 * (v1 - v0)
+        for y0, y1 in ((v0, v0 + rim), (vm - rim / 2, vm + rim / 2), (v1 - rim, v1)):
+            o.box(MAT_DETAIL, seg, a + rim, c - rim, y0, y1, base, d, "ftb", uv)
+        for y0, y1 in ((v0 + rim, vm - rim / 2), (vm + rim / 2, v1 - rim)):
+            if e["style"] == "panel":
+                o.box(MAT_DETAIL, seg, a + 1.7 * rim, c - 1.7 * rim, y0 + 0.7 * rim, y1 - 0.7 * rim, base,
+                      base + 0.6 * (d - base), "ftblr", uv)
+                continue
+            n = max(2, int((y1 - y0) / 0.11))
+            p = (y1 - y0) / n
+            for i in range(n):                                  # a slat leaning out at its lower edge
+                lo, hi = y0 + i * p + 0.015, y0 + (i + 1) * p
+                ny, nz = d - base, hi - lo
+                k = math.hypot(ny, nz)
+                o.quad(MAT_DETAIL, seg, [(a + rim, lo, d), (c - rim, lo, d), (c - rim, hi, base), (a + rim, hi, base)],
+                       (0.0, ny / k, nz / k), uv)
+                o.quad(MAT_DETAIL, seg, [(a + rim, lo, base), (c - rim, lo, base), (c - rim, lo, d), (a + rim, lo, d)],
+                       (0.0, -1.0, 0.0), uv)
+
+    def _cornice(self, seg, e):
+        """Wood cornice: a frieze board, brackets (side profile: a tall foot curving out under the crown), optional
+        dentils, and a two-step crown reaching the full depth."""
+        o = self.out
+        (a, c), (v0, v1) = e["u"], e["v"]
+        d, uv = e["depth"], _cell(e["material"])
+        ch = v1 - v0
+        crown = min(0.13, 0.35 * ch)
+        under = v1 - crown
+        o.box(MAT_DETAIL, seg, a, c, v0, under, 0.0, 0.035, "fblr", uv)
+        o.box(MAT_DETAIL, seg, a, c, v0, v0 + 0.035, 0.035, 0.06, "ftblr", uv)             # lower moulding
+        o.box(MAT_DETAIL, seg, a, c, under, under + 0.45 * crown, 0.0, 0.8 * d, "fblr", uv)
+        o.box(MAT_DETAIL, seg, a, c, under + 0.45 * crown, v1, 0.0, d, "ftblr", uv)
+        br = e.get("brackets")
+        if not br:
+            return
+        bw = br["width"]
+        n = max(1, int(round((c - a - bw) / br["spacing"])))
+        starts = [a + i * (c - a - bw) / n for i in range(n + 1)] if c - a > bw else []
+        bd = 0.72 * d
+        low = v0 + 0.01
+        prof = [(low, 0.035), (low, 0.08), (low + 0.5 * (under - low), 0.4 * bd),
+                (under - 0.1 * (under - low), bd), (under, bd), (under, 0.035)]       # (v, w), convex outline
+        for x in starts:
+            for u, nu in ((x, -1.0), (x + bw, 1.0)):
+                o.quad(MAT_DETAIL, seg, [(u, v, w) for v, w in (prof[0], prof[1], prof[4], prof[5])], (nu, 0, 0), uv)
+                o.quad(MAT_DETAIL, seg, [(u, v, w) for v, w in (prof[1], prof[2], prof[3], prof[4])], (nu, 0, 0), uv)
+            for (va, wa), (vb, wb) in zip(prof[1:4], prof[2:5]):
+                k = math.hypot(vb - va, wb - wa)
+                o.quad(MAT_DETAIL, seg, [(x, va, wa), (x + bw, va, wa), (x + bw, vb, wb), (x, vb, wb)],
+                       (0.0, -(wb - wa) / k, (vb - va) / k), uv)
+        if e.get("dentils"):
+            for x0, x1 in zip(starts[:-1], starts[1:]):
+                gap0, gap1 = x0 + bw + 0.05, x1 - 0.05
+                m = int((gap1 - gap0 + 0.07) / 0.16)
+                for j in range(m):
+                    u = gap0 + 0.5 * (gap1 - gap0 - (m * 0.16 - 0.07)) + j * 0.16
+                    o.box(MAT_DETAIL, seg, u, u + 0.09, under - 0.08, under, 0.035, 0.1, "fblr", uv)
 
     # -- builder: mesh from a layout record only ------------------------------------------------------------------------
     def _build(self, segs, layout, supplied=False):
@@ -2352,12 +3011,18 @@ class Facades:
         (_admit: occupancy, headroom, lane; oriels first), and its openings behind an admitted oriel are rejected."""
         counts = dict.fromkeys(COUNT_KEYS, 0)
         wtype = layout["wall_material"]
-        if wtype not in FT.WALL_TYPES:
+        if wtype not in FT.ALL_WALLS:
             raise ValueError(f"layout {layout.get('feature_id')}: unknown wall material {wtype!r}")
         zones = layout.get("wall_zones") or None          # DEMO-20 storey zones (None: the DEMO-19 builder)
         targets, foreign = defaultdict(list), defaultdict(list)
+        spans = defaultdict(list)                          # FAC-FP per-house wall material (empty: as before)
         for w in layout.get("walls", []):
             cand = [i for i, sg in enumerate(segs) if _matches(sg, w)]
+            for sp in w.get("spans") or ():
+                um = 0.5 * (sp["u"][0] + sp["u"][1])
+                cs = [i for i in cand if segs[i].u0 - 1e-6 <= um <= segs[i].u1 + 1e-6]
+                if cs:
+                    spans[min(cs, key=lambda i: (abs(segs[i].d - float(w["plane"]["d"])), i))].append(sp)
             for e in w["elements"]:
                 uc = 0.5 * (e["u"][0] + e["u"][1])
                 cs = [i for i in cand if segs[i].u0 - 1e-6 <= uc <= segs[i].u1 + 1e-6]
@@ -2404,18 +3069,22 @@ class Facades:
                     counts["rejected"] += 1
                     continue
                 mk = self.out.mark()
-                self._emit(seg, e, _zone_mat(zones, 0.5 * (e["v"][0] + e["v"][1]), wtype) if zones else wtype)
+                wt = _span_mat(spans[si], 0.5 * (e["u"][0] + e["u"][1]), wtype) if spans.get(si) else wtype
+                self._emit(seg, e, _zone_mat(zones, 0.5 * (e["v"][0] + e["v"][1]), wt) if zones else wt)
                 self._rec(seg, REC_KIND.get(e["type"], e.get("role", e["type"])), mk)
-                key = COUNT_OF.get(e["type"]) or ("cornice_runs" if e.get("role") == "cornice" else None)
+                key = COUNT_OF.get(e["type"]) or ("cornice_runs" if e.get("role") == "cornice" or
+                                                  e["type"] == "cornice" else None)
                 if key:
                     counts[key] = counts.get(key, 0) + 1
+                if e["type"] in ("stoop", "shutter"):
+                    counts[e["type"] + "s"] = counts.get(e["type"] + "s", 0) + 1
                 if op:
                     holes.append(_opening(e))
                     if e.get("arch"):                    # DEMO-29: the spandrels above the arch stay wall
                         fills.extend(_spandrels(e))
                         counts["arches"] = counts.get("arches", 0) + 1
             extra = [_opening(e) for e in foreign[si]]
-            self._wall_pieces(seg, holes, wtype, extra, zones, fills)
+            self._wall_pieces(seg, holes, wtype, extra, zones, fills, spans.get(si))
         return counts
 
     def _emit(self, seg, e, wtype):
@@ -2438,7 +3107,10 @@ class Facades:
                 o.box(MAT_DETAIL, seg, a - s["over"], c + s["over"], v0 - s["h"], v0, -D, s["out"], "ftblr",
                       _cell(s["material"]))
             li = e.get("lintel")
-            if li:
+            if li and li.get("splay"):
+                self._jack_arch(seg, a - li["over"], c + li["over"], v1, v1 + li["h"], li["out"], li["splay"],
+                                li["material"])
+            elif li:
                 o.box(MAT_DETAIL, seg, a - li["over"], c + li["over"], v1, v1 + li["h"], 0.0, li["out"], "fblr",
                       _cell(li["material"]))
             if ar and ar.get("trim"):
@@ -2451,6 +3123,17 @@ class Facades:
                 o.quad(MAT_DETAIL, seg, pts, (0, 0, 1), _cell_map(e["material"], a, c, v0, v1, pts))
                 if ar.get("trim"):
                     self._archivolt(seg, a, c, v1, ar["rise"], ar["trim"])
+            elif e.get("transom"):                             # FAC-FP: a glazed light over the door leaf
+                tr = e["transom"]
+                vt = v1 - tr["h"]
+                o.quad(MAT_DETAIL, seg, [(a, v0, -D), (c, v0, -D), (c, vt, -D), (a, vt, -D)], (0, 0, 1),
+                       _cell(e["material"]))
+                o.quad(MAT_DETAIL, seg, [(a, vt, -D), (c, vt, -D), (c, v1, -D), (a, v1, -D)], (0, 0, 1),
+                       _cell(tr["glass"]))
+                o.box(MAT_DETAIL, seg, a, c, vt - 0.04, vt + 0.04, -D, -D + 0.07, "ftb", _cell(tr["material"]))
+                um = 0.5 * (a + c)
+                o.box(MAT_DETAIL, seg, um - 0.025, um + 0.025, vt + 0.04, v1, -D, -D + 0.04, "flr",
+                      _cell(tr["material"]))
             else:
                 o.quad(MAT_DETAIL, seg, [(a, v0, -D), (c, v0, -D), (c, v1, -D), (a, v1, -D)], (0, 0, 1),
                        _cell(e["material"]))
@@ -2475,6 +3158,12 @@ class Facades:
             self._balcony(seg, e)
         elif t == "oriel":
             self._oriel(seg, e)
+        elif t == "stoop":
+            self._stoop(seg, e)
+        elif t == "shutter":
+            self._shutter(seg, e)
+        elif t == "cornice":
+            self._cornice(seg, e)
         elif t == "band":
             o.box(MAT_DETAIL, seg, a, c, v0, v1, 0.0, e["depth"], e.get("faces", "ftblr"), _cell(e["material"]))
         elif t == "awning":
@@ -2489,7 +3178,7 @@ class Facades:
 
     def _reveals(self, seg, a, c, v0, v1, D, wtype, sill=True, arch=None):
         wm = wall_mat(wtype)
-        ru, rv = FT.WALL_TYPES[wtype][3]
+        ru, rv = FT.ALL_WALLS[wtype][3]
 
         def uv(pts):
             return [((p[0] - p[2]) / ru, p[1] / rv) for p in pts]
@@ -2717,13 +3406,14 @@ class Facades:
         o.quad(MAT_DETAIL, seg, [(u1 - 0.03, z, wr), (u1 - 0.03, z, 0.0), (u1 - 0.03, h, 0.0), (u1 - 0.03, h, wr)],
                (1, 0, 0), rail, two_sided=True)
 
-    def _wall_pieces(self, seg, holes, wtype, extra=(), zones=None, fills=()):
+    def _wall_pieces(self, seg, holes, wtype, extra=(), zones=None, fills=(), u_spans=None):
         """F2: the released wall region minus the openings. Per horizontal band (between opening edges) the parts
         where the band is a full rectangle of the region are emitted as rectangles cut at the openings; the rest
         (gables, steps, slanted edges) as the released triangles clipped to the band. Every vertex is mapped through
         a released triangle that contains it, so the wall stays exactly where it was. DEMO-20: with storey zones the
-        bands are also split at the zone edges and each band takes its zone's material."""
-        ru, rv = FT.WALL_TYPES[wtype][3]
+        bands are also split at the zone edges and each band takes its zone's material. FAC-FP: with u spans the
+        pieces are further split at the span edges and take the span's material; a storey zone wins over a span."""
+        ru, rv = FT.ALL_WALLS[wtype][3]
         wm = wall_mat(wtype)
         reg = seg.region
         own = list(holes)
@@ -2738,7 +3428,24 @@ class Facades:
         if fills:                                                 # DEMO-29: spandrels are wall, not opening
             acc[1] -= sum(abs(_area(p)) for p in fills)
 
+        cuts = sorted({float(u) for sp in u_spans for u in sp["u"]}) if u_spans else []
+
         def emit(poly, A=None):
+            nonlocal d, ru, rv
+            if not cuts:
+                return emit_one(poly, A)
+            edges = [-1e9] + cuts + [1e9]
+            for u0, u1 in zip(edges, edges[1:]):
+                part = _clip(_clip(list(poly), 0, u0, True), 0, u1, False)
+                if len(part) < 3 or abs(_area(part)) < 1e-7:
+                    continue
+                um, vm = (sum(p[i] for p in part) / len(part) for i in (0, 1))
+                m = (zones and _zone_mat(zones, vm, None)) or _span_mat(u_spans, um, wtype)
+                ru, rv = FT.ALL_WALLS[m][3]
+                d = self.out.m[wall_mat(m)]
+                emit_one(part, A)
+
+        def emit_one(poly, A=None):
             if len(poly) < 3 or abs(_area(poly)) < 1e-7:
                 return
             acc[0] += abs(_area(poly))
@@ -2759,7 +3466,7 @@ class Facades:
                 continue
             if zones:                                            # DEMO-20: this band's material
                 zt = _zone_mat(zones, 0.5 * (va + vb), wtype)
-                ru, rv = FT.WALL_TYPES[zt][3]
+                ru, rv = FT.ALL_WALLS[zt][3]
                 d = self.out.m[wall_mat(zt)]
             hs = [(h[0], h[1]) for h in holes if h[2] <= va + 1e-9 and h[3] >= vb - 1e-9]
             spans = reg.band_spans(va, vb, min_len=1e-3)
@@ -2793,9 +3500,17 @@ class Facades:
                     emit(_clip(_clip(poly, 0, g0, True), 0, g1, False), A)
         for poly in fills:                                        # DEMO-29 arch spandrels, lifted like the rest
             zt = _zone_mat(zones, sum(p[1] for p in poly) / len(poly), wtype) if zones else wtype
-            ru, rv = FT.WALL_TYPES[zt][3]
+            ru, rv = FT.ALL_WALLS[zt][3]
             d = self.out.m[wall_mat(zt)]
             emit(poly)
+
+    @classmethod
+    def _uses_extra_cells(cls, x):
+        if isinstance(x, dict):
+            return any(cls._uses_extra_cells(v) for v in x.values())
+        if isinstance(x, list):
+            return any(cls._uses_extra_cells(v) for v in x)
+        return isinstance(x, str) and x in FT.EXTRA_CELLS
 
     def _lift(self, seg, P2):
         """(k,2) region points -> (k,3) world, through a released triangle containing each point (ideal plane if
@@ -2823,7 +3538,7 @@ class Facades:
             return {"colour": [0.12, 0.1, 0.09], "roughness": 0.8, "metallic": 0.0,
                     "set": "roof_tile_dark" if s else None, "repeat": tuple(s["repeat_m"]) if s and s["repeat_m"]
                     else (2.9, 2.9)}
-        kind, col, _, rep = FT.WALL_TYPES[name[len("o3e_v_gen_wall_"):]]
+        kind, col, _, rep = FT.ALL_WALLS[name[len("o3e_v_gen_wall_"):]]
         lin = [round((c / 255.0) ** 2.2, 4) for c in col]
         return {"colour": lin, "roughness": 0.3 if kind == "glass" else 0.85 if kind == "concrete" else 0.9,
                 "metallic": 0.0}
@@ -2835,14 +3550,16 @@ class Facades:
             return None
         out_dir.mkdir(parents=True, exist_ok=True)
         if name == MAT_DETAIL:
-            rgb, rough = FT.detail_atlas()
+            extra = self._uses_extra_cells(self.layouts)
+            rgb, rough = FT.detail_atlas(extra)
             Image.fromarray(rgb, "RGB").save(out_dir / "facade_detail_b.color.png", format="PNG", compress_level=6)
             Image.fromarray(rough, "L").save(out_dir / "facade_detail_r.data.png", format="PNG", compress_level=6)
-            self.report["atlas"] = {"px": FT.ATLAS_PX, "cells": len(FT.CELLS), "source": "procedural (open3dearth)"}
+            self.report["atlas"] = {"px": FT.ATLAS_PX, "cells": len(FT.CELLS) - (0 if extra else len(FT.EXTRA_CELLS)),
+                                    "source": "procedural (open3dearth)"}
             return {"baseColorMap": f"{pkg_dir}/facade_detail_b.color.png",
                     "roughnessMap": f"{pkg_dir}/facade_detail_r.data.png"}
         wname = name[len("o3e_v_gen_wall_"):]
-        kind = FT.WALL_TYPES[wname][0]
+        kind = FT.ALL_WALLS[wname][0]
         src = None
         s = self.tex.get("facade_brick") if kind == "brick" else None
         if s:
@@ -2862,5 +3579,5 @@ class Facades:
                 im.save(nm, format="PNG", compress_level=6)
             maps["normalMap"] = f"{pkg_dir}/{nm.name}"
         self.report.setdefault("wall_textures", {})[wname] = {"px": FT.WALL_PX, "source": wsrc,
-                                                               "repeat_m": list(FT.WALL_TYPES[wname][3])}
+                                                               "repeat_m": list(FT.ALL_WALLS[wname][3])}
         return maps

@@ -426,6 +426,41 @@ the previous code path.
   dwellings too; a register's retail unit gives a shop front on every street wall.
 - Tests: `compiler/tests/test_use1.py`.
 
+### 15.6 Rowhouses, stoops, shutters, bracketed cornices (FAC-FP, `--facades midatlantic_rowhouse` or by fact)
+For narrow Mid-Atlantic brick rowhouses (docs/places/FELLS_POINT.md 4; that character is partly unsourced and every
+proportion and weight here is ESTIMATE). Nothing is tied to a city: the style set is one choice of `--facades`, and
+every part is also an observed fact that works under any style set. With the older style sets and no new fact there is
+no new draw, record field, report key or atlas pixel (A/B on synthetic and Rotterdam inputs: handoffs/FAC-FP-final.md).
+- Style set `midatlantic_rowhouse`: overrides the `masonry_old` family (tall sashes, 14 cm reveals, lintel and sill on
+  every window, no balconies), adds wall colours (`FT.STYLE_WALL_TYPES`: salmon and painted brick) to the colours
+  observed readings may snap to, and a `rowhouse` table of per-house variation.
+- Houses: for a matching family of at most 4 storeys (not a non-residential building without a shop), the street-facing
+  walls within 45 degrees of the longest one are split into equal houses 3.8-5.0 m wide with 2 or 3 bays. Each house
+  draws from its own seed (building id, wall plane, house number): wall material (neighbours differ), frames, door,
+  sill height, lintel kind, stoop, shutters, cornice colour, height and drop. Flanks and backs keep the ordinary
+  layout and the building's wall. Observed facts override the draw (an observed `wall` gives every house that wall).
+  Record: optional `walls[].spans [{u, material}]` (ordered, disjoint); the builder splits wall pieces and takes
+  reveal materials by span; a storey zone wins over a span. The released wall region and eave are unchanged, so
+  houses cannot differ in roof height.
+- Elements: `stoop {u, v [foot, door sill], depth, steps, material, rail}` (one slab per riser, iron handrails; the
+  door sill is raised to the top step, with cellar windows where the rise is 0.5 m or more); `shutter {u, v, depth,
+  material, style louvred|panel}` (one open leaf: rim and slats or raised panels); `cornice {u, v, depth, material,
+  brackets {spacing, width}|null, dentils}`. Doors may carry `transom {h, material, glass}`, lintels `splay` (flat
+  jack arch). `check_layout` bounds every field.
+- Facts (strict, fail closed, no random draw): `houses {width_m?, bays?, colours? [wall], vary?}`, `stoop {steps 0-6,
+  material? marble|stone|brick, rail?}`, `cornice {kind bracketed|plain|none, colour?}`, `shutters {kind
+  louvred|panel|none, colour?, floors?}`, `lintels stone|brownstone|brick`, `door_transom bool`.
+- Placement: all three go through `Facades._admit`, supplied layouts included. Cornices keep the 2.5 m rule. Stoops
+  stand on the ground and shutters are trims at most 10 cm deep, so for them the headroom rule is replaced by: no
+  road surface within 0.1 m of the plan footprint; outside the lane envelope extended 1 m below the lane floor (the
+  package envelope starts 0.25 m up and would miss low steps); a stoop's foot at most 0.3 m above the ground. A
+  refused stoop is tried with fewer steps, then left out (`skipped.stoop_road|stoop_lane|...`).
+- Visual only, like all facade geometry: stoops and rails have no collision.
+- Atlas: new flat cells (`FT.EXTRA_CELLS`) are painted only when a layout uses one.
+- Not done: dormers and chimneys (need roof geometry, which the generator does not own), Formstone, Flemish bond,
+  window hoods, Fells Point shopfronts (the generic ones are used), cellar hatches.
+- Tests: `compiler/tests/test_facfp.py`.
+
 ## 16. Street furniture, fences and painted crossings (DEMO-13, opt-in `--furniture <spec.json>`)
 Without `--furniture` the build path is untouched (`fu is None`; furniture.py is never called, tested with it made to
 raise); the package is byte-identical to the build without this code. Owner: `furniture.py`.
@@ -654,3 +689,15 @@ applied per call site; each is now one mechanism that every producer goes throug
 - `--daylight` sets the measured haze (look.py ATMO_MIE_*). NOT yet judged in game for the sky and far view.
 - DEMO-33 (demo32 in game): the haze fields are vec3 and are written as such; wall texture `u` is chained across
   adjoining facets (`_chain_phase`), so columns and curved walls no longer sample a different strip per facet.
+
+## 21. Road look (ROAD-1, opt-in `--road-look [STYLE]`; full note docs/ROAD_LOOK.md)
+Without the flag road.py is never called (tested with it made to raise); fixture packages are byte-identical to
+HEAD with and without `--daylight` / `--trees` (LOCAL-MEASURED, handoffs/ROAD-1-final.md). Owner: `road.py`.
+- Kerb band, kerb face and gutter band along every carriageway edge that meets footway, verge or paving: boundary
+  edges of the released `road` surface, classified by the released surface just outside (`NEIGHBOUR_RULES`); a kerb
+  face only where the release has a step (3-30 cm). Visual only: the collision is as released (the Rotterdam release
+  is flush at kerbs, median 2 mm), the flag turns the lane check on.
+- One style table (`STYLES`), chosen by the release's lane-table country or by name; nothing names a city.
+- Paving UVs per feature turned to the adjoining kerb (or the feature's long axis); released lane-arrow symbols
+  (`Release.marking_symbols`) are drawn (dropped before).
+- Tests: `compiler/tests/test_road1.py`.

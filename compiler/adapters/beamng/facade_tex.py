@@ -45,6 +45,20 @@ WALL_TYPES = {
     "concrete_black": ("concrete", (44, 44, 46), None, (3.0, 3.0)),
 }
 OBSERVED_ONLY = ("glass_curtain", "brick_charcoal", "render_blue", "concrete_black")   # not drawn unobserved
+# FAC-FP (DESIGN.md 15.6): wall colours reached only through a style set that lists them (its "walls" / "pool"), so
+# the palette that observed colours snap to under the older style sets does not change. Painted brick keeps the brick
+# structure; its "mortar" is a slightly darker tone of the paint.
+STYLE_WALL_TYPES = {
+    "brick_salmon": ("brick", (172, 98, 72), (176, 152, 134), (1.25, 1.25)),
+    "brick_painted_white": ("brick", (222, 218, 208), (196, 192, 184), (1.25, 1.25)),
+    "brick_painted_cream": ("brick", (216, 196, 150), (190, 172, 132), (1.25, 1.25)),
+    "brick_painted_yellow": ("brick", (210, 170, 88), (184, 148, 78), (1.25, 1.25)),
+    "brick_painted_red": ("brick", (142, 46, 38), (122, 42, 36), (1.25, 1.25)),
+    "brick_painted_blue": ("brick", (112, 138, 160), (96, 120, 140), (1.25, 1.25)),
+    "brick_painted_green": ("brick", (128, 144, 112), (110, 124, 96), (1.25, 1.25)),
+    "brick_painted_grey": ("brick", (152, 154, 152), (132, 134, 132), (1.25, 1.25)),
+}
+ALL_WALLS = {**WALL_TYPES, **STYLE_WALL_TYPES}
 FRAMES = {"white": (236, 236, 230), "cream": (222, 210, 182), "dark_grey": (50, 52, 55), "brown": (88, 58, 40),
           "dark_green": (36, 60, 46), "alu": (170, 172, 174)}
 LAYOUTS = ("casement", "single", "sash")
@@ -57,6 +71,11 @@ FASCIAS = ("black", "green", "blue", "burgundy")
 SOLIDS = {"stone_light": (206, 202, 192), "stone_cream": (214, 200, 168), "stone_dark": (72, 72, 74),
           "slab": (170, 168, 162), "metal_dark": (58, 60, 63), "fascia_dark": (34, 34, 37), "soffit": (188, 186, 180),
           "glass_rail": (150, 172, 182), **{"frame_" + k: v for k, v in FRAMES.items()}}
+# FAC-FP: further flat cells (red sandstone, brick lintels, door-yard paints). They sit after every older cell and are
+# painted only when a layout uses one, so the atlas of a build that uses none is unchanged.
+EXTRA_SOLIDS = {"sandstone_red": (146, 84, 66), "brick_lintel": (126, 50, 36), "paint_black": (30, 30, 32),
+                "paint_red": (124, 34, 30), "paint_blue": (38, 62, 102)}
+EXTRA_CELLS = tuple("solid_" + s for s in EXTRA_SOLIDS)
 ROUGH = {"glass": 30, "frame": 140, "stone": 215, "metal": 110, "fabric": 230, "door": 150, "wall": 220}
 
 
@@ -92,6 +111,8 @@ def _layout():
         put(f"fascia_{f}", 256, 64)
     x, y, row_h = 0, y + row_h, 0
     for s in SOLIDS:
+        put(f"solid_{s}", 32, 32)
+    for s in EXTRA_SOLIDS:
         put(f"solid_{s}", 32, 32)
     assert y + row_h <= ATLAS_PX
     return cells
@@ -274,12 +295,17 @@ def paint_fascia(h, w, kind, rng):
     return img
 
 
-def detail_atlas():
+def detail_atlas(extra: bool = False):
     """-> (rgb uint8 (N, N, 3), roughness uint8 (N, N)). Deterministic (fixed seed)."""
     rng = np.random.default_rng(SEED)
     img = np.zeros((ATLAS_PX, ATLAS_PX, 3))
     rough = np.full((ATLAS_PX, ATLAS_PX), ROUGH["stone"], np.uint8)
     for name, (x0, y0, x1, y1) in CELLS.items():
+        if name in EXTRA_CELLS:
+            if extra:
+                img[y0:y1, x0:x1] = EXTRA_SOLIDS[name[6:]]
+                rough[y0:y1, x0:x1] = ROUGH["frame"] if name.startswith("solid_paint") else ROUGH["stone"]
+            continue
         h, w = y1 - y0, x1 - x0
         kind = ROUGH["stone"]
         if name.startswith("glass_"):
@@ -316,7 +342,7 @@ def detail_atlas():
 def wall_texture(name: str, brick_rgb=None):
     """-> rgb uint8 (WALL_PX, WALL_PX, 3), tiling. brick_rgb: the CC0 brick colour map as a float array (any square
     size) or None (procedural running bond)."""
-    kind, col, mortar, _ = WALL_TYPES[name]
+    kind, col, mortar, _ = ALL_WALLS[name]
     rng = np.random.default_rng(SEED + sum(map(ord, name)))
     n = WALL_PX
     col = np.asarray(col, np.float64)
