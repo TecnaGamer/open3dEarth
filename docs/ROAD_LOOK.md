@@ -179,3 +179,15 @@ Design note: `compiler/adapters/beamng/DESIGN_FELLS2.md`. In short:
   built-up area take a country default (US: concrete sidewalk panels; INFERRED). Red cycle asphalt is kept only in NL.
 - Kerb atlas: a gutter set whose repeat does not divide the kerb period is fitted with whole repeats, the grain scaled
   by at most 15 % (`granite_curb`, 6.0 m, over a 1.1 m asphalt set: 5 repeats, scale 1.091). Before, the build stopped.
+
+## 10. Data-file overrides and measured colours (FELLS-5, `--waterfront`)
+- `RoadLook(..., overrides=)` takes surface decisions from a data file (compiler/adapters/beamng/DESIGN_FELLS5.md):
+  a walk feature by OSM key, unclassified ground by polygon (first polygon wins), each with the file's own label.
+  They are applied before the rules of section 9; without the option nothing changes (byte-identical).
+- A ground polygon declared as the adjoining carriageway's own surface (e.g. setts up to a building front) is a seam,
+  not a kerb edge: no kerb band there (`edges_m` "continues as the same surface (data file), no kerb").
+- Measured colours (`surface_colours`, linear albedo from photo patches, LOCAL-MEASURED / ESTIMATE): the sett, brick
+  and sidewalk looks are then drawn by `varied_maps` (2048 px over `VARIED_SCALE` base periods, patches, per-stone or
+  per-panel tone, micro relief) with their mean matched to the measurement; the kerb stone band likewise; the
+  asphalt set file in the package and the asphalt gutter grime are scaled by the same factor.
+- Not done: wear along wheel paths (needs a per-vertex mask or a second UV set).

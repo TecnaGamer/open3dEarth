@@ -436,8 +436,10 @@ no new draw, record field, report key or atlas pixel (A/B on synthetic and Rotte
 - Style set `midatlantic_rowhouse`: overrides the `masonry_old` family (tall sashes, 14 cm reveals, lintel and sill on
   every window, no balconies), adds wall colours (`FT.STYLE_WALL_TYPES`: salmon and painted brick) to the colours
   observed readings may snap to, and a `rowhouse` table of per-house variation.
-- Houses: for a matching family of at most 4 storeys (not a non-residential building without a shop), the street-facing
-  walls within 45 degrees of the longest one are split into equal houses 3.8-5.0 m wide with 2 or 3 bays. Each house
+- Houses: only with evidence (FELLS-4: before, every matching building of at most 4 storeys was split, which drew one
+  large building as several): an observed `houses` fact (a reading, or two or more whole property lots inside the
+  footprint, written by tools/beamng/place_evidence.py). Then the street-facing walls within 45 degrees of the longest
+  one are split into equal houses 3.8-5.0 m wide with 2 or 3 bays. Each house
   draws from its own seed (building id, wall plane, house number): wall material (neighbours differ), frames, door,
   sill height, lintel kind, stoop, shutters, cornice colour, height and drop. Flanks and backs keep the ordinary
   layout and the building's wall. Observed facts override the draw (an observed `wall` gives every house that wall).
@@ -462,6 +464,45 @@ no new draw, record field, report key or atlas pixel (A/B on synthetic and Rotte
 - Not done: dormers and chimneys (need roof geometry, which the generator does not own), Formstone, Flemish bond,
   window hoods, Fells Point shopfronts (the generic ones are used), cellar hatches.
 - Tests: `compiler/tests/test_facfp.py`.
+
+### 15.7 One building per footprint, observed walls, painted shopfronts, hoods (FELLS-4, same mechanism, opt-in by fact)
+Added to express what street photos showed that the older facts could not. Every new fact is checked on load
+(fail closed) and makes no random draw; a file without them, and every style set other than `midatlantic_rowhouse`,
+takes the previous code path (Rotterdam demo35 A/B: handoffs/FELLS-4-final.md). Tests: `compiler/tests/test_fells4.py`.
+- One footprint is one building (defect fix, changes `midatlantic_rowhouse` output): houses only on a `houses` fact
+  (15.6). Fells Point PLACE-3: 1,025 of 1,179 buildings were split into 2,956 invented houses before, 9 into 40 after
+  (LOCAL-MEASURED). Reverse case: fact `group {key}`: footprints of one property record draw their appearance from one
+  seed (the key) instead of their own id; place_evidence writes it for two or more footprints that each lie at least
+  60 % on one Real Property lot (DEDUCED; 325 footprints in 123 groups on PLACE-3).
+- Storeys under the eave (style set key `lower_ground`, only `midatlantic_rowhouse`): when the drawn ground storey
+  leaves no whole number of 2.6-4.2 m storeys, the ground storey may shrink to `GROUND_MIN_M` 3.2 m (ESTIMATE) and the
+  count whose storey is nearest the drawn one is taken; an observed `floors` count is fitted the same way instead of
+  being refused. Before, a 9.5 m three-storey rowhouse got one 9 m ground storey (9 m shop windows). PLACE-3: the
+  tall-ground fallback fell from 352 to 101 buildings (LOCAL-MEASURED).
+- `wall {material: painted, rgb}`: painted masonry snaps only among the painted entries (`FT.PAINTED`: the style
+  set's painted bricks plus observed-only `FT.OBSERVED_PAINT` vermilion, coral, teal, turquoise, pink, sky, mustard;
+  ESTIMATE colours). Older classes never reach the new entries, so older observations snap as before.
+- Trim paints (`TRIM_COLOURS` + royal_blue, sky_blue, teal, yellow, cream: second-tier atlas cells `FT.EXTRA2_CELLS`,
+  after every older cell, painted only when a layout uses one). `frame` also takes a paint (modelled frames;
+  `trim_cell`); `trim {colour}` paints sills, lintels and door heads; `lintels: none`; `cornice.frieze` colours the
+  frieze board; `win_h` (0.3-0.8) is the upper window height as a fraction of the storey.
+- `shopfront {colour, fascia?, kick?, mullions? 0-4, transom?, cornice?}`: shop windows and shop doors get a modelled
+  frame in the paint (record field `frame` on shop elements), a kick panel to the ground (3 cm trim, `KICK_CELLS`),
+  pilasters (band role `pilaster`, 4 cm, from the ground like a plinth, lane-guarded, `GROUND_BANDS`), the fascia in
+  the observed colour and an optional small bracketed cornice on it (an overhead protrusion: `_admit`).
+- `wall_layout [{facing, tol?, len?, bays?, at?, ground?, hoods?, wall?}]`: per released wall segment, selected by the
+  compass bearing of its outward normal (within `tol`, default 30 deg) and optionally its length: the upper-storey bay
+  count (0 = no openings) and bay centres as fractions of the segment from its left end seen from outside; the ground
+  storey as explicit items `{kind window|door|shop|shop_door, at, w?}` (no door/shop draw; shop trims over the shop
+  items only); hoods `{kind round|flat, floors}`; the wall's own material (one span). A wall with an entry is not split
+  into houses; a segment of 1.0-1.6 m is laid out only through an entry. All placement checks are the generated ones
+  (`_layout_element`, F3/F4/F5); facing and length are data, not constants.
+- Window hood (record field `hood {kind, rise, out, material, oculus}` on a window, replacing its lintel): a half-
+  ellipse tympanum 4 cm proud with a dark oculus, or a flat capped board; the window is shortened so the hood ends
+  0.12 m under the next storey; F3 is tested with the hood's extent.
+- Not done (named generator residuals): a canted (chamfered) corner entrance under the upper corner
+  (needs geometry inside the footprint corner), a lower rear section of the long wall (the released wall top is flat),
+  multi-pane and coloured upper sashes, smooth paint (painted entries keep the brick texture).
 
 ## 16. Street furniture, fences and painted crossings (DEMO-13, opt-in `--furniture <spec.json>`)
 Without `--furniture` the build path is untouched (`fu is None`; furniture.py is never called, tested with it made to

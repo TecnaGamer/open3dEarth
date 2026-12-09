@@ -27,6 +27,7 @@ from . import route as RT
 from . import street as ST
 from . import tree_evidence as TE
 from . import trees as TR
+from . import waterfront as WF
 from .release import Release, ReleaseError
 
 ADAPTER_VERSION = "o3e-beamng-adapter@1"
@@ -131,7 +132,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
           level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print, ortho_root=None, ortho_ground=True,
           trees=False, street=None, facades=None, furniture=None, facade_observations=None,
           facade_obs_open_only=False, building_shapes=None, building_shapes_sha256=None, daylight=False,
-          road_look=None, drop_trees=None, tree_evidence=None) -> dict:
+          road_look=None, drop_trees=None, tree_evidence=None, waterfront=None) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     rel = Release(rel_dir)
@@ -173,8 +174,12 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
                      observations=facade_observations, open_only=facade_obs_open_only) \
         if facades else None                                                                          # DESIGN.md 15
     fu = FU.Furniture(rel, furniture, rt["lane"], rt["s"], log) if furniture else None            # DESIGN.md 16
-    rl = RL.RoadLook(rel, tex0, rt["lane"], rel.instance_feature_ids() | set(repl), road_look, daylight, log) \
-        if road_look else None                                                                        # DESIGN.md 21
+    wf = WF.Waterfront(rel, waterfront, rt["lane"], rt["s"], log) if waterfront else None     # DESIGN_FELLS5.md
+    if wf is not None and wf.has_surfaces and not road_look:
+        raise ValueError("--waterfront surfaces need --road-look (road.py owns the drawn surface)")
+    rl_kw = {"overrides": wf.surface_overrides()} if wf is not None else {}
+    rl = RL.RoadLook(rel, tex0, rt["lane"], rel.instance_feature_ids() | set(repl), road_look, daylight, log,
+                     **rl_kw) if road_look else None                                                 # DESIGN.md 21
 
     # ---- visual ------------------------------------------------------------------------------------------------------
     skip = rel.instance_feature_ids() | set(repl)
@@ -183,6 +188,10 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         T = drape.take(vm) if drape else vm["T"]
         if fac is not None and vm["class"] == "building":
             T = fac.take(vm, T)                     # walls -> generated facade; roofs stay on this path
+        if wf is not None and wf.takes_water(vm["class"]):
+            wf.add_water(col, vm["P"], T, vm["N"])  # FELLS-5: harbour water look (visual only, a swap)
+            n_vis += 1
+            continue
         if rl is None:
             _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"])
         else:
@@ -348,6 +357,9 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         log(f"street: {sd.report.get('tracks')} pollards {sd.report.get('pollards')}")
     if fu is not None:                             # DESIGN.md 16: furniture + paint from open data (lane gate inside)
         report["furniture"] = fu.build(col, col_mats)
+    if wf is not None:                             # DESIGN_FELLS5.md: waterfront objects, rails, coping (gate inside)
+        done = {o["key"] for o in report.get("furniture", {}).get("objects", [])}
+        report["waterfront"] = wf.build(col, col_mats, skip_keys=done)
     if rl is not None:                             # DESIGN.md 21: kerb, kerb face, gutter (visual only)
         allc2 = np.concatenate([np.concatenate(v) for v in col.collision.values()])
         g2 = CK.Ground(allc2[CK.corridor_filter(allc2, rt["lane"], RL.CORRIDOR_M + 2.0)])
@@ -377,9 +389,13 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
                                                             f"/{lvl_rel}/art/o3e/textures/{mi['set']}")
                 if li is not None:
                     look_sets[mi["set"]] = li
+                if wf is not None:                 # FELLS-5: measured colour of a released set (asphalt)
+                    wf.tint_set(mi["set"], tex_used[mi["set"]], tmp / "package")
             elif mi["set"] not in tex_used:
                 tex_used[mi["set"]] = LV.write_textures(tex, mi["set"], lvl / "art/o3e/textures" / mi["set"],
                                                         f"/{lvl_rel}/art/o3e/textures/{mi['set']}")
+                if wf is not None:
+                    wf.tint_set(mi["set"], tex_used[mi["set"]], tmp / "package")
             maps = tex_used[mi["set"]]
         elif mi.get("image"):
             data, mime = mi["image"]
@@ -391,6 +407,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         elif mi.get("trees"):
             maps, report["trees"]["atlas"] = _write_tree_atlas(tex, lvl / "art/o3e/textures/trees",
                                                                f"/{lvl_rel}/art/o3e/textures/trees")
+        elif mi.get("waterfront"):
+            maps = wf.write_maps(name, lvl / "art/o3e/textures/waterfront", f"/{lvl_rel}/art/o3e/textures/waterfront")
         elif mi.get("road"):
             maps = rl.write_maps(name, lvl / "art/o3e/textures/road", f"/{lvl_rel}/art/o3e/textures/road")
         elif mi.get("facade"):
@@ -509,7 +527,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     # (trees, pollards, rails, wires) is added here (facades and furniture refuse their own visual hits above).
     # Ortho, materials and daylight only change appearance.
     changes_geometry = bool(replacements_index or building_shapes is not None or trees or street or facades
-                            or furniture or road_look or drop_trees)
+                            or furniture or road_look or drop_trees or waterfront)
     rep = CK.check_package(tmp / "package", tmp / "route.json", obstruction=changes_geometry)
     if added_visual and "route" in rep:
         vis = CK.route_obstruction(np.concatenate(added_visual), None, ground, {"lane": lane, "s": s})
@@ -692,6 +710,8 @@ def _readme(level, spawn, cams, rt, rep, report, place=None) -> str:
                   "only), dedicated catenary poles and span wires (no open data)."]
     if "furniture" in report:
         lines += FU.readme_lines(report["furniture"])
+    if "waterfront" in report:
+        lines += WF.readme_lines(report["waterfront"])
     if "daylight" in report:
         lines += LK.readme_lines(report["daylight"], cams)
     if "road_look" in report:

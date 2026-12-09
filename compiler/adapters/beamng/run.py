@@ -5,7 +5,7 @@
       [--replacements <data>/out/demo4/index.json] [--ortho <data>/raw/ortho_rotterdam] [--trees] [--street <spec.json>]
       [--facades [STYLE_SET]] [--facade-observations <obs.json> [--facade-observations-open-only]]
       [--furniture <spec.json>] [--building-shapes <shapes.json> [--building-shapes-sha256 <hex>]] [--daylight] [--road-look [STYLE]] [--no-zip]
-      [--drop-trees all|unconfirmed [--tree-evidence <evidence.json>]] [--level NAME]
+      [--drop-trees all|unconfirmed [--tree-evidence <evidence.json>]] [--waterfront <spec.json>] [--level NAME]
   Another place (FELLS-1): pass --route (e.g. routes/fellspoint_fells1.json, OSM way keys) and --level explicitly.
   <venv python> -I -B compiler/adapters/beamng/run.py check --package <out>/package --route <out>/route.json
 """
@@ -74,6 +74,10 @@ def main(argv=None):
                         "confirmed by --tree-evidence (DESIGN_FELLS1.md)")
     b.add_argument("--tree-evidence", default=None, metavar="EVIDENCE_JSON",
                    help="with --drop-trees unconfirmed: kind o3e-tree-evidence@1 (tools/beamng/place_evidence.py)")
+    b.add_argument("--waterfront", default=None, metavar="SPEC_JSON",
+                   help="opt-in (FELLS-5): waterfront and ground details from a data file (kind o3e-waterfront@1): "
+                        "paving overrides (needs --road-look), old rails in the carriageway, lamp posts, bollards, "
+                        "benches, railings, quay coping, water look; DESIGN_FELLS5.md")
     b.add_argument("--level", default="o3e_rotterdam_demo2")
     b.add_argument("--no-zip", action="store_true")
     c = sub.add_parser("check")
@@ -89,7 +93,7 @@ def main(argv=None):
                       facade_obs_open_only=a.facade_observations_open_only,
                       building_shapes=a.building_shapes, building_shapes_sha256=a.building_shapes_sha256,
                       daylight=a.daylight, road_look=a.road_look, drop_trees=a.drop_trees,
-                      tree_evidence=a.tree_evidence)
+                      tree_evidence=a.tree_evidence, waterfront=a.waterfront)
         return exit_code(rep)
     rep = CK.check_package(a.package, a.route, obstruction=a.obstruction)
     print(json.dumps({k: v for k, v in rep.items() if k != "route"}, indent=1, default=str))

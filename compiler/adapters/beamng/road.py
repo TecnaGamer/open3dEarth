@@ -110,6 +110,9 @@ SIDEWALK = {"slab_m": 1.524, "joint_m": 0.006, "albedo": 0.36}   # 5 ft US panel
 BOARDS = {"board_m": 0.14, "gap_m": 0.008, "period_m": 2.24, "albedo": 0.16}   # ESTIMATES
 LOOK_PERIOD = {"sett": SETT["period_m"], "brick": BRICK_REPEAT_M, "sidewalk": 2 * SIDEWALK["slab_m"],
                "boards": BOARDS["period_m"]}
+# FELLS-5: a look whose colour a data file measured is drawn "varied": one texture covers this many base periods per
+# axis (2048 px), with patches, per-stone/panel tone and micro relief, so large areas are not one flat repeat
+VARIED_SCALE = {"sett": 4, "brick": 4, "sidewalk": 2}
 
 
 def country_of(rel):
@@ -410,10 +413,18 @@ class RoadLook:
     """Built once per package. `paving_uv` is asked during the visual pass; `strips` after the collision is known;
     `symbols` with the markings; `write_maps` per generated material."""
 
-    def __init__(self, rel, tex, lane, skip=(), style=None, daylight=False, log=print):
+    def __init__(self, rel, tex, lane, skip=(), style=None, daylight=False, log=print, overrides=None):
         self.rel, self.tex, self.daylight, self.log = rel, tex, daylight, log
+        # FELLS-5 (--waterfront): surface decisions from a data file, applied here BEFORE the rules below (W3);
+        # {"features": {feature_id: decision}, "ground": [(polygon (m,2), decision)]}; None = no overrides
+        self.overrides = overrides
+        # FELLS-5: measured surface colours (linear RGB albedo) per look and for the kerb stone; {} = as before
+        self.colours = dict((overrides or {}).get("colours") or {})
+        self.look_scale = {k: VARIED_SCALE[k] for k in self.colours if k in VARIED_SCALE}
         self.style_name, self.style_how = resolve_style(rel, style)
         self.style = STYLES[self.style_name]
+        if "kerb" in self.colours:                       # FELLS-5: measured kerb stone colour (a copy of the style)
+            self.style = dict(self.style, kerb=dict(self.style["kerb"], rgb=list(self.colours["kerb"])))
         self.lane = np.asarray(lane, np.float64)
         self.mats = {}                                   # BeamNG material name -> generation recipe
         self.report = {"style": STYLE_VERSION, "style_name": self.style_name, "style_chosen_by": self.style_how,
@@ -496,11 +507,21 @@ class RoadLook:
         dz = zn - mid[:, 2]
         kind = np.array(["seam" if s else (_rule(*l.split("|", 1)) if l else "none")
                          for s, l in zip(seam, lab)], dtype=object)
+        if self.overrides is not None and self.overrides["ground"]:
+            # FELLS-5: unclassified ground a data file declares to be the carriageway's own surface (e.g. setts up to a
+            # building front) continues it: no kerb there (the release has no step either)
+            probe = mid[:, :2] + right * PROBES_M[0]
+            terr = np.array([l.startswith("terrain|") for l in lab], bool)
+            cset = np.array([str(self.car_set[t]) for t in ti], dtype=object)
+            for poly, d in self.overrides["ground"]:
+                same = (kind == "kerb") & terr & (cset == d[1]) & _in_poly(poly, probe)
+                kind[same] = "override_seam"
         wall = (kind == "kerb") & (dz > FACE_MAX_DZ_M)
         lower = (kind == "kerb") & (dz < -FACE_MIN_DZ_M)
         stats = defaultdict(float)
         for k, l, ln, w, lo in zip(kind, lab, L, wall, lower):
-            key = "seam_between_road_features" if k == "seam" else (l or "no_surface")
+            key = "seam_between_road_features" if k == "seam" else \
+                "continues as the same surface (data file), no kerb" if k == "override_seam" else (l or "no_surface")
             key += " (higher: wall/quay, no kerb)" if w else " (lower than the road, no kerb)" if lo else ""
             stats[key] += float(ln)
         self.report["edges_m"] = {k: round(v, 1) for k, v in sorted(stats.items())}
@@ -706,6 +727,8 @@ class RoadLook:
                         miss = self.report.setdefault("surfaces_kept_palette_missing", {})
                         miss[d[1]] = miss.get(d[1], 0) + 1
                         d = None                         # the release palette lacks it: drawn as released
+                    if self.overrides is not None and fid in self.overrides["features"]:
+                        d = self.overrides["features"][fid]
                     self.surf[fid] = d
             elif vm["class"] == "terrain" and a.get("material") == UNCLASSIFIED_GROUND:
                 ground_up.append(Ct)
@@ -784,8 +807,8 @@ class RoadLook:
     def surface_parts(self, fid, cls, material, P, T, N):
         """Up-facing triangles T of one released feature -> [(decision or None, P, T, N, UV or None)]. None = as
         released (the caller's own path, UVs included). Collision is never touched."""
-        if cls == "terrain" and self.ground is not None and len(T) \
-                and self._terrain_attr.get(fid) == UNCLASSIFIED_GROUND:
+        if cls == "terrain" and (self.ground is not None or (self.overrides is not None and self.overrides["ground"])) \
+                and len(T) and self._terrain_attr.get(fid) == UNCLASSIFIED_GROUND:
             return self._ground_parts(fid, P, T, N)
         d = self.surf.get(fid) if cls in CARRIAGEWAY_CLASSES + ("footway",) else None
         if d is None or not len(T):
@@ -796,15 +819,25 @@ class RoadLook:
     def _ground_parts(self, fid, P, T, N):
         G = self.ground
         C = P[T]
-        ij = np.floor((C.mean(axis=1)[:, :2] - G["o"]) / GRID_M).astype(np.int64)
-        ij = np.clip(ij, 0, G["n"] - 1)
-        share = G["share"][ij[:, 0], ij[:, 1]]
-        wk = G["walk"][ij[:, 0], ij[:, 1]]
-        an = G["any"][ij[:, 0], ij[:, 1]]
-        urban = share >= URBAN_MIN
         groups = defaultdict(list)                        # (surface, pattern source feature, how) -> triangles
+        ovr = np.full(len(C), -1, np.int64)               # FELLS-5: first override polygon holding the centroid
+        if self.overrides is not None:
+            for k in range(len(self.overrides["ground"]) - 1, -1, -1):
+                ovr[_in_poly(self.overrides["ground"][k][0], C.mean(axis=1)[:, :2])] = k
+        if G is not None:
+            ij = np.floor((C.mean(axis=1)[:, :2] - G["o"]) / GRID_M).astype(np.int64)
+            ij = np.clip(ij, 0, G["n"] - 1)
+            share = G["share"][ij[:, 0], ij[:, 1]]
+            wk = G["walk"][ij[:, 0], ij[:, 1]]
+            an = G["any"][ij[:, 0], ij[:, 1]]
+        else:
+            share = wk = an = np.full(len(C), -1)
+        urban = share >= URBAN_MIN
         for i, (u, w, a) in enumerate(zip(urban, wk, an)):
-            if not u:
+            if ovr[i] >= 0:
+                d = self.overrides["ground"][ovr[i]][1]
+                groups[((d[0], d[1]), f"override:{ovr[i]}", d[3])].append(i)
+            elif G is None or not u:
                 groups[None].append(i)
             elif w >= 0:
                 f = G["fids"][w]
@@ -818,6 +851,15 @@ class RoadLook:
                 out.append((None, P, T[sel], N, None))
                 continue
             (kind, name), src, how = k
+            if src.startswith("override:"):           # FELLS-5: the data file's decision, its own label
+                d = self.overrides["ground"][int(src.split(":")[1])][1]
+                Ts = T[np.array(groups[k], np.int64)]
+                Pf = P[Ts].reshape(-1, 3)
+                Nf = N[Ts].reshape(-1, 3) if N is not None else None
+                Tf = np.arange(len(Pf)).reshape(-1, 3)
+                self._count(d, fid, Pf, Tf)
+                out.append((d, Pf, Tf, Nf, self._look_uv(d, Pf, self._override_angle(Pf))))
+                continue
             d = (kind, name, "INFERRED",
                  f"unclassified ground in a built-up area (share >= {URBAN_MIN} in {URBAN_WIN_M:.0f} m): {how}")
             Ts = T[sel]
@@ -828,11 +870,21 @@ class RoadLook:
             out.append((d, Pf, Tf, Nf, self._look_uv(d, Pf, self.surf_angle.get(src, 0.0) if src else 0.0)))
         return out
 
-    @staticmethod
-    def _look_uv(d, P, th):
+    def _override_angle(self, P):
+        """Pattern direction of override ground: the nearest road/walk feature's direction (as the country rule) where
+        the ground raster exists, else world axes."""
+        G = self.ground
+        if G is None or not len(P):
+            return 0.0
+        c = P.reshape(-1, 3, 3).mean(axis=(0, 1))[:2]
+        ij = np.clip(np.floor((c - G["o"]) / GRID_M).astype(np.int64), 0, G["n"] - 1)
+        a = G["any"][ij[0], ij[1]]
+        return self.surf_angle.get(G["fids"][a], 0.0) if a >= 0 else 0.0
+
+    def _look_uv(self, d, P, th):
         if d[0] != "look":
             return None
-        per = LOOK_PERIOD[d[1]]
+        per = self._period(d[1])
         c, s = math.cos(th), math.sin(th)
         return np.stack([(P[:, 0] * c + P[:, 1] * s) / per, (-P[:, 0] * s + P[:, 1] * c) / per], axis=1)
 
@@ -843,9 +895,13 @@ class RoadLook:
         st["tris"] += len(T)
         st["area_m2"] += float(0.5 * np.abs(np.cross(C[:, 1] - C[:, 0], C[:, 2] - C[:, 0])[:, 2]).sum())
 
+    def _period(self, look):
+        k = getattr(self, "look_scale", {}).get(look)
+        return LOOK_PERIOD[look] if k is None else LOOK_PERIOD[look] * k
+
     def look_material(self, look):
         name = f"o3e_v_road_surface_{look}"
-        self.mats.setdefault(name, {"kind": look, "u_m": LOOK_PERIOD[look]})
+        self.mats.setdefault(name, {"kind": look, "u_m": self._period(look)})
         return name
 
     def surfaces_report(self):
@@ -901,7 +957,12 @@ class RoadLook:
         r = self.mats[name]
         out_dir.mkdir(parents=True, exist_ok=True)
         if r["kind"] == "edge":
+            g = r.get("gutter")
+            if g is not None and g.get("set") in getattr(self, "colours", {}):      # FELLS-5: measured road colour
+                r = dict(r, gutter=dict(g, tint=list(self.colours[g["set"]])))
             maps = edge_maps(self.tex, r, name, self.daylight, self._road_roughness)
+        elif r["kind"] in VARIED_SCALE and r["kind"] in getattr(self, "colours", {}):     # FELLS-5
+            maps = varied_maps(self.tex, name, r["kind"], self.colours[r["kind"]])
         elif r["kind"] == "sett":
             maps = sett_maps(name)
         elif r["kind"] == "brick":
@@ -926,6 +987,20 @@ class RoadLook:
         self.report.setdefault("textures", {})[name] = {"source": maps["_source"], "sha256": info,
                                                        "px": list(maps["baseColorMap"][0].shape[1::-1])}
         return out
+
+
+def _in_poly(poly, xy):
+    """Even-odd point-in-polygon, poly (m,2), xy (n,2) -> bool (n,)."""
+    x, y = xy[:, 0], xy[:, 1]
+    inside = np.zeros(len(xy), bool)
+    q = np.asarray(poly, np.float64)
+    for i in range(len(q)):
+        (x1, y1), (x2, y2) = q[i], q[(i + 1) % len(q)]
+        c = (y1 > y) != (y2 > y)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            xc = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+        inside ^= c & (x < xc)
+    return inside
 
 
 # ---- textures (arrays are built with row 0 = v 0 and flipped on save: Collada v is up, image row 0 is v = 1) --------
@@ -1039,6 +1114,8 @@ def kerb_maps(tex, r, name):
     if r["stone"] == "granite":                          # salt-and-pepper speckle (INVENTED), 2-4 mm grains
         sp = _noise((ny, nx), _seed(name, "speckle"), 1)
         lin = lin * np.where(sp < 0.14, 0.35, np.where(sp > 0.92, 1.6, 1.0))[..., None]
+    if r.get("rgb") is not None:                         # FELLS-5: measured kerb stone colour (mean matched)
+        lin = _match_mean(lin, r["rgb"])
     # joints: 5 mm gap, 1 cm shoulder; road-side arris 1.5 cm darker; grime towards the road
     dj = np.min(np.abs(um[:, None] - edges[None, :]), axis=1)
     jf = np.where(dj < 0.0025, 0.45, np.where(dj < 0.0125, 0.85 + 0.15 * (dj - 0.0025) / 0.01, 1.0))
@@ -1084,6 +1161,8 @@ def grime_maps(tex, r, name, daylight):
     silt = np.array([0.42, 0.38, 0.31])
     w = (0.35 * prof[:, None] * blot)[..., None]
     lin = _lin(C) * dark[..., None]
+    if r.get("tint") is not None:                       # FELLS-5: the set as tinted in the package (same factor)
+        lin = lin * (np.asarray(r["tint"], np.float64) / np.maximum(_lin(C).reshape(-1, 3).mean(axis=0), 1e-6))
     lin = lin * (1 - w) + _lin(silt) * lin.mean(axis=2, keepdims=True) / _lin(silt).mean() * w
     R = np.clip(R - 0.08 * prof[:, None], LK.ROUGH_MIN if daylight else 0.0, 1.0)
     ao = None
@@ -1269,6 +1348,134 @@ def sidewalk_maps(tex, name):
     N = N * 0.5 + 0.5
     N[..., 1] = 1.0 - N[..., 1]                         # OpenGL -> package convention (as level.write_textures)
     return _pack(lin, R, N, None, source + "; panel joints procedural (ESTIMATE sizes)")
+
+
+def _match_mean(lin, rgb):
+    """Scale each channel so the texture's mean linear colour is the measured albedo `rgb` (FELLS-5)."""
+    m = lin.reshape(-1, 3).mean(axis=0)
+    return np.clip(lin * (np.asarray(rgb, np.float64) / np.maximum(m, 1e-6)), 0.0, 1.0)
+
+
+def _periodic2(n, seed, k_lo, k_hi, modes, p=1.0):
+    """Smooth field periodic in both axes over n x n (seamless tile), in [-1, 1]; wave numbers k_lo..k_hi per tile,
+    amplitude ~ k**-p."""
+    rng = np.random.default_rng(seed)
+    t = np.arange(n) / n * 2 * np.pi
+    f = np.zeros((n, n))
+    for _ in range(modes):
+        kx, ky = (int(v) for v in rng.integers(-k_hi, k_hi + 1, size=2))
+        k = math.hypot(kx, ky)
+        if k < k_lo or k > k_hi:
+            continue
+        f += k ** -p * np.cos(kx * t[None, :] + ky * t[:, None] + rng.uniform(0, 2 * np.pi))
+    return f / max(np.abs(f).max(), 1e-9)
+
+
+def _relief_normal(hm, ppm):
+    """Height (metres) -> tangent normal map in the package convention (as sett_maps)."""
+    gy, gx = np.gradient(hm * ppm)
+    N = np.stack([-gx, -gy, np.ones_like(hm)], axis=2)
+    N /= np.linalg.norm(N, axis=2, keepdims=True)
+    N = N * 0.5 + 0.5
+    N[..., 1] = 1.0 - N[..., 1]
+    return N
+
+
+def varied_maps(tex, name, kind, rgb):
+    """FELLS-5 surfaces with a measured colour: one 2048 px texture over VARIED_SCALE base periods per axis, so the
+    pattern does not repeat every block; per-stone / per-panel tone, low-frequency patches (wear, dirt, repairs),
+    joints, micro relief in the normal map; the mean colour matched to the measured albedo. Sizes ESTIMATES, variation
+    INVENTED, mean colour LOCAL-MEASURED (data file)."""
+    n = 2048
+    k = VARIED_SCALE[kind]
+    per = LOOK_PERIOD[kind] * k
+    ppm = n / per
+    patches = 1.0 + 0.10 * _periodic2(n, _seed(name, "patch"), 1, 6, 40) \
+        + 0.04 * _periodic2(n, _seed(name, "patch2"), 6, 24, 60)
+    micro = _periodic2(n, _seed(name, "micro"), 60, 200, 160, 0.5)
+    if kind == "sett":
+        rng = np.random.default_rng(_seed(name, "sett"))
+        courses = SETT["courses"] * k
+        um = (np.arange(n) + 0.5) / ppm
+        cw = per / courses
+        ci = np.minimum((um / cw).astype(np.int64), courses - 1)
+        du = np.minimum(um - ci * cw, (ci + 1) * cw - um)
+        block = np.zeros((n, n), np.int64)
+        dv = np.zeros((n, n))
+        for c in range(courses):
+            L = rng.uniform(*SETT["block_m"], size=64)
+            L = L[: max(1, int(np.searchsorted(np.cumsum(L), per)))]
+            L = L * per / L.sum()
+            edges = np.concatenate([[0.0], np.cumsum(L)])
+            vv = np.mod(um - rng.uniform(0, per), per)
+            b = np.clip(np.searchsorted(edges, vv, side="right") - 1, 0, len(L) - 1)
+            cols = np.nonzero(ci == c)[0]
+            block[:, cols] = (c * 1000 + b)[:, None]
+            dv[:, cols] = np.minimum(vv - edges[b], edges[b + 1] - vv)[:, None]
+        dist = np.minimum(dv, du[None, :])
+        jh = SETT["joint_m"] / 2
+        dome = np.clip((dist - jh) / 0.04, 0, 1) ** 0.6           # domed, worn tops
+        tone = 1.0 + rng.uniform(-0.18, 0.18, size=block.max() + 1)  # per stone
+        warm = rng.uniform(-0.05, 0.05, size=block.max() + 1)
+        sp = _noise((n, n), _seed(name, "speckle"), 1)
+        base = tone[block] * np.where(sp < 0.10, 0.5, np.where(sp > 0.94, 1.5, 1.0)) * patches
+        lin = np.stack([base * (1 + warm[block]), base, base * (1 - warm[block])], axis=2)
+        joint = dist < jh
+        lin = np.where(joint[..., None], 0.15, lin * (0.7 + 0.3 * dome)[..., None])
+        hm = 0.014 * dome + 0.0015 * micro * (dist > jh)
+        R = np.where(joint, 0.95, 0.78 - 0.14 * dome * (0.5 + 0.5 * _periodic2(n, _seed(name, "wear"), 1, 4, 20)))
+        ao = 0.5 + 0.5 * dome
+        source = "procedural granite setts, varied (INVENTED pattern, ESTIMATE sizes, measured mean colour)"
+    elif kind == "sidewalk":
+        slab = SIDEWALK["slab_m"]
+        col = _load(tex, "concrete", "color", n, "RGB")
+        source = ("CC0 concrete set (manifest sha256 checked)" if col is not None else "procedural (concrete absent)") \
+            + "; panels varied (ESTIMATE sizes, measured mean colour)"
+        if col is None:
+            g = 0.6 + 0.08 * _noise((n, n), _seed(name, "c"), 4)
+            col = np.repeat(g[..., None], 3, axis=2)
+        else:
+            col = np.flipud(col)
+        um = (np.arange(n) + 0.5) / ppm
+        m = int(round(per / slab))
+        pi = np.minimum((um / slab).astype(np.int64), m - 1)
+        rng = np.random.default_rng(_seed(name, "panels"))
+        tint = 1.0 + rng.uniform(-0.10, 0.10, size=(m, m))
+        lin = _lin(col) * (tint[pi[:, None], pi[None, :]] * patches)[..., None]
+        d = np.minimum(np.mod(um, slab), slab - np.mod(um, slab))
+        dj = np.minimum(d[:, None], d[None, :])
+        jh = SIDEWALK["joint_m"] / 2
+        lin = lin * np.where(dj < jh, 0.35, np.where(dj < jh + 0.012, 0.85, 1.0))[..., None]
+        hm = 0.004 * np.clip((dj - jh) / 0.012, 0, 1) + 0.0012 * micro
+        rough = _load(tex, "concrete", "roughness", n, "L")
+        R = np.clip(0.86 + ((np.flipud(rough) - rough.mean()) if rough is not None else 0.0) - 0.05 * (patches - 1),
+                    0.55, 1.0) * np.ones((n, n))
+        ao = None
+    elif kind == "brick":
+        sub = n // k
+        col = _load(tex, "paving_brick_red", "color", sub, "RGB")
+        source = ("CC0 paving_brick_red set (manifest sha256 checked)" if col is not None else
+                  "procedural (paving_brick_red absent)") + "; tiled and varied (measured mean colour)"
+        if col is None:
+            g = _noise((sub, sub), _seed(name, "c"), 8)
+            col = np.stack([0.45 + 0.1 * g, 0.22 + 0.05 * g, 0.16 + 0.04 * g], axis=2)
+        col = np.tile(np.flipud(col), (k, k, 1))
+        lum = _lin(col) @ np.array([0.2126, 0.7152, 0.0722])
+        lin = _lin(col) * patches[..., None]
+        rough = _load(tex, "paving_brick_red", "roughness", sub, "L")
+        R = np.clip(0.86 + (np.tile(np.flipud(rough), (k, k)) - rough.mean()) if rough is not None else
+                    np.full((n, n), 0.86), 0.55, 1.0)
+        nrm = _normal_from(tex, "paving_brick_red", sub, sub, sub)
+        hm = 0.0008 * micro + 0.003 * np.clip(lum / max(float(lum.mean()), 1e-6), 0, 1.5)   # mortar sits lower
+        Nb = np.tile(np.flipud(nrm), (k, k, 1)) if nrm.shape[:2] == (sub, sub) else None
+        ao = None
+    else:
+        raise ValueError(f"no varied look {kind}")
+    lin = _match_mean(lin, rgb)
+    N = _relief_normal(hm, ppm)
+    if kind == "brick" and Nb is not None:                  # the set's own relief plus the micro relief
+        N = np.clip(Nb + (N - np.array([0.5, 0.5, 1.0])), 0, 1)
+    return _pack(lin, R, N, ao, source)
 
 
 def boards_maps(name):
