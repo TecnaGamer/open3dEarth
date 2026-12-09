@@ -140,7 +140,11 @@ class ControlValues(unittest.TestCase):
     def test_pinned_pipeline_equals_epsg_registered_operation(self):
         from pyproj.transformer import TransformerGroup
         orig = self.pyproj.datadir.get_data_dir()
-        for g in G.GRIDS:
+        # PLACE-2: only the grids of the profiles checked here. With every pinned grid directory appended (4 since the
+        # GEOID18 grid) the search path passes ~380 characters and PROJ 9.8.1 no longer finds nlgeo2018 (LOCAL-MEASURED:
+        # 3 dirs / 316 chars -> registered operation; 4 dirs / 382 chars -> ballpark). The compiler itself never uses
+        # the search path (absolute grid paths in the pinned pipeline), so this is a test-harness limit only.
+        for g in self.nl.profile.grids + self.no.profile.grids:
             self.pyproj.datadir.append_data_dir(str(G.grid_path(g).parent))
         try:
             for conv, src, bb in ((self.nl, "EPSG:7415", NL_BB), (self.no, "EPSG:5973", NO_BB)):

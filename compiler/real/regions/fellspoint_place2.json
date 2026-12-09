@@ -1,0 +1,157 @@
+{
+ "name": "fellspoint_place2",
+ "profile": "generic",
+ "crs_epsg": 6347,
+ "vertical_epsg": 5703,
+ "bbox_mm": [
+  362330000,
+  4349100000,
+  362830000,
+  4349600000
+ ],
+ "dtm_crs_epsg": 26918,
+ "dtm_crs_note": "USGS labels its 1 m DEMs EPSG:26918 (NAD83 / UTM 18N, no realization); this DEM was produced from the MD_4County_D24 lidar, whose header is NAD83(2011) / UTM 18N (EPSG:6347). Same coordinates by construction (DEDUCED); vertical agreement with the lidar ground class is measured in derive stats.json",
+ "inputs": {
+  "dtm": {
+   "path": "derived/fellspoint_2026-12-08/place2/dem_crop.tif",
+   "source_id": "us.usgs.3dep.dem1m",
+   "kind": "dem"
+  },
+  "lidar_surface": {
+   "path": "derived/fellspoint_2026-12-08/place2/lidar_surface.tif",
+   "source_id": "us.usgs.3dep.lpc_surface",
+   "kind": "lidar_surface",
+   "sha256": "2f803f98849cf7342fb213be7c747697479459f82aa7fad7182005267d90a91a"
+  },
+  "osm": {
+   "path": "raw/osm_fellspoint_2026-12-08/overpass.json",
+   "source_id": "org.osm.overpass",
+   "kind": "osm"
+  },
+  "veg_obs": {
+   "path": "derived/fellspoint_2026-12-08/place2/vegetation.json",
+   "source_id": "us.usgs.3dep.canopy",
+   "kind": "veg_obs",
+   "sha256": "e54edb916aad2aebc421c4d132e0bc0509d8b2602035a6f2a68c6c6104731904"
+  }
+ },
+ "params": {
+  "drape_cell_mm": 2000,
+  "sea_level_mm": 70,
+  "terrain_tile_mm": 100000,
+  "min_gap_mm": 300,
+  "deck_thickness_mm": 1200,
+  "deck_joint_mm": 5,
+  "deck_station_mm": 500,
+  "deck_blend_min_mm": 10000,
+  "ramp_slope_permille": 50,
+  "deck_max_landing_step_mm": 1000,
+  "deck_taper_permille": 60,
+  "deck_taper_max_mm": 5000,
+  "default_deck_width_mm": 7000,
+  "min_deck_area_mm2": 20000000,
+  "default_tunnel_width_mm": 9000,
+  "default_tunnel_height_mm": 6000,
+  "bore_pillar_mm": 2000,
+  "road_underground_mm": 3000,
+  "road_on_structure_mm": 2500,
+  "pier_top_gap_mm": 51,
+  "pier_len_mm": 1000,
+  "pier_width_permille": 500,
+  "lane_width_mm": 3000,
+  "parking_lane_width_mm": 2400,
+  "highway_widths_mm": {
+   "*": 5000,
+   "primary": 12000,
+   "secondary": 10000,
+   "tertiary": 9000,
+   "primary_link": 6000,
+   "secondary_link": 6000,
+   "tertiary_link": 6000,
+   "residential": 7500,
+   "unclassified": 7000,
+   "living_street": 6000,
+   "service": 4000,
+   "footway": 2000,
+   "path": 2000,
+   "pedestrian": 4000,
+   "steps": 2000,
+   "cycleway": 2000
+  },
+  "skip_building_types": [
+   "roof",
+   "bridge",
+   "no",
+   "ruins",
+   "construction"
+  ],
+  "storey_height_mm": 3000,
+  "roof_allowance_mm": 1000,
+  "default_heights_mm": {
+   "*": 9000,
+   "house": 9000,
+   "terrace": 10000,
+   "apartments": 15000,
+   "commercial": 10000,
+   "retail": 8000,
+   "garage": 3000,
+   "garages": 3000,
+   "shed": 3000
+  },
+  "min_roof_above_ground_mm": 2500,
+  "min_area_mm2": 500000,
+  "roof_min_rise_mm": 2500,
+  "roof_cover_permille": 500,
+  "roof_shrink_mm": 500,
+  "roof_percentile": 70,
+  "instances": true,
+  "instances_procedural_lamps": false,
+  "instances_furniture": false,
+  "footprint_min_half_width_mm": 60
+ },
+ "param_notes": {
+  "drape_cell_mm": "construction: drape grid 2 m (terrain.build_field requires an even multiple of the 1 m DEM cell; as Bergen)",
+  "sea_level_mm": "LOCAL-MEASURED: median z of lidar water-class (9) returns in the box (derive stats.json water_class9), NAVD88; one tide state of the December 2024 flight, not a mean water level",
+  "deck_*, tunnel_*, bore_*, pier_*, road_underground_mm, road_on_structure_mm": "unused: this region has no structure source (no decks, tunnels or piers are built); present because the inherited builder reads them",
+  "min_gap_mm": "compiler-guaranteed vertical gap between stacked surfaces (as Bergen); no stacked surfaces here",
+  "lane_width_mm": "ESTIMATE: US urban lane 10 ft (3.05 m) rounded down; used only where OSM gives lanes but no width",
+  "parking_lane_width_mm": "ESTIMATE: 8 ft parallel parking lane, added per side tagged parking:* = lane/parallel/yes",
+  "highway_widths_mm": "ESTIMATE: carriageway width by OSM highway class where neither width nor lanes is tagged (INFERRED); footway/path/steps/cycleway widths likewise",
+  "storey_height_mm": "ESTIMATE: storey height for OSM building:levels (fallback rung only)",
+  "default_heights_mm": "PROCEDURAL defaults by OSM building type where lidar, height and levels are all absent (INFERRED)",
+  "roof_min_rise_mm": "ESTIMATE: lidar cells at least this far above the DEM count as roof (cars, walls, fences below)",
+  "roof_cover_permille": "ESTIMATE: a footprint takes the lidar height only if roof cells cover at least this share of the shrunk footprint (bare winter trees and gaps fall through)",
+  "roof_shrink_mm": "ESTIMATE: footprint inset before sampling (walls, eaves, misregistration)",
+  "roof_percentile": "convention: 70th percentile as 3D BAG LoD1.2 (b3_h_dak_70p)",
+  "instances": "M3-V group (instances.arrow, assets.glb, materials.json) from the lidar canopy document; existence INFERRED (no classes)",
+  "footprint_min_half_width_mm": "construction: building footprints are made disjoint and opened by this half width so no part is thinner than 120 mm > 2T = 100 mm of the exact gate (scene_osm.clean_footprints); removed slivers become terrain"
+ },
+ "viewer": {
+  "views": {
+   "top": {
+    "cam": [
+     362580,
+     4349349,
+     700
+    ],
+    "target": [
+     362580,
+     4349350,
+     0
+    ]
+   },
+   "oblique": {
+    "cam": [
+     362900,
+     4349000,
+     250
+    ],
+    "target": [
+     362580,
+     4349350,
+     3
+    ]
+   }
+  }
+ }
+}

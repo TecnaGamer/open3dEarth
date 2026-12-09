@@ -69,6 +69,12 @@ LAMP_OFFSET_MM = 1000         # BNE LAMP_CURB_M 0.5 + pole radius + margin
 LAMP_HEIGHT_MM = 9000         # BNE citylamps catalogue 9.0 m (ESTIMATE)
 
 
+def existence_kind(profile: str) -> Kind:
+    """Evidence of a detected object's existence: OBSERVED only where the point cloud is classified (nl: AHN class 1
+    minus buildings); a surface model without classes (no: DOM; generic: unclassified lidar returns) is a shape rule."""
+    return Kind.OBSERVED if profile == "nl" else Kind.INFERRED
+
+
 def enabled(region: dict) -> bool:
     return bool(region.get("params", {}).get("instances"))
 
@@ -259,7 +265,7 @@ def apply(builder, feats, rels, report, data_root):
     rep = {"version": INSTANCES_VERSION, "source": doc["source"], "detected": dict(doc["stats"]),
            "dropped": {}, "relocated": 0, "emitted": {}, "veg_obs_sha256": inp.digest}
     out = []
-    existence = Kind.INFERRED if prof == "no" else Kind.OBSERVED   # DOM has no classes: existence by shape rule
+    existence = existence_kind(prof)                               # DOM has no classes: existence by shape rule
     anchors = []
     registry, consumed = [], set()
     if params.get("instances_furniture"):

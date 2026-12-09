@@ -1,0 +1,434 @@
+"""Scene composition for the country-neutral `generic` profile (PLACE-2): OSM + bare-earth DEM + lidar surface raster.
+Design: compiler/real/DESIGN_PLACE2.md.
+
+Working space: region CRS (any CRS with a pinned geodesy profile, chosen by (crs_epsg, vertical_epsg)) + the region's
+vertical datum. Same SceneFeature / relation contract and the SAME level-0 precedence partition as scene_no (this is a
+subclass with no NVDB input: no decks, tunnels or piers), so the identity ledger, terms gate, exact ownership gate and
+products are shared unchanged.
+
+Rules (every inferred value labelled by a rule attribute and a registered step):
+  * terrain and every drivable surface: the DEM field only (inherited draping; never the lidar surface raster);
+  * roads: OSM highway centrelines buffered by a width ladder: OSM width tag -> lanes x lane width (+ tagged parking
+    lanes) -> class default (road_width); width_evidence names the rung;
+  * buildings: OSM footprints; height ladder: lidar roof (p70 of the surface raster inside the shrunk footprint, cells
+    at least roof_min_rise above the DEM, coverage >= roof_cover_permille; lidar_roof) -> OSM height -> OSM
+    building:levels x storey -> default by type;
+  * water: OSM coastline sea polygon at the region sea level (a measured parameter) + OSM water polygons.
+"""
+from __future__ import annotations
+
+import re
+
+import numpy as np
+import shapely
+
+from ..observations import Kind, meet
+from . import meshing
+from .scene import combine_prov
+from .scene_no import PREC, WALK_ROLES, Cand, NorwaySceneBuilder, _num
+from . import scene_no
+from .sources import load_dtm
+from .sources_no import load_osm
+
+SCENE_VERSION = "scene-osm@1"
+LINE_CLASSES = scene_no.LINE_CLASSES
+STEP_EVIDENCE = dict(scene_no.STEP_EVIDENCE, **{
+    "dem-geotiff": "PRESERVES",              # adapter: DEM GeoTIFF read as data
+    "lidar-surface-raster": "PRESERVES",     # adapter: derived max-z raster of unclassified returns read as data
+    "osm-highway-buffer": "INFERS",          # carriageway footprint = buffer of an OSM centreline (constructed)
+    "osm-width-tag": "PRESERVES",            # width value from the OSM width tag (community observation)
+    "osm-lanes-width": "INFERS",             # width = lanes x lane width (+ tagged parking lanes)
+    "osm-class-width": "INFERS",             # width = default by highway class
+    "osm-surface-material": "PRESERVES",     # material from the OSM surface tag
+    "default-material": "INFERS",            # material without (or with an unmapped) surface tag
+    "lidar-roof-p70": "INFERS",              # roof height = p70 of footprint surface cells (roof/tree separation rule)
+    "footprint-clean": "INFERS",             # footprint made disjoint from neighbours and opened (no sub-2T parts)
+    "base-to-water-level": "INFERS",         # walls of a building on the shore extended down to the water level
+})
+
+CAR = {"motorway", "trunk", "primary", "secondary", "tertiary", "motorway_link", "trunk_link", "primary_link",
+       "secondary_link", "tertiary_link", "unclassified", "residential", "service", "living_street"}
+WALK = {"footway": ("road_walk", "pavement"), "path": ("road_walk", "pavement"), "pedestrian": ("road_walk", "pavement"),
+        "steps": ("road_stairs", "pavement"), "cycleway": ("road_cycle", "bike_path")}
+SKIP_HIGHWAY = {"construction", "proposed", "platform", "bus_stop", "elevator", "corridor", "raceway", "abandoned"}
+# OSM surface -> EXISTING palette entries only (extending the palette would change every region's visual.glb)
+SURFACE_MATERIAL = {"asphalt": "asphalt", "sett": "paved", "cobblestone": "paved", "unhewn_cobblestone": "paved",
+                    "paving_stones": "paved", "bricks": "paved", "brick": "paved", "concrete": "concrete",
+                    "concrete:plates": "concrete", "concrete:lanes": "concrete"}
+PARKING_LANE = {"lane", "parallel", "yes", "street_side", "diagonal", "perpendicular", "half_on_kerb"}
+OSM_KEEP = ("highway", "name", "surface", "width", "lanes", "oneway", "service", "parking:both", "parking:lane:both",
+            "ref")
+WIDTH_STEP = {"OSM_TAG": "osm-width-tag@1", "LANES": "osm-lanes-width@1", "CLASS": "osm-class-width@1"}
+
+_M = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(?:m)?\s*$")
+_FT_IN = re.compile(r"^\s*(\d+)\s*'\s*(?:(\d+(?:\.\d+)?)\s*\")?\s*$")
+_FT = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(?:ft|feet)\s*$")
+WIDTH_RANGE_M = (0.5, 60.0)     # plausibility window of a tagged width (outside -> next rung, counted)
+
+
+def parse_width(s) -> float | None:
+    """OSM width value -> metres: '7.5', '7.5 m', '24 ft', 21'8\" (feet and inches). None if unparseable or outside
+    WIDTH_RANGE_M (never guessed)."""
+    s = "" if s is None else str(s)
+    m = _M.match(s)
+    if m:
+        w = float(m.group(1))
+    else:
+        m = _FT_IN.match(s)
+        if m:
+            w = (int(m.group(1)) * 12 + float(m.group(2) or 0.0)) * 0.0254
+        else:
+            m = _FT.match(s)
+            if not m:
+                return None
+            w = float(m.group(1)) * 0.3048
+    return w if WIDTH_RANGE_M[0] <= w <= WIDTH_RANGE_M[1] else None
+
+
+def _parking_sides(tags: dict) -> int:
+    both = tags.get("parking:both", tags.get("parking:lane:both", ""))
+    if both in PARKING_LANE:
+        return 2
+    n = 0
+    for side in ("left", "right"):
+        v = tags.get(f"parking:{side}", tags.get(f"parking:lane:{side}", ""))
+        n += v in PARKING_LANE
+    return n
+
+
+def road_width(tags: dict, P: dict) -> tuple:
+    """-> (width m, width_rule, width_evidence) by the ladder: OSM width tag (OSM_TAG) -> lanes x lane width + tagged
+    parking lanes (INFERRED) -> class default (INFERRED). Walk/cycle ways never take a car lane count."""
+    hw = tags.get("highway", "")
+    w = parse_width(tags.get("width"))
+    if w is not None:
+        return w, "osm_width_tag", "OSM_TAG"
+    if hw in CAR:
+        lanes = _num(tags.get("lanes", ""))
+        if lanes is not None and lanes >= 1 and float(lanes).is_integer():
+            lw = P["lane_width_mm"]
+            ps = _parking_sides(tags)
+            pw = P.get("parking_lane_width_mm", 0) if ps else 0
+            w_mm = int(lanes) * lw + ps * pw
+            rule = f"osm_lanes({int(lanes)})x{lw}mm" + (f"+parking({ps})x{pw}mm" if ps else "")
+            return w_mm / 1000.0, rule, "INFERRED"
+    tab = P["highway_widths_mm"]
+    k = hw if hw in tab else "*"
+    return tab[k] / 1000.0, f"class_default({k})", "INFERRED"
+
+
+def _width_step(rule: str) -> str:
+    return WIDTH_STEP["OSM_TAG" if rule == "osm_width_tag" else "LANES" if rule.startswith("osm_lanes") else "CLASS"]
+
+
+def lidar_roof(surface, dtm, geom, P) -> dict | None:
+    """Roof height of one footprint from the lidar surface raster (no building class in the cloud).
+    Cells: surface-raster cells whose centre lies in the footprint shrunk by roof_shrink (walls, eaves, neighbours).
+    Roof cells: finite and >= roof_min_rise above the DEM below them. Accepted iff roof cells / cells >=
+    roof_cover_permille; roof z = roof_percentile of the roof cells (3D BAG LoD1.2 convention: 70). None -> next rung."""
+    g = shapely.buffer(geom, -P["roof_shrink_mm"] / 1000.0)
+    if g.is_empty:
+        return None
+    res = surface.res
+    x0, y0, x1, y1 = g.bounds
+    xs = surface.x0 + (np.arange(np.floor((x0 - surface.x0) / res), np.ceil((x1 - surface.x0) / res)) + 0.5) * res
+    ys = surface.y1 - (np.arange(np.floor((surface.y1 - y1) / res), np.ceil((surface.y1 - y0) / res)) + 0.5) * res
+    if not len(xs) or not len(ys):
+        return None
+    X, Y = np.meshgrid(xs, ys)
+    X, Y = X.ravel(), Y.ravel()
+    m = shapely.contains_xy(g, X, Y)
+    if m.sum() < 4:
+        return None
+    X, Y = X[m], Y[m]
+    c = np.floor((X - surface.x0) / res).astype(np.int64)
+    r = np.floor((surface.y1 - Y) / res).astype(np.int64)
+    ok = (c >= 0) & (r >= 0) & (c < surface.z.shape[1]) & (r < surface.z.shape[0])
+    z = np.full(len(X), np.nan)
+    z[ok] = surface.z[r[ok], c[ok]]
+    dc = np.floor((X - dtm.x0) / dtm.res).astype(np.int64)
+    dr = np.floor((dtm.y1 - Y) / dtm.res).astype(np.int64)
+    dok = (dc >= 0) & (dr >= 0) & (dc < dtm.z.shape[1]) & (dr < dtm.z.shape[0])
+    gz = np.full(len(X), np.nan)
+    gz[dok] = dtm.z[dr[dok], dc[dok]]
+    roof = np.isfinite(z) & np.isfinite(gz) & (z - gz >= P["roof_min_rise_mm"] / 1000.0)
+    cover = int(roof.sum() * 1000 // len(X))
+    if cover < P["roof_cover_permille"] or roof.sum() < 4:
+        return None
+    zr = z[roof]
+    return {"roof_m": float(np.percentile(zr, P["roof_percentile"])), "cover_permille": cover, "cells": int(len(X)),
+            "p10_m": float(np.percentile(zr, 10)), "p90_m": float(np.percentile(zr, 90))}
+
+
+def clean_footprints(items: list, eps: float) -> tuple:
+    """[(key, polygon)] -> ([polygon or None], {key: max move mm}). Disjoint building footprints without parts thinner
+    than 2 eps: in key order, piece = opening(polygon - union(earlier pieces), eps) (mitre joins keep square corners).
+    OSM rowhouses mapped a few cm apart otherwise leave slivers and wedges thinner than the exact gate's coincidence
+    distance T, whose walls coincide with a neighbour's wall facing the same way (DOUBLE_OWNERSHIP, LOCAL-MEASURED on
+    the first Fells Point compile). The removed slivers stay unowned (terrain). A modified footprint is INFERRED."""
+    geoms = [g for _, g in items]
+    tree = shapely.STRtree(geoms)
+    done, new, moved = set(), [None] * len(items), {}
+    for i in sorted(range(len(items)), key=lambda i: items[i][0]):
+        g = geoms[i]
+        nb = [new[j] for j in sorted(int(j) for j in tree.query(g)) if j in done and new[j] is not None]
+        p = shapely.difference(g, shapely.union_all(nb)) if nb else g
+        p = shapely.buffer(shapely.buffer(p, -eps, join_style="mitre"), eps, join_style="mitre")
+        p = shapely.make_valid(shapely.intersection(p, g))
+        p = shapely.union_all([q for q in shapely.get_parts(p) if q.geom_type == "Polygon" and q.area > 0])
+        if not p.is_empty:
+            d = float(shapely.hausdorff_distance(p, g))
+            if d > 0.001:
+                new[i] = p
+                moved[items[i][0]] = int(round(d * 1000))
+            else:
+                new[i] = g                         # unchanged up to float noise: keep the source polygon exactly
+        else:
+            moved[items[i][0]] = -1
+        done.add(i)
+    return new, moved
+
+
+class OsmSceneBuilder(NorwaySceneBuilder):
+    """scene_no without NVDB: OSM roads and buildings, DEM terrain, lidar roof heights."""
+
+    def load(self):
+        from .geodesy import Wgs84ToRegion
+        I, R = self.inputs, self.region
+        dtm_epsg = int(R.get("dtm_crs_epsg", self.epsg))
+        self.dtm = load_dtm(I["dtm"], self.bbox, dtm_epsg)
+        self.report["inputs"]["dtm"] = {"nodata_share_permille": self.dtm.nodata_share_permille}
+        if dtm_epsg != self.epsg:
+            self.report["notes"].append(f"DTM declared EPSG:{dtm_epsg} used as region EPSG:{self.epsg}: "
+                                        f"{R['dtm_crs_note']}")
+        self.dom = None
+        self.surface = None
+        if "lidar_surface" in I:
+            self.surface = load_dtm(I["lidar_surface"], self.bbox, self.epsg)
+            self.report["inputs"]["lidar_surface"] = {
+                "nodata_share_permille": self.surface.nodata_share_permille,
+                "use": "building roof heights only (never terrain or road surface)"}
+        self.bridges, self.tunnels, self.segments = [], [], []
+        self.osm, r = load_osm(I["osm"], self.bbox, self.epsg)
+        rec = r.to_record()
+        label = Wgs84ToRegion(self.epsg).record["label"]
+        rec["notes"] = [n.replace("(WGS 84 treated as ETRS89; sub-metre ESTIMATE)", f"({label})") for n in rec["notes"]]
+        self.report["inputs"]["osm"] = rec
+        self.osm_vintage = I["osm"].sidecar.get("source_version", "unknown")
+        self.report["width_rungs"], self.report["height_rungs"] = {}, {}
+
+    def _count(self, what, k):
+        d = self.report[what]
+        d[k] = d.get(k, 0) + 1
+
+    def _terrain_contrib(self):
+        return [self.osm_prov()]
+
+    # ---- footprints and shore ----------------------------------------------------------------------------------------
+    def building_cands(self):
+        """OSM footprints cleaned by clean_footprints (param footprint_min_half_width_mm)."""
+        out = super().building_cands()
+        eps = self.P.get("footprint_min_half_width_mm", 0) / 1000.0
+        self._snapped = {}
+        if eps <= 0 or not out:
+            return out
+        new, self._snapped = clean_footprints([(c[2].key, c[3]) for c in out], eps)
+        gone = sorted(k for k, v in self._snapped.items() if v < 0)
+        for k in gone:
+            self._drop("building_footprint_thinner_than_2eps")
+        self.report["footprint_clean"] = {"half_width_mm": int(round(eps * 1000)), "modified": len(self._snapped) - len(gone),
+                                          "removed": len(gone),
+                                          "max_move_mm": max((v for v in self._snapped.values()), default=0)}
+        return [(pr, inp, c, new[i]) for i, (pr, inp, c, _) in enumerate(out) if new[i] is not None]
+
+    def _bank_shore(self, shore):
+        """No bank wall where a building piece owns the shore line: that building's walls reach the water level
+        (base-to-water-level), so the two walls never coincide (DOUBLE_OWNERSHIP bank_wall x building, LOCAL-MEASURED)."""
+        fps = [q.geom for q in self.L0 if q.inp == "building"]
+        if not fps or shore.is_empty:
+            return shore
+        return shapely.difference(shore, shapely.buffer(shapely.union_all(fps), 0.02))
+
+    # ---- roads -----------------------------------------------------------------------------------------------------
+    @staticmethod
+    def classify(tags: dict):
+        """-> (role, material, material step, material rule) or (None, reason)."""
+        hw = tags.get("highway", "")
+        if hw in SKIP_HIGHWAY:
+            return None, f"highway_type({hw})"
+        if tags.get("area") == "yes":
+            return None, "highway_area"
+        for k in ("bridge", "tunnel", "covered"):
+            if tags.get(k, "no") not in ("no", ""):
+                return None, f"structure({k}={tags[k]})"
+        if tags.get("layer", "0") not in ("0", ""):
+            return None, f"layer({tags['layer']})"
+        if tags.get("location") in ("underground", "indoor") or tags.get("indoor") not in (None, "", "no"):
+            return None, "indoor_or_underground"
+        if hw in WALK:
+            role, mat = WALK[hw]
+            return (role, mat, "default-material@1", f"walk_default({mat})"), None
+        if hw in CAR:
+            s = tags.get("surface", "")
+            if s in SURFACE_MATERIAL:
+                return ("road_car", SURFACE_MATERIAL[s], "osm-surface-material@1", f"osm_surface({s})"), None
+            return ("road_car", "asphalt", "default-material@1",
+                    f"unmapped_surface({s})->asphalt" if s else "no_surface_tag->asphalt"), None
+        return None, f"highway_type({hw or 'none'})"
+
+    def build_roads(self):
+        box = shapely.box(*self.bbox)
+        out = []
+        for h in self.osm["highway"]:
+            c, why = self.classify(h.tags)
+            if c is None:
+                self._drop(why)
+                continue
+            role, mat, mstep, mrule = c
+            w, wrule, wev = road_width(h.tags, self.P)
+            if h.tags.get("width") and wev != "OSM_TAG":
+                self._drop(f"width_tag_unparsed_fell_through({h.tags['width']})")
+            parts = [g for g in shapely.get_parts(h.geom) if g.geom_type == "LineString" and g.length >= 0.5]
+            if not parts:
+                self._drop("highway_too_short_in_box")
+                continue
+            cap = "round" if role == "road_car" else "flat"
+            g = shapely.intersection(shapely.buffer(shapely.multilinestrings(parts), w / 2.0, cap_style=cap), box)
+            if g.is_empty or g.area <= 0:
+                continue
+            self._count("width_rungs", wrule.split("(")[0])
+            out.append((PREC[role], role, Cand(h.key, {"osm": h, "w": w, "wrule": wrule, "wev": wev, "mat": mat,
+                                                       "mstep": mstep, "mrule": mrule, "parts": parts}), g))
+        self.road_cands = out
+
+    def _road(self, p, attrs, cell_step):
+        d = p.rec.data
+        h = d["osm"]
+        v, t = meshing.drape_faces(p.faces, self.ground_z)
+        kind, pm = self.z_kind(v, shore=True)
+        attrs.update({f"osm_{k.replace(':', '_')}": val for k, val in sorted(h.tags.items()) if k in OSM_KEEP})
+        attrs.update(material=d["mat"], material_rule=d["mrule"], z_rule="dtm_field", width_rule=d["wrule"],
+                     width_evidence=d["wev"], width_mm=int(round(d["w"] * 1000)), z_inferred_permille=pm,
+                     z_shore_lift_max_mm=self.shore_lift_mm(v))
+        cls = "footway" if self.P.get("walkable_class") and p.inp in WALK_ROLES else "road"
+        prov = combine_prov(self.osm_prov(), [self.dtm_prov],
+                            ("osm-highway-buffer@1", _width_step(d["wrule"]), d["mstep"], cell_step))
+        self._add(None, h.key, cls, Kind.INFERRED, v, t, attrs, prov, fp=p.geom,
+                  assertions=(("footprint", Kind.INFERRED), ("height", kind), ("surface", Kind.OBSERVED)))
+
+    def compose(self):
+        super().compose()
+        self._osm_centrelines()
+
+    def _osm_centrelines(self):
+        """Road centreline LINE features (no surface claim; excluded from the ownership gate as in scene.py) of every
+        OSM car way that produced a road surface, clipped to that way's emitted surface and draped on the same ground
+        function. They let a
+        consumer pick a route by OSM way id (key way/<id>#cl[<part>])."""
+        built = {}
+        for q in self.L0:
+            if q.inp == "road_car":
+                built[q.rec.key] = shapely.union(built[q.rec.key], q.geom) if q.rec.key in built else q.geom
+        n = 0
+        for _, role, c, _g in self.road_cands:
+            if role != "road_car" or c.key not in built:
+                continue
+            h = c.data["osm"]
+            # only where this way's own surface was emitted (buildings and higher-precedence roads trim it)
+            on = shapely.intersection(shapely.multilinestrings(c.data["parts"]), shapely.buffer(built[c.key], 0.01))
+            parts = [g for g in shapely.get_parts(shapely.line_merge(on)) if g.geom_type == "LineString"
+                     and g.length >= 0.5] if not on.is_empty else []
+            for k, line in enumerate(parts):
+                pts = shapely.get_coordinates(shapely.segmentize(line, self.field.cell))
+                v = np.column_stack([pts, self.ground_z(pts[:, 0], pts[:, 1])])
+                attrs = {f"osm_{a.replace(':', '_')}": val for a, val in sorted(h.tags.items()) if a in OSM_KEEP}
+                attrs.update(material="centerline", z_rule="dtm_field", part=k, width_mm=int(round(c.data["w"] * 1000)),
+                             width_rule=c.data["wrule"], width_evidence=c.data["wev"])
+                self._add(None, f"{h.key}#cl" + ("" if k == 0 else str(k)), "road_centerline", self.z_kind(v)[0], v,
+                          np.zeros((0, 3), np.int64), attrs,
+                          combine_prov(self.osm_prov(), [self.dtm_prov], ("drape-line@1",)), lines=True)
+                n += 1
+        self.report["road_centerlines"] = n
+
+    # ---- buildings -------------------------------------------------------------------------------------------------
+    def _plan_building_no(self, p):
+        b = p.rec.data
+        tg = b.tags
+        ring = np.concatenate(meshing.rings_of(p.geom))
+        gz = self.field.sample(ring[:, 0], ring[:, 1])
+        base, gmax = float(gz.min()), self.ring_ground_max(p.geom)
+        steps, kind, lid = ["extrude-lod1@1"], Kind.INFERRED, None
+        if self.surface is not None:
+            lid = lidar_roof(self.surface, self.dtm, p.geom, self.P)
+        if lid is not None:
+            roof, rule = lid["roof_m"], "lidar_roof_p%d" % self.P["roof_percentile"]
+            steps.append("lidar-roof-p70@1")
+        else:
+            h = _num(tg.get("height", ""))
+            if h is not None and h > 0:
+                rule, kind = "osm_height_tag", Kind.OBSERVED
+                steps.append("osm-height-tag@1")
+            else:
+                lv = _num(tg.get("building:levels", ""))
+                if lv is not None and lv > 0:
+                    h = lv * self.P["storey_height_mm"] / 1000.0 + self.P["roof_allowance_mm"] / 1000.0
+                    rule = "osm_levels_x_storey"
+                    steps.append("osm-levels-height@1")
+                else:
+                    bt = tg.get("building", "yes")
+                    h = self.P["default_heights_mm"].get(bt, self.P["default_heights_mm"]["*"]) / 1000.0
+                    rule = f"default_height({bt})"
+                    steps.append("default-height@1")
+            roof = base + h
+        self._count("height_rungs", rule.split("(")[0])
+        if not self.water_union.is_empty and shapely.distance(p.geom, self.water_union) < 0.02 and self.wl < base:
+            base = self.wl                         # shore building: walls down to the water (see _bank_shore)
+            steps.append("base-to-water-level@1")
+        if p.rec.key in getattr(self, "_snapped", {}):
+            steps.append("footprint-clean@1")
+        src, ed = roof, {"z": roof, "edits": []}
+        min_above = self.P["min_roof_above_ground_mm"] / 1000.0
+        if roof < gmax + min_above:
+            roof = self.record_edit(ed, "slope_raise", gmax + min_above)
+            rule, kind = rule + "+slope_raise", Kind.INFERRED
+            steps.append("roof-slope-raise@1")
+        res = self.step_level_rule(roof, gmax, cap=None)
+        if res is None:
+            self._drop("building_no_admissible_top")
+            return None
+        top = self.record_edit(ed, res[1], res[0])
+        if top != roof:
+            rule, kind = rule + "+step_lattice", Kind.INFERRED
+            steps.append("step-lattice@1")
+        return {"base": base, "roof": top, "rule": rule, "kind": kind, "steps": steps, "edit": self.edit_attrs(src, ed),
+                "lidar": lid}
+
+    def _building_no(self, p, attrs, plan):
+        b = p.rec.data
+        tg = b.tags
+        base, roof, rule, kind, steps = plan["base"], plan["roof"], plan["rule"], plan["kind"], plan["steps"]
+        extra = [self.dtm_prov]
+        lid = plan.get("lidar")
+        if lid is not None:
+            extra.append(self.inputs["lidar_surface"].provenance())
+            attrs.update(lidar_roof_cover_permille=lid["cover_permille"], lidar_cells=lid["cells"],
+                         lidar_roof_p10_mm=int(round(lid["p10_m"] * 1000)),
+                         lidar_roof_p90_mm=int(round(lid["p90_m"] * 1000)))
+        rv, rt = meshing.flat(p.geom, roof)
+        wv, wt = meshing.walls(p.geom, lambda x, y: np.full(np.shape(x), roof), lambda x, y: np.full(np.shape(x), base),
+                               levels=self._wall_levels)
+        v, t = meshing.merge((rv, rt), (wv, wt))
+        attrs.update({f"osm_{k.replace(':', '_')}": val for k, val in sorted(tg.items())
+                      if k in ("building", "height", "building:levels", "name", "roof:shape", "addr:housenumber",
+                               "addr:street")})
+        attrs.update(material="building", z_rule=rule, base_mm=int(round(base * 1000)), roof_mm=int(round(roof * 1000)),
+                     lod="LoD1-like extrusion of OSM footprint", **plan["edit"])
+        snap = getattr(self, "_snapped", {}).get(b.key)
+        if snap is not None:
+            attrs["footprint_clean_move_mm"] = snap
+        if "base-to-water-level@1" in steps:
+            attrs["base_rule"] = "water_level(shore building)"
+        fpk = Kind.INFERRED if snap is not None else self.footprint_kind(p)
+        asr = (("footprint", fpk), ("height", kind), ("surface", Kind.INFERRED))
+        self._add(None, b.key, "building", meet(k for _, k in asr), v, t, attrs,
+                  combine_prov(self.osm_prov(), extra, tuple(steps)), assertions=asr)

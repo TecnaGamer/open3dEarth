@@ -27,6 +27,9 @@ SUPPORTED_CRS = {
     "EPSG:4978": {"horizontal_datum": {"WGS 84"}, "vertical_reference": {"WGS 84 ellipsoid"}, "epoch_required": True},
     "EPSG:4936": {"horizontal_datum": {"ETRS89"}, "vertical_reference": {"ETRS89 ellipsoid (GRS80)"},
                   "epoch_required": False},
+    # PLACE-2: NAD83(2011) geocentric, reached through geodesy.py profile us-utmNN-navd88-geoid18 (GEOID18)
+    "EPSG:6317": {"horizontal_datum": {"NAD83(2011)"}, "vertical_reference": {"NAD83(2011) ellipsoid (GRS80)"},
+                  "epoch_required": False},
 }
 
 # WGS 84 ellipsoid (defining parameters)

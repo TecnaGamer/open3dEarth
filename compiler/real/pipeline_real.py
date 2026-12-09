@@ -28,6 +28,7 @@ from ..pipeline import identity_section
 from ..store import OutputLock, StoreError, atomic_write_bytes, purge_tmp
 from . import REAL_VERSION, meshing, products_real, rd, scene, sources, terrain
 from . import geodesy, scene_no, utm
+from . import scene_osm                                  # PLACE-2: generic profile (DESIGN_PLACE2.md)
 from . import scene_refline
 from . import corridor_v1                                # TERR-3-V1: params.corridor_v1 (DESIGN_TERR3_V1.md)
 from .assets import instances as m3v_instances          # M3-V: region switch params.instances (DESIGN_M3V.md)
@@ -86,7 +87,7 @@ def _versions():
 # ---- region profiles: the ONLY place where the CRS converter, scene builder and step table are chosen ----------------
 def profile(region: dict) -> str:
     p = region.get("profile", "nl")
-    if p not in ("nl", "no"):
+    if p not in ("nl", "no", "generic"):
         raise ValueError(f"unknown region profile {p!r}")
     return p
 
@@ -112,16 +113,19 @@ def step_effects(region: dict) -> dict:
 
 
 def region_bbox_mm(region: dict) -> list:
-    return region["bbox_mm"] if profile(region) == "no" else region["bbox_rd_mm"]
+    return region["bbox_rd_mm"] if profile(region) == "nl" else region["bbox_mm"]
 
 
 def scene_module(region: dict):
-    return scene_no if profile(region) == "no" else scene
+    return {"nl": scene, "no": scene_no, "generic": scene_osm}[profile(region)]
 
 
 def _bbox_config(region: dict) -> dict:
     if profile(region) == "no":
         return {"bbox_mm": region["bbox_mm"], "crs_epsg": region["crs_epsg"], "profile": "no"}
+    if profile(region) == "generic":
+        return {"bbox_mm": region["bbox_mm"], "crs_epsg": region["crs_epsg"],
+                "vertical_epsg": region["vertical_epsg"], "profile": "generic"}
     return {"bbox_rd_mm": region["bbox_rd_mm"]}
 
 
@@ -333,7 +337,8 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         scene_inputs = scene_key_inputs(region, inputs, frame, conv)
 
         def run_scene():
-            builder = scene_no.NorwaySceneBuilder if profile(region) == "no" else scene.SceneBuilder
+            builder = {"nl": scene.SceneBuilder, "no": scene_no.NorwaySceneBuilder,
+                       "generic": scene_osm.OsmSceneBuilder}[profile(region)]
             if scene_refline.enabled(region):
                 builder = scene_refline.wrap(builder, data_root)
             if m3v_instances.enabled(region):

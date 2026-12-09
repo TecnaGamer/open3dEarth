@@ -70,6 +70,12 @@ GRIDS = {g.name: g for g in (
     GridPin("no_kv_HREF2018B_NN2000_EUREF89.tif", "112a42506e079a9c3f7a7a134729e4160494b101f5a9a8bcd6f5e99852b52275",
             269504, "CC-BY-4.0", "Kartverket (via PROJ-data)", "https://cdn.proj.org/no_kv_HREF2018B_NN2000_EUREF89.tif",
             "HREF2018B_NN2000_EUREF89.gtx; PROJ-data GeoTIFF 2020-09-25"),
+    # PLACE-2: sha256 is trust-on-first-use (computed on the 2026-12-08 download; no published checksum found).
+    # Licence: PROJ-data us_noaa_README.txt "License: Public Domain" + TIFFTAG_COPYRIGHT "Derived from work by NOAA.
+    # Public Domain" (PUBLISHED, read locally).
+    GridPin("us_noaa_g2018u0.tif", "fa9a407ac7ee3f5a3694008e4bcd09ce9cc250452f0c3b11700a4960340abce2", 16742155,
+            "LicenseRef-US-NOAA-PD", "NOAA NGS (via PROJ-data)", "https://cdn.proj.org/us_noaa_g2018u0.tif",
+            "GEOID18 g2018u0.gtx 2019-12-11; PROJ-data GeoTIFF 2019-12-27"),
 )}
 
 
@@ -85,6 +91,14 @@ class Profile:
     realization: str
     vertical_name: str
     residuals: tuple
+    # PLACE-2: datum of the target. Defaults = the ETRS89 values every nl/no profile used before, so their conversion
+    # records (and the crs-transform step digests in every feature's provenance) are unchanged.
+    geographic3d: str = "EPSG:4937"
+    geocentric: str = "EPSG:4936"
+    datum: str = "ETRS89"
+    target_label: str = "EPSG:4936 (ETRS89 geocentric) via EPSG:4937 (ETRS89 geographic 3D)"
+    ellipsoid_label: str = "ETRS89 ellipsoid (GRS80)"
+    epoch: str = "unspecified"
 
 
 _STEREA_RD = ("+step +inv +proj=sterea +lat_0=52.1561605555556 +lon_0=5.38763888888889 +k=0.9999079 +x_0=155000 "
@@ -107,6 +121,29 @@ def _no_profile(zone: int, epsg: int) -> Profile:
                    "input heights are assumed NN2000 (NVDB srid 5973: PUBLISHED; Hoydedata WCS DTM: HYPOTHESIS)"))
 
 
+def _us_profile(zone: int) -> Profile:
+    """NAD83(2011) / UTM zone N (EPSG:6329 + zone, zones 10-19 in proj.db) + NAVD88 height -> NAD83(2011) geographic 3D
+    (EPSG:6319) -> geocentric (EPSG:6317). EPSG "NAD83(2011) to NAVD88 height (3)" = GEOID18 CONUS, accuracy 0.015 m
+    (PROJ 9.8.1 proj.db, LOCAL-MEASURED via TransformerGroup on 2026-12-08)."""
+    return Profile(
+        id=f"us-utm{zone}-navd88-geoid18",
+        source_crs=f"EPSG:{6329 + zone} (NAD83(2011) / UTM zone {zone}N) + EPSG:5703 (NAVD88 height)",
+        epsg_operation=f"Inverse of UTM zone {zone}N + Inverse of NAD83(2011) to NAVD88 height (3)",
+        pipeline=(f"+proj=pipeline +step +inv +proj=utm +zone={zone} +ellps=GRS80 "
+                  "+step +proj=vgridshift +grids={us_noaa_g2018u0.tif} +multiplier=1 " + _TO_DEG),
+        grids=("us_noaa_g2018u0.tif",), accuracy_h_mm=0, accuracy_v_mm=15,
+        realization="NAD83(2011) epoch 2010.00 (the frame GEOID18 is defined in, per PROJ-data us_noaa_README)",
+        vertical_name="NAVD88",
+        residuals=("horizontal: inverse UTM is a conversion (no datum shift); 0 = exact by definition",
+                   "vertical: EPSG accuracy 0.015 m of GEOID18 (excludes input data accuracy)",
+                   "input heights are assumed NAVD88 via GEOID18 (USGS LPC header: PUBLISHED; USGS 1 m DEM: DEDUCED "
+                   "from the same project, checked against lidar ground points)",
+                   "geocentric quanta of this profile are NAD83(2011), a different datum from the European profiles"),
+        geographic3d="EPSG:6319", geocentric="EPSG:6317", datum="NAD83(2011)",
+        target_label="EPSG:6317 (NAD83(2011) geocentric) via EPSG:6319 (NAD83(2011) geographic 3D)",
+        ellipsoid_label="NAD83(2011) ellipsoid (GRS80)", epoch="2010.0")
+
+
 PROFILES = {
     "nl-rdnap2018": Profile(
         id="nl-rdnap2018", source_crs="EPSG:7415 (Amersfoort / RD New + NAP height)",
@@ -123,7 +160,14 @@ PROFILES = {
     "no-utm32-nn2000": _no_profile(32, 5972),
     "no-utm33-nn2000": _no_profile(33, 5973),
 }
+PROFILES.update({p.id: p for p in (_us_profile(z) for z in range(10, 20))})
 NO_PROFILE_BY_EPSG = {25832: "no-utm32-nn2000", 25833: "no-utm33-nn2000"}
+# PLACE-2: the `generic` region profile chooses its transformation by (horizontal EPSG, vertical EPSG), never by
+# country. EPSG:5709 NAP, 5941 NN2000, 5703 NAVD88.
+PROFILE_BY_CRS = {(28992, 5709): "nl-rdnap2018", (25832, 5941): "no-utm32-nn2000", (25833, 5941): "no-utm33-nn2000",
+                  **{(6329 + z, 5703): f"us-utm{z}-navd88-geoid18" for z in range(10, 20)}}
+# datum named in the WGS 84 -> region record (the null/ballpark operation PROJ picks is recorded, not hidden)
+WGS84_LABEL_BY_EPSG = {6329 + z: "NAD83(2011)" for z in range(10, 20)}
 
 
 def grid_dir(explicit=None) -> Path:
@@ -169,6 +213,12 @@ def profile_for_region(region: dict) -> str:
         if pid is None:
             raise GeodesyError(f"no geodesy profile for EPSG:{region['crs_epsg']} + NN2000")
         return pid
+    if prof == "generic":
+        key = (int(region.get("crs_epsg", 0)), int(region.get("vertical_epsg", 0)))
+        pid = PROFILE_BY_CRS.get(key)
+        if pid is None:
+            raise GeodesyError(f"no geodesy profile for EPSG:{key[0]} + vertical EPSG:{key[1]}")
+        return pid
     raise GeodesyError(f"unknown region profile {prof!r}")
 
 
@@ -192,10 +242,10 @@ class Converter:
             self._t = pyproj.Transformer.from_pipeline(pipe)
         except Exception as e:                                       # pyproj.exceptions.ProjError
             raise GeodesyError(f"PROJ rejected pipeline of {profile_id}: {e}") from e
-        self._g = pyproj.Transformer.from_crs("EPSG:4937", "EPSG:4936", always_xy=True)
+        self._g = pyproj.Transformer.from_crs(pr.geographic3d, pr.geocentric, always_xy=True)
         self.record = {
             "version": GEODESY_VERSION, "profile": pr.id, "source_crs": pr.source_crs,
-            "target_crs": "EPSG:4936 (ETRS89 geocentric) via EPSG:4937 (ETRS89 geographic 3D)",
+            "target_crs": pr.target_label,
             "epsg_operation": pr.epsg_operation, "pipeline": pr.pipeline,
             "grids": [GRIDS[g].to_record() for g in pr.grids],
             "accuracy_mm": {"horizontal": pr.accuracy_h_mm, "vertical": pr.accuracy_v_mm,
@@ -236,8 +286,9 @@ class Converter:
     def frame(self, cx: float, cy: float, h: float = 0.0) -> LocalFrame:
         lat, lon, he = self.geodetic3([cx], [cy], [h])
         f = frame_from_geodetic(float(lat[0]), float(lon[0]), float(he[0]))
-        crs = CRSRecord(crs_id="EPSG:4936", horizontal_datum="ETRS89", realization=self.profile.realization,
-                        vertical_reference="ETRS89 ellipsoid (GRS80)", unit="m", epoch="unspecified")
+        crs = CRSRecord(crs_id=self.profile.geocentric, horizontal_datum=self.profile.datum,
+                        realization=self.profile.realization,
+                        vertical_reference=self.profile.ellipsoid_label, unit="m", epoch=self.profile.epoch)
         return dataclasses.replace(f, crs=crs)
 
 
@@ -253,9 +304,12 @@ class Wgs84ToRegion:
         pyproj = _pyproj()
         self.t = pyproj.Transformer.from_crs("EPSG:4326", f"EPSG:{int(epsg)}", always_xy=True)
         self.description = self.t.description
+        datum = WGS84_LABEL_BY_EPSG.get(int(epsg))
+        label = ("WGS 84 treated as ETRS89 (ballpark; ESTIMATE ~0.9 m, below OSM accuracy)" if datum is None else
+                 f"WGS 84 -> {datum} by the operation named here (EPSG accuracy 2 m; OSM alignment checked locally)")
         self.record = {"version": GEODESY_VERSION, "source_crs": "EPSG:4326", "target_crs": f"EPSG:{int(epsg)}",
                        "operation": self.description, "accuracy_mm": -1,
-                       "label": "WGS 84 treated as ETRS89 (ballpark; ESTIMATE ~0.9 m, below OSM accuracy)",
+                       "label": label,
                        "proj_version": pyproj.proj_version_str}
 
     def __call__(self, lon, lat):

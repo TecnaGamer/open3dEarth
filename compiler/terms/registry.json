@@ -69,5 +69,17 @@
    "evidence": [{"ref": "research/external/notes/DATA-1.md table row 1a (AHN4, CC-0 1.0, VERIFIED)", "label": "PUBLISHED"},
                 {"ref": "GeoTiles.nl AHN4 sub-tiles CC BY 4.0 (download provenance cache/pc1/dl-ahn4t-*/, cache/tools1/dl-ahn4t-37HN1_08/)", "label": "PUBLISHED"},
                 {"ref": "derived/m3v/rotterdam_slice1/vegetation.json.provenance.json (M3-V; licence_id CC0-1.0 AND CC-BY-4.0)", "label": "LOCAL-MEASURED"}]}
+,
+  {"terms_id": "us.usgs.3dep", "version": 1, "licence_id": "LicenseRef-USGS-3DEP-Terms", "synthetic": false,
+   "licence_url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+   "attribution_required": false,
+   "attribution": "U.S. Geological Survey, 3D Elevation Program (3DEP)",
+   "note": "USGS 3DEP 1 m DEM and lidar point cloud (project MD_4County_D24) and documents derived ONLY from them by compiler/real/places/derive.py (DEM crop, lidar surface raster, canopy tree candidates). Terms as stated in the LPC tile metadata use constraints: acknowledgement of the originating agencies 'would be appreciated'; 'Any user who modifies the data is obligated to describe the types of modifications they perform'; the user 'agrees not to misrepresent the data, nor to imply that changes made were approved or endorsed by the USGS'; no warranty. Modifications are described in each derived sidecar's note.",
+   "caveat": "The licence id is a LicenseRef because the stated terms are use constraints, not a named licence. That USGS-produced data are U.S. public domain is general knowledge from PLACE-1 and was NOT re-verified here (the licence_url page was not fetched in PLACE-2). The DEM tile's own metadata was not downloaded; its terms are DEDUCED to equal the LPC tile metadata of the same 3DEP project.",
+   "sidecar_licence_ids": [],
+   "sources": [], "source_prefixes": ["us.usgs.3dep."],
+   "evidence": [{"ref": "<data>/raw/lidar_fellspoint_2026-12-08/tile_metadata.xml <useconst> and <accconst> (USGS LPC tile metadata, read 2026-12-08, PLACE-2)", "label": "PUBLISHED"},
+                {"ref": "<data>/raw/{dem,lidar}_fellspoint_2026-12-08/manifest.json licence field (PLACE-1: 'USGS 3DEP: U.S. public domain; credit U.S. Geological Survey')", "label": "DEDUCED"},
+                {"ref": "docs/places/FELLS_POINT.md section 3.1", "label": "PUBLISHED"}]}
  ]
 }

@@ -1000,13 +1000,17 @@ class NorwaySceneBuilder(SceneBuilder):
         self._add(None, key, "water", Kind.INFERRED, v, t, attrs,
                   combine_prov(base, [self.dtm_prov] if rule.startswith("pond") else [], ()), fp=p.geom)
         bbox_ring = shapely.boundary(shapely.box(*self.bbox))
-        shore = shapely.difference(shapely.boundary(p.geom), bbox_ring.buffer(0.01))
+        shore = self._bank_shore(shapely.difference(shapely.boundary(p.geom), bbox_ring.buffer(0.01)))
         wv, wt = meshing.walls(None, self.ground_z, lambda x, y: np.full(np.shape(x), wl),
                                max_seg=self.field.cell, rings=meshing.lines_of(shore))
         if len(wt):
             self._add(None, key + "#bank", "bank_wall", Kind.INFERRED, wv, wt,
                       {"material": "quay", "z_rule": "water_level_to_ground_field", "level": 0},
                       combine_prov(base, [self.dtm_prov], ("bank-wall@1",)))
+
+    def _bank_shore(self, shore):
+        """Shore lines that get a bank wall (PLACE-2 hook; Norway: all of them, unchanged)."""
+        return shore
 
     def _plan_building_no(self, p):
         b = p.rec.data
@@ -1190,7 +1194,7 @@ class NorwaySceneBuilder(SceneBuilder):
         x0, y0, x1, y1 = self.bbox
         faces = self._unowned                               # unowned faces of the SAME level-0 arrangement
         ti, tj = self._tile_ij(faces)
-        contrib = [self.osm_prov(), self.inputs["nvdb_vegnett"].provenance(), self.inputs["nvdb_tunnellop"].provenance()]
+        contrib = self._terrain_contrib()
         nt = 0
         for j, ty in enumerate(np.arange(y0, y1 - 1e-6, tile)):
             for i, tx in enumerate(np.arange(x0, x1 - 1e-6, tile)):
@@ -1214,6 +1218,10 @@ class NorwaySceneBuilder(SceneBuilder):
                           assertions=(("footprint", Kind.INFERRED), ("height", kind), ("surface", Kind.OBSERVED)))
                 nt += 1
         self.report["terrain_tiles"] = nt
+
+    def _terrain_contrib(self):
+        """Inputs whose features were subtracted from the terrain remainder (PLACE-2 hook; Norway list unchanged)."""
+        return [self.osm_prov(), self.inputs["nvdb_vegnett"].provenance(), self.inputs["nvdb_tunnellop"].provenance()]
 
     def _deck(self, d):
         b, zf = d["rec"], d["zfn"]
