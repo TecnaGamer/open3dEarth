@@ -15,3 +15,15 @@ Coordinator reading (limits that stay):
   themselves stay out of builds.
 - 3: approved to write the design and get an independent review. The gate itself is NOT changed until the written
   design is reviewed by a different model family and accepted (decision AA item 2 procedure).
+
+## Later the same morning (verbatim)
+
+> Also your free to use the other devices on my network to run work/models on
+
+> Also you can launch new Claude sessions to split up your work if needed
+
+Coordinator reading: LAN machines may be used for work and model jobs (project-folder installs only, no sudo, low
+priority, data stays on the LAN, addresses never in the repo); additional Claude sessions may be launched to split
+work. All other limits unchanged: AGENTS.md rules apply to every session (explicit TASK ids and models, public-repo
+hygiene, no spending/accounts/outward contact, gates never weakened, commits only by the coordinator by explicit
+paths), and the 4 agents + 2 reviewers concurrency guide stays unless a launched session runs on another machine.
