@@ -80,6 +80,19 @@ P = {
 # DEMO-14 staircase version (axis-aligned cells, no thin-strip cleanup), kept for comparison and regression tests
 P_STAIRCASE = dict(P, grid="global", thin_m=0.0, simplify_m=0.6, regularise=False)
 
+# LIDAR-1 (DESIGN_LIDAR1.md): sloped roof planes and a building-point rule for clouds without class 6. Fixed before
+# results; ESTIMATES. P itself is untouched (it is written into every shapes file: L2 byte identity).
+PLANE_KEYS = {
+    "roof": "planes",
+    "building_classes": (1,), "last_return_only": True, "min_hag_m": 2.0, "ground_cell_m": 1.0,
+    "plane_tol_m": 0.25, "plane_deg": 15.0, "min_plane_m2": 6.0, "merge_deg": 6.0, "merge_dz_m": 0.25,
+    "flat_deg": 2.0, "max_slope_deg": 60.0, "planar_rms_m": 0.15,
+    "choose_gain_m": 0.05, "seam_tol_m": 0.15, "ridge_snap_m": 1.0,
+    "obj_rise_m": 0.6, "obj_min_pts": 4, "obj_radius_m": 0.75,
+    "parapet_band_m": 0.75, "parapet_lo_m": 0.3, "parapet_hi_m": 2.0,
+}
+P_PLANES = dict(P, **PLANE_KEYS)
+
 
 class ShapeError(ValueError):
     pass
@@ -145,6 +158,41 @@ def crop(laz_paths, bbox, out_npz, label=""):
     return {"points": int(len(d["x"])), "duplicates_dropped": int(len(key) - len(first))}
 
 
+def crop_pdal(laz_paths, bbox, out_npz, workdir, label=""):
+    """LIDAR-1: the same npz as `crop` (plus `intensity`), read through the project's PDAL path
+    (compiler/real/pointcloud.py: pinned binary, no network, reproducible LAS) instead of laspy's LAZ backend.
+    Point format 1 keeps GPS time; every class is kept. Overlap duplicates are dropped as in `crop`."""
+    import laspy
+    from compiler.real import pointcloud as PC
+    workdir = Path(workdir)
+    parts = []
+    for i, p in enumerate(laz_paths):
+        out = workdir / f"crop_{i}.las"
+        pipe = PC.extract_pipeline(Path(p), out, list(bbox), range(0, 32),
+                                   offset_mm=(int(bbox[0] * 1000), int(bbox[1] * 1000)))
+        pipe["pipeline"][-1]["dataformat_id"] = 1                     # format 1 = format 0 + GPS time
+        PC.run_pdal(pipe, workdir)
+        las = laspy.read(str(out))
+        x, y = np.asarray(las.x), np.asarray(las.y)
+        m = (x >= bbox[0]) & (x < bbox[2]) & (y >= bbox[1]) & (y < bbox[3])
+        parts.append({"x": x[m], "y": y[m], "z": np.asarray(las.z)[m],
+                      "cls": np.asarray(las.classification, np.uint8)[m],
+                      "src": np.asarray(las.point_source_id, np.uint16)[m],
+                      "t": np.asarray(las.gps_time, np.float64)[m],
+                      "rn": np.asarray(las.return_number, np.uint8)[m],
+                      "nr": np.asarray(las.number_of_returns, np.uint8)[m],
+                      "intensity": np.asarray(las.intensity, np.uint16)[m]})
+        out.unlink()
+    d = {k: np.concatenate([q[k] for q in parts]) for k in parts[0]}
+    key = np.stack([np.round(d["x"] * 1000), np.round(d["y"] * 1000), np.round(d["z"] * 1000), d["t"]], axis=1)
+    _, first = np.unique(key, axis=0, return_index=True)
+    first.sort()
+    d = {k: v[first] for k, v in d.items()}
+    np.savez(out_npz, label=np.array(label), bbox=np.array(bbox, np.float64), pdal=np.array(PC.pdal_version()), **d)
+    return {"points": int(len(d["x"])), "duplicates_dropped": int(len(key) - len(first)),
+            "classes": {int(c): int(n) for c, n in zip(*np.unique(d["cls"], return_counts=True))}}
+
+
 def capture_dates(t):
     """Adjusted standard GPS time (LAS global encoding bit 0 = 1: GPS seconds - 1e9) -> (first, last) ISO dates.
     Week-second time (< 604800) carries no date: (None, None). Leap seconds (~18 s) are ignored."""
@@ -173,8 +221,9 @@ def to_frame(src_npz, rel, out_npz):
     out = np.empty_like(xyz)
     for i in range(0, len(xyz), 1_000_000):
         out[i:i + 1_000_000] = rel.frame.ecef_q_to_local(cv.to_ecef_q(xyz[i:i + 1_000_000]))
+    extra = {k: d[k] for k in ("rn", "nr", "intensity") if k in d}      # LIDAR-1: per-point attributes carried along
     np.savez(out_npz, xyz=out, cls=d["cls"], src=d["src"], t=d["t"], frame=np.array(rel.frame_digest),
-             crs_record=np.array(canon.hex_of(canon.digest_obj(rec))), label=d.get("label", np.array("")))
+             crs_record=np.array(canon.hex_of(canon.digest_obj(rec))), label=d.get("label", np.array("")), **extra)
     return {"points": int(len(out)), "profile": rec["profile"]}
 
 
@@ -197,6 +246,67 @@ class Cloud:
         # holdout halves for honest scoring (see `halves`)
         self.half_index = (np.arange(len(self.xyz)) % 2).astype(np.uint8)
         self.split = "point index parity (interleaved halves)"
+        self.extra = {}                  # LIDAR-1: optional per-point rn, nr, intensity
+        self.bmask = None                # LIDAR-1: building points by a declared rule (None: class 6, unchanged)
+        self.selection = None
+
+    def select_building(self, prm):
+        """LIDAR-1 invariant L1: the ONE place that decides which points are building points when the cloud has no
+        building class. Class in prm['building_classes'], last-or-only return (if asked), and at least min_hag_m
+        above the ground-class surface (1 m cell medians, nearest-cell fill). -> summary dict (also kept)."""
+        g = self.cls == CLS_GROUND[0]
+        if not g.any():
+            raise ShapeError("no ground-class points: cannot measure height above ground")
+        c = prm["ground_cell_m"]
+        gk = np.floor(self.xyz[g, :2] / c).astype(np.int64)
+        k0 = gk.min(axis=0)
+        gk -= k0
+        nx, ny = int(gk[:, 0].max()) + 1, int(gk[:, 1].max()) + 1
+        key = gk[:, 0] * ny + gk[:, 1]
+        o = np.lexsort((self.xyz[g, 2], key))
+        key_s, z_s = key[o], self.xyz[g, 2][o]
+        u, st, cnt = np.unique(key_s, return_index=True, return_counts=True)
+        med = z_s[st + (cnt - 1) // 2]                        # lower median, deterministic
+        grid = np.full(nx * ny, np.nan)
+        grid[u] = med
+        grid = grid.reshape(nx, ny)
+        have = np.isfinite(grid)
+        for _ in range(max(nx, ny)):                          # fill gaps (under buildings) ring by ring: mean of
+            if have.all():                                    # the filled 8-neighbours (deterministic, bounded memory)
+                break
+            s, n = np.zeros_like(grid), np.zeros_like(grid)
+            gz = np.where(have, grid, 0.0)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    if dx or dy:
+                        sh = np.zeros_like(grid)
+                        hh = np.zeros_like(grid)
+                        xs, xd = (slice(max(dx, 0), nx + min(dx, 0)), slice(max(-dx, 0), nx + min(-dx, 0)))
+                        ys, yd = (slice(max(dy, 0), ny + min(dy, 0)), slice(max(-dy, 0), ny + min(-dy, 0)))
+                        sh[xd, yd] = gz[xs, ys]
+                        hh[xd, yd] = have[xs, ys]
+                        s += sh
+                        n += hh
+            new = ~have & (n > 0)
+            grid[new] = s[new] / n[new]
+            have = have | new
+        pk = np.floor(self.xyz[:, :2] / c).astype(np.int64) - k0
+        pk[:, 0] = np.clip(pk[:, 0], 0, nx - 1)
+        pk[:, 1] = np.clip(pk[:, 1], 0, ny - 1)
+        hag = self.xyz[:, 2] - grid[pk[:, 0], pk[:, 1]]
+        m = np.isin(self.cls, list(prm["building_classes"])) & (hag >= prm["min_hag_m"])
+        if prm.get("last_return_only"):
+            if "rn" not in self.extra or "nr" not in self.extra:
+                raise ShapeError("last_return_only needs return numbers in the points file")
+            m &= self.extra["rn"] == self.extra["nr"]
+        self.bmask = m
+        self.hag = hag
+        self.selection = {"rule": "classes + height above ground-class surface" +
+                                  (" + last-or-only return" if prm.get("last_return_only") else ""),
+                          "building_classes": list(prm["building_classes"]), "min_hag_m": prm["min_hag_m"],
+                          "ground_cell_m": c, "last_return_only": bool(prm.get("last_return_only")),
+                          "points_selected": int(m.sum()), "points_total": int(len(m))}
+        return self.selection
 
     def halves(self, idx):
         """Always point index parity (interleaved, so both halves cover the same surface). Strip parity was tried
@@ -209,7 +319,9 @@ class Cloud:
         d = np.load(path)
         if frame_digest is not None and str(d["frame"]) != frame_digest:
             raise ShapeError(f"{path}: point frame differs from the release frame")
-        return cls(d["xyz"], d["cls"], d["src"], d["t"])
+        c = cls(d["xyz"], d["cls"], d["src"], d["t"])
+        c.extra = {k: d[k] for k in ("rn", "nr", "intensity") if k in d.files}
+        return c
 
     def in_bbox(self, lo, hi):
         """Indices of points with lo <= xy < hi (cell-granular prefilter, then exact)."""
@@ -229,7 +341,9 @@ class Cloud:
         import shapely
         x0, y0, x1, y1 = poly.bounds
         idx = self.in_bbox((x0 - pad, y0 - pad), (x1 + pad, y1 + pad))
-        if classes is not None:
+        if classes is CLS_BUILDING and self.bmask is not None:      # L1: the declared building-point rule
+            idx = idx[self.bmask[idx]]
+        elif classes is not None:
             idx = idx[np.isin(self.cls[idx], classes)]
         return idx[shapely.contains_xy(poly, self.xyz[idx, 0], self.xyz[idx, 1])]
 
@@ -409,6 +523,196 @@ def segment_levels(gx, gy, h, prm=P):
     lab = np.array([ren[int(c)] for c in lab])
     hz = [round(level_h(np.nonzero(lab == i)[0]) / prm["round_m"]) * prm["round_m"] for i in range(len(uniq))]
     return lab, np.array(hz)
+
+
+def fit_plane(p, trim=True):
+    """Least-squares plane z = a x + b y + c of points p (n, 3), centred for conditioning, with one 3-MAD trim.
+    -> (array [a, b, c], rms of the kept residuals)."""
+    m = p[:, :2].mean(axis=0)
+    A = np.c_[p[:, 0] - m[0], p[:, 1] - m[1], np.ones(len(p))]
+    sol = np.linalg.lstsq(A, p[:, 2], rcond=None)[0]
+    r = p[:, 2] - A @ sol
+    keep = np.ones(len(p), bool)
+    if trim and len(p) >= 6:
+        mad = 1.4826 * float(np.median(np.abs(r - np.median(r))))
+        keep = np.abs(r) <= max(3.0 * mad, 0.05)
+        if 3 <= keep.sum() < len(p):
+            sol = np.linalg.lstsq(A[keep], p[keep, 2], rcond=None)[0]
+            r = p[:, 2] - A @ sol
+    a, b, c0 = (float(v) for v in sol)
+    return np.array([a, b, c0 - a * m[0] - b * m[1]]), float(np.sqrt(np.mean(r[keep] ** 2)))
+
+
+def _normal(pl):
+    n = np.array([-pl[0], -pl[1], 1.0])
+    return n / np.linalg.norm(n)
+
+
+def segment_planes(gx, gy, pts, prm):
+    """LIDAR-1: cells (gx, gy) of size prm['cell_m'] and the fit-half points (local frame) -> (label per cell,
+    planes (k, 3): z = a x + b y + c). Region growing on cell medians from the most planar cells (local 3 x 3 plane
+    fits); small regions and cells no region took go to the neighbour that predicts them best (no-data cells: the
+    lowest-numbered neighbour region); near-equal neighbours merge; final planes by trimmed least squares; slopes
+    under flat_deg become flat (median height); steeper than max_slope_deg are dissolved. Deterministic."""
+    cell = prm["cell_m"]
+    n = len(gx)
+    idx = {(int(a), int(b)): i for i, (a, b) in enumerate(zip(gx, gy))}
+    nbr = [[idx.get((int(a) + dx, int(b) + dy)) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))] for a, b in zip(gx, gy)]
+    nbr = [[j for j in q if j is not None] for q in nbr]
+    px, py = np.floor(pts[:, 0] / cell).astype(np.int64), np.floor(pts[:, 1] / cell).astype(np.int64)
+    ci = np.array([idx.get((int(a), int(b)), -1) for a, b in zip(px, py)], np.int64)
+    ok = ci >= 0
+    P, ci = pts[ok], ci[ok]
+    o = np.argsort(ci, kind="stable")
+    P, ci = P[o], ci[o]
+    st = np.searchsorted(ci, np.arange(n + 1))
+    cpts = lambda i: P[st[i]:st[i + 1]]
+    cnt = np.diff(st)
+    centre = np.c_[(gx + 0.5) * cell, (gy + 0.5) * cell]
+    med = np.array([float(np.median(cpts(i)[:, 2])) if cnt[i] >= prm["min_pts"] else np.nan for i in range(n)])
+    data = np.isfinite(med)
+    if not data.any():
+        raise ShapeError("no data cells")
+    loc, rms = np.zeros((n, 3)), np.full(n, np.inf)
+    for i in np.nonzero(data)[0]:
+        q = np.concatenate([cpts(i)] + [cpts(j) for j in nbr[i]] +
+                           [cpts(idx[k]) for k in ((int(gx[i]) + 1, int(gy[i]) + 1), (int(gx[i]) - 1, int(gy[i]) - 1),
+                                                   (int(gx[i]) + 1, int(gy[i]) - 1), (int(gx[i]) - 1, int(gy[i]) + 1))
+                            if k in idx])
+        if len(q) >= 6:
+            loc[i], rms[i] = fit_plane(q, trim=False)
+    planar = rms < prm["planar_rms_m"]
+    cosd = math.cos(math.radians(prm["plane_deg"]))
+    lab = np.full(n, -1, np.int64)
+    planes = []
+
+    def region_fit(cells):
+        q = np.concatenate([cpts(i) for i in cells])
+        return fit_plane(q)[0] if len(q) >= 3 else None
+    for s in sorted(np.nonzero(planar)[0], key=lambda i: (rms[i], i)):
+        if lab[s] != -1:
+            continue
+        r = len(planes)
+        pl = loc[s].copy()
+        lab[s] = r
+        members, queue, k = [s], [s], 0
+        while queue:
+            i = queue.pop(0)
+            for j in nbr[i]:
+                if lab[j] != -1 or not data[j]:
+                    continue
+                pred = pl[0] * centre[j, 0] + pl[1] * centre[j, 1] + pl[2]
+                if abs(med[j] - pred) > prm["plane_tol_m"]:
+                    continue
+                if planar[j] and float(_normal(loc[j]) @ _normal(pl)) < cosd:
+                    continue
+                lab[j] = r
+                members.append(j)
+                queue.append(j)
+                k += 1
+                if k % 8 == 0:
+                    f = region_fit(members)
+                    if f is not None:
+                        pl = f
+        f = region_fit(members)
+        planes.append(f if f is not None else pl)
+    if not planes:                                           # no planar cell at all: one plane of everything
+        lab[:] = 0
+        f = region_fit(list(np.nonzero(data)[0]))
+        if f is None:
+            raise ShapeError("no plane")
+        planes = [f]
+
+    def area(r):
+        return float((lab == r).sum()) * cell * cell
+
+    def reassign(alive):
+        """Cells with lab -1 -> neighbour region (data: best prediction; no data: lowest id), until stable."""
+        for _ in range(n + 1):
+            todo = [i for i in range(n) if lab[i] == -1]
+            if not todo:
+                return
+            changed = False
+            upd = {}
+            for i in todo:
+                cand = sorted({int(lab[j]) for j in nbr[i] if lab[j] != -1 and int(lab[j]) in alive})
+                if not cand:
+                    continue
+                if data[i]:
+                    r = min(cand, key=lambda c: (abs(med[i] - (planes[c][0] * centre[i, 0] + planes[c][1] * centre[i, 1]
+                                                               + planes[c][2])), c))
+                else:
+                    r = cand[0]
+                upd[i] = r
+            for i, r in upd.items():
+                lab[i] = r
+                changed = True
+            if not changed:
+                lab[lab == -1] = min(alive)                  # disconnected leftovers (should not happen)
+                return
+    alive = set(range(len(planes)))
+    for _ in range(4 * len(planes) + 4):
+        # dissolve one offending region at a time (smallest first), then re-fit and repeat
+        reassign(alive)
+        bad = [r for r in sorted(alive) if area(r) < prm["min_plane_m2"] or
+               math.degrees(math.atan(math.hypot(planes[r][0], planes[r][1]))) > prm["max_slope_deg"]]
+        if not bad or len(alive) == 1:
+            break
+        r = min(bad, key=lambda c: (area(c), c))
+        alive.discard(r)
+        lab[lab == r] = -1
+    reassign(alive)
+    for r in sorted(alive):
+        f = region_fit(list(np.nonzero(lab == r)[0]))
+        if f is not None:
+            planes[r] = f
+    cosm = math.cos(math.radians(prm["merge_deg"]))
+    while True:                                              # merge near-equal neighbours (closest pair first)
+        best = None
+        for i in range(n):
+            for j in nbr[i]:
+                a, b = int(lab[i]), int(lab[j])
+                if a >= b:
+                    continue
+                if float(_normal(planes[a]) @ _normal(planes[b])) < cosm:
+                    continue
+                dz = abs((planes[a][0] - planes[b][0]) * centre[i, 0] + (planes[a][1] - planes[b][1]) * centre[i, 1]
+                         + planes[a][2] - planes[b][2])
+                if dz < prm["merge_dz_m"] and (best is None or (dz, a, b) < best):
+                    best = (dz, a, b)
+        if best is None:
+            break
+        _, a, b = best
+        lab[lab == b] = a
+        alive.discard(b)
+        f = region_fit(list(np.nonzero(lab == a)[0]))
+        if f is not None:
+            planes[a] = f
+    for _ in range(len(planes) + 1):                         # merges re-fit planes: refuse steep ones again
+        alive &= set(int(v) for v in lab)
+        steep = [r for r in sorted(alive) if
+                 math.degrees(math.atan(math.hypot(planes[r][0], planes[r][1]))) > prm["max_slope_deg"]]
+        if not steep or len(alive) == 1:
+            break
+        r = min(steep, key=lambda c: (area(c), c))
+        alive.discard(r)
+        lab[lab == r] = -1
+        reassign(alive)
+        for q in sorted(alive):
+            f = region_fit(list(np.nonzero(lab == q)[0]))
+            if f is not None:
+                planes[q] = f
+    uniq = sorted(alive & set(int(v) for v in lab))
+    ren = {r: k for k, r in enumerate(uniq)}
+    lab = np.array([ren[int(v)] for v in lab], np.int64)
+    out = []
+    for r in uniq:
+        pl = np.array(planes[r], np.float64)
+        if math.degrees(math.atan(math.hypot(pl[0], pl[1]))) < prm["flat_deg"]:
+            q = np.concatenate([cpts(i) for i in np.nonzero(lab == ren[r])[0]] or [np.zeros((0, 3))])
+            pl = np.array([0.0, 0.0, float(np.median(q[:, 2])) if len(q) else float(pl[2])])
+        out.append([round(float(pl[0]), 5), round(float(pl[1]), 5), round(float(pl[2]), 3)])
+    return lab, np.array(out, np.float64)
 
 
 # ======================================================================================================================
@@ -680,9 +984,15 @@ def regularise(poly, dirs, prm=P):
 def _thin_cleanup(lv, hz, pts, r, polys, rounds=3):
     """Level strips narrower than 2r (what a mitred opening of radius r removes) are edge-cell artefacts or real narrow
     parts. A strip moves to an adjacent level only when its own points (median height) are closer to that level's
-    height than to its own; with no points in it, it joins the neighbour sharing the longest boundary."""
+    height than to its own; with no points in it, it joins the neighbour sharing the longest boundary.
+    `hz`: level heights, or LIDAR-1 level planes (n, 3) evaluated at the strip's centroid."""
     import shapely
     lv = list(lv)
+    if np.ndim(hz) == 2:
+        planes = np.asarray(hz, np.float64)
+        _zat = lambda k, pc: float(planes[k, 0] * pc.x + planes[k, 1] * pc.y + planes[k, 2])
+    else:
+        _zat = lambda k, pc: float(hz[k])
     for _ in range(rounds):
         changed = False
         for i in sorted(range(len(lv)), key=lambda k: (lv[k].area, k)):
@@ -708,7 +1018,8 @@ def _thin_cleanup(lv, hz, pts, r, polys, rounds=3):
                 if z is None:
                     j = max(nb, key=lambda k: (shapely.intersection(piece.buffer(2 * GRID_M), lv[k].boundary).length, -k))
                 else:
-                    j = min(nb + [i], key=lambda k: (abs(float(hz[k]) - z), k))
+                    pc = piece.centroid
+                    j = min(nb + [i], key=lambda k: (abs(_zat(k, pc) - z), k))
                     if j == i:
                         continue
                 lv[i] = polys(shapely.difference(lv[i], piece, grid_size=GRID_M))
@@ -716,6 +1027,77 @@ def _thin_cleanup(lv, hz, pts, r, polys, rounds=3):
                 changed = True
         if not changed:
             break
+    return lv
+
+
+def _snap_ridges(lv, planes, fp, polys, reach):
+    """LIDAR-1: move the boundary between two adjacent sloped levels onto the line where their planes meet (a ridge,
+    hip or valley), within `reach` of the old boundary. Cell boundaries put it up to half a cell off, which would
+    leave a sliver wall along every ridge. A pair is snapped only when the planes cross between the two levels (each
+    side's own sample on its own side of the line) and the line lies within `reach` of the whole shared boundary;
+    otherwise it is a real step and stays a wall. The levels stay an exact coverage of the footprint (checked)."""
+    import shapely
+    lv = list(lv)
+    tot0 = shapely.union_all([g_ for g_ in lv if not g_.is_empty], grid_size=GRID_M).area
+    sum0 = sum(g_.area for g_ in lv)
+    pairs = []
+    for i in range(len(lv)):
+        for j in range(i + 1, len(lv)):
+            if lv[i].is_empty or lv[j].is_empty:
+                continue
+            sh = shapely.intersection(lv[i].boundary, lv[j].boundary, grid_size=GRID_M)
+            if sh.length > 0.5:
+                pairs.append((-sh.length, i, j))
+    for _, i, j in sorted(pairs):
+        A, B = lv[i], lv[j]
+        sh = shapely.intersection(A.boundary, B.boundary, grid_size=GRID_M)
+        if sh.length <= 0.5:
+            continue
+        d = planes[i] - planes[j]                           # f(x, y) = dA x + dB y + dC: zero on the meeting line
+        g = math.hypot(d[0], d[1])
+        if g < 0.05:                                        # (near-)parallel planes: no meeting line nearby
+            continue
+        f = lambda x, y: d[0] * x + d[1] * y + d[2]
+        zone = shapely.intersection(shapely.union(A, B), sh.buffer(reach, cap_style="flat"), grid_size=GRID_M)
+        za, zb = shapely.intersection(zone, A), shapely.intersection(zone, B)
+        if za.is_empty or zb.is_empty:
+            continue
+        pa, pb = za.representative_point(), zb.representative_point()
+        sa, sb = f(pa.x, pa.y), f(pb.x, pb.y)
+        if not (sa * sb < 0):                               # same side: one plane above the other, a real step
+            continue
+        q = np.asarray(sh.segmentize(0.5).coords if sh.geom_type == "LineString" else
+                       [c for part in shapely.get_parts(sh) for c in part.coords])
+        if len(q) == 0 or np.max(np.abs(f(q[:, 0], q[:, 1])) / g) > reach:
+            continue
+        x0, y0, x1, y1 = zone.bounds
+        box = [(x0 - 1, y0 - 1), (x1 + 1, y0 - 1), (x1 + 1, y1 + 1), (x0 - 1, y1 + 1)]
+        side = []                                           # clip the box to A's side of the line
+        for k in range(4):
+            p1, p2 = box[k], box[(k + 1) % 4]
+            f1, f2 = f(*p1) * np.sign(sa), f(*p2) * np.sign(sa)
+            if f1 >= 0:
+                side.append(p1)
+            if f1 * f2 < 0:
+                t = f1 / (f1 - f2)
+                side.append((p1[0] + t * (p2[0] - p1[0]), p1[1] + t * (p2[1] - p1[1])))
+        if len(side) < 3:
+            continue
+        half = shapely.Polygon(side)
+        newA = polys(shapely.union(shapely.difference(A, zone, grid_size=GRID_M),
+                                   shapely.intersection(zone, half, grid_size=GRID_M), grid_size=GRID_M))
+        newB = polys(shapely.difference(shapely.union(A, B, grid_size=GRID_M), newA, grid_size=GRID_M))
+        if newA.is_empty or newB.is_empty or not (newA.is_valid and newB.is_valid):
+            continue
+        if abs(newA.area + newB.area - A.area - B.area) > 1e-6 * max(1.0, A.area + B.area):
+            continue
+        if any(shapely.intersection(newA, lv[k], grid_size=GRID_M).area > 1e-6 for k in range(len(lv))
+               if k not in (i, j) and not lv[k].is_empty):
+            continue
+        lv[i], lv[j] = newA, newB
+    tot = shapely.union_all([g_ for g_ in lv if not g_.is_empty], grid_size=GRID_M)
+    if abs(tot.area - tot0) > 1e-6 * max(1.0, fp.area) or abs(sum(g_.area for g_ in lv) - sum0) > 1e-6 * max(1.0, fp.area):
+        raise ShapeError("ridge snapping changed the level coverage")
     return lv
 
 
@@ -761,15 +1143,31 @@ def terrace_mesh(footprint, gx, gy, lab, hz, base, prm=P, pts=None):
                 abs(shapely.union_all(simp, grid_size=GRID_M).area - fp.area) < 1e-6 * max(1.0, fp.area) and \
                 abs(sum(q.area for q in simp) - fp.area) < 1e-6 * max(1.0, fp.area):
             lv = list(simp)
-    # one polygon per distinct height, un-pinched (levels touching themselves at a corner would give a 4-wall edge)
-    hs = sorted({float(z) for z in hz})
-    grp = [_unpinch(polys(shapely.union_all([g for g, z in zip(lv, hz) if float(z) == h], grid_size=GRID_M)))
+    if np.ndim(hz) == 2 and prm.get("ridge_snap_m", 0) > 0 and len(lv) > 1:
+        lv = _snap_ridges(lv, np.asarray(hz, np.float64), fp, polys, prm["ridge_snap_m"])
+    # one polygon per distinct surface, un-pinched (levels touching themselves at a corner would give a 4-wall edge).
+    # LIDAR-1 (L3): a surface is a plane (a, b, c), z = a x + b y + c; a flat level is (0, 0, h), which evaluates to
+    # exactly h, so flat shells are bit-identical to DEMO-14b. Plane heights are rounded to 1 mm at each vertex.
+    sloped = np.ndim(hz) == 2
+    surf = [tuple(float(v) for v in p) for p in hz] if sloped else [(0.0, 0.0, float(z)) for z in hz]
+    hs = sorted(set(surf))
+    grp = [_unpinch(polys(shapely.union_all([g for g, s in zip(lv, surf) if s == h], grid_size=GRID_M)))
            for h in hs]
     lines = shapely.union_all([shapely.boundary(g) for g in grp if not g.is_empty] + [shapely.boundary(fp)],
                               grid_size=GRID_M)
     faces = [shapely.orient_polygons(f) for f in shapely.get_parts(shapely.polygonize(
         list(shapely.get_parts(shapely.node(lines)))))]
     K = lambda x, y: (int(round(x / GRID_M)), int(round(y / GRID_M)))
+
+    weld = {}                                    # LIDAR-1 seams: (vertex, surface) -> welded height (sloped only)
+
+    def Z(h, k):
+        if weld:
+            w = weld.get((k, h))
+            if w is not None:
+                return w
+        z = h[0] * (k[0] * GRID_M) + h[1] * (k[1] * GRID_M) + h[2]
+        return round(z, 3) if sloped else z
 
     def ring_edges(f):
         for ring in [f.exterior, *f.interiors]:
@@ -787,15 +1185,65 @@ def terrace_mesh(footprint, gx, gy, lab, hz, base, prm=P, pts=None):
     for k, f in enumerate(faces):                # gaps left by un-pinching: the lowest neighbouring height
         if face_h[k] == "gap":
             nb = [face_h[owner[(b, a)]] for a, b in ring_edges(f) if (b, a) in owner]
-            nb = [h for h in nb if isinstance(h, float)]
+            nb = [h for h in nb if isinstance(h, tuple)]
             face_h[k] = min(nb) if nb else hs[0]
-    left, heights_at = {}, {}                    # directed ring edge -> height of the face on its left
+    if sloped:                                   # L3: split every edge where the two side surfaces cross
+        sides = {}
+        for f, h in zip(faces, face_h):
+            if h is not None:
+                for e in ring_edges(f):
+                    sides[e] = h
+        split = {}
+        for (ka, kb), hl in sides.items():
+            hr = sides.get((kb, ka))
+            za = Z(hl, ka) - (Z(hr, ka) if hr is not None else base)
+            zb = Z(hl, kb) - (Z(hr, kb) if hr is not None else base)
+            if za * zb < 0:
+                t = za / (za - zb)
+                q = K(ka[0] * GRID_M + t * (kb[0] - ka[0]) * GRID_M, ka[1] * GRID_M + t * (kb[1] - ka[1]) * GRID_M)
+                if q != ka and q != kb:
+                    split[(ka, kb)] = split[(kb, ka)] = q
+        if split:
+            nf = []
+            for f in faces:
+                rings = []
+                for ring in [f.exterior, *f.interiors]:
+                    ks = [K(x, y) for x, y in ring.coords][:-1]
+                    out = []
+                    for i, ka in enumerate(ks):
+                        out.append(ka)
+                        q = split.get((ka, ks[(i + 1) % len(ks)]))
+                        if q is not None:
+                            out.append(q)
+                    rings.append([(a * GRID_M, b * GRID_M) for a, b in out])
+                g = shapely.Polygon(rings[0], rings[1:])
+                if not g.is_valid:
+                    raise ShapeError("splitting a crossing edge made an invalid face")
+                nf.append(shapely.orient_polygons(g))
+            faces = nf
+    if sloped and prm.get("seam_tol_m", 0) > 0:  # weld near-equal surfaces at each vertex (ridges, hips): no sliver walls
+        at = {}
+        for f, h in zip(faces, face_h):
+            if h is not None:
+                for ka, _ in ring_edges(f):
+                    at.setdefault(ka, set()).add(h)
+        for k, hs_k in at.items():
+            vals = sorted((Z(h, k), h) for h in hs_k)
+            grp_k = [[vals[0]]]
+            for v in vals[1:]:
+                (grp_k[-1].append(v) if v[0] - grp_k[-1][-1][0] <= prm["seam_tol_m"] else grp_k.append([v]))
+            for g_ in grp_k:
+                if len(g_) > 1:
+                    m_ = round(sum(v[0] for v in g_) / len(g_), 3)
+                    for v in g_:
+                        weld[(k, v[1])] = m_
+    left, heights_at = {}, {}                    # directed ring edge -> surface of the face on its left
     for f, h in zip(faces, face_h):
         if h is None:
             continue
         for ka, kb in ring_edges(f):
             left[(ka, kb)] = h
-            heights_at.setdefault(ka, set()).update({h, base})
+            heights_at.setdefault(ka, set()).update({Z(h, ka), base})
     V, Vi = [], {}
 
     def vid(k, z):
@@ -823,7 +1271,7 @@ def terrace_mesh(footprint, gx, gy, lab, hz, base, prm=P, pts=None):
                 ks = ks[::-1]
             used |= set(ks)
             area += abs(cr) * 0.5 * GRID_M * GRID_M
-            T.append([vid(ks[0], h), vid(ks[1], h), vid(ks[2], h)])
+            T.append([vid(ks[0], Z(h, ks[0])), vid(ks[1], Z(h, ks[1])), vid(ks[2], Z(h, ks[2]))])
             T.append([vid(ks[0], base), vid(ks[2], base), vid(ks[1], base)])
         if used != ring_keys or abs(area - f.area) > 1e-6 * max(1.0, f.area):
             raise ShapeError("triangulation does not cover its face exactly")
@@ -832,14 +1280,16 @@ def terrace_mesh(footprint, gx, gy, lab, hz, base, prm=P, pts=None):
         if (kb, ka) in done:
             continue
         done.add((ka, kb))
-        hr = left.get((kb, ka), base)                          # right side of a->b (outside: base)
-        if hl == hr:
+        hr = left.get((kb, ka))                                # right side of a->b (outside: base)
+        zla, zlb = Z(hl, ka), Z(hl, kb)
+        zra, zrb = (Z(hr, ka), Z(hr, kb)) if hr is not None else (base, base)
+        if zla == zra and zlb == zrb:
             continue
-        lo, hi = min(hl, hr), max(hl, hr)
-        ha = sorted(z for z in heights_at[ka] | {lo, hi} if lo <= z <= hi)
-        hb = sorted(z for z in heights_at[kb] | {lo, hi} if lo <= z <= hi)
-        # the wall faces the lower side: walk p0 -> p1 with the lower side on the right
-        p0, p1, h0, h1 = (ka, kb, ha, hb) if hr < hl else (kb, ka, hb, ha)
+        loa, hia, lob, hib = min(zla, zra), max(zla, zra), min(zlb, zrb), max(zlb, zrb)
+        ha = sorted(z for z in heights_at[ka] | {loa, hia} if loa <= z <= hia)
+        hb = sorted(z for z in heights_at[kb] | {lob, hib} if lob <= z <= hib)
+        # the wall faces the lower side: walk p0 -> p1 with the lower side on the right (sides never cross: split)
+        p0, p1, h0, h1 = (ka, kb, ha, hb) if zra + zrb < zla + zlb else (kb, ka, hb, ha)
         i = j = 0
         while i < len(h0) - 1 or j < len(h1) - 1:
             if j < len(h1) - 1 and (i == len(h0) - 1 or h1[j + 1] <= h0[i + 1]):
@@ -907,6 +1357,108 @@ def _mesh_surface(V, T):
         out[~np.isfinite(out)] = np.nan
         return out
     return f
+
+
+def _choose_planes(rec, V, T, lv, hz, fp_l, gxl, gyl, pts_fit, base, prm, to_world, cxy, interior, med_a):
+    """LIDAR-1 (L4): fit the plane shell next to the terrace shell; keep the planes only when their fit-half MAE is at
+    least choose_gain_m lower. The held-out half is not looked at here. -> (V, T, level polygons, hz or planes)."""
+    try:
+        lab_p, pl = segment_planes(gxl, gyl, pts_fit, prm)
+        Vp, Tp, lvp = terrace_mesh(fp_l, gxl, gyl, lab_p, pl, base, prm, pts=pts_fit)
+        closed, probs = mesh_closed(Vp, Tp)
+        if not closed and prm.get("regularise"):
+            # known defect (LIDAR-1 handoff): a regularised level ring touching itself on the outline can leave a
+            # doubled wall column; the cell outlines (no regularisation) are tried once, A1 then judges the walls
+            Vp, Tp, lvp = terrace_mesh(fp_l, gxl, gyl, lab_p, pl, base, dict(prm, regularise=False), pts=pts_fit)
+            closed, probs2 = mesh_closed(Vp, Tp)
+            rec["roof_planes_unregularised"] = {"regularised_open": probs, "closed_without": closed}
+            probs = probs2
+    except Exception as ex:                                        # fail closed to the terrace shell
+        rec["roof_choice"] = {"model": "terrace", "reason": f"planes failed: {type(ex).__name__}: {ex}"}
+        return V, T, lv, hz
+    et = _err(_mesh_surface(to_world(V), T)(cxy)[interior], med_a[interior])
+    ep = _err(_mesh_surface(to_world(Vp), Tp)(cxy)[interior], med_a[interior])
+    slopes = [math.degrees(math.atan(math.hypot(p_[0], p_[1]))) for p_ in pl]
+    use = bool(closed and et and ep and ep["mae_m"] <= et["mae_m"] - prm["choose_gain_m"])
+    rec["roof_choice"] = {"model": "planes" if use else "terrace",
+                          "fit_half_mae_terrace": et and et["mae_m"], "fit_half_mae_planes": ep and ep["mae_m"],
+                          "planes": len(pl), "sloped_planes": int(sum(s_ > 0 for s_ in slopes)),
+                          "max_slope_deg": round(max(slopes), 1) if slopes else None,
+                          **({} if closed else {"planes_open": probs})}
+    return (Vp, Tp, lvp, pl) if use else (V, T, lv, hz)
+
+
+def _plane_range(V, T, g):
+    import shapely
+    tri = V[T]
+    up = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])[:, 2] > 1e-9
+    q = tri[up].reshape(-1, 3)
+    m = shapely.contains_xy(g.buffer(0.01), q[:, 0], q[:, 1])
+    return [round(float(q[m, 2].min()), 2), round(float(q[m, 2].max()), 2)] if m.any() else None
+
+
+def roof_detail(xyz, surf, fp, density, prm):
+    """LIDAR-1, measured only (nothing built): roof objects (chimneys, dormers, roof units) as clusters of building
+    points at least obj_rise_m above the fitted roof, away from the outline; and a parapet as points in the outline
+    band rising parapet_lo_m..parapet_hi_m above the roof. Detectability from the point density: a 0.6 m2 chimney
+    gets density x 0.6 returns (ESTIMATE of a small chimney's plan area)."""
+    import shapely
+    S = surf(xyz[:, :2])
+    r = xyz[:, 2] - S
+    ok = np.isfinite(r)
+    dist = shapely.distance(fp.boundary, shapely.points(xyz[:, :2]))
+    inner = dist > prm["parapet_band_m"]
+    obj = ok & inner & (r >= prm["obj_rise_m"])
+    out = {"density_per_m2": density, "points_per_small_chimney_est": round(0.6 * density, 1),
+           "small_objects_detectable": bool(0.6 * density >= prm["obj_min_pts"]), "objects": []}
+    if obj.any():
+        c = prm["obj_radius_m"]
+        k = np.floor(xyz[obj, :2] / c).astype(np.int64)
+        keys = {}
+        for i, kk in enumerate(map(tuple, k)):
+            keys.setdefault(kk, []).append(i)
+        seen, comps = set(), []
+        for kk in sorted(keys):
+            if kk in seen:
+                continue
+            stack, comp = [kk], []
+            seen.add(kk)
+            while stack:
+                q = stack.pop()
+                comp += keys[q]
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        nb = (q[0] + dx, q[1] + dy)
+                        if nb in keys and nb not in seen:
+                            seen.add(nb)
+                            stack.append(nb)
+            comps.append(comp)
+        ro = r[obj]
+        for comp in comps:
+            if len(comp) < prm["obj_min_pts"]:
+                continue
+            a = len(comp) / max(density, 1e-6)
+            out["objects"].append({"points": len(comp), "rise_max_m": round(float(ro[comp].max()), 2),
+                                   "area_est_m2": round(a, 1),
+                                   "kind": "chimney/vent" if a < 1.5 else ("dormer/roof unit" if a < 8 else "roof structure")})
+    band = ok & ~inner
+    par = band & (r >= prm["parapet_lo_m"]) & (r <= prm["parapet_hi_m"])
+    L = fp.boundary.length
+    if L > 0 and band.any():
+        s = np.arange(0.5, L, 1.0)
+        sp = shapely.line_interpolate_point(fp.boundary, s) if fp.boundary.geom_type == "LineString" else \
+            shapely.line_interpolate_point(shapely.line_merge(fp.boundary), s) if \
+            shapely.line_merge(fp.boundary).geom_type == "LineString" else None
+        if sp is not None and par.any():
+            tree = shapely.STRtree(shapely.points(xyz[par, :2]))
+            hit = np.array([len(tree.query(p_, predicate="dwithin", distance=1.0)) > 0 for p_ in sp])
+            cov = float(hit.mean())
+        else:
+            cov = 0.0 if sp is not None else None
+        out["parapet"] = {"band_points": int(band.sum()), "rising_points": int(par.sum()),
+                          "outline_coverage": None if cov is None else round(cov, 2),
+                          "median_rise_m": round(float(np.median(r[par])), 2) if par.any() else None}
+    return out
 
 
 def assess(b: Building, cloud: Cloud, others, prm=P, built_year=None, capture=(None, None)):
@@ -988,6 +1540,10 @@ def assess(b: Building, cloud: Cloud, others, prm=P, built_year=None, capture=(N
             med_l, _, _ = cell_stats(xyz_l[half == 0], gxl, gyl, cell, prm["min_pts"])
             lab, hz = segment_levels(gxl, gyl, med_l, prm)
             V, T, lv = terrace_mesh(fp_l, gxl, gyl, lab, hz, b.base, prm, pts=xyz_l[half == 0])
+            if prm.get("roof") == "planes":                       # LIDAR-1: sloped planes, chosen on the fit half
+                V, T, lv, hz = _choose_planes(rec, V, T, lv, hz, fp_l, gxl, gyl, xyz_l[half == 0], b.base, prm,
+                                              lambda VV: np.c_[VV[:, :2] @ Rm.T + o, VV[:, 2]],
+                                              np.stack([cx, cy], axis=1), interior, med_a)
             V = np.c_[V[:, :2] @ Rm.T + o, V[:, 2]]
             lv = [shapely.transform(g, lambda c: c @ Rm.T + o) for g in lv]
         else:
@@ -998,7 +1554,11 @@ def assess(b: Building, cloud: Cloud, others, prm=P, built_year=None, capture=(N
         return rec, None
     S = _mesh_surface(V, T)(np.stack([cx, cy], axis=1))
     before, after = _err(R[interior], med_b[interior]), _err(S[interior], med_b[interior])
-    rec["levels"] = [{"z": round(float(z), 3), "area_m2": round(float(g.area), 1)} for z, g in zip(hz, lv)]
+    if np.ndim(hz) == 2:                                          # LIDAR-1 plane levels (z range over the level)
+        rec["levels"] = [{"slope_deg": round(math.degrees(math.atan(math.hypot(p_[0], p_[1]))), 1),
+                          "z_range": _plane_range(V, T, g), "area_m2": round(float(g.area), 1)} for p_, g in zip(hz, lv)]
+    else:
+        rec["levels"] = [{"z": round(float(z), 3), "area_m2": round(float(g.area), 1)} for z, g in zip(hz, lv)]
     rec["error_before"], rec["error_after"] = before, after
     if before is None or after is None:
         reasons.append("no scoring cells")
@@ -1021,8 +1581,12 @@ def assess(b: Building, cloud: Cloud, others, prm=P, built_year=None, capture=(N
         zmax = float(xyz[:, 2].max())
         if float(V[:, 2].max()) > zmax + prm["G8_top_margin_m"]:
             reasons.append(f"G8 top {V[:, 2].max():.2f} above highest point {zmax:.2f}")
-    if (hz < b.base + prm["G8_min_above_base_m"]).any():
+    lowest = (np.asarray(hz) if np.ndim(hz) == 1 else
+              np.array([V[T][np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])[:, 2] > 1e-9][:, :, 2].min()]))
+    if (lowest < b.base + prm["G8_min_above_base_m"]).any():
         reasons.append(f"G8 a level below base + {prm['G8_min_above_base_m']} m")
+    if prm.get("roof") == "planes" and len(xyz):                 # LIDAR-1: measured only, not built
+        rec["roof_detail"] = roof_detail(xyz, _mesh_surface(V, T), fp, rec["point_density_per_m2"], prm)
     rec["status"] = "kept" if reasons else "corrected"
     rec["reasons"] = reasons
     return rec, (V, T)
@@ -1310,7 +1874,7 @@ def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, sourc
     log(f"{len(near)} buildings within {prm['corridor_m']} m of the lane (of {len(allb)})")
     datum = datum_checks(rel, cloud, near, lane, prm)
     log(f"datum: {datum}")
-    cap = capture_dates(cloud.t[cloud.cls == CLS_BUILDING[0]])
+    cap = capture_dates(cloud.t[cloud.cls == CLS_BUILDING[0]] if cloud.bmask is None else cloud.t[cloud.bmask])
     vis = visibility(allb, lane)
     recs, meshes = {}, {}
     for fid, b in near.items():
@@ -1318,7 +1882,10 @@ def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, sourc
                                     o.footprint.distance(b.footprint) < prm["ring_hi_m"] + 1])
         rec, mesh = assess(b, cloud, others, prm, (built_years or {}).get(fid), cap)
         if prm.get("regularise") and mesh is not None:          # DEMO-14b A1/A2 against the staircase fit
-            rec_s, mesh_s = assess(b, cloud, others, P_STAIRCASE, (built_years or {}).get(fid), cap)
+            # A1/A2 compare like with like: the same roof model without outline regularisation (LIDAR-1: a plane
+            # shell against a flat staircase counted roof steps as ribs; handoffs/LIDAR-1-final.md)
+            stair = P_STAIRCASE if prm.get("roof") != "planes" else dict(prm, thin_m=0.0, regularise=False)
+            rec_s, mesh_s = assess(b, cloud, others, stair, (built_years or {}).get(fid), cap)
             bad = shape_gates(rec, mesh, rec_s, mesh_s, (expected_walls or {}).get(fid))
             if bad and rec["status"] == "corrected":
                 rec["status"] = "kept"
@@ -1349,10 +1916,16 @@ def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, sourc
     for i, k in enumerate(rank):
         recs[k]["visibility_rank"] = i + 1
     meta = {"source": source or {}, "capture": {"first": cap[0], "last": cap[1],
-                                               "basis": "LAS adjusted standard GPS time of building-class points (DEDUCED)"},
+                                               "basis": "LAS adjusted standard GPS time of building-class points (DEDUCED)"
+                                                        if cloud.selection is None else
+                                                        "LAS adjusted standard GPS time of the selected building points (DEDUCED)"},
             "split": cloud.split, "params": prm, "datum": datum,
+            **({"building_points": cloud.selection} if cloud.selection is not None else {}),
             "labels": {"heights": "OBSERVED (lidar cell medians)", "shape": "INFERRED (flat terraces, vertical steps)",
-                       "footprint": "as released", "overhang/arcade/protrusion": "measured only, not built"},
+                       "footprint": "as released", "overhang/arcade/protrusion": "measured only, not built",
+                       **({"shape": "INFERRED (planar roof faces or flat terraces, vertical steps)",
+                           "roof_detail": "measured only, not built (roof objects, parapets)"}
+                          if prm.get("roof") == "planes" else {})},
             "summary": {"buildings": len(recs), "corrected": len([k for k in recs if recs[k]["status"] == "corrected"]),
                         "kept": len([k for k in recs if recs[k]["status"] != "corrected"])}}
     sha = write_shapes(out_dir / "building_shapes.json", rel, meshes, recs, meta)
@@ -1538,6 +2111,12 @@ def main(argv=None):
     c.add_argument("--out", required=True)
     c.add_argument("--label", default="")
     c.add_argument("laz", nargs="+")
+    cp = sub.add_parser("crop-pdal", help="as crop, through the project's PDAL binary (LIDAR-1)")
+    cp.add_argument("--bbox", type=float, nargs=4, required=True)
+    cp.add_argument("--out", required=True)
+    cp.add_argument("--workdir", required=True)
+    cp.add_argument("--label", default="")
+    cp.add_argument("laz", nargs="+")
     f = sub.add_parser("frame")
     f.add_argument("--release", required=True)
     f.add_argument("--src", required=True)
@@ -1556,24 +2135,41 @@ def main(argv=None):
     v.add_argument("--shapes", required=True)
     v.add_argument("--out", required=True)
     v.add_argument("fids", nargs="+")
+    for q in (r, v):                                    # LIDAR-1 options (defaults: DEMO-14b behaviour, unchanged)
+        q.add_argument("--roof", choices=("terrace", "planes"), default="terrace",
+                       help="planes: sloped roof faces chosen per building on the fit half (DESIGN_LIDAR1.md)")
+        q.add_argument("--building-classes", default=None, metavar="C[,C...]",
+                       help="clouds without class 6: building points = these classes, last-or-only return, "
+                            "min_hag_m above the ground-class surface (rule L1)")
+        q.add_argument("--corridor-m", type=float, default=None, help="buildings within this distance of the lane")
     a = ap.parse_args(argv)
     if a.cmd == "crop":
         print(json.dumps(crop(a.laz, a.bbox, a.out, a.label)))
         return
     _paths()
+    if a.cmd == "crop-pdal":
+        print(json.dumps(crop_pdal(a.laz, a.bbox, a.out, a.workdir, a.label)))
+        return
     from beamng.release import Release
     rel = Release(a.release)
     if a.cmd == "frame":
         print(json.dumps(to_frame(a.src, rel, a.out)))
         return
     cloud = Cloud.load(a.points, rel.frame_digest)
+    prm = P_PLANES if a.roof == "planes" else P
+    if a.corridor_m is not None:
+        prm = dict(prm, corridor_m=a.corridor_m)
+    if a.building_classes:
+        prm = dict(prm, **{k: v for k, v in PLANE_KEYS.items() if k not in prm and k != "roof"},
+                   building_classes=tuple(int(c) for c in a.building_classes.split(",")))
+        print(json.dumps({"building_points": cloud.select_building(prm)}))
     lane = np.asarray(json.loads(Path(a.route).read_text())["lane"], np.float64)
     if a.cmd == "render":
         render_all(rel, cloud, lane, a.shapes, a.out, a.fids)
         return
     src = json.loads(Path(a.source_json).read_text()) if a.source_json else {}
     ew = json.loads(Path(a.expected_walls).read_text()) if a.expected_walls else None
-    recs, meshes, meta, sha = produce(rel, cloud, lane, a.out, source=src, expected_walls=ew)
+    recs, meshes, meta, sha = produce(rel, cloud, lane, a.out, source=src, expected_walls=ew, prm=prm)
     print(json.dumps({"summary": meta["summary"], "sha256": sha, "capture": meta["capture"], "datum": meta["datum"]}))
 
 
