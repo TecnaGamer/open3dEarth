@@ -538,6 +538,26 @@ counts on walls of three or more modules, equal bays, doors mirrored about the w
 `wall_layout` win. No random draw added. Record fields `floors.profile`, `scale`; report `scale`, `summary.by_scale`.
 Tests: `compiler/tests/test_gen1.py`.
 
+### 15.10 Maryland property-assessment (CAMA) facts (FACT-1; producer only, facade.py unchanged)
+Full note: handoffs/FACT-1-1.md, results handoffs/FACT-1-final.md. `tools/beamng/place_evidence.py facades --md-cama`
+replaces the FELLS-1 PRIVATE `md_parcels` path (`--maryland-parcels` is refused).
+- Facts `floors`, `wall`, `shop` under source key `md_cama`. OPEN only through terms record `us.md.imap-cama@1`
+  (compiler/terms/registry.json, user decision 2026-12-09). The producer resolves that record and fails closed without
+  it. The file source record is an object `{licence_class OPEN, terms, terms_text, decision, attribution}` and has no
+  free `licence` text, so `fact_class` keeps the facts OPEN (DEMO-REV3: a record object with no licence text is
+  judged by its class).
+- Precedence: OSM and photo facts win. A differing CAMA value goes to top-level `conflicts`, not to the building.
+- Names the loader lacks (`basement`, `half_storey`, `wall_class` frame/masonry) and classes not applied go to
+  top-level `unapplied`, with the same strict record schema (`check_cama_record`). The loader ignores these keys
+  (tested).
+- `--exclude` (private list) is required. Excluded buildings get no CAMA record of any kind.
+- Labels: OBSERVED only for classes that passed the photo validation bar. None passed on 2026-12-09, so all are
+  INFERRED and the default apply set is empty.
+- Tests: `compiler/tests/test_fact1.py`.
+- Proposal for the facade owner (not done here):
+  - resolve a source's `terms` in the registry inside `_open_source`;
+  - stop the README credits text calling non-photo attributions "read by eye from photos".
+
 ## 16. Street furniture, fences and painted crossings (DEMO-13, opt-in `--furniture <spec.json>`)
 Without `--furniture` the build path is untouched (`fu is None`; furniture.py is never called, tested with it made to
 raise); the package is byte-identical to the build without this code. Owner: `furniture.py`.
@@ -786,3 +806,23 @@ HEAD with and without `--daylight` / `--trees` (LOCAL-MEASURED, handoffs/ROAD-1-
   features): the dominant bordering walk surface, else split by nearest border, each within 4 m of its border, cut
   exactly; no surface edge on the triangle grid. One level id names zip, folder, title and every path (`check.level_identity`, build fails
   closed; `run.py check --zip`). Tests: `test_fells8.py`.
+
+## 22. Roof-owned elements (ROOF-1, opt-in `--roof-elements [ROOF_OBS_JSON]`; full note DESIGN_ROOF1.md)
+- One owner, `roof_elements.py`: parapets, chimneys, dormers, plant boxes and pediments that stand ON the drawn roof
+  (the lidar shell when corrected, else the released mesh). Visual only; collision unchanged; the elements join the
+  build's `added_visual` obstruction check. Closes the 15.4/15.6 "not done" notes on pediments, dormers and chimneys
+  as a roof-owned mechanism (facade.py unchanged; it only reads the facade layout records).
+- Evidence order: OBSERVED lidar bumps and parapet bands from `roof_elements.py measure` (offline; the file pins the
+  release, frame, shapes sha and a digest of every drawn roof, refused when stale) over INFERRED priors by era, class
+  and use, which apply only where the lidar cannot see the roof. Pediments are prior-only (civic class). No random
+  draws. Tests: `test_roof1.py`.
+
+## 23. Fitted class module, mezzanine row, entrances per composition (GEN-2, under `--facade-scale`; follows 15.9)
+
+**STATUS: NOT MERGED.** The GEN-2 round failed its pre-registered bars; its code was not merged (see DESIGN_GEN2.md section 6, the root-cause reassessment). This section records what was tried. The facade code at HEAD is the GEN-1 state.
+Full note `DESIGN_GEN2.md` (pre-registered calibration): k fitted per class (`K_FIT`; civic 0.78 from 4 Rotterdam
+buildings, commercial without fit data keeps the family bay module, record `scale.module: "family"`); a mezzanine
+row inside a ground storey >= 5.6 m of a multi-storey building (`mezz_row`, record `floors.mezz_m`); class doors sized
+to the ground row; one entrance set per facade composition (`compositions`, `_comp_doors`). Held-out bars for the
+module failed; the reassessment (DESIGN_GEN2.md 6) rejects class x storey as the bay-module abstraction. Tests:
+`compiler/tests/test_gen2.py`.

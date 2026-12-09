@@ -23,6 +23,7 @@ from . import mesh as M
 from . import ortho as OR
 from . import replace as RP
 from . import road as RL
+from . import roof_elements as RE
 from . import route as RT
 from . import street as ST
 from . import tree_evidence as TE
@@ -136,7 +137,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
           level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print, ortho_root=None, ortho_ground=True,
           trees=False, street=None, facades=None, furniture=None, facade_observations=None,
           facade_obs_open_only=False, building_shapes=None, building_shapes_sha256=None, daylight=False,
-          road_look=None, facade_scale=False, drop_trees=None, tree_evidence=None, waterfront=None) -> dict:
+          road_look=None, facade_scale=False, drop_trees=None, tree_evidence=None, waterfront=None,
+          roof_elements=None) -> dict:
     if not CK.LEVEL_ID_RE.match(level or ""):          # FELLS-8: the ONE level id names zip, folder and every path
         raise ValueError(f"level id {level!r} is not of the form [a-z0-9][a-z0-9_]*")
     out_dir = Path(out_dir)
@@ -229,6 +231,14 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         log(f"facades: {report['facades']['summary']} rungs {report['facades']['rungs']}")
     made_trees = set()
     added_visual = []                              # corner triangles of option-added geometry that has no collision
+    if roof_elements is not None:                  # DESIGN_ROOF1.md: the one roof-element owner (visual only, R5)
+        roof = RE.RoofElements(rel, None if roof_elements == "prior" else roof_elements, feats["features"],
+                               fac.layouts if fac is not None else None, building_shapes_sha256, log)
+        report["roof_elements"] = roof.build()
+        for name, P, T in roof.arrays():
+            col.mat_info[name] = roof.material_info(name)
+            col.add_visual(name, P, T)
+            added_visual.append(P[T])
     if sd:                                         # DESIGN.md 14: photo-observed pollards, INVENTED framework
         wood, leaves = [], []
         for fid, m in sd.pollard_meshes(leaves=trees):
@@ -537,7 +547,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     # (trees, pollards, rails, wires) is added here (facades and furniture refuse their own visual hits above).
     # Ortho, materials and daylight only change appearance.
     changes_geometry = bool(replacements_index or building_shapes is not None or trees or street or facades
-                            or furniture or road_look or drop_trees or waterfront)
+                            or furniture or road_look or drop_trees or waterfront
+                            or roof_elements is not None)
     rep = CK.check_package(tmp / "package", tmp / "route.json", obstruction=changes_geometry)
     if added_visual and "route" in rep:
         vis = CK.route_obstruction(np.concatenate(added_visual), None, ground, {"lane": lane, "s": s})

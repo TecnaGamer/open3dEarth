@@ -83,6 +83,11 @@ def main(argv=None):
                    help="opt-in (FELLS-5): waterfront and ground details from a data file (kind o3e-waterfront@1): "
                         "paving overrides (needs --road-look), old rails in the carriageway, lamp posts, bollards, "
                         "benches, railings, quay coping, water look; DESIGN_FELLS5.md")
+    b.add_argument("--roof-elements", nargs="?", const="prior", default=None, metavar="ROOF_OBS_JSON",
+                   help="opt-in (ROOF-1, DESIGN_ROOF1.md): parapets, chimneys, dormers, plant boxes, pediments on "
+                        "the drawn roofs (visual only); observed from an o3e-roof-observations@1 file "
+                        "(roof_elements.py measure), INFERRED priors where the lidar cannot see the roof or "
+                        "without a file")
     b.add_argument("--level", default=None,
                    help="the ONE level id: zip name, levels/<id>/ folder and every path inside (default "
                         "o3e_rotterdam_demo2; required when the route file names a place)")
@@ -108,7 +113,8 @@ def main(argv=None):
                       facade_scale=a.facade_scale,
                       building_shapes=a.building_shapes, building_shapes_sha256=a.building_shapes_sha256,
                       daylight=a.daylight, road_look=a.road_look, drop_trees=a.drop_trees,
-                      tree_evidence=a.tree_evidence, waterfront=a.waterfront)
+                      tree_evidence=a.tree_evidence, waterfront=a.waterfront,
+                      roof_elements=a.roof_elements)
         return exit_code(rep)
     if a.zip:
         bad = CK.level_identity(a.zip, a.level)
