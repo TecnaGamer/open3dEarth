@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Fetch Mapillary street photos near a route. Standard library only; run with `python3 -I`.
 
-The access token is typed at a hidden prompt, kept in memory, sent only as a header to graph.mapillary.com and never
-written or printed. Images are CC BY-SA 4.0 (Mapillary contributors): keep them in the data root, never commit them.
+The access token is sent only as a header to graph.mapillary.com and is never printed. Run once with --save-token to
+keep it in TOKEN_FILE (private to your user, outside the repository); later runs read it there. Without that file it is
+typed at a hidden prompt and kept in memory only. Images are CC BY-SA 4.0 (Mapillary contributors): keep them in the data root, never commit them.
 
 Input: a JSON file {"lonlat": [[lon, lat], ...]} describing the route. Output (new, or an earlier run to add to):
 manifest.json (every image found near the route, with date, heading, position, creator, sha256) and images/<id>.jpg.
@@ -13,6 +14,7 @@ import getpass
 import hashlib
 import json
 import math
+import os
 import sys
 import urllib.error
 import urllib.parse
@@ -26,6 +28,27 @@ IMAGE_HOSTS = (".fbcdn.net", ".mapillary.com")
 LIMIT = 2000
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 HOME_DATA = Path.home() / "open3dearth-data"
+TOKEN_FILE = Path.home() / ".config" / "open3dearth" / "mapillary_token"
+
+
+def save_token(token, path=TOKEN_FILE):
+    """Write the token so that only this user can read it."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)                        # a new file, so an old looser mode or a link cannot survive
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(token + "\n")
+
+
+def read_token(path=TOKEN_FILE):
+    """The saved token, or None if there is none. Refuses a file that others can read."""
+    try:
+        mode = path.stat().st_mode
+    except FileNotFoundError:
+        return None
+    if mode & 0o077:
+        sys.exit(f"{path} is readable by others; run: chmod 600 {path}")
+    return path.read_text().strip() or None
 
 
 def _open(url, token=None):
@@ -142,12 +165,20 @@ def main(argv=None):
     ap.add_argument("--within-m", type=float, default=30.0)
     ap.add_argument("--spacing-m", type=float, default=5.0)
     ap.add_argument("--max-images", type=int, default=1500)
+    ap.add_argument("--save-token", action="store_true", help=f"type the token once and keep it in {TOKEN_FILE}")
     a = ap.parse_args(argv)
+    if a.save_token:
+        token = getpass.getpass("Mapillary client token (hidden): ").strip()
+        if not token:
+            sys.exit("No token typed.")
+        save_token(token)
+        print(f"saved to {TOKEN_FILE}")
+        return
     route = json.loads(Path(a.route).read_text())["lonlat"]
     out = Path(a.out)
     if out.exists() and any(out.iterdir()) and not (out / "manifest.json").is_file():
         sys.exit(f"{out} is not empty and is not an earlier download; pick another --out.")
-    token = getpass.getpass("Mapillary client token (hidden, not saved): ").strip()
+    token = read_token() or getpass.getpass("Mapillary client token (hidden, not saved): ").strip()
     if not token:
         sys.exit("No token typed.")
     boxes = cells(route, a.within_m)
