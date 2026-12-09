@@ -27,3 +27,15 @@ priority, data stays on the LAN, addresses never in the repo); additional Claude
 work. All other limits unchanged: AGENTS.md rules apply to every session (explicit TASK ids and models, public-repo
 hygiene, no spending/accounts/outward contact, gates never weakened, commits only by the coordinator by explicit
 paths), and the 4 agents + 2 reviewers concurrency guide stays unless a launched session runs on another machine.
+
+## Image data policy (verbatim, 2026-12-09)
+
+> Also my idea on using image data is to improve the geometry and texture/color data. And not to apply the images directly to the environment because that is a lot of expensive data. Instead we use it to apply from a library of textures and materials. So we don't have to save a unique images for every part of the earth. Only when generating.
+
+Coordinator reading (standing design rule): imagery (aerial, street-level, oblique) is a MEASUREMENT source only. It
+may improve geometry (heights, edges, roof planes, openings) and it may select and tune entries of a shared library of
+textures and materials (class, colour, roughness, scale, weathering), but the compiled world does NOT ship or store
+unique per-place imagery; raw images are used at generation time and not retained in releases. The texture/material
+library is open-licensed and shared across places. Where an exception is ever wanted (for example a private local
+demo), it needs the user's explicit say-so. This also makes licence handling simpler: derived facts (colour values,
+material class) are compact observations with provenance, not copies of the images.
