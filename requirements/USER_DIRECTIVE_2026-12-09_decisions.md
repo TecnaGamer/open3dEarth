@@ -39,3 +39,20 @@ unique per-place imagery; raw images are used at generation time and not retaine
 library is open-licensed and shared across places. Where an exception is ever wanted (for example a private local
 demo), it needs the user's explicit say-so. This also makes licence handling simpler: derived facts (colour values,
 material class) are compact observations with provenance, not copies of the images.
+
+## Maryland iMAP answers (verbatim, 2026-12-09)
+
+> 1 yes
+> 2 if their useful yes. If we don't need then delete
+> 3 no
+>
+> Let's assume no mention of commercial means we can use it
+
+Coordinator reading and actions:
+- 1: property-assessment (CAMA) facts may ship as OPEN with the credit text the item asks for (State of Maryland).
+- 2: the two quarantined 2023 download tiles are not needed (2025 imagery exists, imagery is measurement-only, and their
+  tile metadata carries an explicit restriction) so they were DELETED.
+- 3: the question to the state GIS office is NOT sent.
+- General licence rule: a source whose terms say nothing about commercial use is treated as usable, with the attribution
+  its terms ask for. An EXPLICIT restriction (non-commercial, no redistribution, consent required) is not silence and
+  still keeps a source out of the main world.
