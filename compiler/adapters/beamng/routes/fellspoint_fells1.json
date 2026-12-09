@@ -1,0 +1,20 @@
+{
+  "level_route_id": "fellspoint_fells1_broadway_thames",
+  "release_hint": "PLACE-2 Fells Point release (region fellspoint_place2, profile generic, EPSG:6347 + NAVD88)",
+  "description": "South Broadway, west (southbound, one-way) carriageway from the north edge of the box past the market blocks and down to the water, left onto Thames Street eastbound past the Recreation Pier to the east edge of the box. Legal direction from the OSM oneway tags (checked at build). Chosen by hand from the OSM ways named South Broadway and Thames Street (FELLS-1).",
+  "segments": ["way/424990632#cl", "way/49639167#cl", "way/188783432#cl", "way/86092298#cl", "way/86092298#cl1",
+               "way/75472082#cl", "way/75472082#cl1", "way/75472072#cl", "way/75472072#cl1", "way/75472072#cl2",
+               "way/1017844042#cl", "way/98040589#cl"],
+  "junction_gap_m": 20.0,
+  "trim_m": [4.0, 4.0],
+  "lane_offset_m": 1.5,
+  "cameras": [0.02, 0.12, 0.22, 0.32, 0.42, 0.52, 0.62, 0.72, 0.82, 0.92],
+  "place": {
+    "title": "Open3DEarth Fells Point street test (FELLS-1)",
+    "area": "Fells Point, Baltimore (PLACE-2 release)",
+    "look_at": "Broadway market blocks and the square at the water, the Thames Street and Broadway junction, rowhouses both sides, the Recreation Pier on Thames Street, road edges and kerbs.",
+    "water": "Water is visual only (not collidable): driving into the harbour falls through by design.",
+    "extent": "Outside the 500 m box there is nothing (no terrain); that is expected."
+  },
+  "evidence": "segment keys are OSM way keys as released (org.osm.overpass, way/<id>#cl[<part>]; no coordinates kept in the repository), (c) OpenStreetMap contributors, ODbL; lane offset 1.5 m is an ESTIMATE (half of the release's 3.0 m lane rule); junction_gap_m 20 m bridges centreline cuts at junctions where another way's surface owns the crossing; trim_m stops the route 4 m inside the release box at both ends (both end ways run to the box border, where the delivered collision ends)"
+}

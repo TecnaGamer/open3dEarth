@@ -5,6 +5,8 @@
       [--replacements <data>/out/demo4/index.json] [--ortho <data>/raw/ortho_rotterdam] [--trees] [--street <spec.json>]
       [--facades [STYLE_SET]] [--facade-observations <obs.json> [--facade-observations-open-only]]
       [--furniture <spec.json>] [--building-shapes <shapes.json> [--building-shapes-sha256 <hex>]] [--daylight] [--road-look [STYLE]] [--no-zip]
+      [--drop-trees all|unconfirmed [--tree-evidence <evidence.json>]] [--level NAME]
+  Another place (FELLS-1): pass --route (e.g. routes/fellspoint_fells1.json, OSM way keys) and --level explicitly.
   <venv python> -I -B compiler/adapters/beamng/run.py check --package <out>/package --route <out>/route.json
 """
 import argparse
@@ -67,6 +69,11 @@ def main(argv=None):
                    help="opt-in (ROAD-1): kerb bands, kerb faces where the release has a step, gutter bands, paving "
                         "along the kerb, released lane arrows (visual only; DESIGN.md 21). STYLE: auto (by the "
                         "release's country) or one of road.STYLES")
+    b.add_argument("--drop-trees", choices=("all", "unconfirmed"), default=None,
+                   help="opt-in (FELLS-1): leave released trees out, visual and trunk collision: all, or those not "
+                        "confirmed by --tree-evidence (DESIGN_FELLS1.md)")
+    b.add_argument("--tree-evidence", default=None, metavar="EVIDENCE_JSON",
+                   help="with --drop-trees unconfirmed: kind o3e-tree-evidence@1 (tools/beamng/place_evidence.py)")
     b.add_argument("--level", default="o3e_rotterdam_demo2")
     b.add_argument("--no-zip", action="store_true")
     c = sub.add_parser("check")
@@ -81,7 +88,8 @@ def main(argv=None):
                       facade_observations=a.facade_observations,
                       facade_obs_open_only=a.facade_observations_open_only,
                       building_shapes=a.building_shapes, building_shapes_sha256=a.building_shapes_sha256,
-                      daylight=a.daylight, road_look=a.road_look)
+                      daylight=a.daylight, road_look=a.road_look, drop_trees=a.drop_trees,
+                      tree_evidence=a.tree_evidence)
         return exit_code(rep)
     rep = CK.check_package(a.package, a.route, obstruction=a.obstruction)
     print(json.dumps({k: v for k, v in rep.items() if k != "route"}, indent=1, default=str))
