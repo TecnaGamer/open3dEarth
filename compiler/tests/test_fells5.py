@@ -123,11 +123,18 @@ class Fells5(unittest.TestCase):
         labels = {(d["surface"], d["label"]) for d in rep["road_look"]["surfaces"]["decisions"]}
         self.assertIn(("brick", "OBSERVED test brick"), labels)
         self.assertIn(("sett", "OBSERVED test sett; INFERRED extent"), labels)
-        # swapped, not copied: released visual triangle count (without option-added materials) unchanged
-        added = ("o3e_v_road_edge_", "o3e_v_marking_", "o3e_v_wf_", "o3e_v_furn_")
+        # swapped, not copied: the released visual surface (without option-added materials) keeps its area. FELLS-7
+        # cuts the triangles a ground polygon's outline crosses, so the triangle COUNT may grow; area and plan
+        # footprint may not (a copy would add area)
+        added = ("o3e_v_road_edge_", "o3e_v_road_kerb_step_", "o3e_v_marking_", "o3e_v_wf_", "o3e_v_furn_")
+
+        def area(m):
+            return sum(float(0.5 * np.linalg.norm(np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]), axis=1).sum())
+                       for k, v in m.items() if not k.startswith(added))
+        self.assertAlmostEqual(area(mats), area(m_off), delta=1e-6 * area(m_off))
         n_on = sum(len(v) for k, v in mats.items() if not k.startswith(added))
         n_off = sum(len(v) for k, v in m_off.items() if not k.startswith(added))
-        self.assertEqual(n_on, n_off)
+        self.assertGreaterEqual(n_on, n_off)
         for a, b in zip(off["check"]["route"]["lines"], rep["check"]["route"]["lines"]):
             self.assertEqual(a, b)                                            # route floor unchanged
 

@@ -199,3 +199,45 @@ Design note: `compiler/adapters/beamng/DESIGN_FELLS2.md`. In short:
   released vertical `kerb` triangle lies within about 0.1-0.2 m of the edge (`_wall_cells`, 0.1 m cells, dilated by
   one), no face is drawn; the released wall stays (its own material) and the kerb top band and gutter are drawn as
   before. Report `strips.face_released_kerb_m`. A release without class `kerb` takes the old path unchanged.
+
+## 12. A step that reads, and polygon edges that follow the polygon (FELLS-7)
+In-game report on `o3e_fellspoint_4` (handoffs/FELLS-6-gametest.md): the released 8-19 cm curb step reads as a thin
+line from the driver's seat; a brick ground polygon has a stair-stepped edge (2-4 m steps).
+
+**12.1 Curb walls (release class `kerb`).** Before, the released walls were drawn with the release's concrete and
+planar world-XY UVs (degenerate on a vertical face); the granite colour was only on the top band. Rule, in road.py
+(still the one owner of the drawn kerb):
+- `RoadLook.wall_parts` swaps every vertical triangle of a released `kerb` feature to ONE material per style,
+  `o3e_v_road_kerb_step_<style>` (no copy: same triangles; collision untouched). UVs: v = height over the wall
+  (0 at its foot, 1 at its top: the per-plan-point base and top heights of all released walls, `_wall_z`); u = arc
+  length along the kerb chain the wall stands on, the same u as the kerb top band, so stone joints line up
+  (`_wall_u`: all three corners within 0.3 m of ONE chain and an arc-length span that matches the triangle's own
+  length; otherwise u runs along the triangle's own base direction; counted `kerb_walls.tris_u_*`).
+- The atlas (`kerb_step_maps`, rows as ATLAS_V): face = the kerb stone of the top band (same set, stones, joints,
+  measured colour), shaded x0.72 (a vertical face sees about half the sky), grimier towards the foot (x0.55 at the
+  foot), a light worn arris in the top 10 % (x1.30); the second row is a dark silt / contact-shadow strip.
+- Strip: `strips` draws a 6 cm strip on the carriageway at the foot of every released wall within the corridor
+  (gutter lift, the strip's own rows); the gutter band of those runs then starts at -6 cm (no two bands in one
+  place: the total band width is unchanged).
+- Kerb top band of a release with curb walls: the road-side arris is light (x1.25) instead of dark (x0.8): a real
+  step's top edge catches the light.
+- All shading factors and the 6 cm are INVENTED / ESTIMATE. A release without class `kerb` (Rotterdam, older Fells)
+  takes none of these paths (byte-identical).
+- README: the road-look text said "the release has no kerb step here" unconditionally (generator
+  `road.readme_lines`); it now says the step is real (and felt) when the release has curb walls.
+
+**12.2 Ground polygons cut along their outline.** FELLS-5 decided each unclassified ground triangle (about 2 m) by
+its centroid, so a polygon's outline was a saw tooth. `RoadLook._split_at_polygons` (only when a data file declares
+ground polygons) replaces every triangle that the outline of any ground polygon crosses by the triangulated pieces
+(shapely: per polygon, first polygon wins, and the rest; constrained Delaunay per piece); new corners lie on the
+original triangle's plane (z and normal interpolated), so nothing moves, and a cut point on a shared triangle edge
+is the same from both sides (no T-junction). The centroid rule then classifies whole pieces. Report
+`ground_polygon_cut`. Visual only; the released triangle count of the swapped surface grows, its area does not
+(test_fells5 now asserts area, not count).
+
+**12.3 Brick colour.** The FELLS-5 brick colour (0.326, 0.171, 0.175) has B >= G: from above it reads salmon-pink.
+Cause (LOCAL-MEASURED on the FELLS-5 patches): raw photo chroma has B/G 0.77-0.81 in all three photos; the
+calibration's cross-photo per-channel white balance (setts taken as neutral; the 2018 sett patches are green-tinted)
+lifted B to G. The adapter's handling (`_match_mean`: per-channel scaling of the texture to the data file's mean) is
+as designed. Fix in the data, not the code: the FELLS-7 data file keeps the measured luminance and takes the
+chromaticity of the CC0 brick set (a top-down capture), labelled so.

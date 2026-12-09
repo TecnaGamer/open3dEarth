@@ -99,8 +99,12 @@ def _add_feature_visual(col, rel, tex, o3e_id, P, T, N, rl=None, fid=None, cls=N
         if not sel.any():
             continue
         # FELLS-2 (--road-look): the drawn surface of walk/cycle ways and unclassified ground (a swap, no copy)
-        parts = rl.surface_parts(fid, cls, o3e_id, P, T[sel], N) if rl is not None and flag else \
-            [(None, P, T[sel], N, None)]
+        if rl is not None and flag:
+            parts = rl.surface_parts(fid, cls, o3e_id, P, T[sel], N)
+        elif rl is not None and cls == "kerb":       # FELLS-7: released curb walls get the stepped-kerb look (swap)
+            parts = rl.wall_parts(fid, cls, P, T[sel], N)
+        else:
+            parts = [(None, P, T[sel], N, None)]
         for d, Pp, Tp, Np, UV in parts:
             if d is None:
                 name = _register(col, rel, tex, o3e_id, flag)
@@ -199,6 +203,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         n_vis += 1
     if rl is not None:
         rl.surfaces_report()
+        rl.walls_report()
     if fac is not None:                            # DESIGN.md 15: INVENTED facades, released walls and roofs
         report["facades"] = fac.generate()
         for name, (P, T, N, UV) in fac.out.arrays():

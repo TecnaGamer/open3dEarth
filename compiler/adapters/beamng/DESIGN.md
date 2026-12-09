@@ -768,3 +768,7 @@ HEAD with and without `--daylight` / `--trees` (LOCAL-MEASURED, handoffs/ROAD-1-
 - Paving UVs per feature turned to the adjoining kerb (or the feature's long axis); released lane-arrow symbols
   (`Release.marking_symbols`) are drawn (dropped before).
 - Tests: `compiler/tests/test_road1.py`.
+- FELLS-7 (docs/ROAD_LOOK.md 12): released curb walls (class `kerb`) are drawn with one stepped-kerb material
+  (`RoadLook.wall_parts`, a swap from `_add_feature_visual`), with a dark strip at their foot and a light top arris;
+  ground polygons of a `--waterfront` file cut the ground triangles along their outline (`_split_at_polygons`).
+  Releases without class `kerb` and builds without ground polygons take the old paths. Tests: `test_fells7.py`.

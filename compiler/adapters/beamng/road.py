@@ -247,6 +247,14 @@ def chains(a, b):
 
 
 KERB_WALL_CELL_M = 0.1            # FELLS-6: plan cell for "a released curb wall is here" (+-1 cell: ~0.1-0.2 m)
+# FELLS-7: released curb walls (class `kerb`) are drawn with ONE stepped-kerb material (face rows + base-shadow rows of
+# one atlas). Face shading relative to the kerb top stone, base grime, top arris light: INVENTED look; widths ESTIMATES.
+KERB_FACE = {"shade": 0.72, "base_dark": 0.55, "base_frac": 0.35, "top_frac": 0.10, "top_light": 1.30,
+             "ref_h_m": 0.15, "rows": 64}
+KERB_ARRIS_LIGHT = 1.25           # kerb top band, road-side arris, where the release has curb walls (was 0.8 dark)
+SHADOW_W_M = 0.06                 # dark silt / contact-shadow strip on the carriageway at the foot of a curb wall
+WALL_UV_SNAP_M = 0.3              # a wall vertex this close to a kerb line takes the line's arc length as u
+ATLAS_STEP = {"face": (0.0, 0.25), "shadow": (0.5, 0.75)}   # rows of the stepped-kerb atlas (as ATLAS_V)
 
 
 def _wall_cells(C):
@@ -272,6 +280,22 @@ def _near_cells(cells, xy):
     """FELLS-6: True where a point lies in a released curb wall cell."""
     ij = np.floor(np.asarray(xy, np.float64) / KERB_WALL_CELL_M).astype(np.int64)
     return np.array([(int(i), int(j)) in cells for i, j in ij], bool)
+
+
+def _wall_z(C):
+    """FELLS-7: {plan key (mm): (lowest z, highest z)} over the vertices of released curb wall triangles C (m,3,3).
+    A curb wall is vertical: its base and top corners share plan positions."""
+    V = np.asarray(C, np.float64).reshape(-1, 3)
+    if not len(V):
+        return {}
+    key = np.round(V[:, :2] * 1000.0).astype(np.int64)
+    u, inv = np.unique(key, axis=0, return_inverse=True)
+    inv = inv.ravel()
+    lo = np.full(len(u), np.inf)
+    hi = np.full(len(u), -np.inf)
+    np.minimum.at(lo, inv, V[:, 2])
+    np.maximum.at(hi, inv, V[:, 2])
+    return {(int(a), int(b)): (float(l), float(h)) for (a, b), l, h in zip(u, lo, hi)}
 
 
 def simplify(X, tol=SIMPLIFY_M):
@@ -507,6 +531,10 @@ class RoadLook:
         self.g_car = CK.Ground(self.car)
         self.g_oth = CK.Ground(oth)
         self.kerb_cells = _wall_cells(np.concatenate(kerb_walls)) if kerb_walls else None
+        # FELLS-7: per plan point of a released curb wall, its base and top height (v of the face texture)
+        self.kerb_wall_z = _wall_z(np.concatenate(kerb_walls)) if kerb_walls else None
+        self._lines = None                               # kerb chain polylines, built once (strips and wall UVs)
+        self._wall_stats = Counter()
         self._classify()
         self.paving_angle = self._paving_angles(feat_tris)
         self.report["paving"] = {"features_aligned": len(self.paving_angle),
@@ -593,21 +621,35 @@ class RoadLook:
         return np.stack([(P[:, 0] * c + P[:, 1] * s) / rep[0], (-P[:, 0] * s + P[:, 1] * c) / rep[1]], axis=1)
 
     # ---- strips -----------------------------------------------------------------------------------------------------
+    def _chain_lines(self):
+        """The kerb chains, once: [(walk, X (densified polyline) or None when too short, nv, s, length)]."""
+        if self._lines is None:
+            e = self.edges
+            out = []
+            for walk in chains(e["a"], e["b"]):
+                X = np.concatenate([e["P0"][walk], e["P1"][walk[-1:]]])
+                length = float(np.hypot(*np.diff(X[:, :2], axis=0).T).sum())
+                if length < MIN_CHAIN_M:
+                    out.append((walk, None, None, None, length))
+                    continue
+                X = densify(simplify(X))
+                nv, s = right_normals(X)
+                out.append((walk, X, nv, s, length))
+            self._lines = out
+        return self._lines
+
     def strips(self, ground):
         """ground: CK.Ground of the delivered collision near the route. -> {material: (P, T, None, UV)}."""
         e = self.edges
         ks, gs = self.style["kerb"], self.style["gutter"]
         Lk = float(sum(ks["stones_m"]))
         per_chain = []                                   # (gutter set or None, length, [geometry parts])
+        step_parts = []                                  # FELLS-7: base-shadow strips at released curb walls
         st = Counter()
-        for walk in chains(e["a"], e["b"]):
-            X = np.concatenate([e["P0"][walk], e["P1"][walk[-1:]]])
-            length = float(np.hypot(*np.diff(X[:, :2], axis=0).T).sum())
-            if length < MIN_CHAIN_M:
+        for walk, X, nv, s, length in self._chain_lines():
+            if X is None:
                 st["chains_too_short"] += 1
                 continue
-            X = densify(simplify(X))
-            nv, s = right_normals(X)
             sets = Counter()
             for i in walk:
                 sets[self.car_set[e["ti"][i]]] += 1
@@ -631,11 +673,28 @@ class RoadLook:
             if face is not None:
                 parts.append(face[0])
                 st["face_m"] += face[1]
+            # FELLS-7: at a released curb wall a dark strip (silt, contact shadow) lies on the carriageway at its foot;
+            # the gutter band then starts where the strip ends (no two bands in one place)
+            stepped = own is not None and own.any()
+            if stepped:
+                zs = self._floor(ground, X, nv, -SHADOW_W_M)
+                sh = self._band(X, nv, 0.0, -SHADOW_W_M, np.where(own, zg_in, np.nan), np.where(own, zs, np.nan),
+                                LIFT_GUTTER_M, s / Lk, ATLAS_STEP["shadow"])
+                if sh is not None:
+                    step_parts.append(sh)
+                    st["shadow_m"] += float(np.hypot(*(X[q + 1, :2] - X[q, :2]).T).sum())
             # no gutter band on a patterned carriageway (setts, bricks, blocks): its joints would break at the band
             gset = None if car_set not in GRIME_SETS else ("pan" if gs["kind"] == "pan" else car_set)
             if gset is not None:
                 zg_out = self._floor(ground, X, nv, -gs["w"])
-                g = self._band(X, nv, 0.0, -gs["w"], zg_in, zg_out, LIFT_GUTTER_M, s / Lk, ATLAS_V["gutter"])
+                if stepped:
+                    a0 = np.where(own, -SHADOW_W_M, 0.0)
+                    v0 = np.where(own, ATLAS_V["gutter"][0] + (ATLAS_V["gutter"][1] - ATLAS_V["gutter"][0])
+                                  * SHADOW_W_M / gs["w"], ATLAS_V["gutter"][0])
+                    g = self._band(X, nv, a0, -gs["w"], np.where(own, zs, zg_in), zg_out, LIFT_GUTTER_M, s / Lk,
+                                   (v0, ATLAS_V["gutter"][1]))
+                else:
+                    g = self._band(X, nv, 0.0, -gs["w"], zg_in, zg_out, LIFT_GUTTER_M, s / Lk, ATLAS_V["gutter"])
                 if g is not None:
                     parts.append(g)
                     st["gutter_m"] += length
@@ -652,6 +711,8 @@ class RoadLook:
         acc = defaultdict(list)
         for gset, _, parts in per_chain:                # kerb-only chains share the dominant atlas
             acc[self._edge_material(gset or default, Lk)] += parts
+        if step_parts:                                  # FELLS-7: the stepped-kerb atlas (walls drawn in the visual pass)
+            acc[self.look_material("kerb_step")] += step_parts
         out = {}
         for name in sorted(acc):
             parts = acc[name]
@@ -670,9 +731,10 @@ class RoadLook:
 
     @staticmethod
     def _band(X, nv, a, b, za, zb, lift, u, v):
-        """Ribbon between lateral offsets a and b (right positive); z per side; quads with all 4 corners on a floor."""
+        """Ribbon between lateral offsets a and b (right positive; a scalar or per vertex); z per side; quads with all
+        4 corners on a floor. v = (v at a, v at b), each a scalar or per vertex."""
         n = len(X)
-        A = np.column_stack([X[:, :2] + nv * a, za + lift])
+        A = np.column_stack([X[:, :2] + nv * (a if np.ndim(a) == 0 else np.asarray(a)[:, None]), za + lift])
         B = np.column_stack([X[:, :2] + nv * b, zb + lift])
         ok = np.isfinite(za) & np.isfinite(zb)
         q = np.nonzero(ok[:-1] & ok[1:])[0]
@@ -680,7 +742,8 @@ class RoadLook:
             return None
         P = np.concatenate([A, B])
         P[~np.isfinite(P)] = 0.0
-        UV = np.concatenate([np.column_stack([u, np.full(n, v[0])]), np.column_stack([u, np.full(n, v[1])])])
+        UV = np.concatenate([np.column_stack([u, np.broadcast_to(v[0], (n,))]),
+                             np.column_stack([u, np.broadcast_to(v[1], (n,))])])
         T = np.concatenate([np.stack([q, q + 1, n + q + 1], axis=1), np.stack([q, n + q + 1, n + q], axis=1)])
         Pc = P[T]
         nz = np.cross(Pc[:, 1] - Pc[:, 0], Pc[:, 2] - Pc[:, 0])[:, 2]
@@ -716,6 +779,8 @@ class RoadLook:
         if name in self.mats:
             return name
         kerb = {**ks, "kind": "kerb", "stone": ks["kind"]}
+        if getattr(self, "kerb_cells", None) is not None:   # FELLS-7: a real step: its top edge catches the light
+            kerb["arris"] = "light"
         if gset == "none":
             gut = None
         elif gset == "pan":
@@ -854,6 +919,10 @@ class RoadLook:
 
     def _ground_parts(self, fid, P, T, N):
         G = self.ground
+        if self.overrides is not None and self.overrides["ground"]:
+            # FELLS-7: triangles the outline of an override polygon crosses are cut along it, so the drawn edge follows
+            # the polygon (whole triangles by centroid gave a stair-stepped edge)
+            P, T, N = self._split_at_polygons(P, T, N)
         C = P[T]
         groups = defaultdict(list)                        # (surface, pattern source feature, how) -> triangles
         ovr = np.full(len(C), -1, np.int64)               # FELLS-5: first override polygon holding the centroid
@@ -906,6 +975,71 @@ class RoadLook:
             out.append((d, Pf, Tf, Nf, self._look_uv(d, Pf, self.surf_angle.get(src, 0.0) if src else 0.0)))
         return out
 
+    def _split_at_polygons(self, P, T, N):
+        """FELLS-7: (P, T, N) with every triangle the outline of an override ground polygon crosses replaced by the
+        triangulated pieces it is cut into (pieces of each polygon, first polygon wins, and the rest). New corners lie
+        on the original triangle's plane (z and normal interpolated), so the surface is unchanged; a cut edge on a
+        shared triangle edge is the same point from both sides (no T-junction). Triangles the outline misses are kept
+        as they are. Counted in report `ground_polygon_cut`."""
+        import shapely
+        if not len(T):
+            return P, T, N
+        geo = getattr(self, "_ovr_geo", None)
+        if geo is None:
+            polys = []
+            for poly, _ in self.overrides["ground"]:
+                g = shapely.Polygon(np.asarray(poly, np.float64)[:, :2])
+                polys.append(g if g.is_valid else shapely.make_valid(g))
+            eff, seen = [], None
+            for g in polys:                              # first polygon wins (as the centroid rule in _ground_parts)
+                eff.append(g if seen is None else shapely.difference(g, seen))
+                seen = g if seen is None else shapely.union(seen, g)
+            bnd = shapely.union_all([shapely.boundary(g) for g in polys])
+            shapely.prepare(bnd)
+            geo = self._ovr_geo = {"eff": eff, "all": seen, "bnd": bnd}
+        C = P[T]
+        tris = shapely.polygons(C[:, :, :2])
+        cross = np.nonzero(shapely.intersects(tris, geo["bnd"]))[0]
+        if not len(cross):
+            return P, T, N
+        newP, newN, newT = [], [], []
+        nP = len(P)
+        for i in cross.tolist():
+            t3 = C[i]
+            a, b, c = t3[:, :2]
+            den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+            if abs(den) < 1e-12:                         # no plan area: keep it whole
+                newT.append(T[i][None, :])
+                continue
+            pieces = [shapely.intersection(tris[i], g) for g in geo["eff"]] + [shapely.difference(tris[i], geo["all"])]
+            for pc in pieces:
+                for part in shapely.get_parts(pc):
+                    if part.geom_type != "Polygon" or part.area < 1e-10:
+                        continue
+                    for tri in shapely.get_parts(shapely.constrained_delaunay_triangles(part)):
+                        if tri.area < 1e-10:
+                            continue
+                        xy = np.asarray(tri.exterior.coords)[:3]
+                        if _orient(*xy) < 0:
+                            xy = xy[::-1]
+                        l1 = ((b[1] - c[1]) * (xy[:, 0] - c[0]) + (c[0] - b[0]) * (xy[:, 1] - c[1])) / den
+                        l2 = ((c[1] - a[1]) * (xy[:, 0] - c[0]) + (a[0] - c[0]) * (xy[:, 1] - c[1])) / den
+                        w = np.column_stack([l1, l2, 1.0 - l1 - l2])
+                        newP.append(np.column_stack([xy, w @ t3[:, 2]]))
+                        if N is not None:
+                            nn = w @ N[T[i]]
+                            newN.append(nn / np.maximum(np.linalg.norm(nn, axis=1), 1e-12)[:, None])
+                        newT.append((nP + 3 * (len(newP) - 1) + np.arange(3))[None, :])
+        keep = np.ones(len(T), bool)
+        keep[cross] = False
+        st = self.report.setdefault("ground_polygon_cut", {"triangles_cut": 0, "pieces": 0})
+        st["triangles_cut"] += int(len(cross))
+        st["pieces"] += int(len(newP))
+        P2 = np.concatenate([P] + newP) if newP else P
+        N2 = (np.concatenate([N] + newN) if newN else N) if N is not None else None
+        T2 = np.concatenate([T[keep]] + newT) if newT else T[keep]
+        return P2, T2.astype(T.dtype), N2
+
     def _override_angle(self, P):
         """Pattern direction of override ground: the nearest road/walk feature's direction (as the country rule) where
         the ground raster exists, else world axes."""
@@ -936,9 +1070,93 @@ class RoadLook:
         return LOOK_PERIOD[look] if k is None else LOOK_PERIOD[look] * k
 
     def look_material(self, look):
+        if look == "kerb_step":                          # FELLS-7: curb wall faces + base shadow, one atlas per style
+            ks = self.style["kerb"]
+            name = f"o3e_v_road_kerb_step_{self.style_name}"
+            self.mats.setdefault(name, {"kind": "kerb_step", "kerb": {**ks, "stone": ks["kind"]},
+                                        "u_m": float(sum(ks["stones_m"]))})
+            return name
         name = f"o3e_v_road_surface_{look}"
         self.mats.setdefault(name, {"kind": look, "u_m": self._period(look)})
         return name
+
+    # ---- released curb walls (FELLS-7) --------------------------------------------------------------------------------
+    def wall_parts(self, fid, cls, P, T, N):
+        """Non-up triangles T of one released feature -> [(decision or None, P, T, N, UV or None)]. Vertical triangles
+        of a released curb wall (class `kerb`) are drawn with the stepped-kerb material: u = arc length along the kerb
+        line the wall stands on (the top band's u, so the stone joints line up), else along the wall itself; v = height
+        over the wall (0 at its base, 1 at its top). A swap of the released triangles: collision never changes."""
+        if cls != "kerb" or self.kerb_wall_z is None or not len(T):
+            return [(None, P, T, N, None)]
+        C = P[T]
+        n = np.cross(C[:, 1] - C[:, 0], C[:, 2] - C[:, 0])
+        vert = np.abs(n[:, 2]) < 0.1 * np.maximum(np.linalg.norm(n, axis=1), 1e-18)
+        out = []
+        if (~vert).any():
+            out.append((None, P, T[~vert], N, None))
+        if not vert.any():
+            return out
+        Tv = T[vert]
+        Cv = P[Tv]
+        V = Cv.reshape(-1, 3)
+        key = np.round(V[:, :2] * 1000.0).astype(np.int64)
+        lohi = np.array([self.kerb_wall_z.get((int(a), int(b)), (z, z)) for (a, b), z in zip(key, V[:, 2])])
+        h = lohi[:, 1] - lohi[:, 0]
+        vn = np.where(h > 1e-3, np.clip((V[:, 2] - lohi[:, 0]) / np.maximum(h, 1e-9), 0.0, 1.0), 0.0)
+        Lk = float(sum(self.style["kerb"]["stones_m"]))
+        u = self._wall_u(Cv) / Lk
+        q = KERB_FACE["rows"]
+        v0, v1 = ATLAS_STEP["face"]
+        v = v0 + (v1 - v0) * (0.5 / q + (1.0 - 1.0 / q) * vn)        # half a texel inside the face rows
+        Nf = N[Tv].reshape(-1, 3) if N is not None else None
+        d = ("look", "kerb_step", "INVENTED look on a released curb wall",
+             "released class kerb (vertical); collision unchanged")
+        out.append((d, V, np.arange(len(V)).reshape(-1, 3), Nf, np.column_stack([u, v])))
+        self._wall_stats["tris"] += int(len(Tv))
+        return out
+
+    def _wall_u(self, Cv):
+        """Per corner of vertical wall triangles Cv (m,3,3): metres along. A triangle whose three corners lie within
+        WALL_UV_SNAP_M of ONE kerb chain, with an arc-length span that matches its own length, takes the chain's arc
+        length (as the kerb top band); any other triangle is measured along its own base direction."""
+        import shapely
+        m = len(Cv)
+        xy = Cv[:, :, :2].reshape(-1, 2)
+        lines = [(k, X) for k, (_, X, _, _, _) in enumerate(self._chain_lines()) if X is not None]
+        cid = np.full(len(xy), -1, np.int64)
+        s = np.zeros(len(xy))
+        if lines:
+            geoms = np.empty(len(lines), dtype=object)       # chains of different vertex counts
+            geoms[:] = [shapely.LineString(X[:, :2]) for _, X in lines]
+            tree = shapely.STRtree(geoms)
+            pts = shapely.points(xy)
+            hit = tree.query_nearest(pts, max_distance=WALL_UV_SNAP_M, all_matches=False)
+            cid[hit[0]] = hit[1]
+            s[hit[0]] = shapely.line_locate_point(geoms[hit[1]], pts[hit[0]])
+        cid, s = cid.reshape(m, 3), s.reshape(m, 3)
+        # own length: the largest plan distance between two corners
+        d = np.stack([np.hypot(*(Cv[:, i, :2] - Cv[:, j, :2]).T) for i, j in ((0, 1), (1, 2), (2, 0))], axis=1)
+        ext = d.max(axis=1)
+        span = s.max(axis=1) - s.min(axis=1)
+        ok = (cid[:, 0] >= 0) & (cid[:, 0] == cid[:, 1]) & (cid[:, 1] == cid[:, 2]) \
+            & (np.abs(span - ext) <= 0.02 + 0.05 * ext)
+        k = np.argmax(d, axis=1)                         # direction of the longest plan edge
+        a = Cv[np.arange(m), k, :2]
+        b = Cv[np.arange(m), (k + 1) % 3, :2]
+        t = (b - a) / np.maximum(np.hypot(*(b - a).T), 1e-12)[:, None]
+        t = np.where((t[:, :1] < 0) | ((t[:, :1] == 0) & (t[:, 1:] < 0)), -t, t)   # one sense per direction
+        own = (Cv[:, :, :2] * t[:, None, :]).sum(axis=2)
+        self._wall_stats["tris_u_from_kerb_line"] += int(ok.sum())
+        self._wall_stats["tris_u_along_wall"] += int((~ok).sum())
+        return np.where(ok[:, None], s, own).ravel()
+
+    def walls_report(self):
+        if self._wall_stats:
+            self.report["kerb_walls"] = dict(sorted(self._wall_stats.items()),
+                                             material=f"o3e_v_road_kerb_step_{self.style_name}",
+                                             label="released curb walls (class kerb), drawn with the stepped-kerb "
+                                                   "look: face shading, base grime and arris INVENTED; heights and "
+                                                   "positions as released (collision unchanged)")
 
     def surfaces_report(self):
         """Into self.report["surfaces"] (only when a decision was applied: an untouched release reports nothing)."""
@@ -997,6 +1215,8 @@ class RoadLook:
             if g is not None and g.get("set") in getattr(self, "colours", {}):      # FELLS-5: measured road colour
                 r = dict(r, gutter=dict(g, tint=list(self.colours[g["set"]])))
             maps = edge_maps(self.tex, r, name, self.daylight, self._road_roughness)
+        elif r["kind"] == "kerb_step":                   # FELLS-7
+            maps = kerb_step_maps(self.tex, r["kerb"], name)
         elif r["kind"] in VARIED_SCALE and r["kind"] in getattr(self, "colours", {}):     # FELLS-5
             maps = varied_maps(self.tex, name, r["kind"], self.colours[r["kind"]])
         elif r["kind"] == "sett":
@@ -1155,7 +1375,8 @@ def kerb_maps(tex, r, name):
     # joints: 5 mm gap, 1 cm shoulder; road-side arris 1.5 cm darker; grime towards the road
     dj = np.min(np.abs(um[:, None] - edges[None, :]), axis=1)
     jf = np.where(dj < 0.0025, 0.45, np.where(dj < 0.0125, 0.85 + 0.15 * (dj - 0.0025) / 0.01, 1.0))
-    vf = np.where(vm < 0.015, 0.8, 1.0) * (1.0 - 0.12 * np.clip(1.0 - vm / r["top_w"], 0, 1) ** 3)
+    arris = KERB_ARRIS_LIGHT if r.get("arris") == "light" else 0.8     # FELLS-7: light arris on a real step
+    vf = np.where(vm < 0.015, arris, 1.0) * (1.0 - 0.12 * np.clip(1.0 - vm / r["top_w"], 0, 1) ** 3)
     grime = 1.0 - 0.05 * _periodic_u(nx, ny, _seed(name, "grime"))
     lin = lin * jf[None, :, None] * vf[:, None, None] * grime[..., None]
     target = ROUGH_TARGET[r["stone"]]
@@ -1286,6 +1507,78 @@ def edge_maps(tex, r, name, daylight, road_roughness):
             nm[: 2 * q, :, 2] = 255
         out["normalMap"] = (nm,) + out["normalMap"][1:]
     return out
+
+
+def kerb_step_maps(tex, r, name):
+    """FELLS-7 stepped-kerb atlas (ATLAS_STEP): rows v 0-0.25 the vertical face of a curb stone (v 0 = foot, 1 = top),
+    v 0.5-0.75 the dark strip on the carriageway at its foot (v 0.5 = at the wall). The face uses the kerb stone of the
+    top band (same set, stones, joints and measured colour), shaded darker (a vertical face sees half the sky), grimier
+    towards the foot, with a light worn arris at the top: the step must read from the driver's seat. All INVENTED."""
+    stones = list(r["stones_m"])
+    L = float(sum(stones))
+    nx = _pow2(L * PX_PER_M, 2048)
+    q = KERB_FACE["rows"]
+    src_px = PX_PER_M
+    col = _load(tex, "kerb_stone", "color", src_px, "RGB")
+    rough = _load(tex, "kerb_stone", "roughness", src_px, "L")
+    source = "CC0 kerb_stone set (manifest sha256 checked)" if col is not None else "procedural (kerb_stone absent)"
+    if col is None:
+        g = 0.55 + 0.15 * _noise((src_px, src_px), _seed(name, "c"), 2)
+        col = np.repeat(g[..., None], 3, axis=2)
+    if rough is None:
+        rough = 0.8 + 0.1 * _noise((src_px, src_px), _seed(name, "r"), 2)
+    nrm = _normal_from(tex, "kerb_stone", q, nx, src_px)
+    um = (np.arange(nx) + 0.5) / nx * L                 # metres along
+    hn = (np.arange(q) + 0.5) / q                       # 0 at the foot, 1 at the top
+    edges = np.concatenate([[0.0], np.cumsum(stones)])
+    stone = np.clip(np.searchsorted(edges, um, side="right") - 1, 0, len(stones) - 1)
+    rng = np.random.default_rng(_seed(name, "stones"))
+    offs = rng.integers(0, src_px, size=(len(stones), 2))
+    tint = 1.0 + rng.uniform(-0.05, 0.05, size=len(stones))
+    ys = (hn * KERB_FACE["ref_h_m"] * src_px).astype(np.int64)
+    C = np.zeros((q, nx, 3))
+    R = np.zeros((q, nx))
+    N = np.zeros((q, nx, 3))
+    for k in range(len(stones)):
+        cols = np.nonzero(stone == k)[0]
+        xs = (um[cols] * src_px).astype(np.int64) + offs[k, 0]
+        C[:, cols] = _sample(col, ys + offs[k, 1], xs) * tint[k]
+        R[:, cols] = _sample(rough, ys + offs[k, 1], xs)
+        N[:, cols] = _sample(nrm, ys + offs[k, 1], xs) if nrm.shape[:2] == (src_px, src_px) else nrm[:, cols]
+    lin = _to_albedo(np.clip(C, 0, 1), r["albedo"], 0.6)
+    if r["stone"] == "granite":
+        sp = _noise((q, nx), _seed(name, "speckle"), 1)
+        lin = lin * np.where(sp < 0.14, 0.35, np.where(sp > 0.92, 1.6, 1.0))[..., None]
+    if r.get("rgb") is not None:
+        lin = _match_mean(lin, r["rgb"])
+    f = KERB_FACE
+    prof = f["shade"] * (f["base_dark"] + (1.0 - f["base_dark"]) * np.clip(hn / f["base_frac"], 0, 1) ** 0.7)
+    prof = np.where(hn > 1.0 - f["top_frac"], f["top_light"], prof)
+    dj = np.min(np.abs(um[:, None] - edges[None, :]), axis=1)
+    jf = np.where(dj < 0.0025, 0.45, np.where(dj < 0.0125, 0.85 + 0.15 * (dj - 0.0025) / 0.01, 1.0))
+    face = np.clip(lin * prof[:, None, None] * jf[None, :, None], 0, 1)
+    Rf = np.clip(ROUGH_TARGET[r["stone"]] + (R - R.mean()) + 0.06 * (1.0 - hn)[:, None]
+                 + np.where(dj < 0.0025, 0.08, 0.0)[None, :], 0.55, 1.0)
+    # the strip at the foot: silt and contact shadow, darkest against the wall (v 0), noisy, fully opaque
+    t = (np.arange(q) + 0.5) / q                        # 0 at the wall, 1 at the strip's road edge
+    silt = _lin(np.array([0.42, 0.38, 0.31]))
+    lum = (0.025 + 0.035 * t ** 0.8)[:, None] * (1.0 + 0.25 * (_noise((q, nx), _seed(name, "silt"), 2) - 0.5))
+    shadow = silt[None, None, :] / float(silt @ np.array([0.2126, 0.7152, 0.0722])) * lum[..., None]
+    Rs = np.full((q, nx), 0.95)
+    flat = np.zeros((q, nx, 3))
+    flat[..., 0] = flat[..., 1] = 0.5
+    flat[..., 2] = 1.0
+    fp = _pack(face, Rf, N, None, source)
+    sp_ = _pack(shadow, Rs, flat, None, "")
+
+    def stack(field):                                   # image rows top -> bottom = v 1 -> 0 (as edge_maps)
+        kk, gg = fp[field][0], sp_[field][0]
+        return np.concatenate([gg[:1].repeat(q, axis=0), gg, kk[:1].repeat(q, axis=0), kk])
+
+    return {"baseColorMap": (stack("baseColorMap"), "RGB", "_b.color.png"),
+            "roughnessMap": (stack("roughnessMap"), "L", "_r.data.png"),
+            "normalMap": (stack("normalMap"), "RGB", "_nm.normal.png"),
+            "_source": source + "; face shading, foot grime, arris and foot strip procedural (INVENTED)"}
 
 
 def sett_maps(name):
@@ -1563,12 +1856,23 @@ def _save(a, path, mode):
 
 def readme_lines(r) -> list:
     st = r.get("strips", {})
+    kw = r.get("kerb_walls")
+    if kw:                                               # FELLS-7: the release has real curb steps (class kerb)
+        felt = (f"The kerb step is REAL: the release has curb walls (class `kerb`, {kw.get('tris', 0)} wall triangles "
+                "here), in the collision too, so the step can be felt. The road look only draws them: a stone face "
+                "(darker than the top, grimier at the foot), a light top edge, and a dark strip on the road at the "
+                f"foot ({st.get('shadow_m', 0)} m near the route); a road-look face is drawn only where the release "
+                f"has a step but no curb wall ({st.get('face_m', 0)} m).")
+        faces = f"kerb faces {st.get('face_m', 0)} m (only where the release has a step without a released curb wall)"
+    else:
+        felt = ("Everything is visual only: the kerbs cannot be felt (the release has no kerb step here, so none is "
+                "invented in the collision).")
+        faces = f"kerb faces {st.get('face_m', 0)} m (only where the release has a step)"
     return ["", f"## Road look (ROAD-1, opt-in `--road-look`): style `{r['style_name']}` ({r['style_chosen_by']})",
-            f"- Kerb bands {st.get('kerb_m', 0)} m, kerb faces {st.get('face_m', 0)} m (only where the release has a "
-            f"step), gutter bands {st.get('gutter_m', 0)} m, along carriageway edges within {r['corridor_m']:.0f} m of "
+            f"- Kerb bands {st.get('kerb_m', 0)} m, {faces}, gutter bands {st.get('gutter_m', 0)} m, along carriageway "
+            f"edges within {r['corridor_m']:.0f} m of "
             "the route that meet a footway, verge or paving. Positions DEDUCED from the released surfaces; sizes are "
-            "ESTIMATES; tint, grime and speckle are INVENTED. Everything is visual only: the kerbs cannot be felt "
-            "(the release has no kerb step here, so none is invented in the collision).",
+            "ESTIMATES; tint, grime and speckle are INVENTED. " + felt,
             f"- Paving laid along the kerb: {r.get('paving', {}).get('features_aligned', 0)} paving features turned to "
             "their kerb (or long axis).",
             f"- Lane arrows from the release: {r.get('symbols', {}).get('drawn', 0)}.",
