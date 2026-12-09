@@ -3,7 +3,8 @@
   $PY -I -B tools/beamng/place_evidence.py trees --release <rel dir> --region <region json> --osm <overpass.json>
         --vegetation <vegetation.json> --out <tree_evidence.json> [--within-m 3.0] [--eval-points <esri json>]
   $PY -I -B tools/beamng/place_evidence.py facades --release <rel dir> --region <region json> --osm <overpass.json>
-        --out <facade_observations.json> [--baltimore-real-property <esri json>] [--maryland-parcels <esri json>]
+        --out <facade_observations.json> [--baltimore-real-property <esri json>] [--base-observations <obs.json>]
+        [--md-cama <dir> ... --exclude <private json> [--cama-apply floors,...] [--cama-validated floors,...]]
 
 trees: kind o3e-tree-evidence@1. A released tree (lidar candidate, existence INFERRED) is CONFIRMED only when an OSM
   natural=tree node lies within --within-m of its lidar position (both in the region CRS; the tree's lidar key is its
@@ -13,14 +14,19 @@ facades: kind o3e-facade-observations@1 (facade.py), keyed by release building f
   OPEN facts: OSM building:levels -> floors, building:material / building:colour -> wall (ODbL); Baltimore City Real
   Property parcels (item licence CC BY 3.0 Unported, as stated on the item) -> construction_year (YEAR_BUILD, area
   majority >= 60 %) and houses.width_m (median short side of the whole lots inside a footprint, >= 2 lots).
-  PRIVATE facts: Maryland iMAP parcel points (custom terms, no reviewed terms record) -> wall material from DESCCNST,
-  floors from BLDG_STORY (only where OSM has no levels). Every fact cites its source key in `ids`.
+  FACT-1 (replaces the FELLS-1 PRIVATE md_parcels facts): Maryland iMAP parcel points joined to CAMA building
+  records -> floors (BLDG_STORY, else "N Story" style text), wall (DESCCNST / BL_DSCCLSS), shop (use fields); OPEN
+  through terms record us.md.imap-cama@1 (user decision 2026-12-09); basement, half_storey and frame/masonry
+  wall_class are kept under top-level `unapplied` (no loader name), differing values under `conflicts`. Existing
+  OSM / photo facts win. The private --exclude list is required: excluded buildings get no CAMA record of any kind.
+  Every fact cites its source key in `ids`.
 Inputs are untrusted downloads: JSON is parsed, nothing is executed. Run with `python -I`.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import sys
 from pathlib import Path
@@ -63,10 +69,23 @@ BALT_SOURCE = {"licence_class": "OPEN",
                "licence": "CC BY 3.0 Unported (stated in the ArcGIS item licenseInfo of item "
                           "64110b108565433d8da40dd0e422064e, Real Property Information; not a reviewed terms record)",
                "attribution": "City of Baltimore", "file": "real_property.json"}
-MD_SOURCE = {"licence_class": "PRIVATE",
-             "licence": "Maryland iMAP custom terms (free distribution with unmodified metadata, derived data must "
-                        "acknowledge the State of Maryland); no reviewed terms record: NOT cleared",
-             "attribution": "State of Maryland", "file": "parcel_points.json"}
+
+# FACT-1: Maryland iMAP CAMA / parcel-point facts (replaces the FELLS-1 PRIVATE md_parcels path). OPEN only through
+# the terms record below (compiler/terms/registry.json); the source record names it instead of a free licence text.
+CAMA_TERMS = "us.md.imap-cama@1"
+CAMA_NS = "md_cama"
+CAMA_ATTRIBUTION = "State of Maryland (MD iMAP, SDAT, MDP)"
+CAMA_FACTS = ("floors", "wall", "shop")                       # names the facade loader knows
+CAMA_UNAPPLIED = ("basement", "half_storey", "wall_class")    # no loader name yet: kept under `unapplied`
+CAMA_APPLY_DEFAULT = ()          # FACT-1 photo validation: no class met its bar (handoffs/FACT-1-final.md)
+CAMA_MATERIAL = {"CNST Brick": "brick", "CNST Brick Face": "brick", "CNST Stucco": "render",
+                 "CNST Concrete": "concrete", "CNST Block": "concrete", "CNST Frame": "frame", "CNST Siding": "frame",
+                 "CNST 1/2 Brick Frame": "mixed", "CNST 1/2 Brick Siding": "mixed"}
+CAMA_WALL = {"brick", "render", "concrete"}                   # classes the facade palette has; others: wall_class
+CAMA_SHOP_WORDS = ("STORE", "RESTAURANT", "Retail", "Bar / Tavern", "Mixed Residential / Retail")
+CAMA_STORY_RE = re.compile(r"(\d+(?:\.5)?|\d+ 1/2) Story", re.I)
+CAMA_MAX_STOREYS = 60
+EXCLUDE_BUFFER_M = 1.0          # parcel points this close to an excluded footprint are dropped before matching
 
 
 class _Inp:                     # load_osm reads .path only
@@ -115,11 +134,192 @@ def _release_buildings(rel):
     return out
 
 
+def cama_source(registry_path=ROOT / "compiler" / "terms" / "registry.json"):
+    """FACT-1: the md_cama file-level source record, built from the terms record CAMA_TERMS. Fails closed (ValueError)
+    unless exactly one such record exists and it carries the OPEN fact class and the recorded user decision."""
+    reg = json.loads(Path(registry_path).read_bytes())
+    recs = [r for r in reg.get("records", []) if f"{r.get('terms_id')}@{r.get('version')}" == CAMA_TERMS]
+    if len(recs) != 1:
+        raise ValueError(f"terms record {CAMA_TERMS} not found exactly once in {registry_path}")
+    r = recs[0]
+    dec = r.get("decision") or {}
+    if r.get("fact_class") != "OPEN" or not dec.get("ref") or not dec.get("text") or not r.get("terms_text"):
+        raise ValueError(f"terms record {CAMA_TERMS} does not record an OPEN fact class with a decision and terms text")
+    return {"licence_class": "OPEN", "terms": CAMA_TERMS, "terms_text": r["terms_text"],
+            "decision": f"{dec['text']} ({dec['ref']})", "attribution": CAMA_ATTRIBUTION,
+            "file": "parcel_points*.json, cama_building*.json"}
+
+
+def load_cama(dirs):
+    """Parcel points and CAMA building records from MD iMAP query files in `dirs` (south and north pulls), deduped by
+    OBJECTID. Untrusted JSON, parsed only. -> (points [feature], cama building records by ACCTID)."""
+    pts, cb = {}, {}
+    for d in dirs:
+        for stem, out in (("parcel_points", pts), ("cama_building", cb)):
+            files = [p for p in sorted(Path(d).glob(stem + "*.json")) if not p.name.endswith(".layer.json")]
+            for p in files:
+                doc = json.loads(p.read_bytes())
+                if doc.get("spatialReference", {}).get("wkid") not in (4326, 4269, None):
+                    raise ValueError(f"{p}: expected WGS 84 lon/lat Esri JSON")
+                for f in doc["features"]:
+                    out.setdefault(f["attributes"]["OBJECTID"], f)
+    by_acct = {}
+    for oid, f in sorted(cb.items()):
+        by_acct.setdefault(str(f["attributes"].get("ACCTID")), []).append(f["attributes"])
+    return [pts[k] for k in sorted(pts)], by_acct
+
+
+def _cama_story(text):
+    m = CAMA_STORY_RE.search(text or "")
+    if not m:
+        return None
+    s = m.group(1)
+    return float(s.split()[0]) + 0.5 if "1/2" in s else float(s)
+
+
+def _major(vals):
+    """MD_SHARE majority of the non-None values -> (value | 'mixed' | None)."""
+    vals = [v for v in vals if v is not None]
+    if not vals:
+        return None
+    m = max(sorted(set(vals), key=str), key=vals.count)
+    return m if vals.count(m) >= MD_SHARE * len(vals) else "mixed"
+
+
+def cama_facts(keys, geoms, pts, cama_by_acct, to_reg, excluded_geoms, validated=()):
+    """FACT-1: per building key -> {fact name: fact record} for the CAMA facts (CAMA_FACTS + CAMA_UNAPPLIED).
+    Parcel points inside a footprint (minus parking spaces and minus points within EXCLUDE_BUFFER_M of an excluded
+    footprint) are joined to CAMA building records by account. Rules (research/places/IMAP_SURVEY.md 4.1):
+    storeys = majority BLDG_STORY, else the majority "N Story" of the style texts (DESCSTYL, BL_DSCSTYL); floors =
+    whole storeys, a .5 storey is `half_storey`; basement from "With Basement"; wall from DESCCNST (commercial records:
+    BL_DSCCLSS); shop when any use field names retail, a store, restaurant or bar. Label OBSERVED for fact names in
+    `validated`, else INFERRED."""
+    out = {k: {} for k in keys}
+    if not pts:
+        return out
+    xy = np.array([[p["geometry"]["x"], p["geometry"]["y"]] for p in pts], np.float64)
+    x, y = to_reg(xy[:, 0], xy[:, 1])
+    P = shapely.points(np.column_stack([x, y]))
+    drop = np.zeros(len(pts), bool)
+    for g in excluded_geoms:
+        drop |= shapely.contains(shapely.buffer(g, EXCLUDE_BUFFER_M), P)
+
+    def fact(name, value, ids, method, vint):
+        return {"value": value, "source": "Maryland iMAP CAMA and parcel points (SDAT)", "licence_class": "OPEN",
+                "attribution": CAMA_ATTRIBUTION, "label": "OBSERVED" if name in validated else "INFERRED",
+                "ids": sorted(set(ids)), "method": method,
+                "note": f"assessor record, vintage {vint}; terms {CAMA_TERMS}"}
+    for i, k in enumerate(keys):
+        inside = [j for j in np.nonzero(shapely.contains(geoms[i], P))[0] if not drop[j]]
+        recs = [pts[j]["attributes"] for j in inside if pts[j]["attributes"].get("DESCBLDG") != "DWEL Parking Space"]
+        if not recs:
+            continue
+        pid = [f"{CAMA_NS}:parcel_points OBJECTID {r.get('OBJECTID')}" for r in recs]
+        cbs = [c for ac in sorted({str(r.get("ACCTID")) for r in recs}) for c in cama_by_acct.get(ac, [])]
+        cid = [f"{CAMA_NS}:cama_building OBJECTID {c.get('OBJECTID')}" for c in cbs]
+        vint = "SDAT " + ",".join(sorted({str(r.get("SDATDATE")) for r in recs})) + \
+            ("; CAMA " + ",".join(sorted({str(c.get("CAMADATE")) for c in cbs})) if cbs else "")
+        st_b = [float(r["BLDG_STORY"]) if isinstance(r.get("BLDG_STORY"), (int, float)) and r["BLDG_STORY"] > 0
+                else None for r in recs]
+        st, method, ids = _major(st_b), "BLDG_STORY", pid
+        if st in (None, "mixed"):
+            st = _major([_cama_story(r.get("DESCSTYL")) for r in recs] + [_cama_story(c.get("BL_DSCSTYL")) for c in cbs])
+            method, ids = "storeys in style text (DESCSTYL, BL_DSCSTYL)", pid + cid
+        if isinstance(st, float) and 1.0 <= st <= CAMA_MAX_STOREYS:
+            out[k]["floors"] = fact("floors", int(st), ids, method, vint)
+            if st % 1:
+                out[k]["half_storey"] = fact("half_storey", True, ids, method, vint)
+        bas = _major([("With Bas" in (r.get("DESCSTYL") or "")) if _cama_story(r.get("DESCSTYL")) else None
+                      for r in recs])
+        if isinstance(bas, bool):
+            out[k]["basement"] = fact("basement", bas, pid, "DESCSTYL text 'With Basement'", vint)
+        mat, mmethod, mids = _major([CAMA_MATERIAL.get(r.get("DESCCNST")) for r in recs]), "DESCCNST", pid
+        if mat is None:                         # commercial records carry no DESCCNST; their CAMA class does
+            mat = _major(["masonry" if "Masonry" in (c.get("BL_DSCCLSS") or "") else
+                          "frame" if "Wood Frame" in (c.get("BL_DSCCLSS") or "") else None for c in cbs])
+            mmethod, mids = "BL_DSCCLSS", cid
+        if mat in CAMA_WALL:
+            out[k]["wall"] = fact("wall", {"material": mat}, mids, mmethod, vint)
+        elif mat in ("frame", "masonry"):
+            out[k]["wall_class"] = fact("wall_class", mat, mids, mmethod, vint)
+        uses = [" ".join(str(r.get(f) or "") for f in ("DESCCIUSE", "DESCBLDG", "DESCLU")) for r in recs]
+        out[k]["shop"] = fact("shop", any(any(w in u for w in CAMA_SHOP_WORDS) for u in uses), pid,
+                              "use fields (DESCCIUSE, DESCBLDG, DESCLU)", vint)
+    return out
+
+
+def check_cama_record(name, f):
+    """Strict schema of a CAMA fact record (applied or unapplied): fail closed (ValueError)."""
+    ok = isinstance(f, dict) and set(f) == {"value", "source", "licence_class", "attribution", "label", "ids", "method",
+                                            "note"} \
+        and f["licence_class"] == "OPEN" and f["attribution"] == CAMA_ATTRIBUTION \
+        and f["label"] in ("OBSERVED", "INFERRED") and isinstance(f["ids"], list) and f["ids"] \
+        and all(isinstance(i, str) and i.startswith(CAMA_NS + ":") for i in f["ids"]) \
+        and isinstance(f["method"], str) and isinstance(f["note"], str) and CAMA_TERMS in f["note"]
+    v = f.get("value") if isinstance(f, dict) else None
+    ok = ok and {"floors": isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= CAMA_MAX_STOREYS,
+                 "wall": isinstance(v, dict) and set(v) == {"material"} and v["material"] in CAMA_WALL,
+                 "shop": isinstance(v, bool), "basement": isinstance(v, bool), "half_storey": v is True,
+                 "wall_class": v in ("frame", "masonry")}.get(name, False)
+    if not ok:
+        raise ValueError(f"bad CAMA fact record {name!r}: {f!r}")
+
+
+def merge_cama(facts, cf, fids, apply, stats):
+    """FACT-1 precedence (one rule): existing facts (OSM levels, photo facts, city parcels) win. A CAMA fact whose name
+    is in `apply` (and the loader knows) is written only where the building has no fact of that name; every other
+    CAMA record goes to `unapplied`; a CAMA value that differs from the kept one is also listed in `conflicts`
+    (painted brick is brick). facts: {key: {name: record}} (changed in place); cf: cama_facts output; fids: {key: fid}
+    of the non-excluded buildings. -> (unapplied {fid: {name: record}}, conflicts [..])."""
+    unapplied, conflicts = {}, []
+    for k, fid in sorted(fids.items()):
+        for n, f in sorted(cf.get(k, {}).items()):
+            check_cama_record(n, f)
+            have = facts.setdefault(k, {}).get(n)
+            if n in CAMA_FACTS and n in apply and have is None:
+                facts[k][n] = f
+                stats[f"cama_{n}"] = stats.get(f"cama_{n}", 0) + 1
+                continue
+            if have is not None and have.get("value") != f["value"] and \
+                    not (n == "wall" and isinstance(have.get("value"), dict) and
+                         have["value"].get("material") in (f["value"]["material"], "painted")):
+                conflicts.append({"feature_id": fid, "fact": n, "cama": f["value"], "kept": have.get("value"),
+                                  "kept_source": have.get("source"), "kept_ids": list(have.get("ids") or [])[:3]})
+                stats[f"cama_{n}_conflicts"] = stats.get(f"cama_{n}_conflicts", 0) + 1
+            unapplied.setdefault(fid, {})[n] = f
+    return unapplied, conflicts
+
+
+def _cites(f, ns):
+    return any(str(i).startswith(ns + ":") for i in f.get("ids") or ())
+
+
+def _exclusion(path, fid_of, osm):
+    """Private exclusion list (never in the repo): {"feature_ids": [...]} of this release and/or {"osm_keys": [...]}.
+    Every entry must name a released building (a stale list fails closed). -> set of feature ids."""
+    if not path:
+        raise SystemExit("--md-cama needs --exclude (the private exclusion list; an empty list is explicit)")
+    d = json.loads(Path(path).read_bytes())
+    fids, okeys = set(d.get("feature_ids", [])), set(d.get("osm_keys", []))
+    if not set(d) <= {"note", "feature_ids", "osm_keys"} or not fids <= set(fid_of.values()) or \
+            not okeys <= set(fid_of):
+        raise SystemExit(f"{path}: exclusion entries that are not buildings of this release (stale list?)")
+    return fids | {fid_of[k] for k in okeys}
+
+
+def _check_exclusion(doc, excl):
+    """FACT-1 invariant, checked on the written document: no excluded building has a CAMA fact, an unapplied record
+    or a conflict entry, and no CAMA fact anywhere names an excluded building."""
+    bad = [fid for fid in excl if any(_cites(f, CAMA_NS) for f in doc["buildings"].get(fid, {}).get("facts", {}).values())
+           or fid in doc.get("unapplied", {}) or any(c["feature_id"] == fid for c in doc.get("conflicts", []))]
+    if bad:
+        raise SystemExit(f"FACT-1 exclusion violated for {len(bad)} buildings")
+
+
 def _fact(value, src, ids, label="OBSERVED", note=None):
-    s = {"osm": OSM_SOURCE, "baltimore_rp": BALT_SOURCE, "md_parcels": MD_SOURCE}[src]
+    s = {"osm": OSM_SOURCE, "baltimore_rp": BALT_SOURCE}[src]
     f = {"value": value, "source": {"osm": "OpenStreetMap building tags",
-                                    "baltimore_rp": "Baltimore City Real Property parcels",
-                                    "md_parcels": "Maryland iMAP parcel points (SDAT)"}[src],
+                                    "baltimore_rp": "Baltimore City Real Property parcels"}[src],
          "licence_class": s["licence_class"], "licence": s["licence"], "attribution": s["attribution"],
          "label": label, "ids": ids}
     if note:
@@ -137,8 +337,7 @@ def facades(a):
     keys = sorted(bld)
     geoms = [bld[k].geom for k in keys]
     facts = {k: {} for k in keys}
-    stats = {"osm_floors": 0, "osm_wall": 0, "years": 0, "years_mixed_skipped": 0, "houses": 0, "md_wall": 0,
-             "md_floors": 0}
+    stats = {"osm_floors": 0, "osm_wall": 0, "years": 0, "years_mixed_skipped": 0, "houses": 0}
     for k in keys:
         t = bld[k].tags
         lv = t.get("building:levels", "").strip()
@@ -214,38 +413,49 @@ def facades(a):
                                               note=f"{len(ks)} released footprints lie mostly on this one lot")
                 stats["grouped_buildings"] = stats.get("grouped_buildings", 0) + len(ks)
                 stats["groups"] = stats.get("groups", 0) + 1
-    if a.maryland_parcels:
-        pts = _esri(a.maryland_parcels)
-        xy = np.array([[p["geometry"]["x"], p["geometry"]["y"]] for p in pts], np.float64)
-        x, y = w2r(xy[:, 0], xy[:, 1])
-        P = shapely.points(np.column_stack([x, y]))
-        for i, k in enumerate(keys):
-            inside = [j for j in np.nonzero(shapely.contains(geoms[i], P))[0]]
-            if not inside:
-                continue
-            oid = [f"md_parcels:OBJECTID {pts[j]['attributes'].get('OBJECTID')}" for j in inside]
-            mats = [MD_MATERIAL.get(pts[j]["attributes"].get("DESCCNST")) for j in inside]
-            known = [m for m in mats if m]
-            if known and "wall" not in facts[k]:
-                m = max(set(known), key=known.count)
-                if known.count(m) >= MD_SHARE * len(inside):
-                    facts[k]["wall"] = _fact({"material": m}, "md_parcels", oid)
-                    stats["md_wall"] += 1
-            st = [pts[j]["attributes"].get("BLDG_STORY") for j in inside]
-            st = [s for s in st if isinstance(s, int) and 1 <= s <= 60]
-            if st and "floors" not in facts[k]:
-                m = max(set(st), key=st.count)
-                if st.count(m) >= MD_SHARE * len(inside):
-                    facts[k]["floors"] = _fact(m, "md_parcels", oid)
-                    stats["md_floors"] += 1
     sources = {"osm": OSM_SOURCE}
     if a.baltimore_real_property:
         sources["baltimore_rp"] = BALT_SOURCE
-    if a.maryland_parcels:
-        sources["md_parcels"] = MD_SOURCE
-    doc = {"kind": OBS_KIND, "frame": rel.frame_digest, "producer": "tools/beamng/place_evidence.py facades (FELLS-1)",
-           "sources": sources,
-           "buildings": {fid_of[k]: {"facts": facts[k]} for k in keys if facts[k]}}
+    if a.base_observations:               # FACT-1: start from an existing file (photo merges); drop old MD facts
+        base = json.loads(Path(a.base_observations).read_bytes())
+        if base.get("kind") != OBS_KIND or base.get("frame") != rel.frame_digest:
+            raise SystemExit(f"{a.base_observations}: not an {OBS_KIND} file of release frame {rel.frame_digest}")
+        key_of = {fid: k for k, fid in fid_of.items()}
+        if not set(base.get("buildings", {})) <= set(key_of):
+            raise SystemExit(f"{a.base_observations}: buildings that are not in this release")
+        facts = {k: {} for k in keys}
+        for fid, b in base["buildings"].items():
+            for n, f in b.get("facts", {}).items():
+                if _cites(f, "md_parcels") or _cites(f, CAMA_NS):
+                    stats["base_md_facts_dropped"] = stats.get("base_md_facts_dropped", 0) + 1
+                    continue
+                facts.setdefault(key_of[fid], {})[n] = f
+        sources = {k: v for k, v in base.get("sources", {}).items() if k not in ("md_parcels", CAMA_NS)}
+    unapplied, conflicts = {}, []
+    if a.md_cama:
+        excl = _exclusion(a.exclude, fid_of, osm)
+        src = cama_source()
+        pts, by_acct = load_cama(a.md_cama)
+        egeoms = [r.geom for r in osm["building"] if r.key in fid_of and fid_of[r.key] in excl]
+        if len(egeoms) != len(excl):
+            raise SystemExit("exclusion list names buildings without an OSM footprint in this release")
+        live = [k for k in keys if fid_of[k] not in excl]
+        cf = cama_facts(live, [bld[k].geom for k in live], pts, by_acct, w2r, egeoms, tuple(a.cama_validated))
+        apply = set(a.cama_apply)
+        unapplied, conflicts = merge_cama(facts, cf, {k: fid_of[k] for k in live}, apply, stats)
+        sources[CAMA_NS] = src
+        stats["excluded_buildings"] = len(excl)
+        stats["cama_buildings"] = sum(1 for k in live if cf[k])
+    doc = {"kind": OBS_KIND, "frame": rel.frame_digest,
+           "producer": "tools/beamng/place_evidence.py facades (FELLS-1; FACT-1 CAMA facts)", "sources": sources,
+           "buildings": {fid_of[k]: {"facts": facts[k]} for k in keys if facts.get(k)}}
+    if a.md_cama:
+        doc["unapplied"] = unapplied
+        doc["conflicts"] = conflicts
+        doc["cama"] = {"apply": sorted(apply), "validated": sorted(a.cama_validated),
+                       "rule": "OSM levels and photo facts win; CAMA fills gaps; a differing value is a conflict, "
+                               "not applied; names the facade loader lacks stay unapplied"}
+        _check_exclusion(doc, excl)
     Path(a.out).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
     print(json.dumps({"buildings": len(doc["buildings"]), **stats}))
 
@@ -319,8 +529,22 @@ def main(argv=None):
     t.add_argument("--eval-points", default=None)
     f = sub.choices["facades"]
     f.add_argument("--baltimore-real-property", default=None)
-    f.add_argument("--maryland-parcels", default=None)
+    f.add_argument("--maryland-parcels", default=None, help="REPLACED by --md-cama (FACT-1); refused")
+    f.add_argument("--md-cama", action="append", default=[], help="dir of MD iMAP parcel_points*/cama_building* files")
+    f.add_argument("--exclude", default=None, help="private exclusion list (required with --md-cama)")
+    f.add_argument("--base-observations", default=None, help="start from this observations file (drops MD facts)")
+    f.add_argument("--cama-apply", default=",".join(CAMA_APPLY_DEFAULT),
+                   type=lambda v: [x for x in v.split(",") if x], help="CAMA fact names written as applied facts")
+    f.add_argument("--cama-validated", default="", type=lambda v: [x for x in v.split(",") if x],
+                   help="CAMA fact names that passed the photo validation (label OBSERVED, else INFERRED)")
     a = ap.parse_args(argv)
+    if a.cmd == "facades":
+        if a.maryland_parcels:
+            raise SystemExit("--maryland-parcels (PRIVATE md_parcels facts) was replaced by --md-cama (FACT-1)")
+        if a.base_observations and a.baltimore_real_property:
+            raise SystemExit("--base-observations already holds the city parcel facts; do not pass both")
+        if not set(a.cama_apply) <= set(CAMA_FACTS) or not set(a.cama_validated) <= set(CAMA_FACTS + CAMA_UNAPPLIED):
+            raise SystemExit(f"--cama-apply names must be in {CAMA_FACTS}")
     (trees if a.cmd == "trees" else facades)(a)
 
 
