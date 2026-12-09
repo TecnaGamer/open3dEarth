@@ -169,3 +169,13 @@ The shots are `shots_demo33`, cameras 1-10 at 1.2 m eye height.
   - 39 arrows, 10 of them raised to clear the surface, the nearest 84.2 m from the lane;
   - route floor lines identical to demo33 and demo35. The build's package check passes, with obstruction and 0 hits.
 - The atlas was rendered against the packaged asphalt and paving. The look is unchanged from ROAD-1.
+
+## 9. FELLS-2 (surfaces as a swap; ground; kerb fit)
+Design note: `compiler/adapters/beamng/DESIGN_FELLS2.md`. In short:
+- The 8.3 overlay is replaced by the material swap: `RoadLook.surface_parts` decides each released road, footway
+  and unclassified-ground triangle once; build.py draws it once with that material. Sett and brick now apply to every
+  tagged feature of the release, not only the route corridor.
+- Walk and cycle ways: the OSM surface tag (OBSERVED) picks the material; untagged ways and unclassified ground in a
+  built-up area take a country default (US: concrete sidewalk panels; INFERRED). Red cycle asphalt is kept only in NL.
+- Kerb atlas: a gutter set whose repeat does not divide the kerb period is fitted with whole repeats, the grain scaled
+  by at most 15 % (`granite_curb`, 6.0 m, over a 1.1 m asphalt set: 5 repeats, scale 1.091). Before, the build stopped.

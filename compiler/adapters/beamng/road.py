@@ -2,7 +2,9 @@
 
 ONE owner for: kerb bands, kerb faces and gutter bands along carriageway edges (one atlas material per style and
 carriageway set, ROAD-2); paving UV direction; lane-arrow symbols; carriageway surfaces the release records only as
-"paved" (OSM surface=sett / bricks -> sett or brick overlay, ROAD-2). Everything is VISUAL ONLY (collision stays as released, invariant I1). Without the flag nothing here runs.
+"paved" (OSM surface=sett / bricks -> sett or brick look, ROAD-2); the drawn material of walk and cycle surfaces and of
+unclassified ground (FELLS-2, DESIGN_FELLS2.md: one decision per feature or ground triangle, a material swap, never a
+second copy). Everything is VISUAL ONLY (collision stays as released, invariant I1). Without the flag nothing here runs.
 
 Where a kerb is comes from the released surfaces: boundary edges of the carriageway (up-facing triangles of class
 `road`), classified by the released surface just outside (NEIGHBOUR_RULES). What it looks like comes from ONE style
@@ -46,7 +48,6 @@ WALK_HIGHWAYS = ("footway", "path", "steps", "pedestrian", "cycleway", "bridlewa
 # carriageway surface the release palette lacks: release attribute value -> overlay look (ROAD-2)
 SURFACE_ATTR = "osm_surface"
 SURFACE_LOOKS = {"sett": "sett", "cobblestone": "sett", "unhewn_cobblestone": "sett", "bricks": "brick", "brick": "brick"}
-SURFACE_LIFT_M = 0.005           # overlay above the released carriageway visual surface (below gutter 0.008)
 SETT = {"period_m": 2.0, "courses": 13, "block_m": (0.20, 0.30), "joint_m": 0.012, "albedo": 0.20}   # ESTIMATES
 BRICK_REPEAT_M = 1.6             # paving_brick_red: 8 brick lengths per repeat, 0.2 m bricks (ESTIMATE from the image)
 DATUM_COUNTRY = {"NAD83(2011)": "US"}
@@ -82,6 +83,48 @@ STYLES = {
 COUNTRY_STYLE = {"NL": "concrete_kerb", "BE": "concrete_kerb", "DE": "concrete_kerb", "US": "concrete_curb_gutter"}
 DEFAULT_STYLE = "concrete_kerb"
 ROUGH_TARGET = {"concrete": 0.85, "granite": 0.72, "pan": 0.86}
+# FELLS-2: a gutter tile is fitted to a whole number of repeats per kerb period; its grain may be scaled by at most
+# this fraction (stochastic asphalt or concrete grain; ESTIMATE that the scale change is not visible)
+GUTTER_STRETCH_MAX = 0.15
+
+# ---- surfaces (FELLS-2, DESIGN_FELLS2.md): ONE decision per released walk/carriageway feature and per triangle of
+# unclassified ground. Visual only. Keys are release attributes and the country (lane tables, else frame datum).
+RED_CYCLE_COUNTRIES = ("NL",)    # red cycle-path asphalt (o3e.mat.asphalt_red) is kept only here
+UNCLASSIFIED_GROUND = "ground"   # terrain attribute `material` of DTM ground no source classified (scene_no)
+# OSM surface of a walk or cycle way -> (kind, name): "look" = generated here, "palette" = released o3e material
+WALK_SURFACE = {"concrete": ("country", "concrete"), "concrete:plates": ("country", "concrete"),
+                "concrete:lanes": ("country", "concrete"), "asphalt": ("palette", "o3e.mat.asphalt"),
+                "paving_stones": ("palette", "o3e.mat.paving_block"), "wood": ("look", "boards")}
+# per country (ESTIMATES, INFERRED when applied): concrete walk look; surface of an untagged walk way; surface of
+# unclassified ground in a built-up area. A country absent here keeps the released materials.
+COUNTRY_GROUND = {"US": {"concrete": ("look", "sidewalk"), "walk_default": ("look", "sidewalk"),
+                         "ground": ("look", "sidewalk")}}
+URBAN_WIN_M = 120.0              # built-up test window (square, centred on the ground triangle; about two blocks)
+URBAN_MIN = 0.5                  # share of the window's land under buildings or released road/walk surfaces (ESTIMATE)
+NEAR_WALK_M = 4.0                # ground this close to a walk surface continues that surface (ESTIMATE: sidewalk width)
+ANGLE_M = 20.0                   # pattern direction: the nearest road/walk feature within this distance
+GRID_M = 1.0                     # raster of the ground decision
+INHERIT = {("look", "sidewalk"), ("look", "sett"), ("look", "brick"), ("palette", "o3e.mat.paving_block"),
+           ("palette", "o3e.mat.concrete"), ("palette", "o3e.mat.open_paving")}   # surfaces ground may continue
+SIDEWALK = {"slab_m": 1.524, "joint_m": 0.006, "albedo": 0.36}   # 5 ft US panels, tooled joints (ESTIMATES)
+BOARDS = {"board_m": 0.14, "gap_m": 0.008, "period_m": 2.24, "albedo": 0.16}   # ESTIMATES
+LOOK_PERIOD = {"sett": SETT["period_m"], "brick": BRICK_REPEAT_M, "sidewalk": 2 * SIDEWALK["slab_m"],
+               "boards": BOARDS["period_m"]}
+
+
+def country_of(rel):
+    """-> (country code or None, how): the release lane tables' majority country, else the frame's datum."""
+    mk = getattr(rel, "markings", None) or {}
+    cnt = Counter(t.get("country") for t in mk.get("lane_tables", []) or [] if isinstance(t, dict) and t.get("country"))
+    if cnt:
+        return sorted(cnt.items(), key=lambda kv: (-kv[1], kv[0]))[0][0], "release lane tables"
+    try:
+        datum = rel.collision["header"]["frame_record"]["crs"]["horizontal_datum"]
+    except (AttributeError, KeyError, TypeError):
+        datum = None
+    if datum in DATUM_COUNTRY:
+        return DATUM_COUNTRY[datum], f"release frame datum {datum}"
+    return None, "no country in the release"
 
 
 def resolve_style(rel, name):
@@ -90,19 +133,44 @@ def resolve_style(rel, name):
         if name not in STYLES:
             raise ValueError(f"--road-look: unknown style {name!r} (known: {sorted(STYLES)})")
         return name, "flag"
-    mk = getattr(rel, "markings", None) or {}
-    cnt = Counter(t.get("country") for t in mk.get("lane_tables", []) or [] if isinstance(t, dict) and t.get("country"))
-    if cnt:
-        country = sorted(cnt.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
-        return COUNTRY_STYLE.get(country, DEFAULT_STYLE), f"country {country} (release lane tables)"
-    try:
-        datum = rel.collision["header"]["frame_record"]["crs"]["horizontal_datum"]
-    except (AttributeError, KeyError, TypeError):
-        datum = None
-    if datum in DATUM_COUNTRY:
-        c = DATUM_COUNTRY[datum]
-        return COUNTRY_STYLE.get(c, DEFAULT_STYLE), f"country {c} (release frame datum {datum})"
-    return DEFAULT_STYLE, "default (no country in the release)"
+    c, how = country_of(rel)
+    if c is None:
+        return DEFAULT_STYLE, "default (no country in the release)"
+    return COUNTRY_STYLE.get(c, DEFAULT_STYLE), f"country {c} ({how})"
+
+
+def walk_feature(cls, attrs) -> bool:
+    """A walk/cycle surface beside the carriageway: class footway, or class road with a walk OSM highway."""
+    return cls == "footway" or (cls in CARRIAGEWAY_CLASSES and attrs.get("osm_highway") in WALK_HIGHWAYS)
+
+
+def feature_surface(cls, attrs, material, country):
+    """THE surface decision for one released road/footway feature -> None (as released) or
+    (kind, name, label, rule) with kind "look" (generated here) or "palette" (released o3e material)."""
+    if cls not in CARRIAGEWAY_CLASSES + ("footway",):
+        return None
+    s = attrs.get(SURFACE_ATTR)
+    if s in SURFACE_LOOKS:
+        return ("look", SURFACE_LOOKS[s], "OBSERVED surface tag", f"{SURFACE_ATTR}={s}")
+    walk = walk_feature(cls, attrs)
+    red = material == "o3e.mat.asphalt_red" and country is not None and country not in RED_CYCLE_COUNTRIES
+    if not (walk or red):
+        return None
+    cg = COUNTRY_GROUND.get(country, {})
+    out = None
+    if s in WALK_SURFACE:
+        kind, name = WALK_SURFACE[s]
+        if kind == "country":
+            kind, name = cg.get(name, ("palette", "o3e.mat.concrete"))
+        out = (kind, name, "OBSERVED surface tag", f"{SURFACE_ATTR}={s}")
+    elif walk and "walk_default" in cg:
+        out = cg["walk_default"] + ("INFERRED", f"untagged walk surface ({s or 'no tag'}): country {country} default")
+    elif red:
+        out = ("palette", "o3e.mat.asphalt", "INFERRED",
+               f"red cycle asphalt is kept only in {'/'.join(RED_CYCLE_COUNTRIES)} (country {country})")
+    if out is not None and out[0] == "palette" and out[1] == material:
+        return None                                   # the released material already says this
+    return out
 
 
 def _rule(cls, mat):
@@ -306,6 +374,37 @@ def long_axis(C, elongation=PAVING_ELONGATION):
     return None
 
 
+def _box_mean(num, den, w):
+    """Per cell: sum(num) / sum(den) over the (2w+1)^2 window (clipped at the raster edge); 0 where den is empty."""
+    def box(a):
+        s = np.pad(a.astype(np.int64), ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+        nx, ny = a.shape
+        i0 = np.clip(np.arange(nx) - w, 0, nx)
+        i1 = np.clip(np.arange(nx) + w + 1, 0, nx)
+        j0 = np.clip(np.arange(ny) - w, 0, ny)
+        j1 = np.clip(np.arange(ny) + w + 1, 0, ny)
+        return s[i1][:, j1] - s[i0][:, j1] - s[i1][:, j0] + s[i0][:, j0]
+    d = box(den)
+    return np.where(d > 0, box(num & den) / np.maximum(d, 1), 0.0)
+
+
+def _nearest_label(lab, r_cells):
+    """Per cell: the label (>= 0) of the nearest labelled cell within r_cells (ties: fixed offset order), else -1."""
+    r = int(math.floor(r_cells))
+    offs = sorted((dx * dx + dy * dy, dx, dy) for dx in range(-r, r + 1) for dy in range(-r, r + 1)
+                  if dx * dx + dy * dy <= r_cells * r_cells)
+    nx, ny = lab.shape
+    out = np.full(lab.shape, -1, np.int64)
+    P = np.pad(lab, r, constant_values=-1)
+    for _, dx, dy in offs:
+        sh = P[r + dx:r + dx + nx, r + dy:r + dy + ny]
+        take = (out < 0) & (sh >= 0)
+        out[take] = sh[take]
+        if (out >= 0).all():
+            break
+    return out
+
+
 # ---- the look -------------------------------------------------------------------------------------------------------
 class RoadLook:
     """Built once per package. `paving_uv` is asked during the visual pass; `strips` after the collision is known;
@@ -326,9 +425,8 @@ class RoadLook:
         car, other, other_lab, other_fid = [], [], [], []
         self.car_set = []                                # per carriageway triangle: texture set of its material
         feat_tris = defaultdict(list)                    # paving feature -> up triangles (corridor)
-        self.surf_tris = defaultdict(lambda: defaultdict(list))     # look -> feature -> up triangles (corridor)
         attrs = {f["feature_id"]: dict(f.get("attributes", [])) for f in rel.features()["features"]
-                 if f["class"] in CARRIAGEWAY_CLASSES}
+                 if f["class"] in CARRIAGEWAY_CLASSES + ("footway", "terrain")}
         items = []
         for vm in rel.visual_meshes(skip):
             P, T = vm["P"], vm["T"]
@@ -353,8 +451,6 @@ class RoadLook:
             if vm["class"] in CARRIAGEWAY_CLASSES and not walk:
                 car.append(Ct)
                 look = SURFACE_LOOKS.get(a.get(SURFACE_ATTR))
-                if look:
-                    self.surf_tris[look][vm["feature_id"]].append(Ct)
                 self.car_set += [look or LV.material_key(vm["material"], True)[1]] * len(Ct)
             else:
                 other.append(Ct)
@@ -375,6 +471,7 @@ class RoadLook:
                                  "by_kerb": sum(1 for v in self._angle_src.values() if v == "kerb"),
                                  "by_axis": sum(1 for v in self._angle_src.values() if v == "axis"),
                                  "label": "DEDUCED direction (adjoining kerb or the feature's own long axis)"}
+        self._init_surfaces(items, attrs)
 
     # ---- edges ------------------------------------------------------------------------------------------------------
     def _classify(self):
@@ -498,7 +595,6 @@ class RoadLook:
         acc = defaultdict(list)
         for gset, _, parts in per_chain:                # kerb-only chains share the dominant atlas
             acc[self._edge_material(gset or default, Lk)] += parts
-        acc.update(self._surfaces(st))
         out = {}
         for name in sorted(acc):
             parts = acc[name]
@@ -572,47 +668,199 @@ class RoadLook:
             gut = {**gs, "kind": "grime", "set": gset,
                    "u_m": float(s["repeat_m"][0]) if s and s.get("repeat_m") else 2.0}
         if gut is not None:
-            k = Lk / gut["u_m"]
-            if abs(k - round(k)) > 1e-6 or round(k) < 1:
-                raise ValueError(f"road style {self.style_name}: kerb period {Lk} m is not a multiple of the gutter "
-                                 f"period {gut['u_m']} m (atlas needs whole repeats)")
+            # whole gutter repeats per kerb period (one atlas); a non-multiple period is fitted by scaling the gutter
+            # grain, within GUTTER_STRETCH_MAX (FELLS-2: granite stones sum to 6.0 m, a 1.1 m asphalt set)
+            reps = max(1, int(round(Lk / gut["u_m"])))
+            stretch = Lk / reps / gut["u_m"]
+            if abs(stretch - 1.0) > GUTTER_STRETCH_MAX:
+                raise ValueError(f"road style {self.style_name}: kerb period {Lk} m does not fit the gutter period "
+                                 f"{gut['u_m']} m (scale {stretch:.3f} beyond {GUTTER_STRETCH_MAX})")
+            gut["repeats"] = reps
+            if abs(stretch - 1.0) > 1e-6:
+                self.report.setdefault("gutter_grain_scaled", {})[name] = round(stretch, 4)
         self.mats[name] = {"kind": "edge", "kerb": kerb, "gutter": gut, "u_m": Lk}
         return name
 
-    def surface_look(self, feature_id):
-        """"sett" / "brick" for a carriageway feature in the corridor whose released surface attribute names a look the
-        release palette lacks, else None (for a future material-swap hook in the build's visual pass)."""
-        for look, feats in self.surf_tris.items():
-            if feature_id in feats:
-                return look
-        return None
+    # ---- surfaces (FELLS-2) -----------------------------------------------------------------------------------------
+    def _init_surfaces(self, items, attrs):
+        """Feature decisions for every released road/footway feature (all of the release, not only the corridor:
+        a material swap adds no triangles) and the ground raster when the country has a ground rule."""
+        self.country, self.country_how = country_of(self.rel)
+        self.surf = {}                                   # feature -> decision
+        self.surf_angle = {}                             # feature -> pattern direction (radians)
+        self.surf_stats = defaultdict(lambda: {"features": set(), "tris": 0, "area_m2": 0.0})
+        self._cls, self._mat = {}, {}
+        self._terrain_attr = {f: a.get("material") for f, a in attrs.items()}
+        up = defaultdict(list)
+        ground_up = []
+        for Ct, vm in items:
+            fid = vm["feature_id"]
+            a = attrs.get(fid, {})
+            if vm["class"] in CARRIAGEWAY_CLASSES + ("footway",):
+                up[fid].append(Ct)
+                if fid not in self.surf:
+                    self._cls[fid], self._mat[fid] = vm["class"], vm["material"]
+                    d = feature_surface(vm["class"], a, vm["material"], self.country)
+                    if d is not None and d[0] == "palette" and d[1] not in (getattr(self.rel, "material_defs", None)
+                                                                             or {}):
+                        miss = self.report.setdefault("surfaces_kept_palette_missing", {})
+                        miss[d[1]] = miss.get(d[1], 0) + 1
+                        d = None                         # the release palette lacks it: drawn as released
+                    self.surf[fid] = d
+            elif vm["class"] == "terrain" and a.get("material") == UNCLASSIFIED_GROUND:
+                ground_up.append(Ct)
+        for fid in sorted(up):
+            th = long_axis(np.concatenate(up[fid]), 1.5)
+            self.surf_angle[fid] = 0.0 if th is None else th
+        self.ground = None
+        rule = COUNTRY_GROUND.get(self.country, {}).get("ground")
+        if rule is not None and ground_up:
+            self.ground = self._ground_raster(items, attrs, np.concatenate(ground_up), rule)
 
-    def _surfaces(self, st):
-        """Overlay copies of carriageway features whose released surface attribute names a look the release palette
-        lacks (sett, brick): same triangles lifted SURFACE_LIFT_M, UVs along the feature's long axis."""
-        out = {}
-        counts = {}
-        for look in sorted(self.surf_tris):
-            name = f"o3e_v_road_surface_{look}"
-            period = SETT["period_m"] if look == "sett" else BRICK_REPEAT_M
-            parts = []
-            for fid in sorted(self.surf_tris[look]):
-                C = np.concatenate(self.surf_tris[look][fid])
-                th = long_axis(C, 1.5)
-                th = 0.0 if th is None else th
-                P = C.reshape(-1, 3) + np.array([0.0, 0.0, SURFACE_LIFT_M])
-                T = np.arange(len(P)).reshape(-1, 3)
-                c, s = math.cos(th), math.sin(th)
-                UV = np.stack([(P[:, 0] * c + P[:, 1] * s) / period, (-P[:, 0] * s + P[:, 1] * c) / period], axis=1)
-                parts.append((P, T, UV))
-            if parts:
-                self.mats[name] = {"kind": look, "u_m": period}
-                out[name] = parts
-                counts[look] = {"features": len(parts), "tris": int(sum(len(p[1]) for p in parts))}
-        if counts:
-            self.report["surfaces"] = dict(counts, attribute=SURFACE_ATTR,
-                                           label="OBSERVED surface tag; pattern, block size and colour ESTIMATE/INVENTED")
+    def _ground_raster(self, items, attrs, gC, rule):
+        """Raster (GRID_M) over the unclassified ground: built-up share in URBAN_WIN_M, nearest walk surface ground
+        may continue (NEAR_WALK_M), nearest road/walk feature for the pattern direction (ANGLE_M)."""
+        cen = gC.mean(axis=1)[:, :2]
+        pad = URBAN_WIN_M / 2 + GRID_M
+        o = np.floor((cen.min(axis=0) - pad) / GRID_M) * GRID_M
+        n = (np.ceil((cen.max(axis=0) + pad - o) / GRID_M)).astype(np.int64) + 1
+        gx, gy = np.meshgrid(o[0] + (np.arange(n[0]) + 0.5) * GRID_M, o[1] + (np.arange(n[1]) + 0.5) * GRID_M,
+                             indexing="ij")
+        xy = np.column_stack([gx.ravel(), gy.ravel()])
+        fids = sorted(self.surf)
+        fidx = {f: i for i, f in enumerate(fids)}
+        built_C, road_C, road_lab, land_C = [], [], [], []
+        for Ct, vm in items:
+            c = vm["class"]
+            if c == "building":
+                built_C.append(Ct)
+            elif vm["feature_id"] in fidx:
+                road_C.append(Ct)
+                road_lab += [fidx[vm["feature_id"]]] * len(Ct)
+            elif c != "water":
+                land_C.append(Ct)
+
+        def cover(Cs):
+            m = np.zeros(len(xy), bool)
+            if Cs:
+                rows, _, _ = CK.Ground(np.concatenate(Cs)).heights(xy)
+                m[rows] = True
+            return m.reshape(n)
+        built = cover(built_C)
+        lab = np.full(len(xy), -1, np.int64)
+        if road_C:
+            g = CK.Ground(np.concatenate(road_C))
+            rows, _, tri = g.heights(xy)
+            order = np.lexsort((tri, rows))                # deterministic: lowest triangle index per point
+            rows, tri = rows[order], tri[order]
+            first = np.ones(len(rows), bool)
+            first[1:] = rows[1:] != rows[:-1]
+            lab[rows[first]] = np.asarray(road_lab, np.int64)[tri[first]]
+        lab = lab.reshape(n)
+        road = lab >= 0
+        land = built | road | cover(land_C)
+        w = int(round(URBAN_WIN_M / GRID_M / 2))
+        share = _box_mean(built | road, land, w)
+        inherit = np.array([self._effective(f) in INHERIT and walk_feature(*self._cls_attrs(f, attrs)) for f in fids]
+                           + [False])
+        walk_lab = np.where(road & inherit[np.where(road, lab, len(fids))], lab, -1)
+        near_walk = _nearest_label(walk_lab, NEAR_WALK_M / GRID_M)
+        near_any = _nearest_label(lab, ANGLE_M / GRID_M)
+        return {"o": o, "n": n, "share": share, "walk": near_walk, "any": near_any, "fids": fids, "rule": rule}
+
+    def _cls_attrs(self, fid, attrs):
+        return self._cls.get(fid, "road"), attrs.get(fid, {})
+
+    def _effective(self, fid):
+        """The surface a feature is drawn with: its decision or ("palette", released material)."""
+        d = self.surf.get(fid)
+        return (d[0], d[1]) if d is not None else ("palette", self._mat.get(fid))
+
+    def surface_look(self, feature_id):
+        """The generated look ("sett", "brick", "sidewalk", "boards") a released feature is drawn with, else None."""
+        d = self.surf.get(feature_id)
+        return d[1] if d is not None and d[0] == "look" else None
+
+    def surface_parts(self, fid, cls, material, P, T, N):
+        """Up-facing triangles T of one released feature -> [(decision or None, P, T, N, UV or None)]. None = as
+        released (the caller's own path, UVs included). Collision is never touched."""
+        if cls == "terrain" and self.ground is not None and len(T) \
+                and self._terrain_attr.get(fid) == UNCLASSIFIED_GROUND:
+            return self._ground_parts(fid, P, T, N)
+        d = self.surf.get(fid) if cls in CARRIAGEWAY_CLASSES + ("footway",) else None
+        if d is None or not len(T):
+            return [(None, P, T, N, None)]
+        self._count(d, fid, P, T)
+        return [(d, P, T, N, self._look_uv(d, P, self.surf_angle.get(fid, 0.0)))]
+
+    def _ground_parts(self, fid, P, T, N):
+        G = self.ground
+        C = P[T]
+        ij = np.floor((C.mean(axis=1)[:, :2] - G["o"]) / GRID_M).astype(np.int64)
+        ij = np.clip(ij, 0, G["n"] - 1)
+        share = G["share"][ij[:, 0], ij[:, 1]]
+        wk = G["walk"][ij[:, 0], ij[:, 1]]
+        an = G["any"][ij[:, 0], ij[:, 1]]
+        urban = share >= URBAN_MIN
+        groups = defaultdict(list)                        # (surface, pattern source feature, how) -> triangles
+        for i, (u, w, a) in enumerate(zip(urban, wk, an)):
+            if not u:
+                groups[None].append(i)
+            elif w >= 0:
+                f = G["fids"][w]
+                groups[(self._effective(f), f, f"continues the walk surface within {NEAR_WALK_M:.0f} m")].append(i)
+            else:
+                groups[(tuple(G["rule"]), G["fids"][a] if a >= 0 else "", f"country {self.country} default")].append(i)
+        out = []
+        for k in sorted(groups, key=lambda k: (k is not None, str(k))):
+            sel = np.array(groups[k], np.int64)
+            if k is None:
+                out.append((None, P, T[sel], N, None))
+                continue
+            (kind, name), src, how = k
+            d = (kind, name, "INFERRED",
+                 f"unclassified ground in a built-up area (share >= {URBAN_MIN} in {URBAN_WIN_M:.0f} m): {how}")
+            Ts = T[sel]
+            Pf = P[Ts].reshape(-1, 3)                     # own vertices: the pattern direction may differ per triangle
+            Nf = N[Ts].reshape(-1, 3) if N is not None else None
+            Tf = np.arange(len(Pf)).reshape(-1, 3)
+            self._count(d, fid, Pf, Tf)
+            out.append((d, Pf, Tf, Nf, self._look_uv(d, Pf, self.surf_angle.get(src, 0.0) if src else 0.0)))
         return out
+
+    @staticmethod
+    def _look_uv(d, P, th):
+        if d[0] != "look":
+            return None
+        per = LOOK_PERIOD[d[1]]
+        c, s = math.cos(th), math.sin(th)
+        return np.stack([(P[:, 0] * c + P[:, 1] * s) / per, (-P[:, 0] * s + P[:, 1] * c) / per], axis=1)
+
+    def _count(self, d, fid, P, T):
+        C = P[T]
+        st = self.surf_stats[(d[1], d[2], d[3])]
+        st["features"].add(fid)
+        st["tris"] += len(T)
+        st["area_m2"] += float(0.5 * np.abs(np.cross(C[:, 1] - C[:, 0], C[:, 2] - C[:, 0])[:, 2]).sum())
+
+    def look_material(self, look):
+        name = f"o3e_v_road_surface_{look}"
+        self.mats.setdefault(name, {"kind": look, "u_m": LOOK_PERIOD[look]})
+        return name
+
+    def surfaces_report(self):
+        """Into self.report["surfaces"] (only when a decision was applied: an untouched release reports nothing)."""
+        if not self.surf_stats:
+            return
+        rows = [{"surface": k[0], "label": k[1], "rule": k[2], "features": len(v["features"]), "tris": v["tris"],
+                 "area_m2": round(v["area_m2"], 1)} for k, v in sorted(self.surf_stats.items())]
+        self.report["surfaces"] = {
+            "country": self.country, "country_from": self.country_how, "decisions": rows,
+            "labels": {"surface_tag": "OBSERVED (OSM surface on the released feature)",
+                       "untagged_walk_and_ground": "INFERRED (country default; built-up share; nearest walk surface)",
+                       "pattern_sizes_colours": "ESTIMATE / INVENTED", "collision": "unchanged (visual only)"},
+            "constants": {"urban_window_m": URBAN_WIN_M, "urban_min_share": URBAN_MIN, "near_walk_m": NEAR_WALK_M,
+                          "grid_m": GRID_M}}
 
     # ---- markings ---------------------------------------------------------------------------------------------------
     def symbols(self, lift):
@@ -658,6 +906,10 @@ class RoadLook:
             maps = sett_maps(name)
         elif r["kind"] == "brick":
             maps = brick_maps(self.tex, name)
+        elif r["kind"] == "sidewalk":
+            maps = sidewalk_maps(self.tex, name)
+        elif r["kind"] == "boards":
+            maps = boards_maps(name)
         elif r["kind"] == "kerb":
             maps = kerb_maps(self.tex, r, name)
         elif r["kind"] == "pan":
@@ -885,7 +1137,7 @@ def edge_maps(tex, r, name, daylight, road_roughness):
         g = pan_maps(tex, gr, name + "_g") if gr["kind"] == "pan" else grime_maps(tex, gr, name + "_g", daylight)
     W = k["baseColorMap"][0].shape[1]
     q = max(k["baseColorMap"][0].shape[0], g["baseColorMap"][0].shape[0] if g else 0)
-    reps = int(round(r["u_m"] / r["gutter"]["u_m"])) if g else 1
+    reps = r["gutter"].get("repeats", int(round(r["u_m"] / r["gutter"]["u_m"]))) if g else 1
 
     def fit(a, mode, rows, tile=1):
         if tile > 1:
@@ -986,6 +1238,62 @@ def brick_maps(tex, name):
     return _pack(_lin(np.flipud(col)), np.flipud(R), np.flipud(nrm), None if ao is None else np.flipud(ao), source)
 
 
+def sidewalk_maps(tex, name):
+    """Cast concrete sidewalk panels (US): 2 x 2 panels per repeat, tooled joints, a slight tint per panel. Grain from
+    the CC0 concrete set, procedural if absent. Sizes ESTIMATES, tint INVENTED."""
+    n = 1024
+    per = LOOK_PERIOD["sidewalk"]
+    slab = SIDEWALK["slab_m"]
+    col = _load(tex, "concrete", "color", n, "RGB")
+    source = "CC0 concrete set (manifest sha256 checked)" if col is not None else "procedural (concrete absent)"
+    if col is None:
+        g = 0.6 + 0.08 * _noise((n, n), _seed(name, "c"), 4)
+        col = np.repeat(g[..., None], 3, axis=2)
+    else:
+        col = np.flipud(col)                             # image-ordered -> row 0 = v 0
+    rough = _load(tex, "concrete", "roughness", n, "L")
+    um = (np.arange(n) + 0.5) / n * per
+    rng = np.random.default_rng(_seed(name, "panels"))
+    tint = 1.0 + rng.uniform(-0.06, 0.06, size=(2, 2))
+    pi = np.minimum((um / slab).astype(np.int64), 1)
+    lin = _to_albedo(col, SIDEWALK["albedo"], 0.8) * tint[pi[:, None], pi[None, :]][..., None]
+    d = np.minimum(np.mod(um, slab), slab - np.mod(um, slab))          # to the nearest joint, per axis
+    dj = np.minimum(d[:, None], d[None, :])
+    jh = SIDEWALK["joint_m"] / 2
+    lin = lin * np.where(dj < jh, 0.3, np.where(dj < jh + 0.01, 0.88, 1.0))[..., None]   # dirt in the joints
+    R = np.clip(0.85 + ((np.flipud(rough) - rough.mean()) if rough is not None else 0.0), 0.55, 1.0) \
+        * np.ones((n, n))
+    gy, gx = np.gradient(np.clip((dj - jh) / 0.01, 0, 1) * 0.004 * n / per)
+    N = np.stack([-gx, -gy, np.ones_like(dj)], axis=2)
+    N /= np.linalg.norm(N, axis=2, keepdims=True)
+    N = N * 0.5 + 0.5
+    N[..., 1] = 1.0 - N[..., 1]                         # OpenGL -> package convention (as level.write_textures)
+    return _pack(lin, R, N, None, source + "; panel joints procedural (ESTIMATE sizes)")
+
+
+def boards_maps(name):
+    """Weathered timber decking, procedural: boards across the walk (u along it), gaps, a tint per board.
+    Sizes ESTIMATES, look INVENTED."""
+    n = 1024
+    per = BOARDS["period_m"]
+    um = (np.arange(n) + 0.5) / n * per
+    k = np.minimum((um / BOARDS["board_m"]).astype(np.int64), int(round(per / BOARDS["board_m"])) - 1)
+    rng = np.random.default_rng(_seed(name, "boards"))
+    tint = 1.0 + rng.uniform(-0.18, 0.18, size=k.max() + 1)
+    d = np.minimum(np.mod(um, BOARDS["board_m"]), BOARDS["board_m"] - np.mod(um, BOARDS["board_m"]))
+    gap = d < BOARDS["gap_m"] / 2
+    grain = 1.0 + 0.2 * (_noise((n, n), _seed(name, "grain"), 1) - 0.5)
+    grain = (grain + np.roll(grain, 1, 0) + np.roll(grain, 2, 0) + np.roll(grain, 3, 0)) / 4   # streaks along v
+    base = BOARDS["albedo"] * tint[k][None, :] * grain
+    lin = np.stack([base * 1.12, base, base * 0.85], axis=2)
+    lin = np.where(gap[None, :, None], 0.02, lin)
+    R = np.where(gap[None, :], 0.95, 0.8) * np.ones((n, n))
+    N = np.zeros((n, n, 3))
+    N[..., 0] = N[..., 1] = 0.5
+    N[..., 2] = 1.0
+    return _pack(lin, R, N, None, "procedural timber boards (INVENTED pattern, ESTIMATE sizes)")
+
+
 def _pow2(x, cap):
     p = 16
     while p < x and p < cap:
@@ -1024,4 +1332,20 @@ def readme_lines(r) -> list:
             "- Textures are made from the CC0 sets (kerb_stone = ambientCG Concrete046, the road's own asphalt set, "
             "concrete) or procedurally; see `build_report.json` `road_look.textures`.",
             "- Please look at: does the edge of the road read as a kerb and gutter from the driver's seat; any "
-            "flicker (z-fighting) at the kerb or under markings; a visible line along the inner edge of the gutter."]
+            "flicker (z-fighting) at the kerb or under markings; a visible line along the inner edge of the gutter."] \
+        + _surface_readme(r.get("surfaces"))
+
+
+def _surface_readme(s) -> list:
+    if not s:
+        return []
+    by = defaultdict(lambda: [0, 0.0])
+    for d in s["decisions"]:
+        by[(d["surface"], d["label"])][0] += d["features"]
+        by[(d["surface"], d["label"])][1] += d["area_m2"]
+    parts = "; ".join(f"{k[0]} ({k[1]}) {v[1]:.0f} m2" for k, v in sorted(by.items()))
+    return [f"- Surfaces drawn instead of the released material (country {s['country']}, from the "
+            f"{s['country_from']}): {parts}. OBSERVED = the OSM surface tag of that way; INFERRED = untagged walk "
+            "ways and unclassified ground in a built-up area (a country default, or the surface of a walk way "
+            f"within {s['constants']['near_walk_m']:.0f} m). Grass only where the release maps it. Visual only: the "
+            "ground type you feel is the released one."]

@@ -131,7 +131,10 @@ STYLE_SETS["midatlantic_rowhouse"] = {
     "families": {"masonry_old": dict(
         FAMILIES["masonry_old"], frames={"white": 6, "cream": 2, "dark_green": 1, "dark_grey": 1},
         layouts={"sash": 1}, bay=(1.8, 2.3), win_w=(0.42, 0.47), win_h=0.64, ground=(3.6, 4.1), storey=(2.9, 3.3),
-        lintel=1.0, course=0.0, cornice=(0.2, 0.34), balcony=0.0, shop=0.12, reveal=0.14, sill_h=0.7)},
+        lintel=1.0, course=0.0, cornice=(0.2, 0.34), balcony=0.0, shop=0.12, reveal=0.14, sill_h=0.7),
+        # FELLS-2: this style never guesses balconies (the newer families drew them at 0.55 / 0.4); an observed
+        # balconies fact still places them
+        "postwar": dict(FAMILIES["postwar"], balcony=0.0), "modern": dict(FAMILIES["modern"], balcony=0.0)},
     "rowhouse": {"families": ("masonry_old",), "max_upper": 3, "width_m": (3.8, 5.0),
                  "lintels": {"stone": 4, "brownstone": 2, "brick": 2}, "steps": {1: 2, 2: 3, 3: 4, 4: 2},
                  "stoop_material": {"marble": 4, "stone": 1, "brick": 1}, "rail": 0.4, "shutters": 0.35,
@@ -2541,7 +2544,9 @@ class Facades:
         def band(role, a, b, v0, v1, depth, mat, faces):
             return {"type": "band", "role": role, "u": [a, b], "v": [v0, v1], "depth": depth, "material": mat,
                     "faces": faces}
-        pv0, pv1 = max(seg.region.v0, B["base"]), z0 + (0.55 if F is not FAMILIES["modern"] else 0.35)
+        modern = F is FAMILIES["modern"] or \
+            F is (getattr(self, "style", None) or {}).get("families", {}).get("modern")    # a style set's override
+        pv0, pv1 = max(seg.region.v0, B["base"]), z0 + (0.35 if modern else 0.55)
         for a, b in self._free_spans(seg, minus_holes(seg.region.band_spans(pv0, pv1), pv0, pv1), pv0, pv1, 0.3):
             out.append(band("plinth", a, b, pv0, pv1, 0.03, "solid_" + F["plinth"], "ftlr"))   # starts at the
             #                                                          ground by design: not an overhead protrusion

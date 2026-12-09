@@ -90,16 +90,27 @@ def _register(col: Collector, rel: Release, tex: LV.TextureSets, o3e_id: str, up
     return name
 
 
-def _add_feature_visual(col, rel, tex, o3e_id, P, T, N, rl=None, fid=None):
+def _add_feature_visual(col, rel, tex, o3e_id, P, T, N, rl=None, fid=None, cls=None):
     fn, _ = M.face_normals(P, T)
     up = fn[:, 2] >= LV.ROOF_NZ
     for flag in (False, True):
         sel = up == flag
-        if sel.any():
-            name = _register(col, rel, tex, o3e_id, flag)
-            # ROAD-1 (--road-look): paving laid along its kerb; None = the world-axis UVs as before
-            UV = rl.paving_uv(fid, col.mat_info[name], P, T[sel]) if rl is not None and flag else None
-            col.add_visual(name, P, T[sel], N, UV)
+        if not sel.any():
+            continue
+        # FELLS-2 (--road-look): the drawn surface of walk/cycle ways and unclassified ground (a swap, no copy)
+        parts = rl.surface_parts(fid, cls, o3e_id, P, T[sel], N) if rl is not None and flag else \
+            [(None, P, T[sel], N, None)]
+        for d, Pp, Tp, Np, UV in parts:
+            if d is None:
+                name = _register(col, rel, tex, o3e_id, flag)
+                # ROAD-1 (--road-look): paving laid along its kerb; None = the world-axis UVs as before
+                UV = rl.paving_uv(fid, col.mat_info[name], Pp, Tp) if rl is not None and flag else None
+            elif d[0] == "palette":
+                name = _register(col, rel, tex, d[1], flag)
+            else:
+                name = rl.look_material(d[1])
+                col.mat_info[name] = rl.material_info(name)
+            col.add_visual(name, Pp, Tp, Np, UV)
 
 
 def _ribbon(run, width):
@@ -175,8 +186,10 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         if rl is None:
             _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"])
         else:
-            _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"], rl, vm["feature_id"])
+            _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"], rl, vm["feature_id"], vm["class"])
         n_vis += 1
+    if rl is not None:
+        rl.surfaces_report()
     if fac is not None:                            # DESIGN.md 15: INVENTED facades, released walls and roofs
         report["facades"] = fac.generate()
         for name, (P, T, N, UV) in fac.out.arrays():

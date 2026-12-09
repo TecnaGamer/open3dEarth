@@ -295,7 +295,7 @@ class Road1(unittest.TestCase):
         self.assertTrue(np.all(S[:, 2] - z >= 0.02 - 1e-9))
         self.assertEqual(rl.report["symbols"]["raised_to_clear_surface"], 1)
 
-    def test_walk_roads_get_kerbs_and_setts_get_an_overlay(self):
+    def test_walk_roads_get_kerbs_and_setts_get_a_swap(self):
         """Generic-profile release: footways are class `road` with osm_highway=footway; the carriageway carries
         osm_surface=sett (the release material is only 'paved')."""
         rel_dir = self.tmp / "rel_osm"
@@ -336,16 +336,21 @@ class Road1(unittest.TestCase):
             parts = rl.strips(CK.Ground(V[T]))
             self.assertGreater(rl.report["strips"]["kerb_m"], 2 * 290)    # footway-class roads are kerbed
             self.assertNotIn("gutter_m", rl.report["strips"])            # a sett carriageway gets no gutter band
-        self.assertIn("o3e_v_road_surface_sett", parts)
-        P, Ts, _, UV = parts["o3e_v_road_surface_sett"]
-        C = P[Ts]
-        self.assertTrue(np.all(np.abs(C[:, :, 1]) <= 5.0 + 1e-3))       # only the carriageway
-        np.testing.assert_allclose(C[:, :, 2], 1.0 + RL.SURFACE_LIFT_M, atol=1e-3)
-        self.assertTrue(np.all(np.cross(C[:, 1] - C[:, 0], C[:, 2] - C[:, 0])[:, 2] > 0))
-        # u runs along the road (x): v is constant along x within the overlay
-        u_span = np.ptp(UV[:, 0]) * RL.SETT["period_m"]
-        self.assertGreater(u_span, 250.0)
-        self.assertEqual(rl.report["surfaces"]["sett"]["features"], 1)
+        # FELLS-2: the sett look is a material swap of the released triangles (surface_parts), never an overlay copy
+        self.assertFalse(any(k.startswith("o3e_v_road_surface_") for k in parts))
+        n_sett = 0
+        for vm in rel.visual_meshes(rel.instance_feature_ids()):
+            look = rl.surface_look(vm["feature_id"])
+            if vm["class"] != "road" or look != "sett":
+                continue
+            n_sett += 1
+            (d, P, Ts, _, UV), = rl.surface_parts(vm["feature_id"], vm["class"], vm["material"], vm["P"], vm["T"],
+                                                  vm["N"])
+            self.assertEqual(d[:3], ("look", "sett", "OBSERVED surface tag"))
+            self.assertIs(P, vm["P"])                     # the released vertices themselves
+            u_span = np.ptp(UV[np.unique(Ts), 0]) * RL.SETT["period_m"]   # u runs along the road (x)
+            self.assertGreater(u_span, 250.0)
+        self.assertEqual(n_sett, 1)
         maps = RL.sett_maps("o3e_v_road_surface_sett")
         c = maps["baseColorMap"][0].astype(float).mean(axis=2)
         self.assertLess(np.percentile(c, 5), 0.6 * np.median(c))         # dark joints between blocks
