@@ -27,7 +27,7 @@ Priority stretch: Thames Street from Broadway to South Ann Street, route s about
 - North side, west to east, 17 buildings: 0862, 0859, 0860, 0495, 0436, 0435, 0437, 0413, 0414, 0416, 0415, 0422,
   0430, 0421, 0426, 0418, 0428.
   - Every facade in the run was matched in order from the corner at Broadway to the corner at South Ann Street.
-  - Checks used: the side gap after number 1704, the address number 1700, a tavern sign on 1702, and widths and
+  - Checks used: the side gap in the row, visible house numbers and signs, and widths and
     heights against the released footprints.
   - 0416 and 0415 are one six-bay facade over two released buildings.
 - Water side: 0003, the pier building, with medium confidence.
