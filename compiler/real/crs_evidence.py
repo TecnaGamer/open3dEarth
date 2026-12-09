@@ -118,7 +118,7 @@ def establish(what: str, sha256: str, stated: dict, decl, want: dict) -> dict:
 
 
 # inputs of a generic region whose coordinates or heights are used as the region's
-ELEVATION_INPUTS = ("dtm", "lidar_surface", "veg_obs")
+ELEVATION_INPUTS = ("dtm", "lidar_surface", "veg_obs", "kerb_obs")     # kerb_obs: KERB-1 (lidar curb edges)
 
 
 def verify_input(region: dict, name: str, inp) -> dict:

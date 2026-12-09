@@ -870,6 +870,7 @@ class NorwaySceneBuilder(SceneBuilder):
             if any(p.inp == "water" for p in self.L0) else shapely.Polygon()
         self.set_shore([p for p in self.L0 if p.inp == "water" and p.rec.data == "sea"],
                        [p for p in self.L0 if p.inp not in ("water", "building", "tunnel_cut")], self.wl)
+        self._level0_ready()                          # KERB-1 hook (generic kerbs); no-op here
         cell_step = f"drape-cell-{self.P['drape_cell_mm']}mm@1"
         # decks FIRST: their emitted meshes bound every level-0 structure under them (deck_ceiling)
         self._deck_meshes, self._deck_index = [], None
@@ -912,6 +913,18 @@ class NorwaySceneBuilder(SceneBuilder):
         for e in self.tun:
             self._bore(e)
         self._relations_no()
+
+    def _level0_ready(self):
+        """KERB-1 hook: the level-0 partition and shore are final, nothing is draped yet (identity here)."""
+
+    def rest_ground_z(self, x, y):
+        """KERB-1 hook: height of draped level-0 ground that is not a carriageway (identity here: ground_z)."""
+        return self.ground_z(x, y)
+
+    def _bank_wall_mesh(self, shore, wl):
+        """Bank wall from the water level up to the ground along the shore lines (KERB-1 hook; Norway unchanged)."""
+        return meshing.walls(None, self.ground_z, lambda x, y: np.full(np.shape(x), wl),
+                             max_seg=self.field.cell, rings=meshing.lines_of(shore))
 
     def ground_z(self, x, y):
         """TERR-3-V1: the ONE level-0 height function; inside opt-in corridor zones the platform/ring law replaces the
@@ -1001,8 +1014,7 @@ class NorwaySceneBuilder(SceneBuilder):
                   combine_prov(base, [self.dtm_prov] if rule.startswith("pond") else [], ()), fp=p.geom)
         bbox_ring = shapely.boundary(shapely.box(*self.bbox))
         shore = self._bank_shore(shapely.difference(shapely.boundary(p.geom), bbox_ring.buffer(0.01)))
-        wv, wt = meshing.walls(None, self.ground_z, lambda x, y: np.full(np.shape(x), wl),
-                               max_seg=self.field.cell, rings=meshing.lines_of(shore))
+        wv, wt = self._bank_wall_mesh(shore, wl)
         if len(wt):
             self._add(None, key + "#bank", "bank_wall", Kind.INFERRED, wv, wt,
                       {"material": "quay", "z_rule": "water_level_to_ground_field", "level": 0},
@@ -1203,7 +1215,7 @@ class NorwaySceneBuilder(SceneBuilder):
                     continue
                 g = shapely.coverage_union_all(faces[fi])
                 polys = list(shapely.get_parts(g))
-                v, t = meshing.drape_faces(faces[fi], self.ground_z)
+                v, t = meshing.drape_faces(faces[fi], self.rest_ground_z)     # KERB-1 hook (= ground_z here)
                 kind, pm = self.z_kind(v, shore=True)
                 key = f"terrain-tile:E{int(round(tx))}N{int(round(ty))}"
                 ta = {"material": "ground", "z_rule": "dtm_field", "z_inferred_permille": pm, "level": 0,

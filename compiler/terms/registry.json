@@ -88,5 +88,17 @@
    "evidence": [{"ref": "<data>/raw/lidar_fellspoint_2026-12-08/tile_metadata.xml <useconst> and <accconst> (USGS LPC tile metadata, read 2026-12-08, PLACE-2)", "label": "PUBLISHED"},
                 {"ref": "<data>/raw/{dem,lidar}_fellspoint_2026-12-08/manifest.json licence field (PLACE-1: 'USGS 3DEP: U.S. public domain; credit U.S. Geological Survey')", "label": "DEDUCED"},
                 {"ref": "docs/places/FELLS_POINT.md section 3.1", "label": "PUBLISHED"}]}
+,
+  {"terms_id": "us.usgs.3dep-kerb", "version": 1, "licence_id": "LicenseRef-USGS-3DEP-Terms", "synthetic": false,
+   "licence_url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+   "attribution_required": false,
+   "attribution": "U.S. Geological Survey, 3D Elevation Program (3DEP)",
+   "note": "KERB-1: covers ONLY the checksummed curb-edge document in `products` (compiler/real/places/kerb_measure.py, from the lidar tile whose terms us.usgs.3dep@3 records). Same terms, own record so existing releases keep their terms references.",
+   "caveat": "As us.usgs.3dep@3: US public-domain status not re-verified; terms carried to a derived product are DEDUCED.",
+   "sidecar_licence_ids": [],
+   "sources": ["us.usgs.3dep.kerb_obs"], "source_prefixes": [],
+   "products": [
+    {"source_id": "us.usgs.3dep.kerb_obs", "sha256": "9694d895113ccb414a94222b0111b4cb8c8f3cdf69a5cdaede6bf96c66e0ec55", "label": "PUBLISHED", "product": "kerb_obs.json (curb edges and heights) derived from LPC tile USGS_LPC_MD_4County_D24_18suj620490.laz (sha256 753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4); OSM car way centrelines used as profile axes only", "basis": "PUBLISHED: the use constraints in that tile's own metadata (tile_metadata.xml). That they carry to this derived document is DEDUCED."}],
+   "evidence": [{"ref": "<data>/raw/lidar_fellspoint_2026-12-08/tile_metadata.xml use constraints (as us.usgs.3dep@3)", "label": "PUBLISHED"}]}
  ]
 }

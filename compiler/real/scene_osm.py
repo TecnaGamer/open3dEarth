@@ -23,7 +23,7 @@ import numpy as np
 import shapely
 
 from ..observations import Kind, meet
-from . import crs_evidence, meshing
+from . import crs_evidence, kerb_osm, meshing
 from .scene import combine_prov
 from .scene_no import PREC, WALK_ROLES, Cand, NorwaySceneBuilder, _num
 from . import scene_no
@@ -44,7 +44,8 @@ STEP_EVIDENCE = dict(scene_no.STEP_EVIDENCE, **{
     "lidar-roof-p70": "INFERS",              # roof height = p70 of footprint surface cells (roof/tree separation rule)
     "footprint-clean": "INFERS",             # footprint made disjoint from neighbours and opened (no sub-2T parts)
     "base-to-water-level": "INFERS",         # walls of a building on the shore extended down to the water level
-})
+    "kerb-obs-document": "PRESERVES",        # adapter: derived lidar curb-edge document read as data (KERB-1)
+}, **kerb_osm.STEP_EVIDENCE)
 
 CAR = {"motorway", "trunk", "primary", "secondary", "tertiary", "motorway_link", "trunk_link", "primary_link",
        "secondary_link", "tertiary_link", "unclassified", "residential", "service", "living_street"}
@@ -58,7 +59,8 @@ SURFACE_MATERIAL = {"asphalt": "asphalt", "sett": "paved", "cobblestone": "paved
 PARKING_LANE = {"lane", "parallel", "yes", "street_side", "diagonal", "perpendicular", "half_on_kerb"}
 OSM_KEEP = ("highway", "name", "surface", "width", "lanes", "oneway", "service", "parking:both", "parking:lane:both",
             "ref")
-WIDTH_STEP = {"OSM_TAG": "osm-width-tag@1", "LANES": "osm-lanes-width@1", "CLASS": "osm-class-width@1"}
+WIDTH_STEP = {"OSM_TAG": "osm-width-tag@1", "LANES": "osm-lanes-width@1", "CLASS": "osm-class-width@1",
+              "LIDAR_KERB": "lidar-kerb-width@1"}
 
 _M = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(?:m)?\s*$")
 _FT_IN = re.compile(r"^\s*(\d+)\s*'\s*(?:(\d+(?:\.\d+)?)\s*\")?\s*$")
@@ -118,7 +120,8 @@ def road_width(tags: dict, P: dict) -> tuple:
 
 
 def _width_step(rule: str) -> str:
-    return WIDTH_STEP["OSM_TAG" if rule == "osm_width_tag" else "LANES" if rule.startswith("osm_lanes") else "CLASS"]
+    return WIDTH_STEP["OSM_TAG" if rule == "osm_width_tag" else "LANES" if rule.startswith("osm_lanes") else
+                      "LIDAR_KERB" if rule.startswith("lidar_kerb") else "CLASS"]
 
 
 def lidar_roof(surface, dtm, geom, P) -> dict | None:
@@ -227,6 +230,8 @@ class OsmSceneBuilder(NorwaySceneBuilder):
         self.report["inputs"]["osm"] = rec
         self.osm_vintage = I["osm"].sidecar.get("source_version", "unknown")
         self.report["width_rungs"], self.report["height_rungs"] = {}, {}
+        self.kerb_obs = kerb_osm.load_obs(I["kerb_obs"]) if "kerb_obs" in I else None     # KERB-1 (opt-in input)
+        self._kerb = None
 
     def _count(self, what, k):
         d = self.report[what]
@@ -238,6 +243,11 @@ class OsmSceneBuilder(NorwaySceneBuilder):
     # ---- footprints and shore ----------------------------------------------------------------------------------------
     def building_cands(self):
         """OSM footprints cleaned by clean_footprints (param footprint_min_half_width_mm)."""
+        out = self._building_cands_clean()
+        self._kerb_building_cands = out                   # KERB-1: ramp sites avoid buildings
+        return out
+
+    def _building_cands_clean(self):
         out = super().building_cands()
         eps = self.P.get("footprint_min_half_width_mm", 0) / 1000.0
         self._snapped = {}
@@ -290,6 +300,7 @@ class OsmSceneBuilder(NorwaySceneBuilder):
     def build_roads(self):
         box = shapely.box(*self.bbox)
         out = []
+        self._kerb_h = {}
         for h in self.osm["highway"]:
             c, why = self.classify(h.tags)
             if c is None:
@@ -304,7 +315,22 @@ class OsmSceneBuilder(NorwaySceneBuilder):
                 self._drop("highway_too_short_in_box")
                 continue
             cap = "round" if role == "road_car" else "flat"
-            g = shapely.intersection(shapely.buffer(shapely.multilinestrings(parts), w / 2.0, cap_style=cap), box)
+            lid, m = None, None
+            if getattr(self, "kerb_obs", None) is not None and role == "road_car":          # KERB-1 rung 0: lidar curb edges
+                m = self.kerb_obs.get(h.key)
+                lid = kerb_osm.lidar_width(m, self.P)
+                if lid is None:
+                    self._count("width_rungs", "lidar_kerb_absent_or_implausible")
+            if lid is not None:
+                l_, r_, unc = lid
+                w, wev = l_ + r_, "LIDAR_KERB"
+                wrule = f"lidar_kerb(l={int(round(l_ * 1000))}mm,r={int(round(r_ * 1000))}mm,unc={unc}mm)"
+                g = kerb_osm.lidar_buffer(parts, l_, r_, box)
+            else:
+                g = shapely.intersection(shapely.buffer(shapely.multilinestrings(parts), w / 2.0, cap_style=cap), box)
+            if kerb_osm.enabled(self.P) and role == "road_car":
+                self._kerb_h[h.key] = kerb_osm.kerb_height(m if m is not None else
+                                                           (getattr(self, "kerb_obs", None) or {}).get(h.key), self.P)
             if g.is_empty or g.area <= 0:
                 continue
             self._count("width_rungs", wrule.split("(")[0])
@@ -313,17 +339,26 @@ class OsmSceneBuilder(NorwaySceneBuilder):
         self.road_cands = out
 
     def _road(self, p, attrs, cell_step):
+        if p.inp == kerb_osm.RAMP_ROLE:
+            return self._kerb_ramp(p, attrs, cell_step)
         d = p.rec.data
         h = d["osm"]
-        v, t = meshing.drape_faces(p.faces, self.ground_z)
+        walk_raised = getattr(self, "_kerb", None) is not None and p.inp in WALK_ROLES
+        v, t = meshing.drape_faces(p.faces, self.rest_ground_z if walk_raised else self.ground_z)
         kind, pm = self.z_kind(v, shore=True)
         attrs.update({f"osm_{k.replace(':', '_')}": val for k, val in sorted(h.tags.items()) if k in OSM_KEEP})
         attrs.update(material=d["mat"], material_rule=d["mrule"], z_rule="dtm_field", width_rule=d["wrule"],
                      width_evidence=d["wev"], width_mm=int(round(d["w"] * 1000)), z_inferred_permille=pm,
                      z_shore_lift_max_mm=self.shore_lift_mm(v))
         cls = "footway" if self.P.get("walkable_class") and p.inp in WALK_ROLES else "road"
-        prov = combine_prov(self.osm_prov(), [self.dtm_prov],
+        extra = [self.dtm_prov] + ([self.inputs["kerb_obs"].provenance()] if d["wev"] == "LIDAR_KERB" else [])
+        prov = combine_prov(self.osm_prov(), extra,
                             ("osm-highway-buffer@1", _width_step(d["wrule"]), d["mstep"], cell_step))
+        if walk_raised:
+            prov = self._kerb_raise(v, attrs, prov)
+        elif getattr(self, "_kerb", None) is not None and p.inp == "road_car":
+            hk = self._kerb_h.get(h.key)
+            attrs.update(kerb_h_mm=int(round(hk[0] * 1000)), kerb_h_rule=hk[1])
         surface = Kind.OBSERVED if d["mstep"] == "osm-surface-material@1" else Kind.INFERRED    # defaulted material
         self._add(None, h.key, cls, Kind.INFERRED, v, t, attrs, prov, fp=p.geom,
                   assertions=(("footprint", Kind.INFERRED), ("height", kind), ("surface", surface)))
@@ -331,6 +366,8 @@ class OsmSceneBuilder(NorwaySceneBuilder):
     def compose(self):
         super().compose()
         self._osm_centrelines()
+        if getattr(self, "_kerb", None) is not None:
+            self._kerb_emit()
 
     def _osm_centrelines(self):
         """Road centreline LINE features (no surface claim; excluded from the ownership gate as in scene.py) of every
@@ -350,6 +387,7 @@ class OsmSceneBuilder(NorwaySceneBuilder):
             on = shapely.intersection(shapely.multilinestrings(c.data["parts"]), shapely.buffer(built[c.key], 0.01))
             parts = [g for g in shapely.get_parts(shapely.line_merge(on)) if g.geom_type == "LineString"
                      and g.length >= 0.5] if not on.is_empty else []
+            wex = [self.inputs["kerb_obs"].provenance()] if c.data["wev"] == "LIDAR_KERB" else []
             for k, line in enumerate(parts):
                 pts = shapely.get_coordinates(shapely.segmentize(line, self.field.cell))
                 v = np.column_stack([pts, self.ground_z(pts[:, 0], pts[:, 1])])
@@ -362,7 +400,8 @@ class OsmSceneBuilder(NorwaySceneBuilder):
                 asr = (("footprint", zk), ("height", zk), ("surface", zk), ("width", wk))
                 self._add(None, f"{h.key}#cl" + ("" if k == 0 else str(k)), "road_centerline",
                           meet(x for _, x in asr), v, np.zeros((0, 3), np.int64), attrs,
-                          combine_prov(self.osm_prov(), [self.dtm_prov], ("drape-line@1", _width_step(c.data["wrule"]))),
+                          combine_prov(self.osm_prov(), [self.dtm_prov] + wex,
+                                       ("drape-line@1", _width_step(c.data["wrule"]))),
                           lines=True, assertions=asr)
                 n += 1
         self.report["road_centerlines"] = n
@@ -449,3 +488,113 @@ class OsmSceneBuilder(NorwaySceneBuilder):
         asr = (("footprint", fpk), ("height", kind), ("surface", Kind.INFERRED))
         self._add(None, b.key, "building", meet(k for _, k in asr), v, t, attrs,
                   combine_prov(self.osm_prov(), extra, tuple(steps)), assertions=asr)
+
+    # ---- KERB-1: raised walks, kerb walls, crossing ramps (opt-in: param kerbs_osm; DESIGN_KERB1.md) ----------------
+    def level0_setup(self):
+        cands = super().level0_setup()
+        if not kerb_osm.enabled(self.P):
+            return cands
+        rc, lines, cnt = kerb_osm.plan_ramps(self, self.road_cands, self.P)
+        self.report["kerbs_osm"] = {"version": kerb_osm.KERB_OSM_VERSION, "crossings": cnt}
+        self._l0_lines = self._l0_lines + lines
+        return cands + rc
+
+    def _level0_ready(self):
+        if not kerb_osm.enabled(self.P):
+            return
+        car = [q.geom for q in self.L0 if q.inp == "road_car"]
+        self._kerb_c_union = shapely.union_all(car) if car else shapely.Polygon()
+        shapely.prepare(self._kerb_c_union)
+        self._kerb = kerb_osm.KerbField(self, self.P)
+        hs = [v for v in self._kerb_h.values()]
+        self.report["kerbs_osm"].update(self._kerb.stats, heights={
+            r: sum(1 for v in hs if v[1] == r) for r in sorted({v[1] for v in hs})})
+
+    def rest_ground_z(self, x, y):
+        return self.ground_z(x, y) if getattr(self, "_kerb", None) is None else self._kerb.rest_z(x, y)
+
+    def _bank_wall_mesh(self, shore, wl):
+        """Bank wall top follows the land side (K1): carriageway shore runs -> ground_z, other runs -> raised ground."""
+        if getattr(self, "_kerb", None) is None:
+            return super()._bank_wall_mesh(shore, wl)
+        lines = meshing.lines_of(shore)
+        cb = shapely.boundary(self._kerb_c_union)
+        bot = lambda x, y: np.full(np.shape(x), wl)          # noqa: E731
+        runs = {True: [], False: []}
+        for ln in lines:
+            ln = np.asarray(shapely.segmentize(shapely.linestrings(ln), self.field.cell).coords)[:, :2]
+            mid = (ln[:-1] + ln[1:]) / 2
+            onc = shapely.dwithin(shapely.points(mid), cb, 0.002) & \
+                shapely.dwithin(shapely.points(mid), self._kerb_c_union, 0.0)
+            s = 0
+            for i in range(1, len(onc) + 1):
+                if i == len(onc) or onc[i] != onc[s]:
+                    runs[bool(onc[s])].append(ln[s:i + 1])
+                    s = i
+        vc, tc = meshing.walls(None, self.ground_z, bot, rings=runs[True]) if runs[True] else (np.zeros((0, 3)),
+                                                                                               np.zeros((0, 3), np.int64))
+        vr, tr = meshing.walls(None, self.rest_ground_z, bot, rings=runs[False]) if runs[False] else \
+            (np.zeros((0, 3)), np.zeros((0, 3), np.int64))
+        return meshing.merge((vc, tc), (vr, tr))
+
+    def _kerb_raise(self, v, attrs, prov):
+        """Attributes + provenance step of a draped non-carriageway surface whose vertices the kerb band raised."""
+        if not len(v):
+            return prov
+        dz = v[:, 2] - self.ground_z(v[:, 0], v[:, 1])
+        if not (dz > 0).any():
+            return prov
+        attrs.update(kerb_raise_max_mm=int(round(float(dz.max()) * 1000)),
+                     kerb_raised_vertex_permille=int(round(1000.0 * float((dz > 0).mean()))))
+        ex = [self.inputs["kerb_obs"].provenance()] if "kerb_obs" in self.inputs else []
+        return kerb_osm.extend_prov(prov, ex, ("kerb-raise@1",))
+
+    def _add(self, source, key, cls, kind, v, t, attrs, prov, lines=False, fp=None, assertions=()):
+        if getattr(self, "_kerb", None) is not None and cls == "terrain" and not lines:
+            prov = self._kerb_raise(np.asarray(v, np.float64), attrs, prov)
+        return super()._add(source, key, cls, kind, v, t, attrs, prov, lines=lines, fp=fp, assertions=assertions)
+
+    def _kerb_ramp(self, p, attrs, cell_step):
+        """A curb ramp piece (one owner, K2): ramp faces rise from flush at the carriageway, margin faces are the
+        raised walk; the returned faces between them are emitted with the walls (_kerb_emit)."""
+        K = self._kerb
+        site = p.rec.data["site"]
+        sel = K.piece_ramp_mask[id(p)]
+        vr, tr = meshing.drape_faces(p.faces[sel], K.ramp_z)
+        vm, tm = meshing.drape_faces(p.faces[~sel], K.rest_z)
+        v, t = meshing.merge((vr, tr), (vm, tm))
+        kind, pm = self.z_kind(v, shore=True)
+        attrs.update(material="paved", z_rule="kerb_ramp+dtm_field", z_inferred_permille=pm,
+                     ramp_evidence=site[4], osm_kerb=site[5], ramp_width_mm=kerb_osm.param(self.P, "ramp_width_mm"),
+                     ramp_run_mm=kerb_osm.param(self.P, "ramp_run_mm"))
+        ex = [self.dtm_prov] + ([self.inputs["kerb_obs"].provenance()] if "kerb_obs" in self.inputs else [])
+        prov = combine_prov(self.osm_prov(), ex, ("kerb-ramp@1", "kerb-raise@1", cell_step))
+        cls = "footway" if self.P.get("walkable_class") else "road"
+        self._add(None, p.rec.key, cls, Kind.INFERRED, v, t, attrs, prov, fp=p.geom,
+                  assertions=(("footprint", Kind.INFERRED), ("height", Kind.INFERRED), ("surface", Kind.INFERRED)))
+
+    def _kerb_emit(self):
+        """Kerb walls (class kerb, one feature per carriageway way) and ramp returned faces (K4)."""
+        K = self._kerb
+        blds = [q.geom for q in self.L0 if q.inp == "building"]
+        walls, ret = K.walls(blds)
+        asr = (("footprint", Kind.INFERRED), ("height", Kind.INFERRED), ("surface", Kind.INFERRED))
+        ex = [self.dtm_prov] + ([self.inputs["kerb_obs"].provenance()] if "kerb_obs" in self.inputs else [])
+        n, L = 0, 0.0
+        for key in sorted(walls):
+            v, t, length, h50 = walls[key]
+            hk = self._kerb_h[key]
+            attrs = {"level": 0, "material": "kerb_stone", "collision": "physical", "z_rule": "kerb_wall",
+                     "kerb_rule": kerb_osm.KERB_OSM_VERSION, "kerb_h_mm": int(round(hk[0] * 1000)),
+                     "kerb_h_rule": hk[1], "kerb_h_p50_mm": h50, "kerb_length_mm": int(round(length * 1000))}
+            self._add(None, key + "#kerb", "kerb", Kind.INFERRED, v, t, attrs,
+                      combine_prov(self.osm_prov(), ex, ("kerb-wall@1", hk[2])), assertions=asr)
+            n, L = n + 1, L + length
+        for key in sorted(ret):
+            v, t, length = ret[key]
+            attrs = {"level": 0, "material": "kerb_stone", "collision": "physical", "z_rule": "kerb_ramp_return",
+                     "kerb_rule": kerb_osm.KERB_OSM_VERSION, "kerb_length_mm": int(round(length * 1000))}
+            self._add(None, key + "#kerb", "kerb", Kind.INFERRED, v, t, attrs,
+                      combine_prov(self.osm_prov(), ex, ("kerb-wall@1", "kerb-ramp@1")), assertions=asr)
+        self.report["kerbs_osm"].update(wall_features=n, wall_length_mm=int(round(L * 1000)), ramp_return_features=len(ret),
+                                        **{k: v for k, v in K.stats.items() if k not in self.report["kerbs_osm"]})
