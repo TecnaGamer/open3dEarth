@@ -22,6 +22,7 @@ from . import look as LK
 from . import mesh as M
 from . import ortho as OR
 from . import replace as RP
+from . import road as RL
 from . import route as RT
 from . import street as ST
 from . import trees as TR
@@ -88,13 +89,16 @@ def _register(col: Collector, rel: Release, tex: LV.TextureSets, o3e_id: str, up
     return name
 
 
-def _add_feature_visual(col, rel, tex, o3e_id, P, T, N):
+def _add_feature_visual(col, rel, tex, o3e_id, P, T, N, rl=None, fid=None):
     fn, _ = M.face_normals(P, T)
     up = fn[:, 2] >= LV.ROOF_NZ
     for flag in (False, True):
         sel = up == flag
         if sel.any():
-            col.add_visual(_register(col, rel, tex, o3e_id, flag), P, T[sel], N)
+            name = _register(col, rel, tex, o3e_id, flag)
+            # ROAD-1 (--road-look): paving laid along its kerb; None = the world-axis UVs as before
+            UV = rl.paving_uv(fid, col.mat_info[name], P, T[sel]) if rl is not None and flag else None
+            col.add_visual(name, P, T[sel], N, UV)
 
 
 def _ribbon(run, width):
@@ -114,7 +118,8 @@ def _ribbon(run, width):
 def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=None,
           level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print, ortho_root=None, ortho_ground=True,
           trees=False, street=None, facades=None, furniture=None, facade_observations=None,
-          facade_obs_open_only=False, building_shapes=None, building_shapes_sha256=None, daylight=False) -> dict:
+          facade_obs_open_only=False, building_shapes=None, building_shapes_sha256=None, daylight=False,
+          road_look=None) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     rel = Release(rel_dir)
@@ -127,6 +132,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     rt = RT.resolve(spec, RT.centerlines(feats["features"], rel.frame))
     log(f"route {spec['level_route_id']}: {rt['s'][-1]:.1f} m, {len(rt['segments'])} segments")
     tex = LV.TextureSets(materials_root)
+    tex0 = tex                                     # base repeats (ROAD-1 gutter grain matches the road's base tile)
     if daylight:                                   # DESIGN.md 18: macro ground sets report their enlarged repeat
         tex = LK.Textures(tex)
     groups = RP.load_index(replacements_index, rel.frame_digest) if replacements_index else []
@@ -151,6 +157,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
                      observations=facade_observations, open_only=facade_obs_open_only) \
         if facades else None                                                                          # DESIGN.md 15
     fu = FU.Furniture(rel, furniture, rt["lane"], rt["s"], log) if furniture else None            # DESIGN.md 16
+    rl = RL.RoadLook(rel, tex0, rt["lane"], rel.instance_feature_ids() | set(repl), road_look, daylight, log) \
+        if road_look else None                                                                        # DESIGN.md 21
 
     # ---- visual ------------------------------------------------------------------------------------------------------
     skip = rel.instance_feature_ids() | set(repl)
@@ -159,7 +167,10 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         T = drape.take(vm) if drape else vm["T"]
         if fac is not None and vm["class"] == "building":
             T = fac.take(vm, T)                     # walls -> generated facade; roofs stay on this path
-        _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"])
+        if rl is None:
+            _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"])
+        else:
+            _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"], rl, vm["feature_id"])
         n_vis += 1
     if fac is not None:                            # DESIGN.md 15: INVENTED facades, released walls and roofs
         report["facades"] = fac.generate()
@@ -236,6 +247,16 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         P, T = _ribbon(run, width)
         col.add_visual(name, P, T, np.tile([0.0, 0.0, 1.0], (len(P), 1)))
         n_mark += 1
+    if rl is not None:                             # DESIGN.md 21: released lane-arrow symbols (dropped before)
+        for colour, P, T in rl.symbols(MARKING_LIFT_M):
+            name = f"o3e_v_marking_{colour if colour in LV.MARKING_COLOURS else 'white'}"
+            if name not in col.mat_info:
+                col.mat_info[name] = {"colour": list(LV.MARKING_COLOURS.get(colour, LV.MARKING_COLOURS["white"])),
+                                      "roughness": 0.6, "metallic": 0.0, "set": None, "wanted_set": None,
+                                      "repeat": (1.0, 1.0), "o3e_id": "o3e.mat.road_marking", "emissive": False,
+                                      "double_sided": False}
+            col.add_visual(name, P, T, np.tile([0.0, 0.0, 1.0], (len(P), 1)))
+            added_visual.append(P[T])
     log(f"visual: {n_vis} feature primitives, {n_inst} instance parts, {n_mark} marking runs")
     if drape:
         drape.verify(rt["s"])                       # measured alignment; raises before anything is written
@@ -302,6 +323,15 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         log(f"street: {sd.report.get('tracks')} pollards {sd.report.get('pollards')}")
     if fu is not None:                             # DESIGN.md 16: furniture + paint from open data (lane gate inside)
         report["furniture"] = fu.build(col, col_mats)
+    if rl is not None:                             # DESIGN.md 21: kerb, kerb face, gutter (visual only)
+        allc2 = np.concatenate([np.concatenate(v) for v in col.collision.values()])
+        g2 = CK.Ground(allc2[CK.corridor_filter(allc2, rt["lane"], RL.CORRIDOR_M + 2.0)])
+        for name, part in rl.strips(g2).items():
+            col.mat_info[name] = rl.material_info(name)
+            col.add_visual(name, *part)
+            added_visual.append(part[0][part[1]])
+        report["road_look"] = rl.report
+        log(f"road look: {rl.report['style_name']} {rl.report['strips']}")
 
     tmp = out_dir / f".tmp-build-{os.getpid()}"
     if tmp.exists():
@@ -336,6 +366,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         elif mi.get("trees"):
             maps, report["trees"]["atlas"] = _write_tree_atlas(tex, lvl / "art/o3e/textures/trees",
                                                                f"/{lvl_rel}/art/o3e/textures/trees")
+        elif mi.get("road"):
+            maps = rl.write_maps(name, lvl / "art/o3e/textures/road", f"/{lvl_rel}/art/o3e/textures/road")
         elif mi.get("facade"):
             maps = fac.write_maps(name, lvl / "art/o3e/textures/facade", f"/{lvl_rel}/art/o3e/textures/facade")
         elif mi.get("photo"):
@@ -444,7 +476,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     # (trees, pollards, rails, wires) is added here (facades and furniture refuse their own visual hits above).
     # Ortho, materials and daylight only change appearance.
     changes_geometry = bool(replacements_index or building_shapes is not None or trees or street or facades
-                            or furniture)
+                            or furniture or road_look)
     rep = CK.check_package(tmp / "package", tmp / "route.json", obstruction=changes_geometry)
     if added_visual and "route" in rep:
         vis = CK.route_obstruction(np.concatenate(added_visual), None, ground, {"lane": lane, "s": s})
@@ -621,6 +653,8 @@ def _readme(level, spawn, cams, rt, rep, report) -> str:
         lines += FU.readme_lines(report["furniture"])
     if "daylight" in report:
         lines += LK.readme_lines(report["daylight"], cams)
+    if "road_look" in report:
+        lines += RL.readme_lines(report["road_look"])
     if "facades" in report:
         f = report["facades"]
         sm, rg = f["summary"], f.get("rungs", {})

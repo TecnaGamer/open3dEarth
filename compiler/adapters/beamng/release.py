@@ -188,5 +188,19 @@ class Release:
                     if len(q) >= 2:
                         yield m["marking_id"], m.get("colour_class", "white"), w / 1000.0, self.frame.ecef_q_to_local(q)
 
+    def marking_symbols(self):
+        """Yield (marking_id, colour_class, outline (n,3) ENU) for every delivered closed symbol outline (lane arrows;
+        geometry_kind "symbol"). Used only by `--road-look` (ROAD-1); marking_runs is unchanged."""
+        if not self.markings:
+            return
+        origin = np.array(self.markings["frame_record"]["origin_q"], np.int64)
+        for m in self.markings["markings"]:
+            if m.get("geometry_kind") != "symbol":
+                continue
+            for piece in m.get("pieces", []):
+                for run in piece.get("runs_q", []):
+                    q = np.asarray(run, np.int64).reshape(-1, 3) + origin
+                    yield m["marking_id"], m.get("colour_class", "white"), self.frame.ecef_q_to_local(q)
+
     def features(self):
         return pf.find_features(self.dir)[1]

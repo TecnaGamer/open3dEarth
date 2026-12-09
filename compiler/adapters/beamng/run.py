@@ -4,7 +4,7 @@
       [--route compiler/adapters/beamng/routes/rotterdam_demo2.json] [--materials <data>/raw/materials] \
       [--replacements <data>/out/demo4/index.json] [--ortho <data>/raw/ortho_rotterdam] [--trees] [--street <spec.json>]
       [--facades [STYLE_SET]] [--facade-observations <obs.json> [--facade-observations-open-only]]
-      [--furniture <spec.json>] [--building-shapes <shapes.json> [--building-shapes-sha256 <hex>]] [--daylight] [--no-zip]
+      [--furniture <spec.json>] [--building-shapes <shapes.json> [--building-shapes-sha256 <hex>]] [--daylight] [--road-look [STYLE]] [--no-zip]
   <venv python> -I -B compiler/adapters/beamng/run.py check --package <out>/package --route <out>/route.json
 """
 import argparse
@@ -63,6 +63,10 @@ def main(argv=None):
     b.add_argument("--daylight", action="store_true",
                    help="opt-in (DEMO-22): daylight sky (place, date, ~45 deg afternoon sun, haze, stock sky "
                         "gradients) and matte ground materials with macro wear and AO (DESIGN.md 18)")
+    b.add_argument("--road-look", nargs="?", const="auto", default=None, metavar="STYLE",
+                   help="opt-in (ROAD-1): kerb bands, kerb faces where the release has a step, gutter bands, paving "
+                        "along the kerb, released lane arrows (visual only; DESIGN.md 21). STYLE: auto (by the "
+                        "release's country) or one of road.STYLES")
     b.add_argument("--level", default="o3e_rotterdam_demo2")
     b.add_argument("--no-zip", action="store_true")
     c = sub.add_parser("check")
@@ -77,7 +81,7 @@ def main(argv=None):
                       facade_observations=a.facade_observations,
                       facade_obs_open_only=a.facade_observations_open_only,
                       building_shapes=a.building_shapes, building_shapes_sha256=a.building_shapes_sha256,
-                      daylight=a.daylight)
+                      daylight=a.daylight, road_look=a.road_look)
         return exit_code(rep)
     rep = CK.check_package(a.package, a.route, obstruction=a.obstruction)
     print(json.dumps({k: v for k, v in rep.items() if k != "route"}, indent=1, default=str))
