@@ -39,6 +39,18 @@ def _add_symbol(rel_dir: Path, xy0=(20.0, -1.6), z=1.0):
     (rel_dir / "markings.json").write_text(json.dumps(doc))
 
 
+def _edge(parts, style):
+    """Split the kerb + gutter atlas material into (kerb triangles, gutter triangles) by their atlas v rows."""
+    names = [k for k in parts if k.startswith(f"o3e_v_road_edge_{style}_")]
+    assert len(names) == 1, names
+    P, T, _, UV = parts[names[0]]
+    v = UV[T][:, :, 1].mean(axis=1)
+    kerb = v <= RL.ATLAS_V["kerb"][1] + 1e-9
+    gut = (v >= RL.ATLAS_V["gutter"][0] - 1e-9) & (v <= RL.ATLAS_V["gutter"][1] + 1e-9)
+    assert (kerb | gut).all()
+    return names[0], P[T[kerb]], P[T[gut]]
+
+
 def _files(out: Path) -> dict:
     root = out / "package"
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
@@ -130,9 +142,8 @@ class Road1(unittest.TestCase):
         self.assertGreater(st["kerb_m"], 2 * 290)
         self.assertGreater(st["gutter_m"], 2 * 290)
         self.assertGreater(st["face_m"], 2 * 290)          # the fixture has a 12 cm step: the face fills it
-        kname = "o3e_v_road_kerb_" + self.rl.style_name
-        P, T, _, UV = self.parts[kname]
-        C = P[T]
+        name, C, Cg = _edge(self.parts, self.rl.style_name)
+        self.assertEqual(name, f"o3e_v_road_edge_{self.rl.style_name}_asphalt")      # ONE material: kerb + gutter
         n = np.cross(C[:, 1] - C[:, 0], C[:, 2] - C[:, 0])
         flat = n[:, 2] > 0.5 * np.linalg.norm(n, axis=1)
         vert = np.abs(n[:, 2]) < 1e-6 * np.linalg.norm(n, axis=1)
@@ -149,21 +160,16 @@ class Road1(unittest.TestCase):
         # the face looks at the road
         nv = n[vert][:, 1] * -np.sign(C[vert][:, 0, 1])
         self.assertTrue(np.all(nv > 0))
-        g = [k for k in self.parts if k.startswith("o3e_v_road_gutter_")]
-        self.assertEqual(g, ["o3e_v_road_gutter_asphalt"])
-        Pg, Tg, _, _ = self.parts[g[0]]
-        G = Pg[Tg].reshape(-1, 3)
+        G = Cg.reshape(-1, 3)
         w = RL.STYLES[self.rl.style_name]["gutter"]["w"]
         self.assertTrue(np.all((np.abs(G[:, 1]) <= 5 + tol) & (np.abs(G[:, 1]) >= 5 - w - tol)))
         np.testing.assert_allclose(G[:, 2], 1.0 + RL.LIFT_GUTTER_M, atol=tol)       # on the road floor
-        Cg = Pg[Tg]
         self.assertTrue(np.all(np.cross(Cg[:, 1] - Cg[:, 0], Cg[:, 2] - Cg[:, 0])[:, 2] > 0))
 
     def test_no_kerb_at_road_seam_or_slice_edge(self):
-        kname = "o3e_v_road_kerb_" + self.rl_step.style_name
         for parts in (self.parts, self.parts_step):
-            P, T, _, _ = parts[kname]
-            C = P[T].reshape(-1, 3)
+            _, K, G = _edge(parts, self.rl_step.style_name)
+            C = np.concatenate([K, G]).reshape(-1, 3)
             self.assertFalse((np.abs(C[:, 1]) < 4.0).any())     # nothing crosses the carriageway
         e = self.rl_step.report["edges_m"]
         self.assertGreater(e.get("seam_between_road_features", 0), 9.0)     # the x = 70 step between two features
@@ -215,24 +221,29 @@ class Road1(unittest.TestCase):
             RL.triangulate([(0, 0, 0), (1, 0, 0), (float("nan"), 1, 0)])
         with self.assertRaises(ValueError):
             RL.triangulate([(0, 0, 0), (1, 0, 0), (2, 0, 0)])
-        self.assertEqual(self.on["road_look"]["symbols"]["drawn"], 1)
+        sy = self.on["road_look"]["symbols"]
+        self.assertEqual(sy["drawn"], 1)
+        self.assertLess(sy["nearest_to_route_lane_m"], 1.0)   # the fixture arrow lies on the lane
 
     def test_textures_power_of_two_and_gutter_meets_road(self):
         from PIL import Image
         lvl = next((self.tmp / "on" / "package" / "levels").iterdir())
         d = lvl / "art/o3e/textures/road"
         names = sorted(p.name for p in d.iterdir())
-        self.assertTrue(any(n.startswith("o3e_v_road_kerb_") for n in names))
+        base = f"o3e_v_road_edge_{self.rl.style_name}_asphalt"
+        self.assertEqual(sorted({n.split("_b.")[0].split("_r.")[0].split("_nm.")[0].split("_ao.")[0] for n in names}),
+                         [base])
         for n in names:
             w, h = Image.open(d / n).size
             self.assertEqual(w & (w - 1), 0, n)
             self.assertEqual(h & (h - 1), 0, n)
-        g = np.asarray(Image.open(d / "o3e_v_road_gutter_asphalt_b.color.png").convert("RGB"), np.float64)
-        # image row 0 is v = 1 (the inner edge): exactly the road set there (fixture asphalt is flat 90 grey)
-        np.testing.assert_allclose(g[0], 90.0, atol=1.0)
+        a = np.asarray(Image.open(d / f"{base}_b.color.png").convert("RGB"), np.float64)
+        q = a.shape[0] // 4                               # image rows top -> bottom: v 1 -> 0 (ATLAS_V quarters)
+        g, k = a[q:2 * q], a[3 * q:]
+        # gutter: its inner edge (and the padding above it) is exactly the road set (fixture asphalt: flat 90 grey)
+        np.testing.assert_allclose(a[:q + 1], 90.0, atol=1.0)
         self.assertLess(g[-1].mean(), 80.0)               # darker at the kerb
-        k = np.asarray(Image.open(d / f"o3e_v_road_kerb_{self.rl.style_name}_b.color.png").convert("L"), np.float64)
-        col = k.mean(axis=0)
+        col = k.mean(axis=(0, 2))
         self.assertLess(col.min(), 0.7 * np.median(col))  # joints between stones
         mats = json.loads((lvl / "art/o3e/main.materials.json").read_text())
         for n, m in mats.items():
@@ -257,6 +268,105 @@ class Road1(unittest.TestCase):
                 self.assertEqual(maps["normalMap"][0].shape, c.shape)
                 self.assertEqual(maps["roughnessMap"][0].shape, c.shape[:2])
                 self.assertTrue(np.isfinite(c).all())
+
+    def test_arrow_interior_clears_a_bulging_surface(self):
+        """The release drapes symbol outlines at their vertices; the interior must stay above a convex carriageway."""
+        rl = RL.RoadLook.__new__(RL.RoadLook)
+        rl.lane = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+        rl.report = {}
+        xs = np.linspace(-1, 5, 61)
+        car = []
+        for x0, x1 in zip(xs[:-1], xs[1:]):              # a 6 m road strip with a 3 cm crown at x = 2
+            z = lambda x: 0.03 * (1 - ((x - 2.0) / 3.0) ** 2)
+            a, b, c, d = (x0, -2, z(x0)), (x1, -2, z(x1)), (x1, 2, z(x1)), (x0, 2, z(x0))
+            car += [(a, b, c), (a, c, d)]
+        rl.g_car = CK.Ground(np.array(car))
+        poly = np.array([(x, y, 0.0) for x, y in ARROW + ARROW[:1]])
+
+        class Rel:
+            @staticmethod
+            def marking_symbols():
+                yield "mk", "white", poly
+        rl.rel = Rel
+        (colour, P, T), = rl.symbols(0.02)
+        C = P[T]
+        S = np.concatenate([C.mean(axis=1), (C + np.roll(C, -1, axis=1)).reshape(-1, 3) / 2.0])
+        z, _ = RL._nearest_hit(rl.g_car, S[:, :2], S[:, 2], 0.5)
+        self.assertTrue(np.all(S[:, 2] - z >= 0.02 - 1e-9))
+        self.assertEqual(rl.report["symbols"]["raised_to_clear_surface"], 1)
+
+    def test_walk_roads_get_kerbs_and_setts_get_an_overlay(self):
+        """Generic-profile release: footways are class `road` with osm_highway=footway; the carriageway carries
+        osm_surface=sett (the release material is only 'paved')."""
+        rel_dir = self.tmp / "rel_osm"
+        if not rel_dir.exists():
+            T2.make_release(rel_dir)
+            from compiler import product_formats as pf
+            doc = pf.find_features(rel_dir)[1]
+            feats = []
+            for f in doc["features"]:
+                f = dict(f)
+                if f["class"] == "footway":
+                    f["class"] = "road"
+                    f["attributes"] = list(f["attributes"]) + [["osm_highway", "footway"]]
+                elif f["class"] == "road":
+                    f["attributes"] = list(f["attributes"]) + [["osm_highway", "residential"], ["osm_surface", "sett"]]
+                feats.append(f)
+            r0 = Release(rel_dir)
+
+            class Wrapped:                                 # the same release with the edited feature records
+                def __getattr__(self, k):
+                    return getattr(r0, k)
+
+                def features(self):
+                    return {"features": feats}
+
+                def visual_meshes(self, skip=()):
+                    cls = {f["feature_id"]: f["class"] for f in feats}
+                    for vm in r0.visual_meshes(skip):
+                        yield dict(vm, **{"class": cls.get(vm["feature_id"], vm["class"])})
+            self.__class__._osm_rel = Wrapped()
+        rel = self._osm_rel
+        rt = RT.resolve(RT.load_spec(self.tmp / "route.json"),
+                        RT.centerlines(Release(rel_dir).features()["features"], rel.frame))
+        V, T, _, _ = rel.collision_soup()
+        for style in ("concrete_curb_gutter", "granite_curb"):          # pan and grime gutters alike
+            rl = RL.RoadLook(rel, LV.TextureSets(self.tex), rt["lane"], rel.instance_feature_ids(), style,
+                             False, log=lambda *a: None)
+            parts = rl.strips(CK.Ground(V[T]))
+            self.assertGreater(rl.report["strips"]["kerb_m"], 2 * 290)    # footway-class roads are kerbed
+            self.assertNotIn("gutter_m", rl.report["strips"])            # a sett carriageway gets no gutter band
+        self.assertIn("o3e_v_road_surface_sett", parts)
+        P, Ts, _, UV = parts["o3e_v_road_surface_sett"]
+        C = P[Ts]
+        self.assertTrue(np.all(np.abs(C[:, :, 1]) <= 5.0 + 1e-3))       # only the carriageway
+        np.testing.assert_allclose(C[:, :, 2], 1.0 + RL.SURFACE_LIFT_M, atol=1e-3)
+        self.assertTrue(np.all(np.cross(C[:, 1] - C[:, 0], C[:, 2] - C[:, 0])[:, 2] > 0))
+        # u runs along the road (x): v is constant along x within the overlay
+        u_span = np.ptp(UV[:, 0]) * RL.SETT["period_m"]
+        self.assertGreater(u_span, 250.0)
+        self.assertEqual(rl.report["surfaces"]["sett"]["features"], 1)
+        maps = RL.sett_maps("o3e_v_road_surface_sett")
+        c = maps["baseColorMap"][0].astype(float).mean(axis=2)
+        self.assertLess(np.percentile(c, 5), 0.6 * np.median(c))         # dark joints between blocks
+        self.assertEqual(maps["normalMap"][0].shape, maps["baseColorMap"][0].shape)
+        b = RL.brick_maps(LV.TextureSets(self.tex), "o3e_v_road_surface_brick")
+        self.assertIn("procedural", b["_source"])
+
+    def test_country_from_frame_datum(self):
+        class R:
+            markings = None
+            collision = {"header": {"frame_record": {"crs": {"horizontal_datum": "NAD83(2011)"}}}}
+        self.assertEqual(RL.resolve_style(R, "auto"), ("concrete_curb_gutter",
+                                                       "country US (release frame datum NAD83(2011))"))
+        R.collision = {"header": {"frame_record": {"crs": {"horizontal_datum": "ETRS89"}}}}
+        self.assertEqual(RL.resolve_style(R, "auto")[0], RL.DEFAULT_STYLE)
+
+    def test_every_style_has_whole_gutter_repeats(self):
+        for style, st in RL.STYLES.items():
+            Lk = sum(st["kerb"]["stones_m"])
+            u = st["gutter"]["joint_m"] if st["gutter"]["kind"] == "pan" else 2.0
+            self.assertAlmostEqual(Lk / u, round(Lk / u), places=9, msg=style)
 
     def test_check_detects_missing_road_map(self):
         dst = self.tmp / "broken"

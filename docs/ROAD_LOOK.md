@@ -102,3 +102,70 @@ The shots are `shots_demo33`, cameras 1-10 at 1.2 m eye height.
   - the kerb shows 1 m stones with joints and a darker arris;
   - gutter brightness falls from 113 (inner edge) to 99 (at the kerb); the packaged asphalt mean is 115.
 - Not yet seen in game. See the README "Road look" section for what to check.
+
+## 8. ROAD-2 (in-game report demo35; follow-up)
+**8.1 Lane arrows: present, all off route (LOCAL-MEASURED; release da5521ef, package demo35).**
+- All 39 release arrows are in the package. Every triangle of every arrow matches a triangle of
+  `o3e_v_marking_white` within 0.1 mm. They are up-facing (counter-clockwise) and 2 cm above the outline.
+- The interior is at least 3.4 mm above the collision floor. The outline is draped at its vertices only, so the
+  surface bulges up to 16.6 mm above the chord.
+- None lies near the route. The nearest is 84 m from the route lane, at the far end of Willemsplein (s 751). Groups
+  sit at 86-94, 117-125, 155-173, 209-217, 231, 467, 538 and 616-621 m.
+- At 1.2 m eye height, paint more than 80 m away at a grazing angle, mostly behind buildings, cannot be seen. They
+  are not buried, culled or wrong-facing; they are simply off route.
+- The release puts arrows only on roads with OSM `turn:lanes`. The route's own roads have none.
+- Hardening: `symbols()` now raises an arrow so that its interior keeps the full lift above the released carriageway.
+  It samples triangle centroids and edge midpoints. The report records `raised_to_clear_surface` and
+  `nearest_to_route_lane_m`.
+
+**8.2 cam06 frame rate.**
+- Visual geometry within 250 m ahead of cam06 (DAE nodes, LOCAL-MEASURED):
+  - demo33: 185 nodes, 575k triangles;
+  - demo35: 201 nodes (+16, of which 16 are road materials) and 592k triangles (+17k road, -1k facade).
+- So ROAD-1 added about 9 % of draw nodes and 3 % of triangles in that view. That can explain a few percent, not 21 %.
+  In the same session cam03 rose 11 %, and the background load and the building content differed (HYPOTHESIS: most of
+  the -21 % is not the road look).
+- Cheap reduction done: kerb and gutter are now ONE atlas material per style and carriageway set (`ATLAS_V`). That
+  halves the road nodes per tile. The build path is also faster: one corridor test instead of one per mesh.
+- Not possible from road.py: no shadows for these flat bands. That needs a Material field written by
+  `level.material_json` (`castShadows`, HYPOTHESIS that the engine honours it).
+
+**8.3 Setts / Belgian block.**
+- The Fells Point release (generic profile) keeps the OSM tag on every road feature, as attribute `osm_surface`
+  (OBSERVED). It also records `osm_highway`. Its material is only "paved" (paving_block), because the palette has no
+  sett.
+- road.py now reads these attributes from `features.arrow`:
+  - `osm_surface` in sett / cobblestone / unhewn_cobblestone gives a sett overlay;
+  - bricks / brick gives a brick overlay (CC0 paving_brick_red).
+  - The overlay copies the carriageway's own triangles, 5 mm up, with UVs along the feature's long axis.
+  - The sett texture is procedural: granite courses across the road, blocks 0.20-0.30 m, 1.2 cm dark joints, rounded
+    worn tops (INVENTED pattern, ESTIMATE sizes).
+- Patterned carriageways get no gutter band, pan or grime.
+- Also from these attributes:
+  - Roads whose `osm_highway` is a walk or cycle type (WALK_HIGHWAYS) count as footways. The generic profile puts
+    footways in class `road`; without this they were treated as carriageway and got no kerb.
+  - When the release has no lane tables, the country comes from the frame datum (`DATUM_COUNTRY`: NAD83(2011) gives
+    US).
+- LOCAL-MEASURED on the Fells Point release (RoadLook run directly; no level yet):
+  - 22 sett features and 10.8k overlay triangles;
+  - 10.7 km of kerb;
+  - 166 paving features aligned;
+  - style chosen by datum: `concrete_curb_gutter`. The user's granite curbs need `--road-look granite_curb`.
+- Better than an overlay (for FELLS-1, who owns build.py) is a hook in `_add_feature_visual`: ask
+  `rl.surface_look(fid)` and use that material instead of the released one, with no duplicate triangles. The
+  overlay was chosen because it needs no change outside road.py.
+- What a release should carry so that no adapter rule is needed: a palette entry per surface (sett, brick pavers,
+  concrete pavers) in materials.json, assigned from `osm_surface`, or from BGT `fysiek_voorkomen` in NL.
+  - Rotterdam: 71 carriageway pieces, 221 parking bays and 7 tram-bed pieces are BGT "open verharding" (element
+    paving). The release renders them as asphalt. This is NOT changed here: BGT does not say whether the paving is
+    clay brick or concrete block, so the colour would be a guess.
+
+**8.4 ROAD-2 build (LOCAL-MEASURED, `out/road2`).**
+- Same flags as `out/road1`, with the current road.py.
+- Results:
+  - one edge material, `o3e_v_road_edge_concrete_kerb_asphalt`, with 83.5k triangles (kerb, face and gutter);
+  - visual DAE nodes 1031 for the whole level (demo35 had 1050). Within 250 m ahead of cam06: 8 road nodes (demo35
+    had 16), same road triangles;
+  - 39 arrows, 10 of them raised to clear the surface, the nearest 84.2 m from the lane;
+  - route floor lines identical to demo33 and demo35. The build's package check passes, with obstruction and 0 hits.
+- The atlas was rendered against the packaged asphalt and paving. The look is unchanged from ROAD-1.
