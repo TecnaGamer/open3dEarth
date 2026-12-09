@@ -111,15 +111,19 @@ class TestUsProfile(unittest.TestCase):
             with self.assertRaises(G.GeodesyError):
                 G.Converter("us-utm18-navd88-geoid18", root=d)
 
-    def test_missing_grid_fails(self):
-        with tempfile.TemporaryDirectory() as d:
-            with self.assertRaises(G.GeodesyError):
-                G.Converter("us-utm18-navd88-geoid18", root=d)
-
     def test_wgs84_label_names_the_datum(self):
         w = G.Wgs84ToRegion(6347)
         self.assertIn("NAD83(2011)", w.record["label"])
         self.assertNotIn("ETRS89", w.record["label"])
+
+
+class TestUsGridAbsent(unittest.TestCase):
+    """Not skipped without the grid: an empty grid directory is exactly the case under test."""
+
+    def test_missing_grid_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(G.GeodesyError):
+                G.Converter("us-utm18-navd88-geoid18", root=d)
 
 
 class TestPipelineProfile(unittest.TestCase):

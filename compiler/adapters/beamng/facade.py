@@ -22,8 +22,9 @@ Invariants (DESIGN.md 15):
   check.route_obstruction (reported, gated by the build). Overhead room: balconies, awnings, oriels, shop fascias,
   string courses and cornices keep their underside CLEAR_ABOVE_GROUND_M above the ground under their whole footprint, all
   through Facades._admit (DEMO-30: one decision on the rounded record and its emitted geometry: headroom, occupancy,
-  lane). Parts that start at the ground by design (plinth, door step) and the shallow trims of an opening (sill,
-  lintel, door head) are not overhead protrusions.
+  lane). Parts that start at the ground by design (plinth, door step, kick plate) and the shallow trims of an opening
+  (sill, lintel, door head) are not overhead protrusions; door steps and deep kick plates are still decided by
+  Facades._ground_parts (road, lane, standing on the ground), whether generated or supplied.
 - F6 Deterministic: per-building randomness from sha256("o3e-demo10-facade:" + feature_id); sorted iteration.
 """
 from __future__ import annotations
@@ -1407,12 +1408,12 @@ class Facades:
                                                               (a - STOOP_ROAD_CLEAR_M, w))])
         if self.road is not None and self.road.max_z_within(plan, z_ref - 4.0, z_ref + 4.0) is not None:
             return "road"
-        if e["type"] == "stoop":
+        if e["type"] in ("stoop", "step"):
             pts = [seg.world(u, 0.0, d)[:2] for u in (a, 0.5 * (a + c), c) for d in (0.05, e["depth"])]
             g = self._ground_at(pts, v1)
             g = g[np.isfinite(g)]
             lowest = float(g.min()) if len(g) else z_ref
-            if v0 > lowest + STOOP_BASE_TOL or v1 > lowest + STOOP_MAX_H + 0.2:
+            if v0 > lowest + STOOP_BASE_TOL or (e["type"] == "stoop" and v1 > lowest + STOOP_MAX_H + 0.2):
                 return "floating"
         if self._lane[0] is not None:
             if self._ground_guard is None:
@@ -2114,7 +2115,7 @@ class Facades:
             arch = self._arch_rec(A, uc - w / 2, uc + w / 2, v0, v1, "solid_" + F["trim"]) if A is not None else None
             if arch is not None:
                 e["arch"], e["head"] = arch, None
-            return [e]
+            return [self._ground_parts(seg, e)]
         # windows and balconies
         upper = k >= 1
         if kind == "balcony":
@@ -2826,8 +2827,7 @@ class Facades:
             e = {"type": "door", "u": [a, c], "v": [v0, v1], "depth": 0.25, "material": "door_" + B["door"],
                  "head": {"material": head, "h": 0.14, "over": 0.1, "out": 0.05},
                  "step": None if n else {"material": "solid_stone_light", "h": 0.03, "over": 0.05, "out": 0.25}}
-            if not n and self._step_blocked(seg, a - 0.05, c + 0.05, v0, 0.25, zlo):
-                e["step"] = None
+            e = self._ground_parts(seg, e)
             arch = self._arch_rec(A, a, c, v0, v1, head) if A is not None else None
             if arch is not None:
                 e["arch"], e["head"] = arch, None
@@ -2844,14 +2844,29 @@ class Facades:
             self.report["skipped"]["stoop_" + why] += 1
         return None
 
-    def _step_blocked(self, seg, a, c, v0, out, z_ref):
-        """The 3 cm door step beside a stoop rule: a new-style door that keeps no stoop gets its step only where a
-        stoop could stand (off the road, outside the ground-level lane envelope)."""
-        e = {"type": "step", "u": [a, c], "v": [v0, v0 + 0.03], "depth": out}
-        loc = np.array([(u, v, w) for u in (a, c) for v in e["v"] for w in (0.0, out)], np.float64)
-        X = np.array([[seg.world(a, v0 + 0.03, out), seg.world(c, v0 + 0.03, out), seg.world(c, v0 + 0.03, 0.0)],
-                      [seg.world(a, v0 + 0.03, out), seg.world(c, v0 + 0.03, 0.0), seg.world(a, v0 + 0.03, 0.0)]])
-        return self._ground_standing(seg, e, X, loc, z_ref) is not None
+    def _ground_parts(self, seg, e):
+        """THE placement decision for the solid parts an opening has at ground level (door step; a shop kick plate
+        deeper than a shallow trim), for generated and supplied records alike, on the rounded record and the part as
+        it is emitted (F5: off the road, outside the ground-level lane envelope; a step also stands on the ground).
+        A refused step is left out; a refused kick plate becomes a shallow one (it closes the reveal). -> record."""
+        key = "step" if e["type"] == "door" else "kick" if e["type"] in ("shop", "shop_door") else None
+        t = e.get(key) if key else None
+        if not t or (key == "kick" and t["out"] <= SHUTTER_MAX_DEPTH):
+            return e
+        r = _rounded(e)
+        t = r[key]
+        (a, c), (v0, _) = r["u"], r["v"]
+        a, c = a - t["over"], c + t["over"]
+        v = [v0, v0 + t["h"]] if key == "step" else [v0 - t["h"], v0]
+        sc = _Scratch()
+        sc.box(MAT_DETAIL, seg, a, c, v[0], v[1], -r["depth"], t["out"], "ftlr", _cell(t["material"]))
+        why = self._ground_standing(seg, {"type": key, "u": [a, c], "v": v, "depth": t["out"]},
+                                    np.asarray(sc.W, np.float64).reshape(-1, 3, 3),
+                                    np.asarray(sc.loc, np.float64).reshape(-1, 3), v0)
+        if why is None:
+            return e
+        self.report["skipped"][f"door_{key}_{why}"] += 1
+        return dict(e, **{key: None if key == "step" else dict(e[key], out=0.03)})
 
     def _layout_cellar(self, seg, uc, b, zlo, sill, B):
         """A small basement window between the ground and the raised floor."""
@@ -3059,7 +3074,7 @@ class Facades:
                                                        for (a, c), (v0, v1) in [(e["u"], e["v"])]):
                         counts["rejected"] += 1
                         continue
-                    kept.append(e)
+                    kept.append(self._ground_parts(seg, e))
                 todo = kept
             for e in todo:
                 op = e["type"] in OPENINGS

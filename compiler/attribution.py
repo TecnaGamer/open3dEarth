@@ -15,6 +15,7 @@ from pathlib import Path
 from . import canon
 from .release_integrity import ReleaseIntegrityError, check_release
 from .store import atomic_write_bytes, mkdirs
+from .observations import ProvenanceError
 from .terms import TermsRegistry
 
 RULES_PATH = Path(__file__).resolve().parent / "terms" / "attribution.json"
@@ -199,6 +200,10 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH) ->
             _fail("UNKNOWN_TERMS", f"{name}: source {sid!r} is covered by {len(covering)} terms records")
         term = covering[0]
         trec = registry.records[term]
+        try:
+            registry.check_product(sid, rec["digest"], name)
+        except ProvenanceError as e:
+            _fail("UNKNOWN_TERMS", str(e))
         if sc["licence_id"] != trec["licence_id"] and sc["licence_id"] not in trec.get("sidecar_licence_ids", []):
             _fail("LICENCE_MISMATCH", f"{name}: sidecar label {sc['licence_id']!r} != {trec['licence_id']}")
         up = _upstream(sc, data_root, set(_atoms(trec["licence_id"], name)), registry, name, set(), reviewed)

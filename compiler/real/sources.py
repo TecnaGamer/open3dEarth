@@ -20,7 +20,7 @@ import shapely
 from shapely.geometry import shape
 
 from ..adapters import AdapterError
-from ..observations import Provenance
+from ..observations import Provenance, ProvenanceError
 
 ADAPTER_VERSIONS = {"raster": "ahn-dtm@1", "bgt": "bgt-ogc@1", "nwb": "nwb-ogc@1", "3dbag": "3dbag-cityjson@1",
                     # M1-b (Norway profile, sources_no.py)
@@ -120,6 +120,10 @@ def open_input(name: str, spec: dict, data_root: Path) -> InputFile:
     if pin and d != (pin if pin.startswith("sha256:") else "sha256:" + pin):
         raise AdapterError(f"input {name}: sha256 {d} does not match the region pin {pin}")
     check_sidecar_licence(name, spec["source_id"], sc["licence_id"])
+    try:
+        terms_registry().check_product(spec["source_id"], d, f"input {name}")
+    except ProvenanceError as e:
+        raise AdapterError(str(e)) from None
     return InputFile(name, p, spec["source_id"], spec["kind"], d, p.stat().st_size, sc,
                      "sha256:" + hashlib.sha256(side_bytes).hexdigest())
 

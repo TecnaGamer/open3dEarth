@@ -38,8 +38,8 @@ Same bbox_mm / crs_epsg layout as `no`; scene module scene_osm; geodesy by looku
 
 ### 3.3 Scene builder `scene_osm.OsmSceneBuilder` (subclass of the Norway builder, no NVDB)
 - Terrain and drivable surface: the DEM only (field and draping inherited). The DEM file must be cropped to the box
-  corner; its declared CRS may differ from the region CRS only through an explicit `dtm_crs_epsg` equivalence that the
-  region records (USGS labels NAD83(2011) DEMs EPSG:26918; DEDUCED, checked against lidar ground, section 5).
+  corner. What it is (CRS, datum, survey) is decided by section 3.6 only (USGS labels NAD83(2011) DEMs EPSG:26918: a
+  listed realization relabel, DEDUCED, checked against lidar ground, section 5).
 - Roads: OSM highway ways. Width ladder (first rung that applies; rung recorded in width_rule and width_evidence):
   1. OSM `width` tag parsed (metres, or feet and inches) -> width_evidence OSM_TAG (community-observed, step
      PRESERVES for the value; the buffer itself INFERS);
@@ -79,10 +79,20 @@ From the raw LAZ and DEM, written to <data>/derived/<region>/ with sha256 sideca
 - stats.json: point counts per class, water-class median z, DEM minus lidar-ground statistics.
 
 ### 3.5 Terms
-- us.usgs.3dep (DEM, LPC and documents derived only from them): terms quoted from the tile metadata use constraints;
+- us.usgs.3dep@2 covers ONLY the files listed by sha256 in its `products` (DEM crop: DEDUCED terms; lidar surface:
+  PUBLISHED tile terms; tree candidates: DEDUCED). A new tile or re-derivation with other bytes needs new evidence.
+  Terms quoted from the tile metadata use constraints;
   licence id LicenseRef-USGS-3DEP (the "US public domain" status is general knowledge, not verified here: caveat).
 - OSM: existing org.osm record (ODbL; distribution decision still open, as for Bergen).
 - Not used (no stated licence or unreviewed custom terms): Baltimore city layers, Maryland iMAP layers, orthophotos.
+
+### 3.6 Input evidence (REV4-FIX, compiler/real/crs_evidence.py; the one rule)
+Horizontal CRS, vertical datum, geoid model and survey identity of every elevation input (raw files in derive.py;
+dtm, lidar_surface, veg_obs at compile and verify-region) come from the file's own metadata or from a declaration in
+the region JSON bound to the file's sha256. A file statement is never overruled, except the listed NAD83 ->
+NAD83(2011) same-zone relabel, declared explicitly. Free-text notes authorize nothing; overlap proves nothing.
+Derived files are bound to their sources (`derived_from` = sidecar inputs = `source_declarations`).
+Limit: for LAS < 1.4 with GeoTIFF keys, a vertical key that laspy does not parse is not seen; the declaration decides.
 
 ## 4. Failure cases
 Missing geoid grid -> GeodesyError (no fallback). DEM not cropped or wrong CRS -> AdapterError. Lidar surface

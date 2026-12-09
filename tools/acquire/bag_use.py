@@ -107,6 +107,14 @@ def _load_checked(d: Path, coll: str):
     return feats, prov
 
 
+def _unit_mark(doel, area, refs) -> str:
+    """Order-free text of a unit's use words, floor area and pands (also for malformed values)."""
+    words = doel.split(",") if isinstance(doel, str) else doel
+    if isinstance(words, list):
+        words = sorted(str(w).strip() for w in words) or None
+    return repr((words or None, area, sorted(map(str, refs)) if isinstance(refs, list) else refs))
+
+
 def pand_uses(pands, units):
     """-> ({pand identificatie: {category: unit floor area}}, counters). Strict: an unknown use word or a malformed
     identifier, area or reference stops the run; units that do not stand are skipped and counted; a pand that lists a
@@ -116,8 +124,9 @@ def pand_uses(pands, units):
         pid = f["properties"].get("identificatie")
         if not (isinstance(pid, str) and PAND_ID.match(pid) and isinstance(f.get("id"), str)):
             raise ValueError(f"bad pand record {pid!r}")
-        by_item[f["id"]] = pid
-    out, seen = defaultdict(lambda: defaultdict(float)), set()
+        if by_item.setdefault(f["id"], pid) != pid:
+            raise ValueError(f"conflicting pand records for item {f['id']}")
+    out, seen = defaultdict(lambda: defaultdict(float)), {}
     for f in units:
         p = f["properties"]
         uid, status, doel = p.get("identificatie"), p.get("status"), p.get("gebruiksdoel")
@@ -127,10 +136,14 @@ def pand_uses(pands, units):
         if status not in STANDING:
             stats["unit_skipped: " + status] += 1
             continue
-        if uid in seen:                                     # a unit can repeat across pages
+        # a unit can repeat across pages; repeats must agree on everything the result is computed from
+        mark = _unit_mark(doel, area, refs)
+        if uid in seen:
+            if seen[uid] != mark:
+                raise ValueError(f"conflicting records for unit {uid}: {seen[uid]} and {mark}")
             stats["unit_repeated"] += 1
             continue
-        seen.add(uid)
+        seen[uid] = mark
         words = doel.split(",") if isinstance(doel, str) else doel
         if not words:
             stats["unit_without_use"] += 1

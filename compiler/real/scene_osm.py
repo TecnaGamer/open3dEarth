@@ -23,7 +23,7 @@ import numpy as np
 import shapely
 
 from ..observations import Kind, meet
-from . import meshing
+from . import crs_evidence, meshing
 from .scene import combine_prov
 from .scene_no import PREC, WALK_ROLES, Cand, NorwaySceneBuilder, _num
 from . import scene_no
@@ -195,12 +195,15 @@ class OsmSceneBuilder(NorwaySceneBuilder):
     def load(self):
         from .geodesy import Wgs84ToRegion
         I, R = self.inputs, self.region
-        dtm_epsg = int(R.get("dtm_crs_epsg", self.epsg))
+        # the one CRS / datum / survey rule, checked on the very file the builder reads
+        evid = {n: crs_evidence.verify_input(R, n, I[n]) for n in crs_evidence.ELEVATION_INPUTS if n in I}
+        dtm_epsg = int(R["inputs"]["dtm"]["declaration"].get("file_crs_epsg", self.epsg))
         self.dtm = load_dtm(I["dtm"], self.bbox, dtm_epsg)
         self.report["inputs"]["dtm"] = {"nodata_share_permille": self.dtm.nodata_share_permille}
+        self.report["input_evidence"] = evid
         if dtm_epsg != self.epsg:
-            self.report["notes"].append(f"DTM declared EPSG:{dtm_epsg} used as region EPSG:{self.epsg}: "
-                                        f"{R['dtm_crs_note']}")
+            self.report["notes"].append(f"DTM states EPSG:{dtm_epsg}, used as region EPSG:{self.epsg} by declaration: "
+                                        f"{R['inputs']['dtm']['declaration']['basis']}")
         self.dom = None
         self.surface = None
         if "lidar_surface" in I:
@@ -313,8 +316,9 @@ class OsmSceneBuilder(NorwaySceneBuilder):
         cls = "footway" if self.P.get("walkable_class") and p.inp in WALK_ROLES else "road"
         prov = combine_prov(self.osm_prov(), [self.dtm_prov],
                             ("osm-highway-buffer@1", _width_step(d["wrule"]), d["mstep"], cell_step))
+        surface = Kind.OBSERVED if d["mstep"] == "osm-surface-material@1" else Kind.INFERRED    # defaulted material
         self._add(None, h.key, cls, Kind.INFERRED, v, t, attrs, prov, fp=p.geom,
-                  assertions=(("footprint", Kind.INFERRED), ("height", kind), ("surface", Kind.OBSERVED)))
+                  assertions=(("footprint", Kind.INFERRED), ("height", kind), ("surface", surface)))
 
     def compose(self):
         super().compose()
@@ -344,9 +348,14 @@ class OsmSceneBuilder(NorwaySceneBuilder):
                 attrs = {f"osm_{a.replace(':', '_')}": val for a, val in sorted(h.tags.items()) if a in OSM_KEEP}
                 attrs.update(material="centerline", z_rule="dtm_field", part=k, width_mm=int(round(c.data["w"] * 1000)),
                              width_rule=c.data["wrule"], width_evidence=c.data["wev"])
-                self._add(None, f"{h.key}#cl" + ("" if k == 0 else str(k)), "road_centerline", self.z_kind(v)[0], v,
-                          np.zeros((0, 3), np.int64), attrs,
-                          combine_prov(self.osm_prov(), [self.dtm_prov], ("drape-line@1",)), lines=True)
+                # the line carries width_mm, so a lanes or class-default width makes it INFERRED
+                wk = Kind.OBSERVED if c.data["wev"] == "OSM_TAG" else Kind.INFERRED
+                zk = self.z_kind(v)[0]
+                asr = (("footprint", zk), ("height", zk), ("surface", zk), ("width", wk))
+                self._add(None, f"{h.key}#cl" + ("" if k == 0 else str(k)), "road_centerline",
+                          meet(x for _, x in asr), v, np.zeros((0, 3), np.int64), attrs,
+                          combine_prov(self.osm_prov(), [self.dtm_prov], ("drape-line@1", _width_step(c.data["wrule"]))),
+                          lines=True, assertions=asr)
                 n += 1
         self.report["road_centerlines"] = n
 

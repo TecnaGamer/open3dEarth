@@ -7,7 +7,11 @@ Authoritative ingestion requires, for every observation and relation:
   * if a terms record covers provenance.source_id, that record is referenced (primary source terms present);
     a source covered by NO record is derived/generated data and can never be labelled OBSERVED;
   * every processing step is registered with an evidence effect; a step that INFERS caps the kind at
-    INFERRED/PROCEDURAL/UNKNOWN, a PROCEDURAL step at PROCEDURAL/UNKNOWN. Unknown steps fail closed.
+    INFERRED/PROCEDURAL/UNKNOWN, a PROCEDURAL step at PROCEDURAL/UNKNOWN. Unknown steps fail closed;
+  * per attribute: a step that supplies a default or constructed value for an attribute (ATTRIBUTE_DEFAULT_STEPS)
+    forbids an OBSERVED assertion of that attribute;
+  * a record with a `products` list covers only those (source_id, sha256) products, as primary source and as
+    contribution alike.
 The step table is a floor: adapters may still downgrade (e.g. void-filled DTM heights); they can never upgrade.
 """
 from __future__ import annotations
@@ -24,6 +28,10 @@ EFFECTS = ("PRESERVES", "INFERS", "PROCEDURAL")
 ALLOWED_KINDS = {"PRESERVES": {Kind.OBSERVED, Kind.INFERRED, Kind.PROCEDURAL, Kind.UNKNOWN},
                  "INFERS": {Kind.INFERRED, Kind.PROCEDURAL, Kind.UNKNOWN},
                  "PROCEDURAL": {Kind.PROCEDURAL, Kind.UNKNOWN}}
+
+# step name -> the assertion whose value it supplies from a default or a rule instead of an observation
+ATTRIBUTE_DEFAULT_STEPS = {"default-material": "surface", "default-height": "height", "osm-levels-height": "height",
+                           "osm-class-width": "width", "osm-lanes-width": "width"}
 
 # Steps used by the M0 synthetic path. Name = part of "name@version" before the last '@'; '*' suffix = prefix match.
 M0_STEP_EFFECTS = {"synthetic.generate": "PRESERVES", "synthetic": "PRESERVES", "synthetic.infer-height": "INFERS",
@@ -46,6 +54,12 @@ class TermsRegistry:
                     raise ProvenanceError(f"terms record {r.get('terms_id')!r} lacks {k}")
             if not r["evidence"] or not all(e.get("ref") and e.get("label") for e in r["evidence"]):
                 raise ProvenanceError(f"terms record {r['terms_id']} has no evidence references")
+            if "products" in r:
+                if r["source_prefixes"] or not r["products"] or \
+                        any(x.get("source_id") not in r["sources"] or len(x.get("sha256", "")) != 64
+                            or not x.get("label") or not x.get("basis") for x in r["products"]):
+                    raise ProvenanceError(f"terms record {r['terms_id']}: products need listed source ids, sha256, "
+                                          "label and basis, and no source prefixes")
             key = f"{r['terms_id']}@{r['version']}"
             if key in out:
                 raise ProvenanceError(f"duplicate terms record {key}")
@@ -55,6 +69,15 @@ class TermsRegistry:
     def covering(self, source_id: str) -> list:
         return sorted(k for k, r in self.records.items()
                       if source_id in r["sources"] or any(source_id.startswith(p) for p in r["source_prefixes"]))
+
+    def check_product(self, source_id: str, digest: str, what: str):
+        """A product-scoped record covers only its listed files. `digest` may be a prefix ("sha256:" + >= 12 hex)."""
+        d = digest.removeprefix("sha256:")
+        for t in self.covering(source_id):
+            prods = self.records[t].get("products")
+            if prods is not None and not (len(d) >= 12 and any(
+                    x["source_id"] == source_id and x["sha256"].startswith(d) for x in prods)):
+                raise ProvenanceError(f"UNKNOWN_TERMS: {what}: {t} has no evidence for {source_id} {digest}")
 
     def licence_for_source(self, source_id: str) -> str:
         return " AND ".join(sorted({self.records[t]["licence_id"] for t in self.terms_for_source(source_id)}))
@@ -93,10 +116,27 @@ def check_provenance(p, kind: Kind, terms: TermsRegistry, steps: dict, what: str
     if not cover and kind == Kind.OBSERVED:
         raise ProvenanceError(f"MISLABELED_EVIDENCE: {what} from uncovered (derived) source {p.source_id} "
                               "labelled OBSERVED")
+    used = [(p.source_id, p.source_version.split("; ")[-1])]
+    for s in p.processing:
+        if s.startswith("contrib:"):
+            used += [tuple(c.split("@", 1)) for c in s[len("contrib:"):].rsplit("@", 1)[0].split(",")]
+    for sid, digest in used:
+        terms.check_product(sid, digest, what)
+    for t, r in zip(p.terms, recs):                     # a product-scoped record is referenced only for its products
+        if r.get("products") is not None and not any(t in terms.covering(sid) for sid, _ in used):
+            raise ProvenanceError(f"UNKNOWN_TERMS: {what} references {t} without using any of its products")
     for s in p.processing:
         eff = _effect(s, steps)
         if kind not in ALLOWED_KINDS[eff]:
             raise ProvenanceError(f"MISLABELED_EVIDENCE: {what} labelled {kind.value} but step {s!r} {eff}")
+
+
+def check_assertions(p, assertions, what: str):
+    defaulted = {ATTRIBUTE_DEFAULT_STEPS.get(s.rsplit("@", 1)[0]): s for s in p.processing}
+    for name, kind in assertions:
+        if kind == Kind.OBSERVED and name in defaulted:
+            raise ProvenanceError(f"MISLABELED_EVIDENCE: {what} asserts {name} OBSERVED but step "
+                                  f"{defaulted[name]!r} supplies it")
 
 
 def gate(observations, relations, terms: TermsRegistry, steps: dict) -> dict:
@@ -105,6 +145,7 @@ def gate(observations, relations, terms: TermsRegistry, steps: dict) -> dict:
     used = set()
     for o in observations:
         check_provenance(o.provenance, o.kind, terms, steps, f"observation {o.source_key}")
+        check_assertions(o.provenance, o.assertions, f"observation {o.source_key}")
         used |= set(o.provenance.terms)
     for r in relations:
         check_provenance(r.provenance, r.evidence, terms, steps, f"relation {r.over}->{r.under}")

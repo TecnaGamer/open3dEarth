@@ -29,6 +29,7 @@ from ..store import OutputLock, StoreError, atomic_write_bytes, purge_tmp
 from . import REAL_VERSION, meshing, products_real, rd, scene, sources, terrain
 from . import geodesy, scene_no, utm
 from . import scene_osm                                  # PLACE-2: generic profile (DESIGN_PLACE2.md)
+from . import crs_evidence
 from . import scene_refline
 from . import corridor_v1                                # TERR-3-V1: params.corridor_v1 (DESIGN_TERR3_V1.md)
 from .assets import instances as m3v_instances          # M3-V: region switch params.instances (DESIGN_M3V.md)
@@ -125,7 +126,10 @@ def _bbox_config(region: dict) -> dict:
         return {"bbox_mm": region["bbox_mm"], "crs_epsg": region["crs_epsg"], "profile": "no"}
     if profile(region) == "generic":
         return {"bbox_mm": region["bbox_mm"], "crs_epsg": region["crs_epsg"],
-                "vertical_epsg": region["vertical_epsg"], "profile": "generic"}
+                "vertical_epsg": region["vertical_epsg"], "profile": "generic",
+                # what the elevation inputs are declared to be is part of the action key (crs_evidence)
+                "survey": region.get("survey"), "source_declarations": region.get("source_declarations"),
+                "declarations": {n: s.get("declaration") for n, s in sorted(region.get("inputs", {}).items())}}
     return {"bbox_rd_mm": region["bbox_rd_mm"]}
 
 
@@ -141,8 +145,13 @@ def load_region(path) -> dict:
 
 def declared_inputs(region: dict, data_root: Path) -> list:
     out = []
+    if profile(region) == "generic" and ("dtm_crs_epsg" in region or "dtm_crs_note" in region):
+        raise sources.AdapterError("dtm_crs_epsg / dtm_crs_note are not accepted: a CRS relabel needs a checksum-bound "
+                                   "declaration on the input (crs_evidence)")
     for n, s in sorted(region["inputs"].items()):
         inp = sources.open_input(n, s, data_root)
+        if profile(region) == "generic" and n in crs_evidence.ELEVATION_INPUTS:
+            crs_evidence.verify_input(region, n, inp)
         # every byte that determines the release is keyed (review-2 J): payload digest, acquisition sidecar bytes and
         # the normalized provenance record the adapter emits (terms, licence, adapter step version)
         out.append({"name": n, "source_id": inp.source_id, "digest": inp.digest, "size": inp.size,

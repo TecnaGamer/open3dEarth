@@ -15,6 +15,7 @@ import hashlib
 import json
 import math
 import os
+import stat
 import sys
 import urllib.error
 import urllib.parse
@@ -41,14 +42,26 @@ def save_token(token, path=TOKEN_FILE):
 
 
 def read_token(path=TOKEN_FILE):
-    """The saved token, or None if there is none. Refuses a file that others can read."""
+    """The saved token, or None if there is none. The file is opened once, without following a symlink or blocking on
+    a pipe; type, owner and mode are checked on that open descriptor, which is also the one read."""
     try:
-        mode = path.stat().st_mode
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     except FileNotFoundError:
         return None
-    if mode & 0o077:
-        sys.exit(f"{path} is readable by others; run: chmod 600 {path}")
-    return path.read_text().strip() or None
+    except OSError as e:
+        sys.exit(f"{path} cannot be used as the token file (a symlink?): {e.strerror}")
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            sys.exit(f"{path} is not a regular file")
+        if st.st_uid != os.geteuid():
+            sys.exit(f"{path} belongs to another user")
+        if st.st_mode & 0o077:
+            sys.exit(f"{path} is readable by others; run: chmod 600 {path}")
+        data = os.read(fd, 4096)
+    finally:
+        os.close(fd)
+    return data.decode("utf-8", "replace").strip() or None
 
 
 def _open(url, token=None):

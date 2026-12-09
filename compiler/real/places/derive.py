@@ -7,6 +7,8 @@ Outputs in --out (one directory per run, must be empty or absent):
   lidar_surface.tif     0.5 m max z of class-1 (unclassified) returns, NaN where none; CRS of the point cloud
   vegetation.json       o3e.vegetation_obs v2: canopy.detect on (1 m max of the surface) - DEM, flat crowns rejected
   stats.json            class counts, water-class (9) heights, DEM minus ground-class (2) points, OSM alignment scan
+Before anything is written, both raw files must pass compiler/real/crs_evidence.py against the region's
+source_declarations (CRS, vertical datum, geoid, survey identity, bound to each file's sha256).
 Each payload gets <name>.provenance.json (licence, attribution, sha256, inputs, code digest).
 
 Usage (run from the repository root, untrusted inputs, python -I):
@@ -168,6 +170,27 @@ def osm_alignment(osm_path: Path, epsg: int, bbox, surf, dem, dem_res):
                        "operation match lidar-elevated cells best; score = elevated share of shrunk footprints"}
 
 
+def verify_sources(region, dem_p: Path, laz_p: Path, ins: dict):
+    """CRS, vertical datum and survey identity of both raw inputs (crs_evidence), from their own metadata or the
+    region's source_declarations for exactly these bytes."""
+    import laspy
+    import rasterio
+    from .. import crs_evidence as CE
+    want = CE.wanted(region)
+    with rasterio.open(dem_p) as ds:
+        dem_wkt = ds.crs.to_wkt() if ds.crs else None
+    with laspy.open(str(laz_p)) as f:
+        h = f.header
+        wkts = [v.string for v in list(h.vlrs) + list(h.evlrs or []) if type(v).__name__ == "WktCoordinateSystemVlr"]
+        if len(wkts) > 1:
+            raise CE.AdapterError(f"{laz_p.name}: several CRS records")
+        parsed = None if wkts else h.parse_crs()                  # GeoTIFF keys (LAS < 1.4)
+    laz_wkt = wkts[0] if wkts else parsed.to_wkt() if parsed else None
+    for role, p, wkt in (("dem", dem_p, dem_wkt), ("laz", laz_p, laz_wkt)):
+        CE.establish(f"{role} {p.name}", ins[role]["sha256"], CE.crs_statements(wkt, p.name),
+                     region.get("source_declarations", {}).get(role), want)
+
+
 def vegetation_doc(region, surf, dem, dem_valid, bbox):
     from ..assets import canopy
     r = 1000
@@ -184,7 +207,7 @@ def vegetation_doc(region, surf, dem, dem_valid, bbox):
     doc = {"schema": "o3e.vegetation_obs", "schema_version": 2, "producer": canopy.CANOPY_VERSION + "+" + DERIVE_VERSION,
            "region": region["name"],
            "source": "lidar class-1 max z (1 m, from the 0.5 m surface raster) minus DEM 1 m (no building class; "
-                     "leaf-off December 2024 flight)",
+                     f"{region['source_declarations']['laz']['acquisition']})",
            "grid": asdict(grid), "params": asdict(P), "nodata": {"invalid_cells": int((~valid).sum())},
            "stats": det["stats"],
            "height_datum": "CHM = surface - DTM (relative, mm); absolute z is taken from the scene ground at compile",
@@ -203,26 +226,28 @@ def main(argv=None):
     a = ap.parse_args(argv)
     region = json.loads(Path(a.region).read_bytes())
     bbox = tuple(v / 1000.0 for v in region["bbox_mm"])
+    dem_p, laz_p, osm_p = Path(a.dem), Path(a.laz), Path(a.osm)
+    ins = {"dem": {"path": str(dem_p), "sha256": _sha(dem_p)}, "laz": {"path": str(laz_p), "sha256": _sha(laz_p)}}
+    decl = region.get("source_declarations", {})
+    verify_sources(region, dem_p, laz_p, ins)                  # refuses before anything is written
     out = Path(a.out)
     if out.exists() and any(out.iterdir()):
         sys.exit(f"{out} is not empty")
     out.mkdir(parents=True, exist_ok=True)
     work = Path(a.workdir) if a.workdir else out.parent / (out.name + ".work")
-    dem_p, laz_p, osm_p = Path(a.dem), Path(a.laz), Path(a.osm)
-    ins = {"dem": {"path": str(dem_p), "sha256": _sha(dem_p)}, "laz": {"path": str(laz_p), "sha256": _sha(laz_p)}}
 
     dem, dvalid, dem_epsg, dres, shift_mm = crop_dem(dem_p, bbox, out / "dem_crop.tif")
     shas = {"dem_crop.tif": _write(out, "dem_crop.tif", None, dict(
-        USGS, inputs={"dem": ins["dem"]}, source_version="USGS 1 m DEM MD_4County_D24 (tile x36y435)",
+        USGS, inputs={"dem": ins["dem"]}, source_version=decl["dem"]["product"],
         note=f"modification: window crop to the region box; values and CRS label unchanged; source origin float "
              f"noise rounded to the integer-metre grid (column/row offset {shift_mm} mm)"))}
     pts, pdal_v = read_points(laz_p, bbox, work)
     surf, n1 = surface_raster(pts, bbox)
     _write_tif(out / "lidar_surface.tif", surf, bbox[0], bbox[3], SURFACE_RES_MM / 1000.0, region["crs_epsg"], None)
     shas["lidar_surface.tif"] = _write(out, "lidar_surface.tif", None, dict(
-        USGS, inputs={"laz": ins["laz"]}, pdal=pdal_v, source_version="USGS LPC MD_4County_D24 (flown 2024-12)",
+        USGS, inputs={"laz": ins["laz"]}, pdal=pdal_v, source_version=decl["laz"]["product"],
         note=f"modification: max z of ASPRS classes {list(SURFACE_CLASSES)} per {SURFACE_RES_MM} mm cell; NaN = no "
-             "return; heights NAVD88 (Geoid18) as in the source"))
+             f"return; heights EPSG:{region['vertical_epsg']} as in the source (see input declarations)"))
     payload, vstats = vegetation_doc(region, surf, dem, dvalid, bbox)
     shas["vegetation.json"] = _write(out, "vegetation.json", payload, dict(
         USGS, inputs={"laz": ins["laz"], "dem": ins["dem"]},

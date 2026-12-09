@@ -9,19 +9,63 @@
   362830000,
   4349600000
  ],
- "dtm_crs_epsg": 26918,
- "dtm_crs_note": "USGS labels its 1 m DEMs EPSG:26918 (NAD83 / UTM 18N, no realization); this DEM was produced from the MD_4County_D24 lidar, whose header is NAD83(2011) / UTM 18N (EPSG:6347). Same coordinates by construction (DEDUCED); vertical agreement with the lidar ground class is measured in derive stats.json",
+ "survey": "MD_4County_D24",
+ "source_declarations": {
+  "dem": {
+   "sha256": "efcdd4e30bd46d321e682c847697b064bf6c2a9195c6ad49cdb80236f34234cf",
+   "survey": "MD_4County_D24",
+   "crs_epsg": 6347,
+   "vertical_epsg": 5703,
+   "geoid": "GEOID18",
+   "basis": "File states EPSG:26918 only, no vertical datum and no survey. NAD83(2011), NAVD88 (GEOID18) and survey are DEDUCED: USGS 3DEP 1 m DEM of project MD_4County_D24 (download URL in the acquisition manifest), produced from that project's lidar; DEM metadata not read. LOCAL-MEASURED: DEM minus lidar ground class median -1 mm.",
+   "file_crs_epsg": 26918,
+   "product": "USGS 1 m DEM MD_4County_D24 (tile x36y435)"
+  },
+  "laz": {
+   "sha256": "753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4",
+   "survey": "MD_4County_D24",
+   "crs_epsg": 6347,
+   "vertical_epsg": 5703,
+   "geoid": "GEOID18",
+   "basis": "LAS header states EPSG:6347 + EPSG:5703, Geoid18 (read from the file). Survey identity PUBLISHED: tile metadata title and download URL (project MD_4County_D24, acquired 2024-12-17 to 2024-12-30).",
+   "product": "USGS LPC MD_4County_D24 (flown 2024-12)",
+   "acquisition": "leaf-off December 2024 flight"
+  }
+ },
  "inputs": {
   "dtm": {
-   "path": "derived/fellspoint_2026-12-08/place2/dem_crop.tif",
+   "path": "derived/fellspoint_2026-12-08/rev4/dem_crop.tif",
    "source_id": "us.usgs.3dep.dem1m",
-   "kind": "dem"
+   "kind": "dem",
+   "declaration": {
+    "sha256": "b61706aa2ec3b6b9b7cf064119fbaa6b7be460870138e82f201d7e72b9e63df1",
+    "survey": "MD_4County_D24",
+    "crs_epsg": 6347,
+    "vertical_epsg": 5703,
+    "geoid": "GEOID18",
+    "basis": "Window crop of the declared DEM tile; same CRS label, values unchanged (derive.py).",
+    "file_crs_epsg": 26918,
+    "derived_from": {
+     "dem": "efcdd4e30bd46d321e682c847697b064bf6c2a9195c6ad49cdb80236f34234cf"
+    }
+   }
   },
   "lidar_surface": {
-   "path": "derived/fellspoint_2026-12-08/place2/lidar_surface.tif",
+   "path": "derived/fellspoint_2026-12-08/rev4/lidar_surface.tif",
    "source_id": "us.usgs.3dep.lpc_surface",
    "kind": "lidar_surface",
-   "sha256": "2f803f98849cf7342fb213be7c747697479459f82aa7fad7182005267d90a91a"
+   "sha256": "2f803f98849cf7342fb213be7c747697479459f82aa7fad7182005267d90a91a",
+   "declaration": {
+    "sha256": "2f803f98849cf7342fb213be7c747697479459f82aa7fad7182005267d90a91a",
+    "survey": "MD_4County_D24",
+    "crs_epsg": 6347,
+    "vertical_epsg": 5703,
+    "geoid": "GEOID18",
+    "basis": "Max-z raster of the declared lidar tile (derive.py).",
+    "derived_from": {
+     "laz": "753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4"
+    }
+   }
   },
   "osm": {
    "path": "raw/osm_fellspoint_2026-12-08/overpass.json",
@@ -29,10 +73,22 @@
    "kind": "osm"
   },
   "veg_obs": {
-   "path": "derived/fellspoint_2026-12-08/place2/vegetation.json",
+   "path": "derived/fellspoint_2026-12-08/rev4/vegetation.json",
    "source_id": "us.usgs.3dep.canopy",
    "kind": "veg_obs",
-   "sha256": "e54edb916aad2aebc421c4d132e0bc0509d8b2602035a6f2a68c6c6104731904"
+   "sha256": "e54edb916aad2aebc421c4d132e0bc0509d8b2602035a6f2a68c6c6104731904",
+   "declaration": {
+    "sha256": "e54edb916aad2aebc421c4d132e0bc0509d8b2602035a6f2a68c6c6104731904",
+    "survey": "MD_4County_D24",
+    "crs_epsg": 6347,
+    "vertical_epsg": 5703,
+    "geoid": "GEOID18",
+    "basis": "Tree candidates from the declared lidar and DEM tiles (derive.py); relative heights.",
+    "derived_from": {
+     "dem": "efcdd4e30bd46d321e682c847697b064bf6c2a9195c6ad49cdb80236f34234cf",
+     "laz": "753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4"
+    }
+   }
   }
  },
  "params": {

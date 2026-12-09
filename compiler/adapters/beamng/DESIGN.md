@@ -250,7 +250,9 @@ never called, tested with it made to raise); the package is byte-identical to th
   function, `Facades._headroom`, section 19). Balconies and awnings are dropped otherwise (a DEMO-19 awning may first
   be mounted up to 0.2 m higher); bands and fascias are cut back to the parts that clear. Plinth and door step start
   at the ground by design; sills, lintels and door heads are shallow trims of an opening: none of these is an
-  overhead protrusion. Protrusions are dropped when they would enter the lane envelope (`check.CLEAR_*` + 0.15 m). The build
+  overhead protrusion. Door steps (and shop kick plates deeper than 0.1 m) of generated and supplied records alike are
+  decided by `Facades._ground_parts`: off the road, outside the ground-level lane envelope, a step standing on the
+  ground. Protrusions are dropped when they would enter the lane envelope (`check.CLEAR_*` + 0.15 m). The build
   then runs `check.route_obstruction` on all generated visual triangles and refuses the package if any is inside
   (report `facades.lane_clearance`); the package check gates the collision clearance as with `--street`.
 - F6 Deterministic: per-building randomness from sha256("o3e-demo10-facade:" + feature_id); sorted iteration;
