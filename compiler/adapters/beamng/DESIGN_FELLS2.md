@@ -34,7 +34,8 @@ Nothing in the compiler, the release or the collision changes. Labels as in AGEN
 A triangle of unclassified ground is decided when the share of buildings plus released road/walk surfaces in the
 120 m square around it (about two city blocks) is at least 0.5 (raster 1 m; water and empty cells excluded). It then continues the surface of
 the nearest walk way within 4 m if that surface is a paving (sidewalk, sett, brick, paving_block, concrete), else
-the country default (US: cast concrete sidewalk panels, 5 ft). The pattern direction is the nearest road/walk
+the country default (US: cast concrete sidewalk panels, 5 ft). [Changed by FELLS-8, docs/ROAD_LOOK.md 13: decided per
+ground pocket from the walks on its border, the 4 m reach cut exactly; whole triangles drew stair-stepped edges.] The pattern direction is the nearest road/walk
 feature's long axis (within 20 m). Below the share the ground stays as released (soil).
 
 ## Failure cases considered

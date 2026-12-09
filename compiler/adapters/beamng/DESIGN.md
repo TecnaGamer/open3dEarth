@@ -772,3 +772,7 @@ HEAD with and without `--daylight` / `--trees` (LOCAL-MEASURED, handoffs/ROAD-1-
   (`RoadLook.wall_parts`, a swap from `_add_feature_visual`), with a dark strip at their foot and a light top arris;
   ground polygons of a `--waterfront` file cut the ground triangles along their outline (`_split_at_polygons`).
   Releases without class `kerb` and builds without ground polygons take the old paths. Tests: `test_fells7.py`.
+- FELLS-8 (docs/ROAD_LOOK.md 13): unclassified ground is decided per pocket (connected piece between released
+  features): the dominant bordering walk surface, else split by nearest border, each within 4 m of its border, cut
+  exactly; no surface edge on the triangle grid. One level id names zip, folder, title and every path (`check.level_identity`, build fails
+  closed; `run.py check --zip`). Tests: `test_fells8.py`.

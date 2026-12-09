@@ -101,8 +101,15 @@ COUNTRY_GROUND = {"US": {"concrete": ("look", "sidewalk"), "walk_default": ("loo
                          "ground": ("look", "sidewalk")}}
 URBAN_WIN_M = 120.0              # built-up test window (square, centred on the ground triangle; about two blocks)
 URBAN_MIN = 0.5                  # share of the window's land under buildings or released road/walk surfaces (ESTIMATE)
-NEAR_WALK_M = 4.0                # ground this close to a walk surface continues that surface (ESTIMATE: sidewalk width)
-ANGLE_M = 20.0                   # pattern direction: the nearest road/walk feature within this distance
+# FELLS-8: unclassified ground is decided per POCKET (a connected piece of it between released features), so no
+# surface edge is invented inside a pocket on the triangle grid (the 4 m nearest-walk raster drew stair-stepped teeth).
+NEAR_WALK_M = 4.0                # ground continues a walk surface this far from that walk (ESTIMATE: sidewalk width)
+POCKET_DOMINANT = 2.0 / 3.0      # a walk surface holding this share of a pocket's walk border covers the pocket (ESTIMATE)
+BORDER_PROBE_M = 0.2             # probe beyond a ground boundary edge for the feature it borders
+BORDER_DZ_M = 1.0                # height window of that probe (kerbs, small steps)
+SPLIT_STEP_M = 0.25              # border sampling of the nearest-border split of a mixed pocket
+SPLIT_EPS_M = 0.001              # samples this far either side of a change of the bordering feature
+ANGLE_M = 20.0                  # pattern direction: the nearest road/walk feature within this distance
 GRID_M = 1.0                     # raster of the ground decision
 INHERIT = {("look", "sidewalk"), ("look", "sett"), ("look", "brick"), ("palette", "o3e.mat.paving_block"),
            ("palette", "o3e.mat.concrete"), ("palette", "o3e.mat.open_paving")}   # surfaces ground may continue
@@ -839,11 +846,14 @@ class RoadLook:
         self.ground = None
         rule = COUNTRY_GROUND.get(self.country, {}).get("ground")
         if rule is not None and ground_up:
-            self.ground = self._ground_raster(items, attrs, np.concatenate(ground_up), rule)
+            gC = np.concatenate(ground_up)
+            self.ground = self._ground_raster(items, attrs, gC, rule)
+            self._ground_pockets(gC)
 
     def _ground_raster(self, items, attrs, gC, rule):
-        """Raster (GRID_M) over the unclassified ground: built-up share in URBAN_WIN_M, nearest walk surface ground
-        may continue (NEAR_WALK_M), nearest road/walk feature for the pattern direction (ANGLE_M)."""
+        """Raster (GRID_M) over the unclassified ground: built-up share in URBAN_WIN_M, nearest road/walk feature for
+        the pattern direction of override ground (ANGLE_M). Also keeps, for the pockets (FELLS-8), the up triangles of
+        every decided road/walk feature with their feature index and which of them ground may continue."""
         cen = gC.mean(axis=1)[:, :2]
         pad = URBAN_WIN_M / 2 + GRID_M
         o = np.floor((cen.min(axis=0) - pad) / GRID_M) * GRID_M
@@ -887,10 +897,217 @@ class RoadLook:
         share = _box_mean(built | road, land, w)
         inherit = np.array([self._effective(f) in INHERIT and walk_feature(*self._cls_attrs(f, attrs)) for f in fids]
                            + [False])
-        walk_lab = np.where(road & inherit[np.where(road, lab, len(fids))], lab, -1)
-        near_walk = _nearest_label(walk_lab, NEAR_WALK_M / GRID_M)
         near_any = _nearest_label(lab, ANGLE_M / GRID_M)
-        return {"o": o, "n": n, "share": share, "walk": near_walk, "any": near_any, "fids": fids, "rule": rule}
+        return {"o": o, "n": n, "share": share, "any": near_any, "fids": fids, "rule": rule, "inherit": inherit,
+                "road_C": np.concatenate(road_C) if road_C else np.zeros((0, 3, 3)),
+                "road_lab": np.asarray(road_lab, np.int64)}
+
+    def _ground_pockets(self, gC):
+        """FELLS-8: the ground decision per pocket of unclassified ground (triangles joined by shared plan edges;
+        released features, buildings and water bound it). The pocket's border is probed every SPLIT_STEP_M for the
+        feature beyond (change points refined to 1e-6 m).
+        - built-up (area-weighted share of its triangles >= URBAN_MIN in URBAN_WIN_M) or it stays as released;
+        - a walk surface ground may continue (INHERIT) holding >= POCKET_DOMINANT of the walk border is the pocket's
+          ONLY walk surface: the other walks on its border do not grow into it;
+        - no such surface: each bordering walk surface takes the ground nearest to its border (Voronoi of the border
+          samples: straight lines where the walks are straight);
+        - a walk surface reaches NEAR_WALK_M from its own border (as FELLS-2); beyond, and in pockets without a walk
+          border, the country default. Where that surface IS the default nothing is cut.
+        Region outlines cut the ground triangles exactly (`_cut_along`), so every edge between two drawn ground
+        surfaces is a released feature edge, a data polygon outline, a split line or the reach line, never a
+        triangle-grid staircase. Pattern direction: the longest bordering feature of that surface (any road/walk
+        feature for the country default)."""
+        import shapely
+        G = self.ground
+        n = len(gC)
+        q = np.round(gC[:, :, :2] * 1000.0).astype(np.int64).reshape(-1, 2)
+        _, vid = np.unique(q, axis=0, return_inverse=True)
+        vid = vid.reshape(-1, 3)
+        E = np.concatenate([vid[:, [0, 1]], vid[:, [1, 2]], vid[:, [2, 0]]])
+        opp = np.concatenate([vid[:, 2], vid[:, 0], vid[:, 1]])
+        Es = np.sort(E, axis=1)
+        tri_of = np.tile(np.arange(n), 3)
+        key = Es[:, 0] * (int(vid.max()) + 1 if n else 1) + Es[:, 1]
+        order = np.argsort(key, kind="stable")
+        ks = key[order]
+        par = np.arange(n)
+
+        def find(x):
+            while par[x] != x:
+                par[x] = par[par[x]]
+                x = par[x]
+            return x
+        same = np.nonzero(ks[1:] == ks[:-1])[0]
+        for a, b in zip(tri_of[order[same]].tolist(), tri_of[order[same + 1]].tolist()):
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                par[max(ra, rb)] = min(ra, rb)
+        root = np.array([find(i) for i in range(n)], np.int64)
+        _, pid = np.unique(root, return_inverse=True)     # pocket ids 0.. in order of their lowest triangle
+        npk = int(pid.max()) + 1 if n else 0
+        # border edges (used once) -> the feature just beyond, at the edge's height
+        _, inv = np.unique(key, return_inverse=True)
+        once = np.bincount(inv)[inv] == 1
+        e_tri = tri_of[once]
+        k_in = np.concatenate([np.zeros(n, np.int64), np.ones(n, np.int64), np.full(n, 2, np.int64)])[once]
+        A = gC[e_tri, k_in]
+        B = gC[e_tri, (k_in + 1) % 3]
+        O = gC[e_tri, (k_in + 2) % 3]
+        d = B[:, :2] - A[:, :2]
+        L = np.hypot(d[:, 0], d[:, 1])
+        ok = L > 1e-6
+        e_tri, A, B, O, d, L = e_tri[ok], A[ok], B[ok], O[ok], d[ok], L[ok]
+        nrm = np.stack([d[:, 1], -d[:, 0]], axis=1) / L[:, None]
+        mid = (A + B) / 2.0
+        flip = np.einsum("ij,ij->i", O[:, :2] - mid[:, :2], nrm) > 0
+        nrm[flip] *= -1.0                                  # outward: away from the triangle's own third corner
+        g_road = CK.Ground(G["road_C"]) if len(G["road_C"]) else None
+
+        def probe(e, t):                                   # feature index just beyond edge e at parameter t, or -1
+            if g_road is None:
+                return np.full(len(e), -1, np.int64)
+            P3 = A[e] + np.asarray(t)[:, None] * (B[e] - A[e])
+            _, hit = _nearest_hit(g_road, P3[:, :2] + nrm[e] * BORDER_PROBE_M, P3[:, 2], BORDER_DZ_M)
+            return np.where(hit >= 0, G["road_lab"][np.maximum(hit, 0)], -1) if len(hit) else np.zeros(0, np.int64)
+        # every border edge in sub-segments of <= SPLIT_STEP_M, each probed at its middle
+        m = np.maximum(1, np.ceil(L / SPLIT_STEP_M).astype(np.int64))
+        se = np.repeat(np.arange(len(L)), m)
+        s0 = np.cumsum(m) - m
+        tm = (np.arange(int(m.sum())) - s0[se] + 0.5) / m[se]
+        feat = probe(se, tm)
+        slen = (L / m)[se]
+        s_pk = pid[e_tri][se]
+        order = np.argsort(s_pk, kind="stable")
+        bounds = np.searchsorted(s_pk[order], np.arange(npk + 1))
+        # built-up share per pocket (area-weighted), from the raster at the triangle centroids
+        e1, e2 = gC[:, 1, :2] - gC[:, 0, :2], gC[:, 2, :2] - gC[:, 0, :2]
+        area = 0.5 * np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0])
+        ij = np.clip(np.floor((gC.mean(axis=1)[:, :2] - G["o"]) / GRID_M).astype(np.int64), 0, G["n"] - 1)
+        urb = (G["share"][ij[:, 0], ij[:, 1]] >= URBAN_MIN).astype(np.float64)
+        a_pk = np.bincount(pid, area, npk)
+        urban = np.bincount(pid, area * urb, npk) >= 0.5 * a_pk
+        fids, inherit = G["fids"], G["inherit"]
+        nb = int(math.ceil(math.log2(SPLIT_STEP_M / 1e-6)))
+
+        def runs_of(mine):
+            """[(edge, t0, t1, feature)] along every border edge of one pocket; where the feature beyond changes, the
+            change point is found to 1e-6 m (bisection on the probe)."""
+            edges = np.unique(se[mine]).tolist()
+            ce, cj, cf = [], [], []
+            for e in edges:
+                le = feat[s0[e]:s0[e] + m[e]]
+                for j in np.nonzero(le[1:] != le[:-1])[0].tolist():
+                    ce.append(e)
+                    cj.append(j)
+                    cf.append(le[j])
+            cut = {}
+            if ce:
+                ce_, cj_, cf_ = np.array(ce), np.array(cj), np.array(cf)
+                lo, hi = (cj_ + 0.5) / m[ce_], (cj_ + 1.5) / m[ce_]
+                for _ in range(nb):
+                    mt = 0.5 * (lo + hi)
+                    same = probe(ce_, mt) == cf_
+                    lo, hi = np.where(same, mt, lo), np.where(same, hi, mt)
+                for e, j, t in zip(ce, cj, (0.5 * (lo + hi)).tolist()):
+                    cut[(e, j)] = t
+            out = []
+            for e in edges:
+                le = feat[s0[e]:s0[e] + m[e]]
+                ch = np.nonzero(le[1:] != le[:-1])[0].tolist()
+                ts = [0.0] + [cut[(e, j)] for j in ch] + [1.0]
+                fs = [int(le[0])] + [int(le[j + 1]) for j in ch]
+                out += [(e, t0, t1, f) for t0, t1, f in zip(ts[:-1], ts[1:], fs)]
+            return out
+
+        def reach(rs):                                     # ground within NEAR_WALK_M of these border runs
+            segs = shapely.linestrings(np.stack([A[[r[0] for r in rs], :2] + np.array([r[1] for r in rs])[:, None]
+                                                 * d[[r[0] for r in rs]],
+                                                 A[[r[0] for r in rs], :2] + np.array([r[2] for r in rs])[:, None]
+                                                 * d[[r[0] for r in rs]]], axis=1))
+            return shapely.buffer(shapely.union_all(segs), NEAR_WALK_M)
+
+        dec, regions = [], []
+        kinds = Counter()
+        rule = tuple(G["rule"])
+        for p in range(npk):
+            if not urban[p]:
+                dec.append(None)
+                kinds["not built-up (as released)"] += 1
+                continue
+            mine = order[bounds[p]:bounds[p + 1]]
+            sel = mine[feat[mine] >= 0]
+            any_len, walk_len = defaultdict(float), defaultdict(lambda: defaultdict(float))
+            fu, fi = np.unique(feat[sel], return_inverse=True)
+            for f, ln in zip(fu.tolist(), np.bincount(fi, slen[sel], len(fu)).tolist()):
+                any_len[f] += ln
+                if inherit[f]:
+                    walk_len[self._effective(fids[f])][f] += ln
+            csrc = fids[min(any_len, key=lambda f: (-any_len[f], f))] if any_len else ""
+            if not walk_len:
+                dec.append(("country", rule, csrc, csrc))
+                kinds["country default (no walk border)"] += 1
+                continue
+            tot = {s: sum(v.values()) for s, v in walk_len.items()}
+            best = min(tot, key=lambda s: (-tot[s], str(s)))
+            src_of = {s: fids[min(v, key=lambda f: (-v[f], f))] for s, v in walk_len.items()}
+            dominant = tot[best] >= POCKET_DOMINANT * sum(tot.values()) - 1e-9
+            if dominant and tuple(best) == rule:           # the continued surface is the default: nothing to cut
+                dec.append(("walk", best, src_of[best], csrc))
+                kinds["one walk surface"] += 1
+                continue
+            rs = [r for r in runs_of(mine) if r[3] >= 0 and inherit[r[3]]]
+            poly = shapely.union_all(shapely.polygons(gC[pid == p][:, :, :2]))
+            if dominant:                                   # the surface within NEAR_WALK_M of its border, else default
+                rb = [r for r in rs if self._effective(fids[r[3]]) == best]
+                g = shapely.intersection(reach(rb), poly)
+                dec.append(("reach", best, src_of[best], csrc))
+                if not g.is_empty:
+                    regions.append((g, p, best, src_of[best]))
+                kinds["one walk surface (within reach)"] += 1
+                continue
+            # mixed walk border: the nearest border point decides (Voronoi of the border samples; at a change of the
+            # feature beyond, samples sit +-SPLIT_EPS_M from the change point, so the line leaves the border exactly
+            # there); each surface within NEAR_WALK_M of its own border, the rest the default
+            surfs = sorted(tot, key=str)
+            pts, lab = [], []
+            for e, t0, t1, f in rs:
+                lr = (t1 - t0) * L[e]
+                if lr > 2.0 * SPLIT_EPS_M:
+                    k = max(1, int(math.ceil(lr / SPLIT_STEP_M)))
+                    tt = np.linspace(t0 + SPLIT_EPS_M / L[e], t1 - SPLIT_EPS_M / L[e], k + 1)
+                else:
+                    tt = np.array([0.5 * (t0 + t1)])
+                pts.append(A[e, :2] + tt[:, None] * d[e])
+                lab += [surfs.index(self._effective(fids[f]))] * len(tt)
+            pts = np.concatenate(pts)
+            lab = np.asarray(lab, np.int64)
+            _, first = np.unique(np.round(pts * 1e6).astype(np.int64), axis=0, return_index=True)
+            first = np.sort(first)
+            pts, lab = pts[first], lab[first]
+            cells = shapely.get_parts(shapely.voronoi_polygons(
+                shapely.multipoints(pts), extend_to=shapely.buffer(shapely.envelope(poly), 1.0), ordered=True))
+            if len(cells) != len(pts):                     # GEOS merged points: the dominant surface, within reach
+                rb = [r for r in rs if self._effective(fids[r[3]]) == best]
+                g = shapely.intersection(reach(rb), poly)
+                dec.append(("reach", best, src_of[best], csrc))
+                if not g.is_empty:
+                    regions.append((g, p, best, src_of[best]))
+                kinds["one walk surface (split failed)"] += 1
+                continue
+            for k, s_ in enumerate(surfs):
+                rb = [r for r in rs if self._effective(fids[r[3]]) == s_]
+                g = shapely.intersection(shapely.intersection(shapely.union_all(cells[lab == k]), poly), reach(rb))
+                if not g.is_empty:
+                    regions.append((g, p, s_, src_of[s_]))
+            dec.append(("split", best, src_of[best], csrc))
+            kinds["split among walk surfaces"] += 1
+        self._pk = {"ground": CK.Ground(gC), "id": pid, "dec": dec, "regions": regions}
+        self.report["ground_pockets"] = {
+            "pockets": npk, "by_decision": dict(sorted(kinds.items())), "split_regions": len(regions),
+            "rule": "decided per connected piece of unclassified ground (DEDUCED from the released mesh): the "
+                    f"walk surface with >= {POCKET_DOMINANT:.2f} of its walk border (ESTIMATE), else each bordering "
+                    f"walk surface by nearest border point; within {NEAR_WALK_M:.0f} m of that border, cut exactly; "
+                    "the country default beyond; INFERRED"}
 
     def _cls_attrs(self, fid, attrs):
         return self._cls.get(fid, "road"), attrs.get(fid, {})
@@ -923,32 +1140,51 @@ class RoadLook:
             # FELLS-7: triangles the outline of an override polygon crosses are cut along it, so the drawn edge follows
             # the polygon (whole triangles by centroid gave a stair-stepped edge)
             P, T, N = self._split_at_polygons(P, T, N)
+        pk = getattr(self, "_pk", None) if G is not None else None
+        if pk is not None and pk["regions"]:
+            # FELLS-8: pockets split among walk surfaces are cut exactly along the split lines
+            P, T, N = self._cut_along(P, T, N, "pocket", [g for g, *_ in pk["regions"]], "ground_pocket_cut")
         C = P[T]
+        cen = C.mean(axis=1)
         groups = defaultdict(list)                        # (surface, pattern source feature, how) -> triangles
         ovr = np.full(len(C), -1, np.int64)               # FELLS-5: first override polygon holding the centroid
         if self.overrides is not None:
             for k in range(len(self.overrides["ground"]) - 1, -1, -1):
-                ovr[_in_poly(self.overrides["ground"][k][0], C.mean(axis=1)[:, :2])] = k
-        if G is not None:
-            ij = np.floor((C.mean(axis=1)[:, :2] - G["o"]) / GRID_M).astype(np.int64)
-            ij = np.clip(ij, 0, G["n"] - 1)
-            share = G["share"][ij[:, 0], ij[:, 1]]
-            wk = G["walk"][ij[:, 0], ij[:, 1]]
-            an = G["any"][ij[:, 0], ij[:, 1]]
-        else:
-            share = wk = an = np.full(len(C), -1)
-        urban = share >= URBAN_MIN
-        for i, (u, w, a) in enumerate(zip(urban, wk, an)):
+                ovr[_in_poly(self.overrides["ground"][k][0], cen[:, :2])] = k
+        pid = np.full(len(C), -1, np.int64)
+        reg = np.full(len(C), -1, np.int64)
+        if pk is not None:                                # the pocket of each (piece of a) ground triangle
+            _, t = _nearest_hit(pk["ground"], cen[:, :2], cen[:, 2], 0.05)
+            pid[t >= 0] = pk["id"][t[t >= 0]]
+            if pk["regions"]:
+                import shapely
+                for r, (g, p, _s, _src) in enumerate(pk["regions"]):
+                    on = np.nonzero((pid == p) & (reg < 0))[0]
+                    if len(on):
+                        reg[on[shapely.contains_xy(g, cen[on, 0], cen[on, 1])]] = r
+            self.report["ground_pockets"]["tris_without_pocket"] = \
+                self.report["ground_pockets"].get("tris_without_pocket", 0) + int((pid < 0).sum())
+        how_one = (f"continues the walk surface bordering its pocket (>= {POCKET_DOMINANT:.2f} of the walk border), "
+                   f"within {NEAR_WALK_M:.0f} m")
+        how_split = f"continues the nearest walk surface on the border of its pocket, within {NEAR_WALK_M:.0f} m"
+        how_cty = f"country {self.country} default"
+        for i in range(len(C)):
             if ovr[i] >= 0:
                 d = self.overrides["ground"][ovr[i]][1]
                 groups[((d[0], d[1]), f"override:{ovr[i]}", d[3])].append(i)
-            elif G is None or not u:
+                continue
+            dp = pk["dec"][pid[i]] if pid[i] >= 0 else None
+            if G is None or dp is None:                   # no rule, not built-up, or no pocket (counted)
                 groups[None].append(i)
-            elif w >= 0:
-                f = G["fids"][w]
-                groups[(self._effective(f), f, f"continues the walk surface within {NEAR_WALK_M:.0f} m")].append(i)
-            else:
-                groups[(tuple(G["rule"]), G["fids"][a] if a >= 0 else "", f"country {self.country} default")].append(i)
+            elif dp[0] == "country":
+                groups[(tuple(dp[1]), dp[2], how_cty)].append(i)
+            elif dp[0] == "walk":                         # one surface, the same as the default: the whole pocket
+                groups[(tuple(dp[1]), dp[2], how_one)].append(i)
+            elif reg[i] >= 0:                             # within reach of its walk border (exact cut)
+                _g, _p, s, src = pk["regions"][reg[i]]
+                groups[(tuple(s), src, how_one if dp[0] == "reach" else how_split)].append(i)
+            else:                                         # beyond reach: the country default
+                groups[(tuple(G["rule"]), dp[3], how_cty)].append(i)
         out = []
         for k in sorted(groups, key=lambda k: (k is not None, str(k))):
             sel = np.array(groups[k], np.int64)
@@ -984,8 +1220,7 @@ class RoadLook:
         import shapely
         if not len(T):
             return P, T, N
-        geo = getattr(self, "_ovr_geo", None)
-        if geo is None:
+        if getattr(self, "_ovr_geo", None) is None:
             polys = []
             for poly, _ in self.overrides["ground"]:
                 g = shapely.Polygon(np.asarray(poly, np.float64)[:, :2])
@@ -994,24 +1229,47 @@ class RoadLook:
             for g in polys:                              # first polygon wins (as the centroid rule in _ground_parts)
                 eff.append(g if seen is None else shapely.difference(g, seen))
                 seen = g if seen is None else shapely.union(seen, g)
-            bnd = shapely.union_all([shapely.boundary(g) for g in polys])
-            shapely.prepare(bnd)
-            geo = self._ovr_geo = {"eff": eff, "all": seen, "bnd": bnd}
+            self._ovr_geo = eff
+        return self._cut_along(P, T, N, "override", self._ovr_geo, "ground_polygon_cut")
+
+    def _cut_along(self, P, T, N, tag, eff, stat_key):
+        """(P, T, N) with every triangle that the outline of a region in `eff` (disjoint plan polygons) crosses
+        replaced by the triangulated pieces it is cut into: one piece set per region it meets, and the rest. A triangle
+        that meets no region, or lies within the one region it meets, is kept as it is. New corners lie on the original
+        triangle's plane (z and normal interpolated), so the surface is unchanged. FELLS-7 (override polygons) and
+        FELLS-8 (split lines of mixed ground pockets). Counted in report `stat_key`."""
+        import shapely
+        if not len(T) or not len(eff):
+            return P, T, N
+        cache = self.__dict__.setdefault("_cut_cache", {})
+        if tag not in cache:
+            arr = np.empty(len(eff), dtype=object)
+            arr[:] = list(eff)
+            cache[tag] = (arr, shapely.STRtree(arr))
+        arr, tree = cache[tag]
         C = P[T]
         tris = shapely.polygons(C[:, :, :2])
-        cross = np.nonzero(shapely.intersects(tris, geo["bnd"]))[0]
+        ti, gi = tree.query(tris, predicate="intersects")
+        n_hit = np.bincount(ti, minlength=len(T))
+        n_in = np.bincount(ti, weights=shapely.within(tris[ti], arr[gi]).astype(np.float64), minlength=len(T))
+        cross = np.nonzero((n_hit > 0) & ~((n_hit == 1) & (n_in > 0.5)))[0]
         if not len(cross):
             return P, T, N
+        order = np.argsort(ti, kind="stable")
+        ti, gi = ti[order], gi[order]
+        lo, hi = np.searchsorted(ti, cross, "left"), np.searchsorted(ti, cross, "right")
         newP, newN, newT = [], [], []
         nP = len(P)
-        for i in cross.tolist():
+        for i, a0, a1 in zip(cross.tolist(), lo.tolist(), hi.tolist()):
             t3 = C[i]
             a, b, c = t3[:, :2]
             den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
             if abs(den) < 1e-12:                         # no plan area: keep it whole
                 newT.append(T[i][None, :])
                 continue
-            pieces = [shapely.intersection(tris[i], g) for g in geo["eff"]] + [shapely.difference(tris[i], geo["all"])]
+            cand = arr[gi[a0:a1]]
+            pieces = [shapely.intersection(tris[i], g) for g in cand] + \
+                [shapely.difference(tris[i], shapely.union_all(cand))]
             for pc in pieces:
                 for part in shapely.get_parts(pc):
                     if part.geom_type != "Polygon" or part.area < 1e-10:
@@ -1032,7 +1290,7 @@ class RoadLook:
                         newT.append((nP + 3 * (len(newP) - 1) + np.arange(3))[None, :])
         keep = np.ones(len(T), bool)
         keep[cross] = False
-        st = self.report.setdefault("ground_polygon_cut", {"triangles_cut": 0, "pieces": 0})
+        st = self.report.setdefault(stat_key, {"triangles_cut": 0, "pieces": 0})
         st["triangles_cut"] += int(len(cross))
         st["pieces"] += int(len(newP))
         P2 = np.concatenate([P] + newP) if newP else P
@@ -1167,9 +1425,11 @@ class RoadLook:
         self.report["surfaces"] = {
             "country": self.country, "country_from": self.country_how, "decisions": rows,
             "labels": {"surface_tag": "OBSERVED (OSM surface on the released feature)",
-                       "untagged_walk_and_ground": "INFERRED (country default; built-up share; nearest walk surface)",
+                       "untagged_walk_and_ground": "INFERRED (country default; built-up share; the walk surface "
+                                                   "bordering the ground pocket)",
                        "pattern_sizes_colours": "ESTIMATE / INVENTED", "collision": "unchanged (visual only)"},
-            "constants": {"urban_window_m": URBAN_WIN_M, "urban_min_share": URBAN_MIN, "near_walk_m": NEAR_WALK_M,
+            "constants": {"urban_window_m": URBAN_WIN_M, "urban_min_share": URBAN_MIN,
+                          "pocket_dominant_share": round(POCKET_DOMINANT, 4), "near_walk_m": NEAR_WALK_M,
                           "grid_m": GRID_M}}
 
     # ---- markings ---------------------------------------------------------------------------------------------------
@@ -1893,6 +2153,9 @@ def _surface_readme(s) -> list:
     parts = "; ".join(f"{k[0]} ({k[1]}) {v[1]:.0f} m2" for k, v in sorted(by.items()))
     return [f"- Surfaces drawn instead of the released material (country {s['country']}, from the "
             f"{s['country_from']}): {parts}. OBSERVED = the OSM surface tag of that way; INFERRED = untagged walk "
-            "ways and unclassified ground in a built-up area (a country default, or the surface of a walk way "
-            f"within {s['constants']['near_walk_m']:.0f} m). Grass only where the release maps it. Visual only: the "
-            "ground type you feel is the released one."]
+            "ways and unclassified ground in a built-up area (a country default, or the walk surface bordering that "
+            "piece of ground: one surface per piece between released features, split by nearest walk only where "
+            "no surface holds "
+            f"{s['constants']['pocket_dominant_share']:.0%} of its walk border, reaching "
+            f"{s['constants']['near_walk_m']:.0f} m from that walk). Grass only where the release maps "
+            "it. Visual only: the ground type you feel is the released one."]

@@ -241,3 +241,38 @@ calibration's cross-photo per-channel white balance (setts taken as neutral; the
 lifted B to G. The adapter's handling (`_match_mean`: per-channel scaling of the texture to the data file's mean) is
 as designed. Fix in the data, not the code: the FELLS-7 data file keeps the measured luminance and takes the
 chromaticity of the CC0 brick set (a top-down capture), labelled so.
+
+## 13. Ground decided per pocket; one level id (FELLS-8)
+**13.1 Cause of the stair-stepped brick edge (game test of the FELLS-7 build).** The brick patch with the stepped
+north edge was not a data polygon (FELLS-7 cut those). It was a brick FOOTWAY band (straight in the release) plus
+unclassified ground that took brick by the FELLS-2 rule "continues the nearest walk surface within 4 m": nearest walk
+on a 1 m raster, applied to whole ground triangles (about 2 m, from the DEM) by their centroid. Sidewalk footways meet
+the band at right angles, so the nearest-walk boundary between them runs at 45 degrees and the 4 m reach ends
+parallel to the band; on whole triangles both became 2-4 m teeth (DEDUCED from the release and the package at that
+spot; the FELLS-7 cut did not touch this path).
+
+**13.2 Rule.** `RoadLook._ground_pockets` decides per pocket, a connected piece of unclassified ground (triangles
+joined by shared plan edges; released features, buildings and water bound it). The pocket border is probed every
+0.25 m, 0.2 m outside, for the released road/walk feature beyond; where that feature changes, the change point is found
+to 1e-6 m (bisection). Built-up when the area-weighted share of its triangles passes the old test. Then:
+- a walk surface ground may continue that holds >= 2/3 of the walk border (ESTIMATE) is the pocket's only walk
+  surface: the other walks on its border do not grow into it (this removes the 45-degree teeth at the spot);
+- otherwise each bordering walk surface takes the ground nearest to its border (Voronoi of the border samples, +-1 mm
+  at change points: straight lines between straight walks, leaving the border exactly at the change point);
+- a walk surface reaches 4 m from its own border (the FELLS-2 NEAR_WALK_M, kept); beyond, and in pockets without a
+  walk border, the country default; where the continued surface is the default nothing is cut.
+Region outlines cut the ground triangles exactly (`_cut_along`, the FELLS-7 mechanism, now shared with the override
+polygons). Invariant: every edge between two drawn ground surfaces is a released feature edge, a data polygon outline,
+a split line or the 4 m reach line, never a triangle staircase. The per-triangle walk raster is gone; the 1 m raster
+remains for the built-up share and the pattern direction of override polygons. Pattern direction: the longest
+bordering feature of that surface. Visual only; collision untouched; releases without a country ground rule
+(Rotterdam) take none of this.
+
+**13.3 One level id.** `run.py --level` is the one id: `levels/<id>/`, `<id>.zip`, preview, shape paths (already so),
+and now the menu title of a place route (`<place title> [<id>]`) and the README. The build fails closed if the
+package or zip names another id (`check.level_identity`: zip name, single folder, member paths, `levels/<x>/`
+references and same-family ids such as o3e_fellspoint_4 in a _5 package), removes package zips of another id from
+the output directory, refuses an id outside `[a-z0-9][a-z0-9_]*`, and a place route without `--level`.
+`run.py check --zip <zip>` checks an installed (possibly renamed) zip. The game test's collision (zip _5, folder _4)
+came from building with `--level o3e_fellspoint_4` and renaming the zip afterwards.
+Tests: `compiler/tests/test_fells8.py`.

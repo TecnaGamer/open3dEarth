@@ -257,9 +257,15 @@ class Fells2(unittest.TestCase):
         on, m_on = self._built("us")
         off, m_off = self._built("us_off")
         added = ("o3e_v_road_edge_", "o3e_v_marking_")
+        # every released triangle once, no overlay copies. FELLS-8 cuts ground triangles along the split line of a
+        # mixed ground pocket, so the triangle COUNT may grow; the area may not (a copy would add area)
+        def area(m):
+            return sum(float(0.5 * np.linalg.norm(np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]), axis=1).sum())
+                       for k, v in m.items() if not k.startswith(added))
+        self.assertAlmostEqual(area(m_on), area(m_off), delta=1e-6 * area(m_off))
         n_on = sum(len(v) for k, v in m_on.items() if not k.startswith(added))
         n_off = sum(len(v) for k, v in m_off.items() if not k.startswith(added))
-        self.assertEqual(n_on, n_off)                     # every released triangle once, no overlay copies
+        self.assertGreaterEqual(n_on, n_off)
         self.assertEqual(on["tiles"]["collision_tris"], off["tiles"]["collision_tris"])
         for a, b in zip(off["check"]["route"]["lines"], on["check"]["route"]["lines"]):
             self.assertEqual(a, b)

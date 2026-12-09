@@ -177,7 +177,7 @@ class Fells1(unittest.TestCase):
         self.assertTrue(rep["check"]["references_ok"])
         self.assertTrue(rep["check"]["route"]["pass"])
         info = json.loads((self.tmp / "out_plain/package/levels/o3e_test_place/info.json").read_text())
-        self.assertEqual(info["title"], "Test place level")
+        self.assertEqual(info["title"], "Test place level [o3e_test_place]")   # FELLS-8: the level id in the title
         self.assertIn("Test Town", info["description"])
         readme = (self.tmp / "out_plain/README.md").read_text()
         self.assertNotIn("Rotterdam", readme)

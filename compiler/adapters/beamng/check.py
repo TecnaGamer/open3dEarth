@@ -6,6 +6,7 @@ Run: <venv python> -I -B compiler/adapters/beamng/check_cli.py <package root> <r
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -502,6 +503,63 @@ def _runs(gaps):
             runs.append({"offset_m": g["offset_m"], "s_from": g["s_m"], "s_to": g["s_m"], "n": 1,
                          "x": g["x"], "y": g["y"]})
     return runs
+
+
+# ---- level identity (FELLS-8) ---------------------------------------------------------------------------------------
+# ONE level id names a package: the zip `<id>.zip`, its only folder `levels/<id>/`, and every path or string inside that
+# names a level. Two packages with different ids can then be installed together without colliding.
+LEVEL_ID_RE = re.compile(r"[a-z0-9][a-z0-9_]*\Z")
+TEXT_SUFFIXES = (".json", ".dae", ".md", ".txt", ".xml", ".cs", ".lua", ".ini", ".html", ".prefab")
+_LEVELS_REF = re.compile(r"levels/([^/\"'\s<>]+)/")
+
+
+def level_family(level: str) -> str:
+    """The id without its trailing number: o3e_fellspoint_5 -> o3e_fellspoint_ (any o3e_fellspoint_<x> is a level id
+    of the same family, so a different one inside the package is a leftover of another build)."""
+    return re.sub(r"\d+\Z", "", level)
+
+
+def level_identity(pkg, level=None) -> list:
+    """Problems (empty = consistent) of a package directory (holding levels/) or a mod zip. level: the expected id;
+    default the zip's own name (a zip) or its one level folder (a directory). Checked: the id's form; the zip name;
+    exactly one folder levels/<id>/ and nothing outside it; every member path and every `levels/<x>/` reference or
+    same-family id in a text member names <id>."""
+    import zipfile
+    pkg = Path(pkg)
+    is_zip = pkg.is_file()
+    if is_zip:
+        with zipfile.ZipFile(pkg) as z:
+            names = sorted(z.namelist())
+            texts = {n: z.read(n) for n in names if n.lower().endswith(TEXT_SUFFIXES)}
+    else:
+        files = sorted(p for p in pkg.rglob("*") if p.is_file())
+        names = [p.relative_to(pkg).as_posix() for p in files]
+        texts = {p.relative_to(pkg).as_posix(): p.read_bytes() for p in files if p.name.lower().endswith(TEXT_SUFFIXES)}
+    tops = sorted({n.split("/")[1] for n in names if n.startswith("levels/") and n.count("/") >= 2})
+    out = []
+    if is_zip and len(tops) == 1 and tops[0] != pkg.stem:
+        out.append(f"zip name {pkg.name} does not match its level folder levels/{tops[0]}/ (renamed zip?)")
+    if level is None:                              # the folder is the reference; a renamed zip is reported once above
+        level = tops[0] if len(tops) == 1 else (pkg.stem if is_zip else "")
+    elif is_zip and pkg.stem != level:
+        out.append(f"zip name {pkg.name} does not match the level id {level}")
+    if not LEVEL_ID_RE.match(level or ""):
+        return out + [f"level id {level!r} is not of the form [a-z0-9][a-z0-9_]*"]
+    if tops != [level]:
+        out.append(f"level folders {tops} != [{level!r}]")
+    outside = [n for n in names if not n.startswith(f"levels/{level}/")]
+    if outside:
+        out.append(f"{len(outside)} members outside levels/{level}/: {outside[:3]}")
+    fam = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(level_family(level)) + r"[a-z0-9]*")
+    bad_paths = sorted({(n, m) for n in names for m in fam.findall(n) if m != level})
+    if bad_paths:
+        out.append(f"{len(bad_paths)} member paths name another level, e.g. {bad_paths[:3]}")
+    for n, b in sorted(texts.items()):
+        s = b.decode("utf-8", "replace")
+        bad = sorted({m for m in _LEVELS_REF.findall(s) if m != level} | {m for m in fam.findall(s) if m != level})
+        if bad:
+            out.append(f"{n} names level(s) {bad}")
+    return out
 
 
 # ---- package references ---------------------------------------------------------------------------------------------

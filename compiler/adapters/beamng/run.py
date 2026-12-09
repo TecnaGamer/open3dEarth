@@ -8,6 +8,8 @@
       [--drop-trees all|unconfirmed [--tree-evidence <evidence.json>]] [--waterfront <spec.json>] [--level NAME]
   Another place (FELLS-1): pass --route (e.g. routes/fellspoint_fells1.json, OSM way keys) and --level explicitly.
   <venv python> -I -B compiler/adapters/beamng/run.py check --package <out>/package --route <out>/route.json
+  <venv python> -I -B compiler/adapters/beamng/run.py check --zip <out>/<level>.zip [--level NAME]   (FELLS-8: the zip
+      name, its one folder and every path inside name the same level id; exit 1 otherwise)
 """
 import argparse
 import json
@@ -78,14 +80,23 @@ def main(argv=None):
                    help="opt-in (FELLS-5): waterfront and ground details from a data file (kind o3e-waterfront@1): "
                         "paving overrides (needs --road-look), old rails in the carriageway, lamp posts, bollards, "
                         "benches, railings, quay coping, water look; DESIGN_FELLS5.md")
-    b.add_argument("--level", default="o3e_rotterdam_demo2")
+    b.add_argument("--level", default=None,
+                   help="the ONE level id: zip name, levels/<id>/ folder and every path inside (default "
+                        "o3e_rotterdam_demo2; required when the route file names a place)")
     b.add_argument("--no-zip", action="store_true")
     c = sub.add_parser("check")
-    c.add_argument("--package", required=True)
+    c.add_argument("--package", default=None)
+    c.add_argument("--zip", default=None, help="FELLS-8: check a mod zip's level identity only")
+    c.add_argument("--level", default=None, help="with --zip: the expected level id (default: the zip's name)")
     c.add_argument("--route", default=None)
     c.add_argument("--obstruction", action="store_true", help="also gate on the DEMO-9 lane clearance check")
     a = ap.parse_args(argv)
     if a.cmd == "build":
+        if a.level is None:                        # FELLS-8: never a Rotterdam id for another place by default
+            from beamng import route as RT
+            if RT.load_spec(a.route).get("place"):
+                ap.error("--level is required when the route file names a place")
+            a.level = "o3e_rotterdam_demo2"
         rep = B.build(a.release, a.out, a.route, a.materials, a.replacements, a.level, write_zip=not a.no_zip,
                       ortho_root=a.ortho, ortho_ground=not a.ortho_roofs_only, trees=a.trees,
                       street=a.street, facades=a.facades, furniture=a.furniture,
@@ -95,6 +106,12 @@ def main(argv=None):
                       daylight=a.daylight, road_look=a.road_look, drop_trees=a.drop_trees,
                       tree_evidence=a.tree_evidence, waterfront=a.waterfront)
         return exit_code(rep)
+    if a.zip:
+        bad = CK.level_identity(a.zip, a.level)
+        print(json.dumps({"zip": a.zip, "level_identity_ok": not bad, "problems": bad}, indent=1))
+        return 0 if not bad else 1
+    if not a.package:
+        ap.error("check needs --package or --zip")
     rep = CK.check_package(a.package, a.route, obstruction=a.obstruction)
     print(json.dumps({k: v for k, v in rep.items() if k != "route"}, indent=1, default=str))
     if "route" in rep:
