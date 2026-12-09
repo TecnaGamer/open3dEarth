@@ -528,6 +528,16 @@ storey or few storeys, and the main front loses rows (Fells Point, 541 corrected
   storey and 3.2 m ground minima); gable attic windows are only those that fit under the slope.
   Tests: `compiler/tests/test_fells6.py`.
 
+### 15.9 Building scale class, storey profiles, class bay module (GEN-1, opt-in `--facade-scale`)
+Full note: `DESIGN_GEN1.md`. One class per building (`scale_class`: domestic / civic / commercial, from the released
+footprint area, family after the year fact, and use evidence); `domestic` is the old path, byte-identical. For the
+other classes: unequal storeys (`fit_profile`: tall ground storey, attic from 4 storeys; an observed count is taken
+when its storey fits the class bounds, also where the domestic 2.6-4.2 m bounds refused it), every storey consumer
+reads the lines through `storey_z` / `storey_rows`; the bay module is k x the wall plan's storey (`_bay_grid`, odd
+counts on walls of three or more modules, equal bays, doors mirrored about the wall centre); observed `bay_m` and
+`wall_layout` win. No random draw added. Record fields `floors.profile`, `scale`; report `scale`, `summary.by_scale`.
+Tests: `compiler/tests/test_gen1.py`.
+
 ## 16. Street furniture, fences and painted crossings (DEMO-13, opt-in `--furniture <spec.json>`)
 Without `--furniture` the build path is untouched (`fu is None`; furniture.py is never called, tested with it made to
 raise); the package is byte-identical to the build without this code. Owner: `furniture.py`.

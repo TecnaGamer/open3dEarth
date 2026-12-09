@@ -996,6 +996,15 @@ def check_layout(rec):
     if rec.get("wall_material") not in FT.ALL_WALLS:
         raise ValueError(f"layout {rec.get('feature_id')}: unknown wall material {rec.get('wall_material')!r}")
     fl = rec.get("floors")
+    if isinstance(fl, dict) and "profile" in fl:          # GEN-1: storey heights, a record of the plan (not read)
+        pr = fl["profile"]
+        if not (isinstance(pr, list) and pr and all(_num(h) and 0.0 < h < 50.0 for h in pr)):
+            raise ValueError(f"layout {rec.get('feature_id')}: bad floors profile {pr!r}")
+        fl = {k: v for k, v in fl.items() if k != "profile"}
+    sc = rec.get("scale")
+    if sc is not None and not (isinstance(sc, dict) and sc.get("class") in SCALE_CLASSES and _num(sc.get("k")) and
+                               set(sc) <= {"class", "k", "bay_m"} and ("bay_m" not in sc or _num(sc["bay_m"]))):
+        raise ValueError(f"layout {rec.get('feature_id')}: bad scale {sc!r}")
     if not (isinstance(fl, dict) and _num(fl.get("z0")) and all(_num(v) for v in fl.values())) or \
             not isinstance(rec.get("source", ""), str) or not isinstance(rec.get("walls", []), list):
         raise ValueError("layout floors (z0), source or walls malformed")
@@ -1008,8 +1017,10 @@ def check_layout(rec):
         for e in w.get("elements", []):
             _check_element(e)
         wf = w.get("floors")                   # FELLS-6: a wall's own storey grid (a record of the fit, not read)
-        if wf is not None and not (isinstance(wf, dict) and set(wf) == {"eave", "ground_m", "storey_m", "upper",
-                                                                         "source"} and
+        if wf is not None and not (isinstance(wf, dict) and set(wf) - {"profile"} == {"eave", "ground_m",
+                                                                                      "storey_m", "upper", "source"}
+                                   and (not isinstance(wf, dict) or "profile" not in wf or
+                                        isinstance(wf["profile"], list) and all(_num(h) for h in wf["profile"])) and
                                    all(_num(wf[k]) for k in ("eave", "ground_m", "storey_m", "upper")) and
                                    isinstance(wf["source"], str)):
             raise ValueError(f"bad wall floors {wf}")
@@ -1188,6 +1199,152 @@ def _lower_ground(height, g, s_target, counts):
         if best is None or key < best[0]:
             best = (key, height - TOP_MARGIN - n * s, s, n)
     return None if best is None else best[1:]
+
+
+# ---- GEN-1 (DESIGN_GEN1.md): building scale class, storey profiles, class bay module (opt-in --facade-scale) ------
+SCALE_CLASSES = ("domestic", "civic", "commercial")
+LARGE_M2 = 800.0                # m2 footprint from which a non-residential building is "large" (ESTIMATE)
+NONRES_USES = ("office", "retail", "commercial", "industrial", "assembly", "lodging", "education", "healthcare", "sport")
+RES_OSM = ("house", "terrace", "apartments", "residential", "detached", "semidetached_house", "dormitory", "bungalow",
+           "houseboat", "cabin")
+NONRES_OSM = ("retail", "commercial", "office", "industrial", "warehouse", "school", "church", "cathedral", "chapel",
+              "hotel", "civic", "public", "hospital", "university", "college", "train_station", "transportation",
+              "kindergarten", "government", "supermarket", "manufacture", "parking", "parking_garage", "sports_hall",
+              "museum", "fire_station", "kiosk")
+# Storey weights (ground, attic from n storeys), bounds and target of the standard storey, bay = k x storey (ESTIMATE)
+PROFILES = {"civic": dict(ground=1.25, attic=0.8, attic_from=4, bounds=(2.8, 7.5), target=4.4, k=(0.7, 0.9)),
+            "commercial": dict(ground=1.3, attic=1.0, attic_from=10 ** 6, bounds=(3.0, 5.0), target=3.7, k=(0.7, 0.9))}
+
+
+def scale_class(area, fam, use_main=None, usage="", osm_building=None, houses=False):
+    """GEN-1: -> (class, reason). One class per building (DESIGN_GEN1.md I1); `domestic` is the old path."""
+    usage = str(usage or "").lower()
+    ob = str(osm_building or "").lower()
+    if houses:
+        return "domestic", "observed houses fact"
+    if use_main == "residential" or (use_main is None and any(w in usage for w in RESID_WORDS)) or \
+            (use_main is None and ob in RES_OSM):
+        return "domestic", "residential use"
+    if area < LARGE_M2:
+        return "domestic", f"footprint {area:.0f} m2 < {LARGE_M2:.0f} m2"
+    nonres = use_main in NONRES_USES or (use_main is None and (any(w in usage for w in SHOP_WORDS + OFFICE_WORDS)
+                                                               or ob in NONRES_OSM))
+    if fam == "masonry_old":
+        return "civic", f"footprint {area:.0f} m2, pre-1940 masonry family" + (", non-residential use" if nonres else
+                                                                               ", use unknown")
+    if nonres:
+        return "commercial", f"footprint {area:.0f} m2, {fam} family, non-residential use"
+    return "domestic", f"footprint {area:.0f} m2, {fam} family, use unknown"
+
+
+def profile_weights(cls, n):
+    """GEN-1: storey height weights of an n-storey profile (ground first)."""
+    W = PROFILES[cls]
+    w = [W["ground"]] + [1.0] * (n - 1)
+    if n >= W["attic_from"]:
+        w[-1] = W["attic"]
+    return w
+
+
+def fit_profile(height, cls, s_target, n_obs=None):
+    """GEN-1: -> (storey heights [h0, ...], standard storey s, source) filling height - TOP_MARGIN, or None. An
+    observed count is taken when its standard storey lies inside the class bounds; else the count whose standard
+    storey is nearest the target (inside the bounds). An observed count is also taken down to the domestic 2.6 m
+    storey, so a count the old fit accepted is never dropped by the class profile."""
+    lo, hi = PROFILES[cls]["bounds"]
+    avail = height - TOP_MARGIN
+    if avail < lo:
+        return None
+    if n_obs is not None and 1 <= n_obs <= MAX_FLOORS:
+        w = profile_weights(cls, n_obs)
+        s = avail / sum(w)
+        if min(lo, 2.6) <= s <= hi:
+            return [x * s for x in w], s, "observed count"
+    best = None
+    for n in range(1, MAX_FLOORS + 1):
+        w = profile_weights(cls, n)
+        s = avail / sum(w)
+        if s < lo:
+            break
+        if s <= hi and (best is None or abs(s - s_target) < best[0]):
+            best = (abs(s - s_target), w, s)
+    if best is None:
+        return None
+    return [x * best[2] for x in best[1]], best[2], "fitted to eave height"
+
+
+def storey_z(B, k):
+    """GEN-1 (DESIGN_GEN1.md I2): bottom of storey k of plan B. Without a profile exactly the old grid."""
+    pr = B.get("profile")
+    if pr is None:
+        return B["z0"] if k == 0 else B["z0"] + B["g"] + (k - 1) * B["s"]
+    if k <= len(pr):
+        return B["z0"] + float(sum(pr[:k]))
+    return B["z0"] + float(sum(pr)) + (k - len(pr)) * B["s"]
+
+
+def storey_rows(B, top):
+    """[(k, bottom, top)] of the storeys laid out under a wall top `top` (a storey is laid out while its bottom is
+    1.5 m under the top): the one storey loop of walls and houses."""
+    z0, g, s = B["z0"], B["g"], B["s"]
+    floors = [(0, z0, z0 + g)]
+    k = 1
+    if B.get("profile") is None:
+        while z0 + g + (k - 1) * s + 1.5 < top:
+            floors.append((k, z0 + g + (k - 1) * s, z0 + g + k * s))
+            k += 1
+        return floors
+    floors = [(0, z0, storey_z(B, 1))]
+    while storey_z(B, k) + 1.5 < top:
+        floors.append((k, storey_z(B, k), storey_z(B, k + 1)))
+        k += 1
+    return floors
+
+
+def storey_of(B, v):
+    """Index of the storey holding height v (old grid: the old expression)."""
+    z0, g, s = B["z0"], B["g"], B["s"]
+    if B.get("profile") is None:
+        return 0 if v < z0 + g else 1 + int((v - z0 - g) // s)
+    k = 0
+    while storey_z(B, k + 1) <= v and k < 10 ** 4:
+        k += 1
+    return k
+
+
+def profile_fits(e, B):
+    """GEN-1: grid_fits for a profile: some storey line k >= 1 leaves TOP_MARGIN .. TOP_MARGIN + GRID_SLACK_M of wall
+    under eave e."""
+    lo = TOP_MARGIN - EAVE_SAME_M
+    k = 1
+    while True:
+        r = e - storey_z(B, k)
+        if r < lo:
+            return False
+        if r <= TOP_MARGIN + GRID_SLACK_M:
+            return True
+        k += 1
+
+
+def odd_bays(L, target):
+    """GEN-1: bay count for a wall of length L and bay target: round(L / target), made odd (a centre axis) when the
+    wall holds three or more targets: the odd neighbour whose bay is nearer the target, ties to fewer."""
+    nb = max(1, int(round(L / target)))
+    if L >= 3.0 * target and nb % 2 == 0:
+        nb = min((nb - 1, nb + 1), key=lambda n: (abs(L / n - target), n))
+    return nb
+
+
+def sym_doors(nb, nd):
+    """GEN-1: nd door bays of nb placed mirrored about the wall centre (the centre bay for an odd count)."""
+    nd = max(1, min(nd, nb))
+    out = set()
+    for j in range(nd // 2):
+        i = int(math.floor((j + 0.5) * nb / nd))
+        out |= {i, nb - 1 - i}
+    if nd % 2:
+        out.add(nb // 2)
+    return out
 
 
 # ---- mesh output -----------------------------------------------------------------------------------------------------
@@ -1409,7 +1566,7 @@ class Facades:
     generate() draws the facades; arrays() hands per-material meshes to the collector."""
 
     def __init__(self, rel, features, tex, lane=None, lane_s=None, style_set=DEFAULT_STYLE, roof_nz=0.7,
-                 log=print, observations=None, open_only=False):
+                 log=print, observations=None, open_only=False, scale=False):
         if style_set not in STYLE_SETS:
             raise ValueError(f"unknown facade style set {style_set!r}; known: {sorted(STYLE_SETS)}")
         self.style_name, self.style = style_set, STYLE_SETS[style_set]
@@ -1420,6 +1577,8 @@ class Facades:
         self.obs, self.obs_report = (None, None) if observations is None else \
             load_observations(observations, rel.frame_digest, open_only)
         self.credits = {}                # DEMO-28: (source, licence, class) of the facts actually applied
+        self.scale = bool(scale)         # GEN-1 (DESIGN_GEN1.md): scale class, storey profile, class bay module
+        self.roof_area = defaultdict(float)   # GEN-1: projected area of the released up-facing triangles (footprint)
         mass, road = [], []
         for vm in rel.visual_meshes():
             if vm["class"] not in ("building", "road") or not len(vm["T"]):
@@ -1427,6 +1586,11 @@ class Facades:
             fn, _ = M.face_normals(vm["P"], vm["T"])
             if vm["class"] == "building":
                 mass.append(vm["P"][vm["T"][fn[:, 2] >= WALL_NZ]])
+                if self.scale:      # GEN-1: footprint = projected area of the released mass's up-facing faces (the
+                    tri = mass[-1]  # whole release, whatever later takes the roofs: ortho drape, photo meshes)
+                    e1, e2 = tri[:, 1, :2] - tri[:, 0, :2], tri[:, 2, :2] - tri[:, 0, :2]
+                    self.roof_area[vm["feature_id"]] += float(0.5 * np.abs(e1[:, 0] * e2[:, 1] -
+                                                                           e1[:, 1] * e2[:, 0]).sum())
             else:
                 road.append(vm["P"][vm["T"][fn[:, 2] >= 0.7]])
         self.mass = CK.Ground(np.concatenate(mass)) if mass and sum(map(len, mass)) else None
@@ -1651,10 +1815,11 @@ class Facades:
         rep["summary"] = {k: int(sum(x.get(k, 0) for x in b)) for k in
                           COUNT_KEYS + ("tris",) + extra}
         rep["summary"]["buildings"] = len(rep["buildings"])
-        for key in ("family", "wall", "use"):
+        for key in ("family", "wall", "use") + (("scale",) if self.scale else ()):
             c = defaultdict(int)
             for x in b:
-                c[x[key]["value"] if isinstance(x[key], dict) else x[key]] += 1
+                v = x.get(key, "layout record")             # GEN-1 scale: absent on supplied layout records
+                c[v["value"] if isinstance(v, dict) else v] += 1
             rep["summary"]["by_" + key] = dict(sorted(c.items()))
         rep["skipped"] = dict(sorted(rep["skipped"].items()))
         if self.obs is not None:
@@ -1752,6 +1917,8 @@ class Facades:
                      "eave_m": round(height, 2)}
         if self.obs is not None and self.obs.get(fid):
             self._observe(P, self.obs[fid], height, rng)
+        if self.scale:                                  # GEN-1: after every draw and observation, no new draw
+            self._scale_plan(fid, P, a, height)
         # DEMO-28: one writer, after every draw and observation; the layout is made from these same plan values
         P["info"].update(wall=P["wall"], frame=P["frame"])
         return P
@@ -1762,12 +1929,7 @@ class Facades:
         used = {}
 
         def credit(name):
-            f = facts[name]
-            c = self.credits.setdefault((f["source"], f.get("licence") or "", f["licence_class"]),
-                                        {"facts": 0, "attribution": set()})
-            c["facts"] += 1
-            at = f.get("attribution") or []
-            c["attribution"].update([at] if isinstance(at, str) else at)
+            self._credit_fact(facts[name])
 
         def take(name, value):
             credit(name)
@@ -1937,6 +2099,77 @@ class Facades:
             take("group", dict(facts["group"]["value"]))
         info["observed"] = used
 
+    def _credit_fact(self, f):
+        """DEMO-28: count an applied fact under its source, licence and class (one writer of the credits)."""
+        c = self.credits.setdefault((f["source"], f.get("licence") or "", f["licence_class"]),
+                                    {"facts": 0, "attribution": set()})
+        c["facts"] += 1
+        at = f.get("attribution") or []
+        c["attribution"].update([at] if isinstance(at, str) else at)
+
+    def _scale_plan(self, fid, P, a, height):
+        """GEN-1 (DESIGN_GEN1.md): the building's scale class and, for a non-domestic class, its storey profile and
+        bay module. Plan values only, no random draw: the class ranges are entered at the drawn values' positions
+        in the family ranges. Observed facts win: an observed floors count (also one the domestic storey bounds
+        refused) and storey_m steer the profile, bay_m replaces the class module, wall_layout bays stay per wall."""
+        facts = (self.obs or {}).get(fid) or {}
+        info = P["info"]
+        use = facts.get("use", {}).get("value", {}).get("main") if "use" in facts else None
+        cls, why = scale_class(self.roof_area.get(fid, 0.0), P["fam"], use, a.get("usage", ""),
+                               a.get("osm_building"), "houses" in facts)
+        info["scale"] = {"value": cls, "source": "INFERRED: " + why}
+        if cls == "domestic":
+            return
+        W, F = PROFILES[cls], P["F"]
+
+        def pos(x, rng_):                               # position of a drawn value in its family range, 0..1
+            return float(np.clip((x - rng_[0]) / (rng_[1] - rng_[0]), 0.0, 1.0)) if rng_[1] > rng_[0] else 0.5
+        t_s = pos(P["fit_in"][1], F["storey"])
+        k = W["k"][0] + (W["k"][1] - W["k"][0]) * pos(P["bay"], F["bay"])
+        st = a.get("facade_storey_mm")
+        if "storey_m" in facts:
+            s_t, s_src = float(facts["storey_m"]["value"]), "observed storey_m"
+        elif isinstance(st, (int, float)) and 2600 <= st <= 7500:
+            s_t, s_src = float(st) / 1000.0, "release attribute facade_storey_mm"
+        else:
+            s_t, s_src = W["target"] * (0.9 + 0.2 * t_s), f"class {cls} target (ESTIMATE)"
+        s_t = float(np.clip(s_t, *W["bounds"]))
+        n_obs, n_src = None, None
+        if "floors" in facts:
+            n_obs, n_src = int(facts["floors"]["value"]), facts["floors"]["source"]
+        else:
+            try:
+                n_obs = int(a["floors"]) if a.get("floors") is not None else None
+                n_src = "release attribute floors"
+            except (TypeError, ValueError):
+                n_obs = None
+        fit = fit_profile(height, cls, s_t, n_obs)
+        bay_obs = float(facts["bay_m"]["value"]) if "bay_m" in facts else None
+        P["scale"] = {"class": cls, "k": k, "bay_obs": bay_obs, "fit": (s_t, n_obs)}
+        if fit is None:                                  # too low for the class profile: the old grid stands
+            return
+        prof, s, src = fit
+        if src == "observed count":
+            src = n_src
+            if "floors" in facts and "floors" not in info.get("observed", {}):   # the class bounds accept the count
+                f = facts["floors"]
+                self._credit_fact(f)
+                info["observed"]["floors"] = {"value": n_obs, "source": f["source"],
+                                              "licence_class": f["licence_class"],
+                                              "label": f.get("label", "OBSERVED")}
+                if f.get("ids"):
+                    info["observed"]["floors"]["ids"] = f["ids"]
+        P.update(g=prof[0], s=s, n_up=len(prof) - 1, profile=prof)
+        P["balcony"] = P["balcony"] and P["n_up"] >= 1
+        if "balconies" in facts:                         # plan values that depend on the storey count
+            P.update(self._balcony_plan(facts["balconies"]["value"], P["n_up"]))
+        if "zones" in facts:
+            P["zones"], info["zones"] = self._zones_plan(P, facts["zones"]["value"])
+        info["floors"] = {"value": len(prof), "ground_m": round(prof[0], 2), "storey_m": round(s, 2),
+                          "profile": [round(h, 2) for h in prof],
+                          "source": f"{src}; storey profile of class {cls} (INFERRED weights), storey target "
+                                    f"{s_t:.2f} m from {s_src}"}
+
     @staticmethod
     def _use_plan(P, v):
         """USE-1 (DESIGN.md 15.5): plan values of a use fact, no random draw. -> whether the shop draw stands.
@@ -2021,10 +2254,10 @@ class Facades:
             mat = self._zone_wall(P, z["wall"]) if "wall" in z else None
             if name == "lower":
                 k0, k1 = 0, nL
-                zlo, zhi = None, z0 + g + (nL - 1) * s            # None: below everything
+                zlo, zhi = None, storey_z(P, nL)                 # None: below everything
             else:
                 k0 = max(nL, n_up + 1 - int(z["floors"]))
-                zlo, zhi = z0 + g + (k0 - 1) * s if k0 >= 1 else None, None
+                zlo, zhi = storey_z(P, k0) if k0 >= 1 else None, None
                 k1 = None
             out[name] = {"ovr": ovr, "material": mat, "k0": k0, "k1": k1, "zlo": zlo, "zhi": zhi}
             info[name] = {"storeys_from": k0, "storeys_to": (k1 - 1) if k1 is not None else "top",
@@ -2122,6 +2355,13 @@ class Facades:
                "wall_material": B["wall"],
                "floors": {"z0": B["z0"], "ground_m": B["g"], "storey_m": B["s"], "upper": B["n_up"]},
                "walls": []}
+        if B.get("profile") is not None:                 # GEN-1: unequal storeys (a record of the plan, not read)
+            rec["floors"]["profile"] = list(B["profile"])
+        if B.get("scale"):
+            sc = B["scale"]
+            rec["scale"] = {"class": sc["class"], "k": sc["k"]}
+            if sc["bay_obs"] is not None:
+                rec["scale"]["bay_m"] = sc["bay_obs"]
         if B["info"].get("observed"):                     # DEMO-12: which decisions were observed, from what
             rec["source"] += "; OBSERVED facts replace drawn values: " + ", ".join(sorted(B["info"]["observed"]))
             rec["observed"] = B["info"]["observed"]
@@ -2170,6 +2410,8 @@ class Facades:
         materials, draws) stays the building's. Released LoD1 boxes have one eave: B itself, unchanged output.
         -> B, or a copy with this wall's g, s, n_up and a `wall_grid` record."""
         e = eave_of([seg])
+        if B.get("scale"):                                  # GEN-1: the class profile, refitted to this wall
+            return self._wall_plan_scale(seg, B, e)
         if e is None or abs(e - B["eave"]) <= EAVE_SAME_M or \
                 B["n_up"] >= 1 and grid_fits(e, B["z0"], B["g"], B["s"]):   # a fallback grid (one tall storey,
             return B                                                        # nominal s) is not extended
@@ -2179,6 +2421,52 @@ class Facades:
                   wall_grid={"eave": e, "ground_m": g, "storey_m": s, "upper": n_up, "source": src})
         Bw.pop("_zplans", None)                             # zone plans are cached per plan: not the building's
         return Bw
+
+    def _wall_plan_scale(self, seg, B, e):
+        """GEN-1: _wall_plan for a non-domestic class: keep the building's storeys when this wall's eave is the
+        building eave or whole storeys of the building profile fit under it (profile_fits); else refit the class
+        profile to this wall's eave with the building's inputs (the old fit when the wall is too low for it)."""
+        has_prof = B.get("profile") is not None
+        if e is None or abs(e - B["eave"]) <= EAVE_SAME_M or B["n_up"] >= 1 and (
+                profile_fits(e, B) if has_prof else grid_fits(e, B["z0"], B["g"], B["s"])):
+            return B
+        s_t, n = B["scale"]["fit"]
+        fit = fit_profile(e - B["z0"], B["scale"]["class"], s_t, n)
+        if fit is not None:
+            prof, s, src = fit
+            g, n_up = prof[0], len(prof) - 1
+            grid = {"eave": e, "ground_m": g, "storey_m": s, "upper": n_up, "source": src, "profile": list(prof)}
+        else:
+            g0, s_t0, n0 = B["fit_in"]
+            g, s, n_up, src = fit_floors(e - B["z0"], g0, s_t0, n0, self.style.get("lower_ground", False))
+            prof = None
+            grid = {"eave": e, "ground_m": g, "storey_m": s, "upper": n_up, "source": src}
+        Bw = dict(B, g=g, s=s, n_up=n_up, profile=prof, balcony=B["balcony"] and n_up >= 1, wall_grid=grid)
+        Bw.pop("_zplans", None)
+        return Bw
+
+    def _bay_grid(self, seg, B, E):
+        """-> (nb, b, centres, widths) of a wall: the one bay decision (DESIGN_GEN1.md I3). Old path unchanged; a
+        non-domestic class (GEN-1) takes the bay module k x the wall plan's storey (or the observed bay_m), an odd
+        count on walls of three or more modules, equal bays (mirrored about the wall centre). wall_layout wins."""
+        L = seg.length
+        sc = B.get("scale")
+        if sc:
+            target = sc["bay_obs"] or sc["k"] * (B["s"] if B["n_up"] >= 1 else B["g"])
+            nb = odd_bays(L, max(target, MIN_BAY_M))
+        else:
+            nb = max(1, int(round(L / B["bay"])))
+        b = L / nb
+        if b < MIN_BAY_M:
+            nb = max(1, int(L // MIN_BAY_M))
+            b = L / nb
+        if E is not None and "bays" in E:
+            nb = E["bays"] if "at" in E or E["bays"] == 0 else max(1, min(E["bays"], int(L // MIN_BAY_M)))
+            b = L / max(nb, 1)
+        centres = [seg.u0 + f * L for f in E["at"]] if E is not None and "at" in E else \
+            [seg.u0 + (i + 0.5) * b for i in range(nb)]
+        widths = [b] * nb if E is None or "at" not in E else _bay_widths(centres, seg.u0, seg.u1, B["bay"])
+        return nb, b, centres, widths
 
     def _layout_wall(self, seg, si, B, rng):
         F = B["F"]
@@ -2191,22 +2479,8 @@ class Facades:
         self._occ, self._ori = [], []                  # DEMO-30: this wall's admitted bodies and oriel spans
         E = self._wall_entry(B, seg) if L >= MIN_ENTRY_WALL_M else None    # FELLS-4 observed layout of this wall
         if L >= MIN_WALL_M or E is not None:
-            nb = max(1, int(round(L / B["bay"])))
-            b = L / nb
-            if b < MIN_BAY_M:
-                nb = max(1, int(L // MIN_BAY_M))
-                b = L / nb
-            if E is not None and "bays" in E:
-                nb = E["bays"] if "at" in E or E["bays"] == 0 else max(1, min(E["bays"], int(L // MIN_BAY_M)))
-                b = L / max(nb, 1)
-            centres = [seg.u0 + f * L for f in E["at"]] if E is not None and "at" in E else \
-                [seg.u0 + (i + 0.5) * b for i in range(nb)]
-            widths = [b] * nb if E is None or "at" not in E else _bay_widths(centres, seg.u0, seg.u1, B["bay"])
-            floors = [(0, z0, z0 + g)]
-            k = 1
-            while z0 + g + (k - 1) * s + 1.5 < seg.v1:
-                floors.append((k, z0 + g + (k - 1) * s, z0 + g + k * s))
-                k += 1
+            nb, b, centres, widths = self._bay_grid(seg, B, E)
+            floors = storey_rows(B, seg.v1)                 # GEN-1: the one storey loop (old grid without profile)
             shop = B["shop"] and street is not None and L >= 3.0
             ground = E.get("ground") if E is not None else None     # FELLS-4: observed ground storey items
             if ground is not None:
@@ -2222,7 +2496,8 @@ class Facades:
                     door_bays.add(0 if shop_door != 0 else nb - 1)
             elif is_front:
                 nd = max(1, int(round(L / 14.0)))
-                door_bays = {min(nb - 1, int((j + 0.5) * nb / nd)) for j in range(nd)}
+                door_bays = {min(nb - 1, int((j + 0.5) * nb / nd)) for j in range(nd)} if not B.get("scale") \
+                    else sym_doors(nb, nd)                 # GEN-1: doors mirrored about the wall centre
             zones = B.get("zones")                         # DEMO-20 storey zones (None: the DEMO-19 path)
             bal_any = B["balcony"] or bool(zones and any(z["ovr"].get("balcony") for z in zones.values()))
             bal_rows = bal_any and (street is not None or rng.random() < 0.4)
@@ -2432,12 +2707,14 @@ class Facades:
             v0, v1 = zlo + 0.05, zlo + min(2.3, zhi - zlo - 0.55)
         else:
             w = (b - 0.36) if B["ribbon"] and upper else min(max(0.6, B["win_frac"] * b), b - 0.6)
+            prof = B.get("profile") is not None              # GEN-1: windows follow their own storey height
             if k == 0:
                 v0 = zlo + max(F["sill_h"], 0.9) + B.get("raise", 0.0)
-                v1 = min(v0 + F["win_h"] * 3.0 + 0.2, zhi - 0.45)
+                v1 = min(v0 + (max(F["win_h"] * 3.0 + 0.2, F["win_h"] * (zhi - zlo)) if prof else
+                               F["win_h"] * 3.0 + 0.2), zhi - 0.45)
             else:
                 v0 = zlo + F["sill_h"]
-                v1 = min(v0 + F["win_h"] * B["s"], zhi - 0.4)
+                v1 = min(v0 + F["win_h"] * (zhi - zlo if prof else B["s"]), zhi - 0.4)
         hood = None
         if B.get("hood") and kind == "window":                  # FELLS-4: a hood over the window, under the
             rise = float(np.clip(0.5 * w + 0.1, *HOOD_RISE)) if B["hood"] == "round" else 0.16   # next storey
@@ -2476,7 +2753,7 @@ class Facades:
         if kind == "balcony" and bal is None:
             kind = "window"
             v0 = zlo + F["sill_h"]
-            v1 = min(v0 + F["win_h"] * B["s"], zhi - 0.4)
+            v1 = min(v0 + F["win_h"] * (zhi - zlo if B.get("profile") is not None else B["s"]), zhi - 0.4)
         door = bal is not None
         lay = B["layout"]
         if modelled:
@@ -2531,7 +2808,7 @@ class Facades:
         z0 = B["z0"]
         sk = self.report["skipped"]
         v0 = zlo + F["sill_h"]
-        v1 = min(v0 + F["win_h"] * B["s"], zhi - 0.4)
+        v1 = min(v0 + F["win_h"] * (zhi - zlo if B.get("profile") is not None else B["s"]), zhi - 0.4)
         if k == 0:                                    # DEMO-29 ground-storey glazing (ground_windows: band)
             v0, v1 = zlo + GROUND_BAND_SILL, zhi - 0.45
         out = []
@@ -2718,7 +2995,8 @@ class Facades:
             for k in range(k0, k1 + 1):
                 zlo, zhi = have[k]
                 a = zlo + F["sill_h"]
-                c = min(a + F["win_h"] * B["s"], zhi - 0.4, vt - 0.25)
+                sh = zhi - zlo if B.get("profile") is not None else B["s"]     # GEN-1: own storey height
+                c = min(a + F["win_h"] * sh, zhi - 0.4, vt - 0.25)
                 if c - a >= 0.8 and a >= vb + 0.2:
                     wins.append([a, c])
             e, why = self._admit(seg, {"type": "oriel", "u": [u0, u1], "v": [vb, vt], "depth": d,
@@ -2908,7 +3186,7 @@ class Facades:
             #                                                          ground by design: not an overhead protrusion
         if B["course"]:
             for k in range(1, B["n_up"] + 1):
-                zk = z0 + B["g"] + (k - 1) * B["s"]
+                zk = storey_z(B, k)                     # GEN-1: the one storey-line function
                 v0, v1 = zk - 0.14, zk + 0.02
                 spans = self._free_spans(seg, minus_holes(seg.region.band_spans(v0, v1), v0, v1), v0, v1, 0.3)
                 out.extend(self._clear_spans(seg, spans, lambda a, b: band(
@@ -3020,11 +3298,7 @@ class Facades:
         width = float(obs.get("width_m") or _house_rng(key, "w").uniform(*R.get("width_m", (4.0, 5.0))))
         nh = max(1, int(round(L / width)))
         hw = L / nh
-        floors = [(0, z0, z0 + g)]
-        k = 1
-        while z0 + g + (k - 1) * s + 1.5 < seg.v1:
-            floors.append((k, z0 + g + (k - 1) * s, z0 + g + k * s))
-            k += 1
+        floors = storey_rows(B, seg.v1)                   # GEN-1: the one storey loop
         shop = B["shop"] and B["street"].get(si) is not None and L >= 3.0
         zones = B.get("zones")
         els, holes, spans, houses = [], [], [], []
@@ -3256,7 +3530,7 @@ class Facades:
         out = []
         for e in [e for e in els if e["type"] == "window" and not e.get("arch")]:
             (a, c), (v0, v1) = e["u"], e["v"]
-            k = 0 if v0 < z0 + g else 1 + int((v0 - z0 - g) // s)
+            k = storey_of(B, v0)
             if v1 - v0 < 0.8 or (S["floors"] is not None and k not in S["floors"]):
                 continue
             w = 0.47 * (c - a)

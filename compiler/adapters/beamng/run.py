@@ -61,6 +61,9 @@ def main(argv=None):
                         "drawn values; each fact carries its source and licence class")
     b.add_argument("--facade-observations-open-only", action="store_true",
                    help="with --facade-observations: drop PRIVATE facts (city-texture derived, decision AB)")
+    b.add_argument("--facade-scale", action="store_true",
+                   help="opt-in (GEN-1, DESIGN_GEN1.md), needs --facades: building scale class (domestic, civic, "
+                        "commercial) from footprint, use and era; storey profiles and a bay module by class")
     b.add_argument("--building-shapes", default=None, metavar="SHAPES_JSON",
                    help="opt-in (DEMO-14): lidar-corrected building shells, kind o3e-building-shapes@1 (DESIGN.md 17)")
     b.add_argument("--building-shapes-sha256", default=None, help="with --building-shapes: required file sha256")
@@ -102,6 +105,7 @@ def main(argv=None):
                       street=a.street, facades=a.facades, furniture=a.furniture,
                       facade_observations=a.facade_observations,
                       facade_obs_open_only=a.facade_observations_open_only,
+                      facade_scale=a.facade_scale,
                       building_shapes=a.building_shapes, building_shapes_sha256=a.building_shapes_sha256,
                       daylight=a.daylight, road_look=a.road_look, drop_trees=a.drop_trees,
                       tree_evidence=a.tree_evidence, waterfront=a.waterfront)

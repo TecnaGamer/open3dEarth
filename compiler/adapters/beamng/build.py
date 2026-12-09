@@ -136,7 +136,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
           level="o3e_rotterdam_demo2", tile_m=M.TILE_M, write_zip=True, log=print, ortho_root=None, ortho_ground=True,
           trees=False, street=None, facades=None, furniture=None, facade_observations=None,
           facade_obs_open_only=False, building_shapes=None, building_shapes_sha256=None, daylight=False,
-          road_look=None, drop_trees=None, tree_evidence=None, waterfront=None) -> dict:
+          road_look=None, facade_scale=False, drop_trees=None, tree_evidence=None, waterfront=None) -> dict:
     if not CK.LEVEL_ID_RE.match(level or ""):          # FELLS-8: the ONE level id names zip, folder and every path
         raise ValueError(f"level id {level!r} is not of the form [a-z0-9][a-z0-9_]*")
     out_dir = Path(out_dir)
@@ -176,8 +176,11 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     sd = ST.Street(rel, street, rt["lane"], rt["s"], log) if street else None                        # DESIGN.md 14
     if facade_observations and not facades:
         raise ValueError("--facade-observations needs --facades")
+    if facade_scale and not facades:
+        raise ValueError("--facade-scale needs --facades")
     fac = FA.Facades(rel, feats["features"], tex, rt["lane"], rt["s"], facades, LV.ROOF_NZ, log,
-                     observations=facade_observations, open_only=facade_obs_open_only) \
+                     observations=facade_observations, open_only=facade_obs_open_only,
+                     scale=facade_scale) \
         if facades else None                                                                          # DESIGN.md 15
     fu = FU.Furniture(rel, furniture, rt["lane"], rt["s"], log) if furniture else None            # DESIGN.md 16
     wf = WF.Waterfront(rel, waterfront, rt["lane"], rt["s"], log) if waterfront else None     # DESIGN_FELLS5.md
