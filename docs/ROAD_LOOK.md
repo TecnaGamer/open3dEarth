@@ -191,3 +191,11 @@ Design note: `compiler/adapters/beamng/DESIGN_FELLS2.md`. In short:
   per-panel tone, micro relief) with their mean matched to the measurement; the kerb stone band likewise; the
   asphalt set file in the package and the asphalt gutter grime are scaled by the same factor.
 - Not done: wear along wheel paths (needs a per-vertex mask or a second UV set).
+
+## 11. Released curb walls (FELLS-6)
+- A release with curbs (KERB-1, class `kerb`: vertical walls on every carriageway | raised-walk edge) already has the
+  step the visual kerb face (section 3, 3-30 cm rule) was made to fill. Both were drawn in the same plane: coplanar
+  faces flicker in the game. Rule, in `RoadLook.strips` (one owner of the drawn kerb): where the base line of a
+  released vertical `kerb` triangle lies within about 0.1-0.2 m of the edge (`_wall_cells`, 0.1 m cells, dilated by
+  one), no face is drawn; the released wall stays (its own material) and the kerb top band and gutter are drawn as
+  before. Report `strips.face_released_kerb_m`. A release without class `kerb` takes the old path unchanged.

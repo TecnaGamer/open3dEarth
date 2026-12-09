@@ -246,6 +246,34 @@ def chains(a, b):
     return res
 
 
+KERB_WALL_CELL_M = 0.1            # FELLS-6: plan cell for "a released curb wall is here" (+-1 cell: ~0.1-0.2 m)
+
+
+def _wall_cells(C):
+    """FELLS-6: plan cells (KERB_WALL_CELL_M, dilated by one) covered by the base lines of released vertical curb
+    wall triangles C (m,3,3) -> set of (i, j)."""
+    out = set()
+    for t in C:
+        a, b = t[np.argsort(t[:, 2], kind="stable")[:2], :2]       # the two lowest corners: the wall's base line
+        L = float(np.hypot(*(b - a)))
+        if L < 1e-9:                                                # a sliver standing on one corner: its top line
+            a, b = t[np.argsort(-t[:, 2], kind="stable")[:2], :2]
+            L = float(np.hypot(*(b - a)))
+        k = max(1, int(math.ceil(L / (0.5 * KERB_WALL_CELL_M))))
+        pts = a + (b - a) * np.linspace(0.0, 1.0, k + 1)[:, None]
+        for i, j in np.floor(pts / KERB_WALL_CELL_M).astype(np.int64):
+            for di in (-1, 0, 1):
+                for dj in (-1, 0, 1):
+                    out.add((int(i) + di, int(j) + dj))
+    return out
+
+
+def _near_cells(cells, xy):
+    """FELLS-6: True where a point lies in a released curb wall cell."""
+    ij = np.floor(np.asarray(xy, np.float64) / KERB_WALL_CELL_M).astype(np.int64)
+    return np.array([(int(i), int(j)) in cells for i, j in ij], bool)
+
+
 def simplify(X, tol=SIMPLIFY_M):
     """Douglas-Peucker in XY (keeps first and last). X (n,3) -> (k,3)."""
     n = len(X)
@@ -438,7 +466,7 @@ class RoadLook:
         feat_tris = defaultdict(list)                    # paving feature -> up triangles (corridor)
         attrs = {f["feature_id"]: dict(f.get("attributes", [])) for f in rel.features()["features"]
                  if f["class"] in CARRIAGEWAY_CLASSES + ("footway", "terrain")}
-        items = []
+        items, kerb_walls = [], []
         for vm in rel.visual_meshes(skip):
             P, T = vm["P"], vm["T"]
             if not len(T):
@@ -447,6 +475,8 @@ class RoadLook:
             n = np.cross(Ct[:, 1] - Ct[:, 0], Ct[:, 2] - Ct[:, 0])
             ln = np.linalg.norm(n, axis=1)
             up = n[:, 2] > 0.5 * np.maximum(ln, 1e-18)
+            if vm["class"] == "kerb":                    # FELLS-6: released curb walls (KERB-1) are drawn as released
+                kerb_walls.append(Ct[np.abs(n[:, 2]) < 0.1 * np.maximum(ln, 1e-18)])
             if up.any():
                 items.append((Ct[up], vm))
         # ONE corridor test over all triangles (the per-mesh call repeated the path rasterisation for every mesh)
@@ -476,6 +506,7 @@ class RoadLook:
         self.other_fid = np.array(other_fid, dtype=object)
         self.g_car = CK.Ground(self.car)
         self.g_oth = CK.Ground(oth)
+        self.kerb_cells = _wall_cells(np.concatenate(kerb_walls)) if kerb_walls else None
         self._classify()
         self.paving_angle = self._paving_angles(feat_tris)
         self.report["paving"] = {"features_aligned": len(self.paving_angle),
@@ -591,6 +622,11 @@ class RoadLook:
                 parts.append(kerb)
                 st["kerb_m"] += length
             dzv = zk_in - zg_in
+            own = _near_cells(self.kerb_cells, X[:, :2]) if self.kerb_cells is not None else None
+            if own is not None and own.any():            # FELLS-6: the release has a curb wall here: no second face
+                q = np.nonzero(own[:-1] & own[1:])[0]     # in the same place (coplanar faces flicker)
+                st["face_released_kerb_m"] += float(np.hypot(*(X[q + 1, :2] - X[q, :2]).T).sum())
+                dzv = np.where(own, np.nan, dzv)
             face = self._face(X, nv, zg_in, zk_in, dzv, s / Lk)
             if face is not None:
                 parts.append(face[0])

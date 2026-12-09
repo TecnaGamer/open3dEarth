@@ -504,6 +504,30 @@ takes the previous code path (Rotterdam demo35 A/B: handoffs/FELLS-4-final.md). 
   (needs geometry inside the footprint corner), a lower rear section of the long wall (the released wall top is flat),
   multi-pane and coloured upper sashes, smooth paint (painted entries keep the brick texture).
 
+### 15.8 A storey grid per wall where walls have their own eaves (FELLS-6, default path of `--facades`)
+Problem (LIDAR-1 section 3): one storey grid per building, fitted to the building eave (length-weighted median wall
+top over all walls). With shaped roofs (lidar shells, `--building-shapes`; any release with stepped masses or gables)
+the walls have different tops: a long low rear wing pulls the building eave down, the fit falls back to a tall ground
+storey or few storeys, and the main front loses rows (Fells Point, 541 corrected buildings: openings x0.65).
+- Invariant: the storeys of a wall are fitted to that wall's own eave; walls of one eave share one grid.
+- One owner: `Facades._wall_plan(seg, B)`, called once per wall in `_layout`; every consumer on that wall (storey
+  loop, houses, bands, oriels, shop trims, zones) reads the plan it returns. Rule: a wall keeps the building plan when
+  its own eave (`eave_of([seg])`, the same statistic on that wall alone) is within `EAVE_SAME_M` (0.05 m) of the
+  building eave, or when the building grid has fitted upper storeys and leaves whole storeys under the wall's eave
+  with at most `TOP_MARGIN + GRID_SLACK_M` (0.3 + 0.5 m, ESTIMATE) above the top storey (`grid_fits`: floors stay
+  aligned around a building). Otherwise the wall is fitted to its own eave by `fit_floors` with the building's own fit
+  inputs (drawn ground storey, storey target, release or observed storey count, lower-ground rule). A fallback grid
+  (one tall storey, nominal 3.0 m) is never extended to a taller wall. Family, materials and draws stay the building's.
+- Record: such a wall carries `floors {eave, ground_m, storey_m, upper, source}` (checked by `check_layout`, not read
+  by the builder: elements carry their own extents, so a supplied record rebuilds the same); the building report
+  counts them (`wall_grids`, summary key present only when used).
+- Identity: a building whose walls share one eave takes exactly the old path (test with `_wall_plan` patched out).
+  Released LoD1 boxes mostly have one eave; trimmed walls can differ (Fells PLACE-3 without shapes: 3 walls).
+- Residuals: one segment with two tops (a flush front of a tall block and a low wing) gets one eave (the median),
+  so one part is still fitted to the other's eave; walls of 5-6 m keep the tall-ground-storey fallback (the 2.6 m
+  storey and 3.2 m ground minima); gable attic windows are only those that fit under the slope.
+  Tests: `compiler/tests/test_fells6.py`.
+
 ## 16. Street furniture, fences and painted crossings (DEMO-13, opt-in `--furniture <spec.json>`)
 Without `--furniture` the build path is untouched (`fu is None`; furniture.py is never called, tested with it made to
 raise); the package is byte-identical to the build without this code. Owner: `furniture.py`.

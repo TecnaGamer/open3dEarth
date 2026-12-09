@@ -60,7 +60,8 @@ OPENINGS = ("window", "balcony_door", "door", "shop", "shop_door")
 ELEMENT_TYPES = OPENINGS + ("balcony", "band", "awning", "oriel",       # oriel: DEMO-29
                             "stoop", "shutter", "cornice")             # FAC-FP
 COUNT_KEYS = ("windows", "balcony_doors", "doors", "shopfronts", "balconies", "awnings", "cornice_runs", "rejected")
-EXTRA_COUNT_KEYS = ("oriels", "arches", "stoops", "shutters")           # reported only when present
+EXTRA_COUNT_KEYS = ("oriels", "arches", "stoops", "shutters",           # reported only when present
+                    "wall_grids")                                       # FELLS-6: walls with their own storey grid
 COUNT_OF = {"window": "windows", "balcony_door": "balcony_doors", "door": "doors", "shop_door": "doors",
             "shop": "shopfronts", "balcony": "balconies", "awning": "awnings", "oriel": "oriels"}
 REC_KIND = {"window": "windows", "balcony_door": "balcony_door", "door": "doors", "shop_door": "doors",
@@ -68,6 +69,9 @@ REC_KIND = {"window": "windows", "balcony_door": "balcony_door", "door": "doors"
 MIN_BAY_M = 1.5
 MIN_WALL_M = 1.6
 MIN_ENTRY_WALL_M = 1.0         # FELLS-4: a wall this short is laid out only through an observed wall_layout entry
+EAVE_SAME_M = 0.05             # FELLS-6: a wall eave this close to the building eave uses the building's storey grid
+GRID_SLACK_M = 0.5             # FELLS-6: ... and so does a wall under whose eave that grid leaves whole storeys with
+#                                at most TOP_MARGIN + this much wall above the top storey (floors stay aligned)
 
 YEAR_KEYS = ("construction_year", "year_built", "bouwjaar", "oorspronkelijkbouwjaar", "start_date")
 SHOP_WORDS = ("shop", "retail", "winkel", "commercial", "kiosk", "store")
@@ -1003,6 +1007,12 @@ def check_layout(rec):
             raise ValueError(f"bad layout wall {w if not isinstance(w, dict) else {k: w[k] for k in w if k != 'elements'}}")
         for e in w.get("elements", []):
             _check_element(e)
+        wf = w.get("floors")                   # FELLS-6: a wall's own storey grid (a record of the fit, not read)
+        if wf is not None and not (isinstance(wf, dict) and set(wf) == {"eave", "ground_m", "storey_m", "upper",
+                                                                         "source"} and
+                                   all(_num(wf[k]) for k in ("eave", "ground_m", "storey_m", "upper")) and
+                                   isinstance(wf["source"], str)):
+            raise ValueError(f"bad wall floors {wf}")
         sp = w.get("spans")                    # FAC-FP: per-house wall material along u, disjoint and in order
         if sp is not None:
             if not (isinstance(sp, list) and all(isinstance(s, dict) and set(s) == {"u", "material"} and
@@ -1086,6 +1096,34 @@ def _chain_phase(segs, tol=0.1):
                     continue
                 done[j] = True
                 todo.append(j)
+
+
+def eave_of(segs):
+    """Length-weighted median of the wall tops sampled every 0.5 m along these segments (the eave the storey grid is
+    fitted to), or None without any wall. For a whole building it is the building eave (DEMO-10); for one segment,
+    that wall's own eave (FELLS-6)."""
+    tops = []
+    for s in segs:
+        for u in np.linspace(s.u0 + 0.05, s.u1 - 0.05, max(2, int(s.length / 0.5))):
+            iv = s.region.vline(u)
+            if iv:
+                tops.append((max(b for _, b in iv), s.length))
+    if not tops:
+        return None
+    tops.sort()
+    w = np.cumsum([t[1] for t in tops])
+    return tops[int(np.searchsorted(w, 0.5 * w[-1]))][0]
+
+
+def grid_fits(e, z0, g, s):
+    """FELLS-6: does the storey grid (z0, ground storey g, storey s) leave whole storeys under eave e, with between
+    TOP_MARGIN (less a rounding allowance) and TOP_MARGIN + GRID_SLACK_M of wall above the top storey?"""
+    r = e - z0 - g
+    lo = TOP_MARGIN - EAVE_SAME_M
+    if r < lo:
+        return False
+    n = int((r - lo) // s) if s > 0 else 0
+    return r - n * s <= TOP_MARGIN + GRID_SLACK_M
 
 
 def _bay_widths(centres, u0, u1, bay):
@@ -1641,17 +1679,8 @@ class Facades:
 
     def _plan(self, fid, segs, base, rng):
         a = self.attrs.get(fid, {})
-        tops = []
-        for s in segs:
-            for u in np.linspace(s.u0 + 0.05, s.u1 - 0.05, max(2, int(s.length / 0.5))):
-                iv = s.region.vline(u)
-                if iv:
-                    tops.append((max(b for _, b in iv), s.length))
-        tops.sort()
-        if tops:
-            w = np.cumsum([t[1] for t in tops])
-            eave = tops[int(np.searchsorted(w, 0.5 * w[-1]))][0]
-        else:
+        eave = eave_of(segs)
+        if eave is None:
             eave = base + 3.0
         street = {}
         for i, s in enumerate(segs):
@@ -1697,10 +1726,11 @@ class Facades:
             nf = None
         st = a.get("facade_storey_mm")
         s_t = float(st) / 1000.0 if isinstance(st, (int, float)) and 2600 <= st <= 4200 else rng.uniform(*F["storey"])
+        fit_in = (g, s_t, nf)                       # FELLS-6: the same fit, per wall, where a wall has its own eave
         g, s, n_up, fsrc = fit_floors(height, g, s_t, nf, self.style.get("lower_ground", False))
         if fsrc == "release attribute floors" and str(a.get("floors_kind", "")).upper():
             fsrc += f" ({str(a.get('floors_kind')).upper()})"
-        P = dict(F=F, fam=fam, z0=z0, base=base, eave=eave, g=g, s=s, n_up=n_up, street=street,
+        P = dict(F=F, fam=fam, z0=z0, base=base, eave=eave, g=g, s=s, n_up=n_up, street=street, fit_in=fit_in,
                  wall=_pick(rng, walls), frame=_pick(rng, F["frames"]), layout=_pick(rng, F["layouts"]),
                  bay=rng.uniform(*F["bay"]), win_frac=rng.uniform(*F["win_w"]), ribbon=rng.random() < F["ribbon"],
                  balcony=rng.random() < F["balcony"] and n_up >= 1, bal_alt=rng.random() < 0.5,
@@ -1776,6 +1806,8 @@ class Facades:
         if "floors" in facts or "storey_m" in facts:
             n = int(facts["floors"]["value"]) if "floors" in facts else None
             st = float(facts["storey_m"]["value"]) if "storey_m" in facts else P["s"]
+            g_in, s_in, _ = P["fit_in"]                # FELLS-6: per-wall fits start from the drawn ground storey
+            P["fit_in"] = (g_in, float(facts["storey_m"]["value"]) if "storey_m" in facts else s_in, n)
             g, s, n_up, src = fit_floors(height, P["g"], st, n, self.style.get("lower_ground", False))
             if n is not None and src == "release attribute floors":     # the observed count fits the eave
                 take("floors", n)
@@ -2105,10 +2137,11 @@ class Facades:
             house_walls = {i for i in house_walls if self._wall_entry(B, segs[i]) is None}
         for i, seg in enumerate(segs):
             spans = None
+            Bw = self._wall_plan(seg, B)                   # FELLS-6: B itself unless this wall has its own eave
             if i in house_walls:
-                els, spans = self._layout_houses(fid, seg, i, B, rng)
+                els, spans = self._layout_houses(fid, seg, i, Bw, rng)
             else:
-                els = self._layout_wall(seg, i, B, rng)
+                els = self._layout_wall(seg, i, Bw, rng)
                 E = self._wall_entry(B, seg) if B.get("wall_layout") else None
                 if E is not None and "wall" in E:          # FELLS-4: this wall's own observed wall (one span)
                     spans = [{"u": [seg.u0, seg.u1], "material": self._zone_wall(B, E["wall"])}]
@@ -2116,10 +2149,36 @@ class Facades:
                                  "u": [seg.u0, seg.u1], "elements": els})
             if spans:
                 rec["walls"][-1]["spans"] = spans
+            if Bw is not B:                                # FELLS-6: what this wall's storeys were fitted to
+                rec["walls"][-1]["floors"] = dict(Bw["wall_grid"])
+                B["info"]["wall_grids"] = B["info"].get("wall_grids", 0) + 1
         rec = _rounded(rec)
         for w, seg in zip(rec["walls"], segs):           # unit normal: keep it precise (metres are at 0.1 mm)
             w["plane"]["n"] = [round(float(seg.n[0]), 7), round(float(seg.n[1]), 7)]
         return rec
+
+    def _wall_plan(self, seg, B):
+        """FELLS-6 (DESIGN.md 15.8): the plan a wall's storeys are laid out with. One storey grid per building was
+        fitted to the building eave (the length-weighted median wall top). With shaped roofs (lidar shells, stepped
+        masses, gables) walls have their own eaves: a low rear wing pulled the grid of the main front down (a tall
+        ground storey, rows lost), a tall front stretched the grid of a low wing. Rule, one owner: a wall keeps the
+        building grid when its own eave (eave_of the wall) equals the building eave (within EAVE_SAME_M) or when the
+        building grid has fitted upper storeys and leaves whole storeys under it (grid_fits: floors stay aligned
+        around the building); otherwise
+        the wall's storeys are fitted to its own eave with the building's own fit inputs (drawn ground storey,
+        storey target, release or observed storey count, lower-ground rule). Everything else in the plan (family,
+        materials, draws) stays the building's. Released LoD1 boxes have one eave: B itself, unchanged output.
+        -> B, or a copy with this wall's g, s, n_up and a `wall_grid` record."""
+        e = eave_of([seg])
+        if e is None or abs(e - B["eave"]) <= EAVE_SAME_M or \
+                B["n_up"] >= 1 and grid_fits(e, B["z0"], B["g"], B["s"]):   # a fallback grid (one tall storey,
+            return B                                                        # nominal s) is not extended
+        g0, s_t, n = B["fit_in"]
+        g, s, n_up, src = fit_floors(e - B["z0"], g0, s_t, n, self.style.get("lower_ground", False))
+        Bw = dict(B, g=g, s=s, n_up=n_up, balcony=B["balcony"] and n_up >= 1,
+                  wall_grid={"eave": e, "ground_m": g, "storey_m": s, "upper": n_up, "source": src})
+        Bw.pop("_zplans", None)                             # zone plans are cached per plan: not the building's
+        return Bw
 
     def _layout_wall(self, seg, si, B, rng):
         F = B["F"]
