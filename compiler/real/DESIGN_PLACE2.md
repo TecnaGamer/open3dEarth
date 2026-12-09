@@ -79,7 +79,7 @@ From the raw LAZ and DEM, written to <data>/derived/<region>/ with sha256 sideca
 - stats.json: point counts per class, water-class median z, DEM minus lidar-ground statistics.
 
 ### 3.5 Terms
-- us.usgs.3dep@2 covers ONLY the files listed by sha256 in its `products` (DEM crop: DEDUCED terms; lidar surface:
+- us.usgs.3dep@3 (@2 plus the PLACE-3 box) covers ONLY the files listed by sha256 in its `products` (DEM crop: DEDUCED terms; lidar surface:
   PUBLISHED tile terms; tree candidates: DEDUCED). A new tile or re-derivation with other bytes needs new evidence.
   Terms quoted from the tile metadata use constraints;
   licence id LicenseRef-USGS-3DEP (the "US public domain" status is general knowledge, not verified here: caveat).

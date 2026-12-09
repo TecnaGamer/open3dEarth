@@ -160,6 +160,9 @@ def lidar_roof(surface, dtm, geom, P) -> dict | None:
             "p10_m": float(np.percentile(zr, 10)), "p90_m": float(np.percentile(zr, 90))}
 
 
+FOOTPRINT_NOISE_M2 = 1e-6          # area difference below this is float noise of the buffer round trip
+
+
 def clean_footprints(items: list, eps: float) -> tuple:
     """[(key, polygon)] -> ([polygon or None], {key: max move mm}). Disjoint building footprints without parts thinner
     than 2 eps: in key order, piece = opening(polygon - union(earlier pieces), eps) (mitre joins keep square corners).
@@ -178,7 +181,12 @@ def clean_footprints(items: list, eps: float) -> tuple:
         p = shapely.union_all([q for q in shapely.get_parts(p) if q.geom_type == "Polygon" and q.area > 0])
         if not p.is_empty:
             d = float(shapely.hausdorff_distance(p, g))
-            if d > 0.001:
+            # The vertex distance alone misses a removed thin strip (a neck over a courtyard notch leaves every vertex
+            # on the other outline: PLACE-3, DOUBLE_OWNERSHIP), so the removed area decides too.
+            lost = d <= 0.001 and shapely.symmetric_difference(p, g).area > FOOTPRINT_NOISE_M2
+            if lost:
+                d = float(shapely.hausdorff_distance(shapely.segmentize(p, 0.02), shapely.segmentize(g, 0.02)))
+            if d > 0.001 or lost:
                 new[i] = p
                 moved[items[i][0]] = int(round(d * 1000))
             else:

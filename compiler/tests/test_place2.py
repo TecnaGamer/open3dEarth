@@ -254,6 +254,17 @@ class TestFootprintClean(unittest.TestCase):
         self.assertIn("way/2", moved)
         self.assertNotIn("way/1", moved)
 
+    def test_thin_strip_over_notch_removed(self):
+        """Fail-first for PLACE-3 (way/336287371, way/336288264): a 4 cm strip closes a courtyard notch. Removing it
+        moves no vertex off the other outline, so a vertex-only distance reports 'unchanged'."""
+        from compiler.real.scene_osm import clean_footprints
+        A = shapely.Polygon([(0, 0), (3, 0), (3, 4.96), (7, 4.96), (7, 0), (10, 0), (10, 5), (0, 5)])
+        new, moved = clean_footprints([("way/1", A)], 0.06)
+        op = shapely.buffer(shapely.buffer(new[0], -0.05, join_style="mitre"), 0.05, join_style="mitre")
+        self.assertLess(shapely.difference(new[0], op).area, 1e-6)
+        self.assertAlmostEqual(new[0].area, 30.0, places=3)
+        self.assertGreater(moved["way/1"], 0)
+
     def test_too_thin_footprint_removed(self):
         from compiler.real.scene_osm import clean_footprints
         new, moved = clean_footprints([("way/1", shapely.box(0, 0, 10, 0.1))], 0.06)
