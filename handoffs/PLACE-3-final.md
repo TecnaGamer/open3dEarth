@@ -45,16 +45,12 @@ Manifests in each directory record URL, time, licence and sha256.
 - DEM and lidar tiles reused; derived crops in `<data>/derived/fellspoint_2026-12-08/place3`.
 - Data root 120 GB of the 150 GB cap.
 
-## 5. Priority building check
-- A requested building near the new Eastern Avenue frontage was located from local data and has enough street photos
-  facing it. Details are kept with the private data, not in this repository.
-
-## 6. Commands
+## 5. Commands
 As PLACE-2-final section 4 with the place3 region, derive `--out <data>/derived/fellspoint_2026-12-08/place3`, osm
 from the new raw directory, compile `--out <data>/out/place3/run1` (and `run2`). `<data>/out/place3/fells_a` is the
 failed first compile and can be deleted.
 
-## 7. Residuals
-- Buildings are clipped at the box edge (x 362830 is 63 m east of the priority building).
+## 6. Residuals
+- Buildings are clipped at the box edge.
 - Adapter route and level for the north part are not made (adapter code belongs to others).
 - ODbL distribution decision still open.
