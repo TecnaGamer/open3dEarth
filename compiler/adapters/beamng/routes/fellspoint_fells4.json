@@ -1,0 +1,22 @@
+{
+  "level_route_id": "fellspoint_fells4_eastern_broadway_thames",
+  "release_hint": "PLACE-3 Fells Point release (region fellspoint_place3, profile generic, EPSG:6347 + NAVD88)",
+  "description": "Eastern Avenue westbound (two-way street, north side lane) from the east edge of the box to South Broadway, left onto the west (southbound, one-way) carriageway of South Broadway and then the FELLS-1 route: down Broadway past the market blocks to the water, left onto Thames Street eastbound past the Recreation Pier to the east edge of the box. Legal direction from the OSM oneway tags (checked at build). Chosen by hand from the OSM ways named Eastern Avenue, South Broadway and Thames Street (FELLS-4).",
+  "segments": ["way/192573104#cl1", "way/192573104#cl", "way/947729522#cl1", "way/947729522#cl", "way/98289474#cl",
+               "way/192573109#cl",
+               "way/424990632#cl", "way/49639167#cl", "way/188783432#cl", "way/86092298#cl", "way/86092298#cl1",
+               "way/75472082#cl", "way/75472082#cl1", "way/75472072#cl", "way/75472072#cl1", "way/75472072#cl2",
+               "way/1017844042#cl", "way/98040589#cl"],
+  "junction_gap_m": 20.0,
+  "trim_m": [4.0, 4.0],
+  "lane_offset_m": 1.5,
+  "cameras": [0.02, 0.06, 0.1, 0.22, 0.34, 0.46, 0.58, 0.7, 0.82, 0.94],
+  "place": {
+    "title": "Open3DEarth Fells Point street test (FELLS-4)",
+    "area": "Fells Point, Baltimore (PLACE-3 release, north past Eastern Avenue)",
+    "look_at": "Eastern Avenue corner buildings and rowhouses, the Broadway market blocks and the square at the water, the Thames Street and Broadway junction, the Recreation Pier on Thames Street, road edges and kerbs.",
+    "water": "Water is visual only (not collidable): driving into the harbour falls through by design.",
+    "extent": "Outside the 500 m by 750 m box there is nothing (no terrain); that is expected."
+  },
+  "evidence": "segment keys are OSM way keys as released (org.osm.overpass, way/<id>#cl[<part>]; no coordinates kept in the repository), (c) OpenStreetMap contributors, ODbL; Eastern Avenue ways are two-way (oneway=no), the Broadway west carriageway and its connector are one-way southbound; lane offset 1.5 m is an ESTIMATE (half of the release's 3.0 m lane rule); junction_gap_m 20 m bridges centreline cuts at junctions where another way's surface owns the crossing; trim_m stops the route 4 m inside the release box at both ends"
+}

@@ -58,7 +58,21 @@ STYLE_WALL_TYPES = {
     "brick_painted_green": ("brick", (128, 144, 112), (110, 124, 96), (1.25, 1.25)),
     "brick_painted_grey": ("brick", (152, 154, 152), (132, 134, 132), (1.25, 1.25)),
 }
-ALL_WALLS = {**WALL_TYPES, **STYLE_WALL_TYPES}
+# FELLS-4 (DESIGN.md 15.7): painted masonry in colours no entry above comes near (coral and vermilion fronts, teal,
+# turquoise, pink, sky blue, mustard). Reached ONLY through an observed wall of material "painted" with an rgb, which
+# snaps among PAINTED (the style painted entries plus these); never in a family table, a style pool or the brick
+# class, so every older observation snaps as before. Colours are ESTIMATE palette points (sRGB albedo guesses).
+OBSERVED_PAINT = {
+    "brick_painted_vermilion": ("brick", (200, 82, 58), (176, 70, 50), (1.25, 1.25)),
+    "brick_painted_coral": ("brick", (214, 118, 96), (188, 102, 84), (1.25, 1.25)),
+    "brick_painted_teal": ("brick", (62, 124, 122), (54, 108, 106), (1.25, 1.25)),
+    "brick_painted_turquoise": ("brick", (92, 172, 170), (80, 150, 148), (1.25, 1.25)),
+    "brick_painted_pink": ("brick", (218, 166, 164), (192, 146, 144), (1.25, 1.25)),
+    "brick_painted_sky": ("brick", (150, 188, 210), (132, 166, 186), (1.25, 1.25)),
+    "brick_painted_mustard": ("brick", (200, 156, 60), (176, 136, 52), (1.25, 1.25)),
+}
+ALL_WALLS = {**WALL_TYPES, **STYLE_WALL_TYPES, **OBSERVED_PAINT}
+PAINTED = tuple(sorted(n for n in ALL_WALLS if n.startswith("brick_painted_")))      # the "painted" wall class
 FRAMES = {"white": (236, 236, 230), "cream": (222, 210, 182), "dark_grey": (50, 52, 55), "brown": (88, 58, 40),
           "dark_green": (36, 60, 46), "alu": (170, 172, 174)}
 LAYOUTS = ("casement", "single", "sash")
@@ -76,6 +90,11 @@ SOLIDS = {"stone_light": (206, 202, 192), "stone_cream": (214, 200, 168), "stone
 EXTRA_SOLIDS = {"sandstone_red": (146, 84, 66), "brick_lintel": (126, 50, 36), "paint_black": (30, 30, 32),
                 "paint_red": (124, 34, 30), "paint_blue": (38, 62, 102)}
 EXTRA_CELLS = tuple("solid_" + s for s in EXTRA_SOLIDS)
+# FELLS-4: trim paints for painted wooden shopfronts, frames and cornices, and a green marble kick plate. A second
+# tier after every older cell, painted only when a layout uses one of them (an older build's atlas is unchanged).
+EXTRA2_SOLIDS = {"paint_royal_blue": (22, 82, 168), "paint_sky_blue": (118, 196, 222), "paint_teal": (34, 104, 104),
+                 "paint_yellow": (222, 184, 46), "paint_cream": (226, 214, 180), "stone_green": (98, 118, 98)}
+EXTRA2_CELLS = tuple("solid_" + s for s in EXTRA2_SOLIDS)
 ROUGH = {"glass": 30, "frame": 140, "stone": 215, "metal": 110, "fabric": 230, "door": 150, "wall": 220}
 
 
@@ -113,6 +132,8 @@ def _layout():
     for s in SOLIDS:
         put(f"solid_{s}", 32, 32)
     for s in EXTRA_SOLIDS:
+        put(f"solid_{s}", 32, 32)
+    for s in EXTRA2_SOLIDS:
         put(f"solid_{s}", 32, 32)
     assert y + row_h <= ATLAS_PX
     return cells
@@ -295,15 +316,16 @@ def paint_fascia(h, w, kind, rng):
     return img
 
 
-def detail_atlas(extra: bool = False):
-    """-> (rgb uint8 (N, N, 3), roughness uint8 (N, N)). Deterministic (fixed seed)."""
+def detail_atlas(extra: bool = False, extra2: bool = False):
+    """-> (rgb uint8 (N, N, 3), roughness uint8 (N, N)). Deterministic (fixed seed). extra / extra2: paint the
+    FAC-FP / FELLS-4 cells (left black otherwise, so the atlas of a build that uses none of them is unchanged)."""
     rng = np.random.default_rng(SEED)
     img = np.zeros((ATLAS_PX, ATLAS_PX, 3))
     rough = np.full((ATLAS_PX, ATLAS_PX), ROUGH["stone"], np.uint8)
     for name, (x0, y0, x1, y1) in CELLS.items():
-        if name in EXTRA_CELLS:
-            if extra:
-                img[y0:y1, x0:x1] = EXTRA_SOLIDS[name[6:]]
+        if name in EXTRA_CELLS or name in EXTRA2_CELLS:
+            if extra if name in EXTRA_CELLS else extra2:
+                img[y0:y1, x0:x1] = {**EXTRA_SOLIDS, **EXTRA2_SOLIDS}[name[6:]]
                 rough[y0:y1, x0:x1] = ROUGH["frame"] if name.startswith("solid_paint") else ROUGH["stone"]
             continue
         h, w = y1 - y0, x1 - x0

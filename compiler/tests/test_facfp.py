@@ -95,7 +95,9 @@ class Base(unittest.TestCase):
         cls.tmp = Path(tempfile.mkdtemp(prefix="facfp_", dir=base))
         cls.rel = make_release(cls.tmp / "rel")
         cls.frame = Release(cls.rel).frame_digest
-        cls.row = run(cls.rel)
+        # FELLS-4: the row style splits a footprint into houses only on evidence (a houses fact)
+        cls.houses = obs_doc(cls.frame, {f: {"houses": O({"vary": True})} for f in ROWS})
+        cls.row = run(cls.rel, observations=cls.houses)
 
     @classmethod
     def tearDownClass(cls):
@@ -158,7 +160,7 @@ class Rowhouses(Base):
                                      min(s["v"][1], h_["v"][1]) - max(s["v"][0], h_["v"][0]) > 1e-3, (s, h_))
 
     def test_deterministic_and_records_rebuild_the_same_mesh(self):
-        again = run(self.rel)
+        again = run(self.rel, observations=self.houses)
         self.assertEqual(json.dumps(again.layouts, sort_keys=True), json.dumps(self.row.layouts, sort_keys=True))
         sup = run(self.rel, layouts=json.loads(json.dumps(self.row.layouts)))
         self.assertEqual(sup.out.tris(), self.row.out.tris())
@@ -222,7 +224,7 @@ class Facts(Base):
             self.assertFalse([e for e in front(fac, fid)["elements"] if e.get("role") == "cornice"])
 
     def test_observed_wall_wins_over_house_variation(self):
-        fac = self.obs({"wall": O({"rgb": [150, 62, 42], "material": "brick"})}, STYLE)
+        fac = self.obs({"wall": O({"rgb": [150, 62, 42], "material": "brick"}), "houses": O({"vary": True})}, STYLE)
         self.assertEqual({s["material"] for f in ROWS for s in front(fac, f)["spans"]}, {"brick_red"})
 
     def test_bad_values_refused(self):
@@ -273,10 +275,10 @@ class Placement(Base):
         return np.array(out)
 
     def test_steps_stay_out_of_the_lane_even_below_the_overhead_envelope(self):
-        free = run(self.rel)
+        free = run(self.rel, observations=self.houses)
         self.assertTrue(elements(free, "stoop"))
         lane, s = self.lane(10.6)                       # envelope edge (1.1 + 0.15 m) at y = 11.85, wall at y = 12
-        fac = run(self.rel, lane=lane, s=s)
+        fac = run(self.rel, lane=lane, s=s, observations=self.houses)
         self.assertFalse(elements(fac, "stoop"))
         self.assertGreater(fac.report["skipped"]["stoop_lane"], 0)
         self.assertTrue(elements(fac, "door"))          # the doors stay, at ground level, with no step into it
@@ -284,7 +286,8 @@ class Placement(Base):
 
     def test_steps_stay_off_the_road_surface(self):
         rel = Release(self.rel)
-        fac = FA.Facades(rel, rel.features()["features"], LV.TextureSets(None), style_set=STYLE, log=lambda *a: None)
+        fac = FA.Facades(rel, rel.features()["features"], LV.TextureSets(None), style_set=STYLE, log=lambda *a: None,
+                         observations=self.houses)
         y = 11.6                                        # a road surface 0.4 m in front of the front walls
         q = np.array([[0, 0, Z0], [60, 0, Z0], [60, y, Z0], [0, y, Z0]], float)
         fac.road = CK.Ground(q[[[0, 1, 2], [0, 2, 3]]])
@@ -313,7 +316,7 @@ class Placement(Base):
 
     def test_facade_geometry_clear_of_the_lane(self):
         lane, s = self.lane(9.5)
-        fac = run(self.rel, lane=lane, s=s)
+        fac = run(self.rel, lane=lane, s=s, observations=self.houses)
         X = np.concatenate([P[T] for _, (P, T, N, UV) in fac.out.arrays()])
         env = CK.LaneEnvelope(lane, s, fac.ground)
         self.assertFalse(env.any_hit(X))

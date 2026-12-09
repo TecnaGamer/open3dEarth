@@ -39,6 +39,17 @@ TREE_KIND = "o3e-tree-evidence@1"
 OBS_KIND = "o3e-facade-observations@1"
 YEAR_SHARE = 0.6               # a year is taken when parcels with that year cover >= 60 % of the footprint
 LOT_INSIDE = 0.7               # a lot counts as "inside" a footprint when >= 70 % of its area is covered
+GROUP_SHARE = 0.6              # FELLS-4: a footprint belongs to a lot when that lot covers >= 60 % of it; two or more
+                               # footprints of one lot get one appearance (fact `group`)
+
+
+def _pid(at):
+    """Parcel record id: PIN when the layer has it, else BLOCKLOT (the north layer), else OBJECTID."""
+    for k in ("PIN", "BLOCKLOT", "OBJECTID"):
+        v = str(at.get(k) if at.get(k) is not None else "").strip()
+        if v:
+            return f"{k} {v}"
+    return "unknown"
 MD_SHARE = 0.6                 # MD parcel point majority for wall material / storeys
 CSS = {"white": (255, 255, 255), "burlywood": (222, 184, 135), "seagreen": (46, 139, 87), "red": (255, 0, 0),
        "brown": (165, 42, 42), "grey": (128, 128, 128), "gray": (128, 128, 128), "beige": (245, 245, 220),
@@ -153,6 +164,7 @@ def facades(a):
     if a.baltimore_real_property:
         parcels = _esri_polys(_esri(a.baltimore_real_property), w2r)
         ptree = shapely.STRtree([g for _, g in parcels])
+        owner = {}
         for i, k in enumerate(keys):
             g = geoms[i]
             hits = [(parcels[j][0], parcels[j][1], shapely.intersection(g, parcels[j][1]).area)
@@ -167,14 +179,17 @@ def facades(a):
             if by_year:
                 y, ia = max(by_year.items(), key=lambda kv: (kv[1], -kv[0]))
                 if ia >= YEAR_SHARE * area:
-                    pins = sorted(str(at.get("PIN", "")).strip() for at, p, x in hits if at.get("YEAR_BUILD") == y)
+                    pins = sorted(_pid(at) for at, p, x in hits if at.get("YEAR_BUILD") == y)
                     note = ("assessor year; 1900 and 1920 are frequent and may be placeholders (HYPOTHESIS)"
                             if y in (1900, 1920) else None)
-                    facts[k]["construction_year"] = _fact(y, "baltimore_rp", [f"baltimore_rp:PIN {p}" for p in pins],
+                    facts[k]["construction_year"] = _fact(y, "baltimore_rp", [f"baltimore_rp:{p}" for p in pins],
                                                           note=note)
                     stats["years"] += 1
                 else:
                     stats["years_mixed_skipped"] += 1
+            own = max(hits, key=lambda h: h[2], default=None)          # FELLS-4: the lot this footprint is on
+            if own is not None and own[2] >= GROUP_SHARE * area:
+                owner.setdefault(_pid(own[0]), []).append(k)
             lots = [(at, p) for at, p, ia in hits if ia >= LOT_INSIDE * p.area]
             if len(lots) >= 2:
                 sides = []
@@ -186,10 +201,19 @@ def facades(a):
                 wdt = round(statistics.median(sides), 2)
                 if 2.5 <= wdt <= 12.0:
                     facts[k]["houses"] = _fact({"width_m": wdt}, "baltimore_rp",
-                                               [f"baltimore_rp:PIN {str(at.get('PIN', '')).strip()}" for at, _ in lots],
+                                               [f"baltimore_rp:{_pid(at)}" for at, _ in lots],
                                                label="DEDUCED",
                                                note=f"median short side of {len(lots)} whole lots inside the footprint")
                     stats["houses"] += 1
+        for pid, ks in sorted(owner.items()):     # one property record over several footprints: one appearance
+            ks = [k for k in ks if "houses" not in facts[k]]
+            if len(ks) >= 2 and pid != "unknown":
+                for k in ks:
+                    facts[k]["group"] = _fact({"key": f"baltimore_rp:{pid}"}, "baltimore_rp", [f"baltimore_rp:{pid}"],
+                                              label="DEDUCED",
+                                              note=f"{len(ks)} released footprints lie mostly on this one lot")
+                stats["grouped_buildings"] = stats.get("grouped_buildings", 0) + len(ks)
+                stats["groups"] = stats.get("groups", 0) + 1
     if a.maryland_parcels:
         pts = _esri(a.maryland_parcels)
         xy = np.array([[p["geometry"]["x"], p["geometry"]["y"]] for p in pts], np.float64)
