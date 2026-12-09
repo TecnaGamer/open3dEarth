@@ -1,4 +1,16 @@
-# G6-DESIGN final, round 3 (designer, Claude Opus, 2026-12-09)
+# G6-DESIGN final, round 4 (designer, Claude Opus, 2026-12-09)
+
+Round 4 (after `reviews/G6-REVIEW-codex-r3.md`, CHANGES-REQUIRED, 2 blockers; extra round approved by the user):
+- P1: per-component base support now connects triangles through shared EDGES. `comp4.py` (LOCAL-MEASURED): the
+  reviewer's one-vertex tetrahedron is refused (new test L5b), the floating prism is refused, two grounded parts are
+  admitted, and all 543 Fells + 7 Rotterdam real shells still pass.
+- P2: AC8 allows `lane_clearance` on every record newly evaluated by G7 (G7 refusals included); `mesh` only on
+  records whose final status is corrected (matches `write_shapes`).
+- The brief was rewritten for round 4. Design only; nothing committed.
+- Remaining residual (DEDUCED, untested): an edge-connected raised underside needs an overhang, which the mesher does
+  not build.
+
+## Round 3 record
 
 - Revised `compiler/adapters/beamng/DESIGN_G6.md` after `reviews/G6-REVIEW-codex-r2.md` (CHANGES-REQUIRED) and
   rewrote `research/g6/REVIEW_BRIEF.md` for round 3.
@@ -18,7 +30,6 @@
     every normalised field and the sha256-pin updates; per-fixture fail-first table.
 - Expected effect unchanged: 6 Fells buildings plus Rotterdam 02523 (subject to G7); F7 stays kept under S1.
 - Residuals:
-  - a single-vertex-touching part over the cap is untested (HYPOTHESIS);
   - (c) not run on the 7 unsaved candidate meshes;
   - the loader not run on the three other legacy files;
   - G7 not run on the candidates;

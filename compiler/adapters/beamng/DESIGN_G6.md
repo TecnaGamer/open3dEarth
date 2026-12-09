@@ -1,8 +1,10 @@
 # G6 design note: a size-relative footprint gate for lidar building shells (G6-DESIGN)
 
-Status: DESIGN ONLY, round 3 (2026-12-09), the last round under the dual-agent method.
-- Review history: `reviews/G6-REVIEW-codex.md` (round 1) and `reviews/G6-REVIEW-codex-r2.md` (round 2), both
-  CHANGES-REQUIRED.
+Status: DESIGN ONLY, round 4 (2026-12-09). The user approved one more round after round 3. Round 4 changes only two things:
+- (c) components are connected through shared edges;
+- AC8 field scoping.
+- Review history: `reviews/G6-REVIEW-codex.md` (round 1) and `reviews/G6-REVIEW-codex-r2.md` (round 2) and
+  `reviews/G6-REVIEW-codex-r3.md` (round 3), all CHANGES-REQUIRED.
 - Section 10 maps every finding to its fix. Where a claim could not be supported, it was dropped and the drop is
   stated.
 - Brief for the reviewer: `research/g6/REVIEW_BRIEF.md`.
@@ -148,7 +150,9 @@ unchanged, with (a), (b_ser) and (c) added.
 
 **(c) Base support, per connected component** (round 3, finding 1; replaces round 2's global (c1)-(c3) and its
 1e-6 m2 normal floor):
-- Components are the shell's triangles connected through shared vertex positions, after rounding.
+- Components are the shell's triangles connected through shared UNDIRECTED EDGES, keyed by rounded vertex
+  positions (round 4: no longer through shared vertices, which let a part touching at one vertex borrow the main
+  part's base).
 - For EVERY component:
   - (c1) its own `min z` is at the released base, within 0.05 mm (the serialization half-step);
   - (c2) its cap (triangles with all three vertices at the base within 0.05 mm, and a downward normal) is
@@ -160,7 +164,10 @@ unchanged, with (a), (b_ser) and (c) added.
   - the reviewer's floating prism (a 1 mm prism 2 m above the base inside a grounded cube);
   - a vertically shifted shell;
   - a displaced base.
-- It admits grounded multipart shells (`comp.py` self-check: floating prism refused; two grounded parts admitted).
+- `comp4.py` self-checks (edge connectivity, round 4):
+  - the reviewer's closed tetrahedron touching a grounded cube at one vertex is refused;
+  - the floating prism is refused;
+  - two grounded parts are admitted.
 
 **(d) Declared identity (loader only):** the file's `release` field must equal the loaded release's directory name.
 The field is already written but is never checked today.
@@ -218,7 +225,7 @@ the loader it is a `ShapeError` for the whole file.
 - Measured compatibility (LOCAL-MEASURED, serialized shells):
   - (a): all 541 corrected Fells and 7 corrected Rotterdam shells pass both evaluations (round 3 with explicit
     `grid_size=0`: unchanged);
-  - (c) per component (`comp.py`): 543 Fells shells (541 corrected, the pier, and one other refused shell) and 7
+  - (c) per component (`comp4.py`, edge connectivity): 543 Fells shells (541 corrected, the pier, and one other refused shell) and 7
     Rotterdam shells pass, including 6 multi-component shells;
   - (d): the release fields match.
 - Not measured:
@@ -309,7 +316,11 @@ Three groups: predicate (P), status (S), file (L).
     `footprint_gate`;
   - `reasons`: G6 text removed for F8, F9, 02352, 02686, 02614, 02577, 02673; 02534's replaced by the (a) form; G7
     reasons possible on newly admitted buildings;
-  - on the newly corrected records: `status`, `mesh`, `lane_clearance` added.
+  - `lane_clearance` added on EVERY record newly evaluated by G7, including candidates that G7 returns to kept.
+    `produce` writes it before G7 decides.
+  - `status` changes only as in AC7.
+  - `mesh` added only on records whose FINAL status is corrected. `write_shapes` writes a mesh only for corrected
+    records, after G7.
   Everything else must be equal. The file sha256 changes, so the new files are new artefacts:
   - the old files stay untouched;
   - every build script that pins the old sha256 (for example FELLS-6's `run_fells6.sh`) must be updated deliberately.
@@ -355,6 +366,7 @@ Three groups: predicate (P), status (S), file (L).
 | L3 | shell lifted 0.2 m | loads | refused | yes |
 | L4 | base cap displaced in xy, roof correct | loads | refused | yes |
 | L5 | reviewer's floating 1 mm prism in a grounded cube | loads | refused | yes |
+| L5b | reviewer's closed tetrahedron touching the grounded cube at one vertex, plan inside the cube | loads | refused | yes |
 | L6 | grounded two-part shell, v2 file | loads | loads | no (guard) |
 | L7 | file `params` with G6 values relaxed, shell offset 10 mm | loads | refused (code params) | yes |
 | L8 | the four existing real files | loads | report per file | report |
@@ -377,10 +389,12 @@ Three groups: predicate (P), status (S), file (L).
 - "No bound is proven for the overlay." Correct, and none is claimed now. The evidence is two sweeps (1,890 above-`w`
   cases, 0 false passes when both evaluations are required) plus the real-data runs. A GEOS change requires P1 and
   P12 to be rerun.
-- "Components through shared vertex positions could merge a floating part that touches the main shell at one
-  vertex." Then (c2) still requires the merged component's roof plan to match its cap plan within `w`, and a raised
-  part's roof outside the cap fails. A floating part that lies wholly over the cap and touches at one vertex is a
-  residual HYPOTHESIS case: it is not closed by G5 and has no test. Add one (L5b) if the reviewer wants it.
+- "A raised part could share an edge with the grounded part and borrow its base."
+  - A closed 2-manifold shell gives each edge exactly two triangles (G5), so a part that shares an edge is one
+    surface with the grounded part. Any underside it has must then be a cap at the base, or a downward face that
+    (c2) does not count as cap. Its roof plan must still match the cap plan within `w`.
+  - Residual (DEDUCED, untested): a single edge-connected surface with a raised underside whose roof plan stays
+    within `w` of the cap. This needs an overhang, and the terrace mesher builds only vertical walls.
 - "AC7 is circular." Yes: a regression baseline. AC11 is the independent step.
 - Not verified:
   - G7 on the candidates;
@@ -406,3 +420,9 @@ Round 2 (`reviews/G6-REVIEW-codex-r2.md`):
 | 2 P2: AC1 fails across representations | b_raw: the producer also runs the old test on unrounded V, so a new pass implies an old pass on the same geometry. `footprint_change_m2` keeps its unrounded meaning. Test P11 |
 | 3 P2: bound and coverage claims exceed the evidence | General snap-rounding bound and GEOS-version claim WITHDRAWN. Float evaluation is explicit `grid_size=0`. Sweep 2 runs through the real `_poly_of_tris` path with 6 families (concave, holes/rings, reverse direction, near-parallel wedge) and scores each evaluation separately: 0 false passes; snapped refuses 10 of 360 cases at or below `w - 0.3 mm` |
 | 4 P2: AC6/AC8 vs the file contract and test sequence | AC6 compares the common shipped-geometry verdict with code parameters. The loader never reads G6 values from the file (L7). AC8 lists mesh, lane_clearance, summary, G7 reasons and sha256-pin updates. The fail-first table gives the old outcome per fixture, and part-level assertions come after the switch |
+
+Round 3 (`reviews/G6-REVIEW-codex-r3.md`; round 4 approved by the user, 2026-12-09):
+| Finding | Fix |
+|---|---|
+| 1 P1: vertex connectivity lets a raised tetrahedron borrow the base | Components are now connected through shared undirected edges. `comp4.py` (LOCAL-MEASURED): the reviewer's tetrahedron is refused, the floating prism is refused, two grounded parts are admitted, and all 543 Fells + 7 Rotterdam real shells still pass (6 multi-component). New test L5b requires refusal |
+| 2 P2: AC8 rejects an output AC7 permits | AC8 allows `lane_clearance` on every record newly evaluated by G7, including G7 refusals. `mesh` only on records that finish corrected (as `write_shapes` does) |
