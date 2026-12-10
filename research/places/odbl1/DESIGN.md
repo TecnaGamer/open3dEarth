@@ -1,57 +1,54 @@
-# ODBL-1: ODbL packaging design for released worlds (round 3 redesign)
+# ODBL-1: ODbL packaging design for released worlds (round 4: first repair of the all-ODbL design)
 
-TASK ODBL-1, designer round 3 (Claude Opus, 2026-12-09). This is a REDESIGN, not a patch. Previous version:
-research/places/odbl1/DESIGN_v2_superseded.md (kept for the review trail). Reviews: reviews/ODBL-1-REVIEW-codex.md
-(round 1) and reviews/ODBL-1-REVIEW-codex-r2.md (round 2), both CHANGES-REQUIRED. **Not legal advice.** Labels
-(AGENTS.md): PUBLISHED (primary text re-read 2026-12-09, verbatim unless marked paraphrase), LOCAL-MEASURED, DEDUCED,
-UNPROVEN, HYPOTHESIS.
+TASK ODBL-1, designer round 4 (Claude Opus, 2026-12-09). Repairs the round 3 redesign after
+reviews/ODBL-1-REVIEW-codex-r3.md (CHANGES-REQUIRED, 7 findings; the reviewer judged the lineage rule "coherent as a
+release policy"). Earlier rounds: DESIGN_v2_superseded.md (classification design), reviews -codex.md and -codex-r2.md.
+**Not legal advice.** Labels: PUBLISHED (primary text re-read 2026-12-09, verbatim unless marked), LOCAL-MEASURED,
+DEDUCED, UNPROVEN (open until demonstrated), HYPOTHESIS.
 
-**Owner decision (2026-12-09, relayed by the coordinator): "License everything OSM-derived as ODbL".** It is not yet in
-requirements/ or DECISIONS.md; the coordinator should record it there (this task may not edit those files). It narrows
-decision X ("Do not automatically place all geographic data, software, assets or independently derived products under
-ODbL"): OSM-derived files now go under ODbL by rule; code, and data and assets that are not OSM-derived, still keep
-their own licences, so X's protection of independent products is kept (DEDUCED reading; owner to confirm).
+Owner basis: requirements/USER_DIRECTIVE_2026-12-09_maps_sources.md item 4 records the owner's answer "License
+everything OSM-derived as ODbL" (the round 3 claim that it was unrecorded was wrong). It narrows decision X for
+OSM-lineage files; code and non-OSM files keep their own licences.
 
-## Root cause of the repeated review findings (why redesign)
-Rounds 1 and 2 tried to decide, per artifact, whether a file is a Produced Work, a Derivative Database or part of a
-Collective Database, and to make that legal classification machine-checkable. That produced a HOLD state that still
-leaked through the offer, digests that referred to themselves, and gates that compared declarations with
-declarations. The owner's decision removes the need: every OSM-derived released file is treated as part of the ODbL
-database. The remaining engineering problem is narrow and checkable: **which files have OSM in their lineage, is that
-lineage complete, is every input allowed inside an ODbL release, is the full copy offered before anything depending on
-it is public, and do recipients see the notices.**
+## Round 4 changelog (r3 findings)
 
-## Changelog against the round 2 review (r2 findings; r1 findings were folded into r2)
-
-| r2 # | Finding (short) | Status in round 3 | How |
+| r3 # | Finding | Disposition | Change (section) |
 |---|---|---|---|
-| 1 | "every OSM read goes through the scene compile" is false; substantiality not established | FIXED (fact) / NO LONGER APPLICABLE (classification) | Section 3.1 now lists the direct readers `facades()` and `trees()` in `tools/beamng/place_evidence.py` (:330-334, :462-470), which load OSM outside the compile. Use modes M0-M3 and the substantiality argument are no longer needed for releases: everything with OSM lineage is ODbL whatever its class. The OSMF safe-harbour result is stated as not established (section 2). |
-| 2 | Dependency turned into membership; Bergen/Rotterdam row inside Fells table | RESOLVED BY SIMPLIFICATION / FIXED | Treating dependency as membership is now the owner's deliberate, conservative rule (over-inclusion is chosen, not inferred). Bergen/Rotterdam moved to a separate comparison note (3.5). Collective case (4), regional cuts and split-column Design B are no longer needed for any release decision. |
-| 3 | HOLD still allowed public conveyance; A2 vs offer contradiction; E4 cannot decide classification | NO LONGER APPLICABLE | No file is claimed to be a Produced Work; HOLD, A1/A2/A3 and the extraction test are removed. Optional note only (6.8): a raster/video preview may be treated as a Produced Work after a lawyer says so. |
-| 4 | Inventory boundary; curated extract listed twice; cycles (N3 with D_db prefix, approvals hashed into R, step 6 adding dependencies); clean-consumer semantics | RESOLVED (design), FK spec STILL OPEN (implementation) | ODbL layer = lineage-derived file list (6.2), curated extract listed once as an ODbL input file. Offer path keyed by a pre-assigned database id `DBID`, not by a digest; files never embed digests of themselves or of the release; approvals are detached records naming `R`; all producing stages finish before any hashing (6.4). The exact foreign-key list for the readability check is written at implementation (G5 names what it must cover). |
-| 5 | Rights record scope/obligations; GLO-90 terms | RESOLVED BY SIMPLIFICATION / STILL OPEN (GLO-90) | One question per input: may it be inside a public ODbL release? Decision bound to the input's sha256 (or an edition with a digest list), with obligations mapped to notice lines that G4 checks on the delivered notices (6.5). Copernicus (both editions) stays out; GLO-90 needs its own pinned terms before any future decision. |
-| 6 | Notice templates and recipient-visible checks | RESOLVED (mostly) / STILL OPEN (video) | Notices generated from the inventory (actual upstream databases); offer delivered as one archive with README and LICENSE, so a bare download of a database file without notices is not offered; N3 only where the format allows, companion notice otherwise; Overture template names the actual theme and release (6.6). Map-focused video credit remains open until a video is planned. |
-| 7 | No single authorization invariant; in-memory dependencies; string scans; offer exposed before gates; G14/G16 undefined | RESOLVED BY SIMPLIFICATION | One invariant (6.1 I4): nothing becomes publicly reachable unless its exact bytes are in a gated, approved release candidate, and dependent surfaces only after the offer is verified. Separation is structural: non-ODbL files must come from stages run in a sandbox without OSM access (process boundary removes in-memory leaks), backed by an ablation rebuild. String scans dropped. Offer-loss response defined. Substantiality ledger replaced by repository coverage (G10). One privacy policy for extract, offer, provenance, reports and publications (G9). |
-| 8 | Precedent claim, moral rights wording, O6, L5 actors, E6 numeric canonicalisation | FIXED | Precedent claim scoped to sources searched; moral-rights note no longer claims attribution resolves them; counsel is a pending owner decision; phase 3 actors listed (6.9); canonical numeric representation defined (6.7). |
+| 1 | Lineage does not define share-alike scope or the full-copy offer | ACCEPTED | Two separate records: the lineage **label** (release treatment, owner rule) and declared **snapshot membership** (what the Derivative Database is). Every public surface is bound to the snapshots it uses or conveys; the offer is the union of those snapshots in full, including joined non-OSM constituents and sidecars, with schema, relations, CRS and notices. Recipients see the boundary in the offer README (4). The build consumes the curated OSM extract itself, so what is shipped is what was consumed (6.9). Phase 3 full-copy status stays UNPROVEN until the instruction set is shown to contain its snapshots (6.12). |
+| 2 | DbCL scope must be explicit | ACCEPTED | Grant table by content class: DbCL 1.0 only for project-owned copyright in contents of the offered snapshots; third-party contents keep their terms; DbCL gives no right in the OSM database (ODbL 4.8) and no privacy clearance. Every first-party public image or file is a member of a snapshot, so no orphan works need a separate grant (6.7); N2 states the grants. |
+| 3 | Hash boundary and publication transaction incomplete | ACCEPTED | Acyclic digest graph with detached manifests that never list themselves (6.4); `R` covers both archives and every first-party public object and controlled page text with its destination. Correct statement: notice edits inside a snapshot (e.g. `info.json`, N3) change `D`. Publication is a staged transaction: validate privately, approve, authorise and expose the offer, verify it, then each dependent surface; conditional create, remote reconciliation after a crash, re-verification on resume, post-exposure verification, suspension on offer loss (6.5). |
+| 4 | Rights decisions per material and use; printing an obligation does not fulfil it | ACCEPTED | Decision record per exact material, content used, operation and destination, with waivers scoped and status CONDITIONAL until evidence is recorded. Each obligation names its fulfilment check, verified on the delivered or publicly fetched bytes, not on build files (6.6, G4). GLO-90 has its own ESA text (cited in the registry); its pinning and clearance stay open. |
+| 5 | Recipient-visible notice proof | ACCEPTED | Notice preservation checked against the input notices (independent of the generator); recipient-view evidence per enabled surface, captured from the public delivery path and bound to `R`, rechecked when bytes or delivery path change (6.8, G6). Video is an activation condition. |
+| 6 | Ten gates admit false passes | ACCEPTED | Each gate rewritten with the r3 fixtures; a per-gate table lists the failure caught, the false pass that remains, and the fix (8). Default-deny input mediation for every stage (not only sandboxed ones) closes the omitted-edge class. Remaining residuals are stated, not hidden. |
+| 7 | O1-O5, Q1-Q5 and changelog statuses | ACCEPTED | O/Q rewritten (7); the r2 status table below corrected as the reviewer specified. |
+
+**r2 findings, status after round 4** (corrected per r3 finding 7): r2-1 and r2-8 largely resolved on factual wording;
+legal scope and actor details open (Q4, Q5). r2-2 and r2-3 resolved for the artifact-labelling workflow; database
+boundaries and content rights were open and are addressed by sections 4 and 6.7 in this round (still to be reviewed).
+r2-4 resolved for the two explicit digest cycles and late data production; completeness and candidate identity addressed
+in 4, 6.4 and 6.5 this round (to be reviewed). r2-5 and r2-6 partial (6.6, 6.8). r2-7 open on enforcement until the gates
+are implemented. **UNPROVEN until demonstrated:** ablation coverage, clean-consumer readability, actual notices on
+recipient surfaces, channel access, restart safety.
 
 ## Summary for the owner (plain words)
-- Rule: every released file that OpenStreetMap (or an Overture ODbL theme) influenced in any way is released under the
-  ODbL 1.0 as one database layer, and that whole layer is offered free at a fixed web address before anything built
-  from it is published.
-- Code stays MIT and is not in the world archive. Files made without OSM (for example textures from the CC0 library,
-  or terrain built only from USGS data) sit in the same archive as separate files with their own licences.
-- Only inputs that may legally sit inside an ODbL release are used in public builds. For now that excludes City of
-  Baltimore CC BY 3.0 facts, Norwegian NLOD data, Copernicus DEM, and the private Mapillary and Maryland CAMA facts.
-  Builds that used them are rebuilt without them before release.
-- Ten automatic gates check this; each has a deliberately broken example that must fail.
-- Your decisions (section 7): offer host and who keeps it alive; the licence statement for the released world
-  (proposed: ODbL for the database, DbCL for our own contents, own licences for separate files); which sources may sit
-  inside the ODbL layer; dropping private facts and names/addresses; whether to consult counsel.
+- Rule (yours): every released file that OpenStreetMap (or an Overture ODbL theme) influenced is released under ODbL
+  1.0. Code stays MIT outside the archive; files made without OSM keep their own licences.
+- New this round: the build must also say exactly which "database snapshots" each published thing was made from or
+  contains. The free offer contains all of those snapshots in full, including non-OSM tables that were joined in, so
+  nobody can say the offered database is incomplete.
+- Our own copyright in the contents (meshes, layouts) is licensed under the Database Contents License (DbCL) 1.0;
+  other people's contents keep their own licences.
+- Publishing is a step-by-step transaction: check privately, you approve, publish the offer, verify it from outside,
+  then publish the level and images one by one, verifying each after it is live. If the offer disappears, nothing new is
+  published and the level is withdrawn if the offer cannot be restored within 7 days (project policy).
+- Credits are proven by what a player or visitor actually sees (screenshots and fetched pages), not by build files.
+- Not yet proven in practice: the leak test, file readability, on-screen credits, channel access, crash-safe publishing.
+- Your decisions: section 7.
 
 ## 1. Question
 How must a public release of a compiled world (today: a BeamNG level plus the compiled release; phase 3: instruction
-files) be packaged so that all OSM-derived content is under ODbL 1.0 with notices and a full-copy offer, while code
-and non-OSM files stay under their own terms, and how can a gate verify that automatically?
+files) be packaged so that all OSM-derived content is under ODbL 1.0 with notices and a complete full-copy offer, while
+code and non-OSM files keep their own terms, and how does a gate verify that before anything is exposed?
 
 ## 2. Legal basis (PUBLISHED quotes; full text of the earlier analysis in DESIGN_v2_superseded.md section 2)
 ODbL 1.0, https://opendatacommons.org/licenses/odbl/1-0/ (no revision id on the page).
@@ -88,7 +85,8 @@ ODbL 1.0, https://opendatacommons.org/licenses/odbl/1-0/ (no revision id on the 
   attribution reduces but does not exclude moral-rights questions in such jurisdictions; not analysed further.
 - Database Contents License (DbCL) 1.0, https://opendatacommons.org/licenses/dbcl/1-0/: 2.1 grants "a worldwide,
   royalty-free, non-exclusive, perpetual, irrevocable copyright license to do any act that is restricted by copyright
-  over anything within the Contents"; 2.2 "You must comply with the ODbL."
+  over anything within the Contents"; 2.2 "You must comply with the ODbL."; 2.3 "This license does not cover any
+  Database Rights, Database copyright, or contract over the Contents as part of the Database."
 - OSMF Collective Database guideline (oldid 3980): "Two data sets need not be physically separated to qualify as
   'independent' for purposes of the definition of a Collective Database." and the reference definition ("by a database
   key or any other method of identifying a specific OSM or non-OSM element that may be used with a database join").
@@ -116,8 +114,12 @@ under ODbL with the database notices and the full offer, the 4.3 notice and 4.6 
 notices name OpenStreetMap and the licence, and the offer is made). If a file that is really a database had been called
 a Produced Work, 4.4 would be breached. Over-inclusion costs openness of our own geometry, which the owner accepted;
 under-inclusion risks breach. The residual risks are therefore: incomplete lineage (an OSM-influenced file outside the
-layer), an input whose terms cannot sit inside ODbL (4.4(d)), a missing or late offer, and missing notices. The design
-targets exactly those.
+layer); an offer that misses part of the database (lineage labels do not define database membership: a non-OSM table
+joined downstream is part of the database even though its own file has no OSM lineage; section 4); an input whose
+terms cannot sit inside ODbL (4.4(d)); a missing or late offer; and notices that recipients do not actually see. The
+design targets exactly those. CC BY 3.0 Unported s.4(b) (re-read): when distributing the Work or Collections "You
+must ... keep intact all copyright notices for the Work and provide, reasonable to the medium or means You are
+utilizing" the author and attribution details (relevant to 6.6).
 
 ## 3. Inventory: OSM-derived content per output artifact class
 
@@ -200,244 +202,281 @@ markings (Rotterdam, `markings/release.py:580-627`), `osm_width` (Norway, `corri
 release; the rule in section 6 applies unchanged, the inputs and rights decisions differ (NVDB is NLOD 2.0, excluded
 from public builds for now).
 
-## 4. Consequence of the rule for the Fells Point release (DEDUCED from section 3)
+## 4. Database snapshots, share-alike scope and the full-copy offer
 
-Layer labels: `ODBL` (OSM or Overture-ODbL in lineage: released under ODbL 1.0, offered in full), `SEPARATE` (no OSM in
-lineage: own licence, separate file in the same archive), `DOC` (licence, notice and manifest text that carries no
-data records), `OUT` (not released).
+Two records, kept apart on purpose:
+- **Label** (owner rule, release treatment): a released file is `ODBL` if OSM or an Overture ODbL theme is in its
+  lineage (6.1). Labels decide the licence statement on files. Labels do not define the database.
+- **Snapshot membership** (what the Derivative Database is): each stage that builds a database writes a snapshot
+  declaration: snapshot id, every member file, every incorporated constituent (including non-OSM tables it joined,
+  e.g. lidar vegetation candidates, kerb observations, facade observations), required sidecars, schema, relations,
+  CRS, and the upstream snapshots it was built from. G2's input mediation makes omission detectable: every file a
+  snapshot writer read must be a member, a constituent or a declared upstream snapshot.
 
-| File or file set | Layer | Why |
+Snapshots of the first (Fells Point) release, by construction of section 3 (DEDUCED; implementation confirms):
+| Snapshot | Built by | Members and constituents |
 |---|---|---|
-| features.arrow, provenance.json, ledger.json, ownership.json, instances.arrow, manifest.json scene report payloads | ODBL | built by the OSM-reading scene compile (instances: trees/poles moved and reclassified by OSM roads) |
-| visual.glb, collision.o3col | ODBL | geometry from the OSM-reading compile |
-| BeamNG level: DAE tiles, items, materials JSON, info.json, preview image, route.json | ODBL | built from the release and from OSM-derived facts; a texture image file itself is SEPARATE if it comes from the CC0 library unchanged |
-| build report fact sections, facade_layouts.json, facade observations, tree evidence | ODBL if released or if a released ODBL file depends on them (6.2) | outputs of `facades()`, `trees()` and the adapter |
-| curated OSM extract (6.7) | ODBL (input file, listed once) | unmodified OSM elements minus removed fields |
-| terrain | ODBL as built today | 40 terrain tiles are altered by OSM (piers, footprint slivers, road seating); a terrain built in an OSM-free stage would be SEPARATE (engineering option, 6.3) |
-| CC0 material library textures (unchanged) | SEPARATE (CC0) | no OSM lineage; ODBL files may refer to them by asset id |
-| USGS-only derived rasters (DEM crop, lidar surface, canopy candidates, shore observations) | SEPARATE if released and produced in the sandbox (6.3); not released today | no OSM lineage |
-| kerb_obs.json | ODBL if released | sampled along OSM road axes |
-| NOTICE, LICENSE files, README, release manifest, attribution manifest | DOC | text about the files; any data payloads move into ODBL files |
-| compiler source | not in the archive; MIT in the public repository | ODbL 2.3(a) excludes programs used in making the database |
-| City of Baltimore facts, Maryland CAMA facts, Mapillary facts, and any output that used them | OUT; rebuild without them | no permitting rights decision (6.5) |
+| S_osm | acquisition + canonicaliser | curated OSM extract (the exact file the build consumes, 6.9) |
+| S_scene | scene compile | features.arrow, provenance.json, ledger.json, ownership.json, instances.arrow, visual.glb, collision.o3col, manifest scene payloads; constituents: DEM crop, lidar surface, vegetation candidates, kerb_obs, shore_obs (USGS-derived, joined) |
+| S_facts | `place_evidence.py facades()` / `trees()` | facade observations, tree evidence (OSM-sourced facts only; PRIVATE/uncleared sources excluded by rebuild, 6.6) |
+| S_level | BeamNG adapter | DAE tiles, items, materials JSON, `info.json`, preview image, route.json, facade_layouts.json, build-report fact sections; constituents: CC0 textures it references (by id; bytes carried as SEPARATE files in the level archive and included in the offer) |
 
-## 5. Alternatives considered
-- Per-artifact classification (Produced Work / Derivative Database / Collective) with HOLD: rounds 1-2; abandoned (root
-  cause above).
-- Permissive-only substitutes (no OSM in public builds): still available as a separate publication path (OSM-free
-  Rotterdam profile); not the main world (decision X: OSM stays).
-- Whole archive under ODbL, including CC0 and USGS-only files: simpler, but contradicts decision X's protection of
-  independent products; kept only as the fallback reading if a court treated the archive as one database (harmless,
-  because every input in a public build must be allowed inside ODbL, 6.5).
-- 4.6(b) method offer (code plus pinned inputs): rejected; needs every input and a reproducible toolchain, and phase 3
-  deletes raw data.
+Binding: every public surface records `uses` (snapshots it was made from) and `conveys` (snapshots it contains a copy
+of). The level archive conveys S_level and uses S_scene, S_facts, S_osm; a gallery image uses S_level.
+
+**Scope of share-alike and of the offer.** The Derivative Database offered under 4.6(a) is `D` = the union of every
+snapshot that any public surface uses or conveys, each **in full**: all members, all constituents (even if
+independently produced and separately licensed in the archive), required sidecars, schema description, relation
+description and CRS metadata, with the notices of every constituent. Outside the offer, and why: compiler code (ODbL
+2.3(a) "computer programs used in the making"); build logs, timing and caches (not database contents; not published);
+PRIVATE and uncleared inputs (not used in a public build at all, 6.6); the raw Overpass response (the curated extract is
+what is consumed and shipped; removed fields listed). A non-OSM constituent appears in the offer as part of `D` under
+its own terms (ODbL 2.4) and may also appear in the level archive as a SEPARATE file; same bytes, same own licence.
+
+**How a recipient can tell.** The offer README lists each snapshot, its members and constituents, the licence of each
+(ODbL for the database; DbCL for project-owned contents; own terms for third-party contents), and the exclusions above
+with their reasons. The level archive README lists which files are members of which snapshot and which files are
+SEPARATE, with licences, and the offer URL.
+
+## 5. Labels and the Fells Point consequence
+- `ODBL`: lineage contains OSM/Overture-ODbL (6.1).
+- `SEPARATE`: produced by a sandboxed stage whose inputs are all clean (no OSM in their own recorded lineage), 6.3.
+- `DOC`: produced by the notice generator, which reads only inventory metadata, licence texts and rights decisions
+  (no data files); README, NOTICE, LICENSE copies, companion notices.
+- Every other output is `ODBL` (default). This removes the conflict between "iff" and the default in round 3.
+
+| File or file set | Label | Snapshot |
+|---|---|---|
+| features.arrow, provenance.json, ledger.json, ownership.json, instances.arrow, visual.glb, collision.o3col | ODBL | S_scene |
+| facade observations, tree evidence | ODBL | S_facts |
+| level DAE tiles, items, materials JSON, info.json, preview image, route.json, facade_layouts.json, build-report fact sections | ODBL | S_level |
+| curated OSM extract | ODBL | S_osm |
+| terrain as built today (40 tiles altered by OSM) | ODBL | S_scene (an OSM-free base terrain built in the sandbox would be SEPARATE, optional) |
+| CC0 textures, unchanged | SEPARATE | constituent of S_level by reference |
+| USGS-only rasters (if shipped) | SEPARATE | constituents of S_scene |
+| README, NOTICE, LICENSE, companion notices | DOC | n/a |
+| City of Baltimore, Maryland CAMA, Mapillary facts and anything built from them | not used; rebuild without them | n/a |
 
 ## 6. Design
 
 ### 6.1 Invariants
-- I1 Ownership: a released file is `ODBL` iff its build lineage contains an OSM or Overture-ODbL input. Nothing else
-  decides it.
-- I2 Separation: every `SEPARATE` file is produced by a stage that had no access to OSM data or to any `ODBL` file
-  (structural, 6.3), and is unchanged when the OSM input is removed or perturbed.
-- I3 Admissibility: every input of a public build, in either layer, has a rights decision allowing it inside a public
-  ODbL release (6.5). So if a `SEPARATE` file were later judged part of the database, its terms would still allow it.
-- I4 Authorization: nothing is publicly reachable unless its exact bytes belong to a release candidate `R` that passed
-  G1-G10 and has a detached approval naming `R`; files that depend on database `DBID` become reachable only after the
-  offer for `DBID` is published and verified.
-- I5 Notices: every public surface shows or carries the notices generated from the inventory for the databases it
-  depends on (6.6).
+- I1 Label: as section 5.
+- I2 Separation: SEPARATE files come from sandboxed stages with clean inputs and are byte-identical across the
+  ablation runs (6.3).
+- I3 Admissibility: every input of a public build has a rights decision allowing its exact use and destinations (6.6).
+- I4 Completeness: the offer contains `D` in full (section 4); every public surface's `uses`/`conveys` snapshots are in
+  `D` at the digests recorded.
+- I5 Authorization: nothing is exposed unless its exact bytes are listed in an approved candidate `R` and the
+  transaction step allowing it has passed (6.5).
+- I6 Notices: every enabled surface delivers the required notices to recipients, proven on the delivered bytes (6.8).
 
-### 6.2 The inventory (single authority)
-At build time the build writes `inventory.json`:
-- `databases`: one entry per database snapshot read or produced (curated OSM extract, scene feature set, facade
-  observations, tree evidence, build-report fact sections, level data), each with a stable id, the files it consists of
-  and the ids it was derived from.
-- `files`: every file the build wrote or will ship, with sha256, producing stage, the input file digests that stage
-  read, its layer label, and its licence.
-- `ODbL layer` (the database `DBID`) = all `ODBL` files in the release archive, plus every `ODBL` database snapshot that
-  any of them depends on even if not otherwise shipped (e.g. facade observations used by the level). The curated OSM
-  extract appears once, as an input file of that layer.
-- The inventory is written by the build runner from what each stage actually opened (stage manifests), not hand
-  listed. G1 compares it with the archive walk; G2/G3 test it independently.
+### 6.2 Inventory and input mediation (single authority)
+Every stage (not only sandboxed ones) runs through one runner that copies its declared inputs, by content digest, into
+a fresh working directory and gives the stage no other readable data (default deny: the data directory, release
+directories and caches are not mounted; file descriptors are not inherited). The runner writes a stage manifest:
+inputs (digests), outputs (digests), environment, code digest. Caches are content-addressed and each cache entry carries
+the lineage of what produced it; a cache hit inherits that lineage. `inventory.json` (detached; never inside an archive)
+is assembled from stage manifests and snapshot declarations.
 
-### 6.3 Separation mechanism (replaces tracing and string scans)
-- Stages that produce `SEPARATE` files run as separate processes in a sandbox whose readable inputs are only their
-  declared non-OSM inputs (copied into a fresh directory; the OSM extract, the release directory and `ODBL` files are
-  not present). In-memory leaks cannot cross the process boundary.
-- All other stages are `ODBL`-producing by default (fail-safe: a new stage is ODbL until shown otherwise).
-- Terrain option: if terrain should be SEPARATE, split it into an OSM-free base terrain built in the sandbox and an ODBL
-  overlay holding the OSM-driven changes (piers, footprint slivers, road seating). Not required for the first release.
-- Ablation check (G3): rebuild with the OSM extract replaced by perturbed copies that exercise every reader (delete all
-  buildings; delete all highways; delete all natural=tree nodes; drop building:levels/material/colour tags; delete pier
-  polygons and water), caches bypassed, and require every `SEPARATE` file to be byte-identical across all runs.
+### 6.3 Separation (sandbox plus ablation)
+- SEPARATE stages: the runner additionally checks that every input is clean, i.e. its own recorded lineage (stage
+  manifests or acquisition sidecar) contains no OSM. Already-derived data declared clean without such a record is not
+  clean.
+- Ablation (G3): first two baseline builds must be byte-identical (determinism); then rebuilds with perturbed OSM
+  extracts (delete all buildings; all highways; all natural=tree nodes; drop building:levels/material/colour; delete
+  piers and water), caches disabled. Each perturbation must change at least one ODBL output that depends on the branch
+  it targets (proves the branch ran); every SEPARATE file must stay byte-identical.
 
-### 6.4 Digests, offer path and fixed build order (no cycles)
-- `DBID`: a stable id assigned before the build (place plus build sequence, e.g. `fellspoint-0007`), never a hash.
-  Offer path: `<OFFER_BASE>/odbl/<place>/<DBID>/`, write-once. Files may embed `DBID` and the offer URL; neither depends
-  on any digest.
-- `D` = sha256 of the canonical JSON list of (path, sha256) of the ODbL layer files. `R` = sha256 of the canonical
-  release-candidate manifest (all archive members with sha256, `DBID`, `D`, the offer URL, the input rights-decision
-  ids). No file embeds `D` or `R`. Approvals are detached records `{R, approver, date, scope}`, never hashed into `R`.
-- Build order:
-  1. Freeze inputs: resolve rights decisions for every input digest (G4 pre-check); assign `DBID`.
-  2. Run every data-producing stage, including evidence tools, the level build and preview rendering. No stage runs
-     after step 2.
-  3. Generate the DOC files (README, NOTICE, LICENSE copies, companion notices) from the inventory. N3 metadata and
-     the level credit text are written by the producing stages in step 2, which receive `DBID`, the URL and the
-     upstream notices from step 1; step 3 never modifies an ODBL file. Notices contain `DBID` and the URL only.
-  4. Hash: file digests, `D`, then `R`.
-  5. Stage privately; run G1-G10 on the staged bytes.
-  6. Owner approval record naming `R`.
-  7. Publish the offer archive to the write-once path; fetch it publicly without credentials and compare digests; write
-     the publication journal entry.
-  8. Publish dependent surfaces (level archive, images, pages) one by one; re-hash each just before upload; journal
-     each step. On restart, resume from the journal; a step is repeated only if its verification failed.
-  9. Monitoring (6.8).
-- A notice-only change changes `R` but not `D` (notices are DOC files or level credit text; the N3 fields inside ODBL
-  files contain only static strings, `DBID` and the URL). A change to any ODBL file changes `D` and `R`; the offer path
-  for that `DBID` is already written once, so it needs a new `DBID`.
+### 6.4 Digest graph (acyclic)
+- Level 0: file bytes, sha256 each.
+- Level 1: per snapshot a snapshot manifest (members, constituents, sidecars, their sha256; it never lists itself);
+  `S_i` = sha256 of that manifest.
+- Level 2: offer manifest (snapshot manifests' digests plus sha256 of the offer DOC files; never lists itself); `D` =
+  sha256 of the offer manifest. The offer archive (deterministic zip: fixed order, fixed timestamps) holds members,
+  snapshot manifests, offer manifest and DOC files; `A_offer` = sha256 of the archive bytes.
+- Level 3: the release candidate manifest (detached): `DBID`, `D`, `A_offer`, `A_level`, and every other first-party
+  public object (image, page text block for a controlled page) with its sha256 and exact destination URL; rights
+  decision ids. `R` = sha256 of it. Approvals are separate records naming `R`.
+- No file contains `S_i`, `D`, `A_*` or `R`. Files may contain `DBID` and the offer URL, which are fixed before the build
+  (`<OFFER_BASE>/odbl/<place>/<DBID>/`).
+- Changes: any byte change in a snapshot member (including `info.json` text or N3 metadata) changes `S_i`, `D`,
+  `A_offer` and `R`. Any change to the offer archive after the offer is exposed requires a new `DBID` (write-once
+  path). A change only to a non-snapshot DOC file of the level archive or to a page caption changes `R` only.
 
-### 6.5 Rights decisions per input (one question)
-Per input artifact: `{id, dataset, edition, sha256 of the input file (or edition plus digest list), terms record
-id@version, sha256 of the licence text read, may_be_in_public_odbl_release: YES|NO|UNRESOLVED, obligations: [notice
-lines and other duties], decided_by, date, recheck_by}`. G4 requires YES for every input digest in the inventory,
-not expired, and every obligation line present in the delivered NOTICE.
+### 6.5 Publication transaction
+Objects are published from an immutable, content-addressed private staging store. A journal (append-only, per `DBID`)
+records intent and result of each step.
+1. P0 Validate: G1-G10 on staged bytes (G6 recipient checks on a private test delivery of the same bytes).
+2. P1 Approve: owner record naming `R` and the destinations.
+3. P2 Authorise offer: precondition approval matches `R`; acquire the publisher lock for `DBID` (conditional create of
+   a lock object at the destination; a second publisher fails); journal intent.
+4. P3 Expose offer: conditional create (write-once / if-none-match). Journal result.
+5. P4 Verify offer: fetch as a recipient (no credentials, following redirects); final bytes must equal `A_offer`,
+   whatever the final URL.
+6. P5 For each dependent surface in a fixed order (level archive, then images, then pages): re-verify the offer (fresh
+   fetch) and approval scope; journal intent; conditional create; journal result; fetch as a recipient and compare
+   digests; on mismatch remove the object (or mark it withdrawn where the channel does not allow deletion) and stop.
+7. Crash recovery: on resume, for each journal intent without a result, reconcile the remote state: absent -> retry;
+   present with the staged digest -> record success; present with a different digest -> stop, incident, no further
+   exposure. Approval and offer availability are re-verified before any further step.
+8. Offer loss after publication: monitoring (6.10) detects; new dependent publication is suspended at once; restore
+   from a copy within 7 days (project policy); otherwise withdraw dependent surfaces we control. Recipients who already
+   hold copies keep them (legal duration question Q3).
 
-Proposed interim decisions (owner confirms; incompatibility is UNPROVEN in every NO/UNRESOLVED case):
-| Input | Proposed | What would settle it |
+### 6.6 Rights decisions per exact material and use
+Record: material (input file sha256, or edition plus digest list), content used (fields/facts), operation (copy,
+join, derive, render), destinations (offer constituent, level archive, image, page, channel), status (CONDITIONAL until
+evidence recorded, then CLEARED or REFUSED), evidence (licence text digest, page/PDF), waivers or permissions with their
+scope, obligations. Each obligation has a fulfilment check type: `text_at_surface` (exact text verified on the delivered
+surface by G6), `licence_copy_delivered` (licence text present in the delivered archive), `no_restriction` (channel
+terms recorded and no technical or contractual restriction, ODbL 4.7/4.8 and e.g. CC BY 3.0 s.4(a)), `flow_down` (terms
+binding onward recipients delivered with the copy), `other` (manual, with evidence). G4 checks every obligation against
+the delivered or publicly fetched bytes. A CLEARED decision cannot supply rights the evidence does not show.
+
+Interim decisions (owner confirms; incompatibility UNPROVEN in every non-cleared case):
+| Material | Status | Open point |
 |---|---|---|
-| OSM curated extract | YES | n/a (ODbL) |
-| USGS 3DEP DEM and lidar (Fells Point) | YES once the registry caveat USGS_PD_UNVERIFIED is closed | the product's own terms statement |
-| CC0 material library (Poly Haven, ambientCG) | YES | n/a |
-| CC BY 4.0 sources (future: WorldCover, CHMv2, Kartverket, 3DBAG) | owner decision D1 (earlier LIC-2): proposed YES with credits | counsel or licensor statement on CC BY 4.0 s.3(a)(5) with ODbL 4.7/4.8 |
-| CDLA Permissive 2.0 (Microsoft footprints, direct release) | proposed YES, agreement text carried | n/a beyond carrying the text |
-| City of Baltimore real property (CC BY 3.0 Unported) | NO for now | which facts are used and whether they are protected under CC BY 3.0; CC BY 3.0 s.4(a) "applies to the Work as incorporated in a Collection"; publisher statement or counsel |
-| NVDB (NLOD 2.0) | UNRESOLVED (decision Z) | Norwegian authority statement; NLOD s.9 is non-exhaustive |
-| Copernicus DEM GLO-30 / GLO-90 | NO for now | Article 6(e) flow-down vs ODbL 4.7/4.8; GLO-90 terms to be pinned separately |
-| Mapillary facts, Maryland CAMA facts | NO (PRIVATE) | n/a |
-| Overture ODbL themes (future) | per pinned release, after reading its source notices (TomTom line) | the release's own notice files |
-Rule: an input with NO or UNRESOLVED that influenced a build cannot be removed afterwards; the release is rebuilt
-without it.
+| OSM curated extract | CLEARED (ODbL) | none |
+| USGS 3DEP DEM and lidar tiles (Fells Point) | CONDITIONAL | close registry caveat USGS_PD_UNVERIFIED |
+| CC0 textures (Poly Haven, ambientCG) | CLEARED | none |
+| CC BY 4.0, CDLA Permissive 2.0 sources (future) | CONDITIONAL per source | evidence per exact product and use |
+| City of Baltimore real property (CC BY 3.0 Unported) | REFUSED for public builds | separate factual use from reuse of protected material; s.4(a) "applies to the Work as incorporated in a Collection", s.4(b) credit duties |
+| NVDB (NLOD 2.0) | REFUSED for public builds (decision Z: UNRESOLVED) | database reuse vs individual contents vs relicensing; s.9 list non-exhaustive |
+| Copernicus DEM GLO-30 / GLO-90 | REFUSED for public builds | per edition: does the artifact distribute or communicate modified DEM; how Article 6 duties incl. 6(e) would be fulfilled; GLO-90 text exists (ESA), product pinning open |
+| Overture ODbL themes (future) | CONDITIONAL | pin theme and release; preserve source notices and links; the TomTom credit is neither a grant nor evidence of incompatibility |
+| Mapillary facts, Maryland CAMA facts | REFUSED (PRIVATE) | none |
+Rule: a REFUSED or CONDITIONAL input that influenced a build is not removed afterwards; the release is rebuilt without
+it.
 
-### 6.6 Notices (generated from the inventory)
-- N1 (in game, viewer, image captions): `Map data from OpenStreetMap (https://www.openstreetmap.org/copyright), ©
-  OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0
-  (https://opendatacommons.org/licenses/odbl/1-0/). Database of this world: <OFFER_URL>`. Where links work,
-  "OpenStreetMap" and "Open Database License" are links.
-- N2 (offer README and release NOTICE): `<DB_NAME> (<DBID>) is a Derivative Database of <UPSTREAM LIST> and is licensed
-  under the Open Database License (ODbL) 1.0 (https://opendatacommons.org/licenses/odbl/1-0/). Contains information from
-  OpenStreetMap (https://www.openstreetmap.org/copyright), © OpenStreetMap contributors. Our own contents in it are
-  licensed under the Database Contents License (DbCL) 1.0 (https://opendatacommons.org/licenses/dbcl/1-0/) [owner O2];
-  contents from other sources keep their own licences, listed below with their required notices. Files outside the
-  database in this archive (listed below) have their own licences. Full copy: <OFFER_URL>.` `<UPSTREAM LIST>` comes
-  from the inventory (OpenStreetMap; for Overture: "Overture Maps Foundation <theme> release <version>, which contains
-  OpenStreetMap data" with that theme's licence and source lines verbatim).
-- N3 (inside ODBL files where the format has a metadata slot: Arrow schema metadata, glTF `asset.copyright`, JSON
-  top-level fields): `license: ODbL-1.0`, `license_url`, `attribution: © OpenStreetMap contributors`, `database: <DBID>`,
-  `offer: <OFFER_URL>`, plus the upstream notices carried by the inputs (ODbL 4.2(c)). Formats without a slot (DAE,
-  images): companion notice in the same directory (4.2(d)).
-- Delivery: the offer and the level are each one archive with README/LICENSE/NOTICE at the root; individual database
-  files are not offered as bare downloads.
-- Surfaces we will actually use first: BeamNG level menu (`info.json` description: N1), level archive root (N1, N2),
-  offer archive (N2, LICENSE full text, upstream licence texts), any image or page (N1 caption adjacent). Video:
-  not planned; if planned, the OSMF guideline's corner credit for map-focused footage applies (open).
-- Channels: any store or mod repository is used only after its terms are recorded; if it restricts copies, the same
-  database must be available unrestricted, free and "at least as accessible" (4.7(b)), e.g. linked on the same page.
+### 6.7 Grants by content class
+| Content class | Grant | Notes |
+|---|---|---|
+| The databases in `D` (structure, selection, arrangement, database right) | ODbL 1.0 | upstream OSM database stays under ODbL; we cannot sublicense it (4.8) |
+| Project-owned copyright in contents of `D` (meshes, layouts, preview images, level files we authored) | DbCL 1.0 | DbCL 2.2: "You must comply with the ODbL"; 2.3: does not cover database rights or copyright; covers only copyright the project owns |
+| Third-party contents in `D` (OSM elements, USGS-derived values, CC0 textures referenced) | their own terms (ODbL 2.4) | listed per constituent in the offer README |
+| SEPARATE files in the level archive | their own terms | listed in the archive README |
+| DOC files | CC0 1.0 (proposed, O2) | licence texts themselves keep their publishers' terms |
+| Compiler code | MIT (repository) | not in the archives |
+Neither ODbL nor DbCL clears privacy or other rights in contents (ODbL 2.4). Every first-party image or file published
+is a member of a snapshot in `D`, so no first-party work is published outside these grants.
 
-### 6.7 Pinned OSM input, curated extract, privacy
-- `OSM_BASE.json`: source type (`overpass_snapshot` or `planet_extract`), endpoint or planet file name and md5, exact
-  query or filter, bbox, `timestamp_osm_base` (already recorded by acquire scripts, e.g.
-  `tools/acquire/acquire_m3v2.py:104`), raw sha256, curated extract sha256, canonicalisation spec version, removed
-  fields.
-- Overpass vs planet: an Overpass response is a point-in-time answer of a live server; a weekly planet file is a dated
-  full dump with an md5 (PUBLISHED listing). A planet file does not by itself reproduce an Overpass answer at another
-  timestamp, and Overpass `[date:]` replay of our exact answer is UNPROVEN. Hence the curated extract itself is shipped
-  in the offer; replay is only a cross-check (E3).
-- Canonicalisation v1: elements sorted by (type, id); keep type, id, version if present, tags (keys sorted), geometry or
-  member references; coordinates and numbers kept as the exact decimal strings of the response (parse with a decimal
-  parser, never through binary floats); remove user, uid, changeset, timestamp; JSON with sorted keys, no insignificant
-  whitespace, UTF-8, LF.
-- Privacy policy (one policy, applied to the curated extract, every ODBL file, provenance, build reports and every
-  publication): never user/uid/changeset; `name` and `addr:*` dropped unless the owner keeps them (O4). The curated
-  extract is then documented as curated, listing removed tags.
+### 6.8 Notices and recipient-visible proof
+Texts are generated from the snapshot bindings and the rights decisions (not hand-written):
+- N1 (menu, viewer, captions): `Map data from OpenStreetMap (https://www.openstreetmap.org/copyright), © OpenStreetMap
+  contributors, available under the Open Database License (ODbL) 1.0 (https://opendatacommons.org/licenses/odbl/1-0/).
+  Database of this world: <OFFER_URL>` plus, when an Overture theme is in `uses`, the theme credit lines of the pinned
+  release.
+- N2 (offer README, level archive README): database name and `DBID`, the upstream list from `uses`, the grants of 6.7,
+  per-constituent licences and notices, exclusions with reasons, offer URL.
+- N3 (inside snapshot files where the format has a metadata slot) and companion notices for formats without one.
+Checks:
+- Preservation: every notice line required by an input (from its rights decision obligations and its acquisition
+  sidecar, an independent source from the generator) appears verbatim in the delivered notice for every surface that
+  uses that input.
+- Recipient view, per enabled surface, from the public delivery path (P4/P5 fetches; for P0, a private delivery of the
+  identical bytes): BeamNG level menu (screenshot of the installed downloaded archive; text read back and compared, so
+  clipping fails); level archive listing (README/LICENSE at root); gallery or page (rendered page fetched as a visitor;
+  caption adjacent to the image); viewer if enabled (start-up screenshot; licence reachable when collapsed); offer
+  (fetched archive README and LICENSE). Evidence records name `R`; a change of bytes or delivery path requires a new
+  record. Bare downloads of single snapshot files are not offered.
+- Activation conditions: video (OSMF guideline: corner credit when the map is a major component, end credits or
+  description otherwise) and any restrictive channel (4.7(b): the same database unrestricted, free, at least as
+  accessible; verified by accessing it as a recipient through that channel) must be designed before use.
 
-### 6.8 Offer retention (project policy; the legal duration question is separate, Q3)
-Write-once path, never deleted; a second copy at an archive mirror; the private archive keeps a third. A named
-maintainer (O1) runs a public fetch-and-digest check at least monthly while any dependent surface is public. If the
-offer is unreachable: restore from a copy within 7 days; if not restorable, withdraw the dependent surfaces until it is.
-Optional note: a raster or video preview may be treated as a Produced Work (4.3 notice plus 4.6 offer, but not ODbL
-itself) only after a lawyer advises so; until then previews are ODBL like everything else.
+### 6.9 Pinned OSM input and privacy
+- `OSM_BASE.json`: source type (`overpass_snapshot` or `planet_extract`), endpoint or planet file and md5, exact query,
+  bbox, `timestamp_osm_base`, raw response sha256 (recorded at acquisition in an exclusive-create sidecar, the trusted
+  baseline), curated extract sha256, canonicalisation version, removed fields.
+- The canonicaliser runs first; **the build consumes the curated extract**, not the raw response, so `S_osm` is exactly
+  what was used. Canonicalisation v1: elements sorted by (type, id); keep type, id, version if present, tags (keys
+  sorted), geometry or member references as required by the query's output mode (`out body geom` needs way node
+  coordinates); numbers as the exact decimal strings of the response (decimal parser, never binary floats); remove user,
+  uid, changeset, timestamp; canonical JSON (sorted keys, no insignificant whitespace, UTF-8, LF).
+- Partial responses are rejected: an Overpass `remark` reporting an error or timeout, a missing `osm3s` block, or a
+  vintage differing from the sidecar.
+- Overpass vs planet: a planet file does not reproduce an Overpass answer; Overpass `[date:]` replay is UNPROVEN (E3).
+- Privacy policy, applied to S_osm, every snapshot, provenance, reports and publications: no user/uid/changeset;
+  `name` and `addr:*` per owner choice O4, subject to any applicable privacy obligation.
 
-### 6.9 Phase 3 (instruction files and reader) under the same rule
-Instruction files with OSM lineage are the ODbL layer and are themselves the full copy (offered at the same kind of
-path). Non-OSM instruction layers are SEPARATE only if produced in the sandbox; lidar measurements taken inside OSM
-footprints or along OSM axes have OSM lineage and are ODBL. Actors (DEDUCED, for counsel, Q4): (a) we convey the
-instruction database: our 4.2/4.6 duties; (b) we or a host we direct run the reader and serve results to the public,
-with or without transferring copies: our public use; (c) a recipient rebuilds privately and may create a database, a
-Produced Work or both: their internal use; (d) that recipient publishes the result: their duties, so our notices must
-travel inside the instruction set and the reader must display N1.
+### 6.10 Offer retention (project policy; legal duration is Q3)
+Write-once offer path; archive mirror; private copy; named maintainer (O1) runs a recipient fetch and digest check at
+least monthly while any dependent surface is public; loss response in 6.5 step 8.
+
+### 6.11 Optional Produced Work note
+A raster or video preview may be treated as a Produced Work (4.3 notice and 4.6 offer, not ODbL itself) only after a
+lawyer advises so (Q5); until then it is ODBL and a member of S_level.
+
+### 6.12 Phase 3
+Instruction files follow the same rule: snapshot declarations, `uses`/`conveys` bindings and a full offer. Whether an
+instruction set is itself a complete copy of its snapshots is UNPROVEN until shown by G5 on real instruction files.
+Actors for counsel: Q4.
 
 ## 7. Owner decisions and legal questions
 
-Owner (real decisions only):
-- O1 Offer host, archive mirror, and the named maintainer.
-- O2 Licence statement for the released world: proposed "database: ODbL 1.0; our own contents in it: DbCL 1.0; separate
-  files: their own licences as listed; code: MIT in the public repository".
-- O3 Which sources may sit inside the ODbL layer (confirm the 6.5 table).
-- O4 Drop private facts from public builds (proposed yes) and drop `name`/`addr:*` (proposed yes).
-- O5 Counsel before the first public release (a pending owner decision; the 2026-12-06 directive says it can be
-  reconsidered before distribution).
-Separate authorizations (not design choices): contacting the OSMF LWG; network replay E3.
+Owner:
+- O1 Offer host, archive mirror, the release destinations, the named maintainer, and who may suspend or withdraw
+  publications.
+- O2 Grants of 6.7: ODbL for databases, DbCL for project-owned copyright in contents, CC0 for DOC files (proposed), own
+  terms kept for third-party contents and SEPARATE files.
+- O3 Select among inputs whose rights decisions are CLEARED; exclude the rest (6.6 table).
+- O4 Mandatory: uncleared and PRIVATE inputs are excluded (not a choice). Owner choice: keep or drop `name` and `addr:*`
+  (proposed drop), subject to any applicable privacy obligation.
+- O5 Counsel before the first public release: pending owner decision.
+Separate authorizations: OSMF LWG contact; network replay E3.
 
-Legal questions left (smaller than before):
-- Q1 Are the SEPARATE files in the same archive independent of the ODbL database (ODbL 4.5(a), OSMF Collective
-  guideline)? Low consequence: I3 makes them admissible inside ODbL anyway.
-- Q2 CC BY 4.0, CC BY 3.0, NLOD 2.0, Copernicus Article 6(e) inside or beside an ODbL database (6.5 lists the facts each
-  turns on).
-- Q3 How long must the 4.6 offer stay available (the text names no duration)?
-- Q4 Phase 3 actors (6.9).
-- Q5 (optional) May a raster or video preview be treated as a Produced Work rather than ODbL-licensed?
+Legal (each needs the exact artifact and data flow):
+- Q1 Are the SEPARATE files (CC0 textures, USGS-only rasters) independent of `D` when the level reads them by asset id or
+  the scene joins their values? Material: it decides whether their own licence or ODbL governs them as part of `D`; the
+  offer includes them in full either way (section 4).
+- Q2 Per product and use: CC BY 3.0 (Baltimore facts), NLOD 2.0 (NVDB), Copernicus GLO-30/GLO-90 Article 6, Overture
+  source notices including the TomTom line, and the terms of any distribution channel.
+- Q3 Legal duration of the 4.6 offer, including after first-party withdrawal while recipients retain copies.
+- Q4 Phase 3 data flows: (a) we convey instruction files; (b) we or a host we direct serve results from a reader, with or
+  without transfer of copies; (c) a controlled rebuild we direct for others; (d) a recipient's private rebuild creating a
+  database, a Produced Work or both; (e) an independent host or viewer serving our files; (f) a later distributor.
+- Q5 Treatment of the actual published previews and images (Produced Work or database contents), as it affects notices,
+  the offer and copyright in them; not used as a labelling algorithm.
 
-## 8. Gates (10; each with a deliberately invalid fixture and its false-pass guard)
+## 8. Gates (10)
+Each gate: check; invalid fixtures that must fail; remaining false pass after the fix (honest residual).
 
-| Gate | Check | Invalid fixture that must fail | False-pass guard |
+| Gate | Check (fixed) | Invalid fixtures | Remaining false pass |
 |---|---|---|---|
-| G1 Inventory = archive | every archive member (nested archives included) is in `inventory.json` with a label, and vice versa | extra file in the archive; inventory entry with no file | inventory is written from stage manifests and compared with an independent archive walk, never derived from it |
-| G2 Lineage -> label | any file whose stage read an OSM/Overture-ODbL input or an ODBL file is `ODBL` | facade layouts labelled SEPARATE | labels are recomputed from stage manifests, not read from the declared label |
-| G3 Structural separation | every SEPARATE file came from a sandboxed stage, and is byte-identical across the ablation runs (6.3) | a sandboxed stage that tries to open the OSM extract (must error); a stage that moves lidar trees using roads, labelled SEPARATE | ablation set covers every reader in 3.1 incl. `facades()` and `trees()`; caches bypassed; a fixture stage with a hidden OSM read must be caught |
-| G4 Rights | every input digest in the inventory has a rights decision with YES, not expired, bound to that digest; each obligation line appears in the delivered NOTICE | CC BY 3.0 input; PRIVATE fact; decision for another digest; expired decision; missing obligation line | decisions are matched by input sha256, not by source name |
-| G5 Offer = layer, readable | offer archive contents equal the ODbL layer (6.2) byte for byte, plus README/LICENSE; a clean reader (fresh environment, python -I, pyarrow and json only) opens every file and resolves the documented relations (feature ids across features, provenance, ledger, ownership, instances, fact files, including identity aliases and rejected features) | offer missing one dependency snapshot but self-consistent; a dangling feature id | layer membership comes from G2's recomputation, not from the offer's own manifest |
-| G6 Notices | N1 in `info.json` and archive README; N2 in release NOTICE and offer README with the upstream list from the inventory; N3 or companion notice for every ODBL file; Overture fixture produces its theme lines | truncated or missing N1; N2 naming OpenStreetMap only for an Overture-only fixture; ODBL DAE without companion notice | texts are generated from the inventory and compared by exact string; screenshots of the level menu recorded for the first release (E2) |
-| G7 No cycles, frozen | no file contains `D` or `R`; recomputed `D` and `R` match; no stage ran after step 2; approval names this `R` | file embedding `D`; approval for another `R`; a stage timestamped after hashing | hashes recomputed from bytes at gate time and again at each publish step |
-| G8 Authorization order | publication journal shows offer published and verified before any dependent surface; each published object's digest matches `R`'s manifest | level uploaded before offer verified; interrupted upload resumed with changed bytes; redirect to a different path | verification fetches the public URL without credentials and follows redirects only within the write-once path |
-| G9 Pinning and privacy | `OSM_BASE.json` complete; curated extract re-canonicalises to its digest; no user/uid/changeset anywhere; `name`/`addr:*` absent everywhere if O4 says drop | extract with `user` fields; `addr:street` in features.arrow; float-reserialised coordinates | canonicaliser run on the raw extract by the gate, not trusted from the build |
-| G10 Repository coverage | every OSM-derived file in the public code repository (route specs with way ids, real fixtures) is listed with an ODbL notice (e.g. a per-path licence file) | new fixture containing OSM tags but not listed | detector uses lineage records of the generating tools plus a way/node id pattern check on data files |
+| G1 Archive sets | per archive (offer, level) and per other public object, an expected member set from the snapshot manifests and DOC list; paths normalised (Unicode NFC, case-folded, no `.`/`..`, no duplicates); digests compared per member | extra member; missing member; nested-archive omission; same-path substitution; duplicate path differing only in case | a member that is correct by digest but belongs to a snapshot that is itself incomplete (caught by G5) |
+| G2 Lineage and mediation | labels recomputed from stage manifests under default-deny mediation; cache hits inherit lineage | facade layouts labelled SEPARATE; a stage reading an undeclared file (must error); a cached input whose lineage was dropped | a stage that derives OSM-dependent data from a declared input whose own record is wrong at acquisition (G9 trusted baseline narrows it) |
+| G3 Separation | sandbox for SEPARATE stages; clean-input check; deterministic baselines; ablation with branch-exercise proof | sandboxed stage opening the OSM extract; trees moved by roads labelled SEPARATE; derived data declared clean without record; inherited file handle; shared cache; a perturbation that changes no ODBL output (coverage failure) | an OSM dependency through a branch none of the perturbations reaches; mitigated by the branch-exercise rule per reader in 3.1 |
+| G4 Rights | every input digest has a decision covering its content, operation and every destination; status CLEARED; obligations verified on delivered bytes by type | CC BY 3.0 input; PRIVATE fact; decision for another digest; expired; YES with an out-of-scope waiver; unmet `no_restriction` duty on a restrictive channel; obligation text only in a build file | a decision whose evidence is itself wrong (human review of evidence) |
+| G5 Completeness and readability | offer = `D` in full per section 4; every surface's `uses`/`conveys` digests in `D`; every file read by a snapshot writer accounted for; per-format readers in a clean environment: Arrow (pyarrow), JSON (parser plus schema), glTF (glTF 2.0 parser, validator if available), DAE (XML parse, COLLADA 1.4 structure), o3col (project reader), images (decoder); relations resolve (ids across features, provenance, ledger incl. aliases and rejected features, ownership, instances, facts, level items) | offer missing a snapshot but self-consistent; snapshot omitted from both inventory and offer (caught by mediation records); stale snapshot digest; a clean constituent omitted; dangling id | reader availability (no installs authorised now): a format without a reader is a gate failure, not a pass |
+| G6 Notices | preservation against input notices; recipient-view evidence per enabled surface from the delivery path, text read back | correct string clipped in the menu; caption stripped by the gallery; upstream notice omitted by both inventory and generator (caught by the sidecar source); companion notice missing after host extraction | appearance on a recipient setup that differs from the test setup (screen size, language); mitigated by testing the default configuration |
+| G7 Digests | digest graph rebuilt from manifests: acyclic, no manifest lists itself or a descendant; no file contains `S_i`/`D`/`A_*`/`R`; all digests recompute at gate time and at every publish step | self-inclusion; post-validation mutation; `info.json` change with unchanged `D` claimed; DOC-only change producing a new `D` | none known beyond hash collision |
+| G8 Transaction | P0-P5 preconditions enforced by the publisher before exposure; conditional create; lock; journal reconciliation; recipient fetch compares final bytes | dependent surface before offer verified (publisher refuses); crash after remote create before journal (reconciled); concurrent publisher (lock refuses); stale offer on resume (re-verify fails); redirect serving other bytes (digest fails) | destinations without conditional create or deletion; such channels are not used until handled (O1) |
+| G9 Pinning and privacy | curated extract re-derived from the raw baseline and compared; vintage and completeness checks; schema-aware scan of all snapshot formats for meta fields and policy tags | extract with `user`; `addr:street` in features when dropped; raw digest mismatch; vintage mismatch; partial response with `remark`; metadata nested in glTF extras; coordinates re-serialised through floats | raw baseline wrong at acquisition (exclusive-create sidecar written by the acquirer is the only trust anchor) |
+| G10 Repository | for each repository publication candidate (the change set to be pushed), every data-like file, doc image and generated artifact is in a repository data register with source, extraction event (place, date, count) and licence; register items with OSM carry an ODbL notice and, being in the repository, are their own full copy | new fixture with OSM tags unregistered; generated doc image from a release unregistered; route spec with way ids unregistered | a manually authored file containing OSM-derived values without ids or tags and not registered: residual, mitigated by a review checklist; repeated extractions are tracked in the register, the substantiality judgement stays with counsel if ever needed |
 
-## 9. Experiments (only those that matter)
-- E1 Ablation rebuild of Fells Point with the perturbation set of 6.3; list every file that changes; this both labels the
-  first release and validates G3.
-- E2 First-release notice check: screenshots of the BeamNG level menu and archive listings; confirm N1 is complete.
-- E3 (needs separate authorization: network) Overpass `[date:]` replay of the pinned query, canonicalised per 6.7, and
-  compared with the curated extract digest; a mismatch leaves the shipped extract as the evidence of what was used.
+## 9. Experiments
+- E1 Determinism baseline plus ablation rebuild of Fells Point (6.3); output: the labelled file list and branch
+  coverage. UNPROVEN until run.
+- E2 Recipient-view evidence for the first release surfaces (BeamNG menu from the downloaded archive, archive listings,
+  any page). UNPROVEN until run.
+- E3 (needs network authorization) Overpass `[date:]` replay of the pinned query, canonicalised per 6.9; a mismatch
+  leaves the shipped curated extract as the evidence.
+- E4 Clean-consumer readability of `D` with the per-format readers of G5. UNPROVEN until run.
+- E5 Publication dry run against a test destination with injected crashes at each step (G8). UNPROVEN until run.
 
 ## 10. Failure cases and where they are caught
-Missed OSM influence (G2, G3); in-memory or cached leak (sandbox, G3); admissibility gap or private input (G4, rebuild
-rule); incomplete offer (G5); stale preview or post-gate edit (G7, re-hash at publish); approval for another build
-(G7); dependent surface before offer, interrupted or concurrent publication (G8 journal, single publisher lock per
-place); offer loss after publication (6.8 response); notice truncation or wrong upstream (G6); personal data (G9);
-OSM data in the code repository (G10); channel restrictions (6.6, recorded before use); raw data deleted in phase 3
-(the offer ships the database and the curated extract, so nothing depends on raw files).
+Missed OSM influence (G2 mediation, G3); in-memory or cached leak (process sandbox, cache lineage, G3); incomplete
+offer or joined constituent missing (G5); inadmissible or private input (G4, rebuild rule); obligation printed but not
+delivered (G4/G6 on delivered bytes); stale preview or post-gate edit (G7); exposure before validation, crash,
+concurrency, redirects (G8); offer loss (6.5 step 8, 6.10); notice clipping or stripping (G6); personal data (G9); OSM
+data in the code repository (G10); restrictive channel (activation condition, G4 `no_restriction`).
 
 ## 11. Evidence index
-Primary texts re-read 2026-12-09 (plain GET): ODbL 1.0 https://opendatacommons.org/licenses/odbl/1-0/ ; DbCL 1.0
-https://opendatacommons.org/licenses/dbcl/1-0/ ; OSMF Collective Database guideline (oldid 3980), Substantial (oldid
-5296), Attribution Guideline (oldid 14786), Produced Work (oldid 3984), Regional Cuts (oldid 3986), Horizontal Map
-Layers (oldid 3982), Geocoding (oldid 4907), Trivial Transformations (oldid 3990, proposal stage) under
-https://osmfoundation.org/wiki/Licence/ ; https://www.openstreetmap.org/copyright ;
-https://docs.overturemaps.org/attribution/ ; https://planet.openstreetmap.org/pbf/ ; Overpass QL
-https://wiki.openstreetmap.org/wiki/Overpass_API/Overpass_QL ; CC BY 3.0 legal code
-https://creativecommons.org/licenses/by/3.0/legalcode ; NLOD 2.0 https://data.norge.no/nlod/en/2.0 ; Copernicus
-WorldDEM-30 licence PDF (Article 6(e)). Full quotes of the guidelines: DESIGN_v2_superseded.md section 2.
-Repository: reviews/ODBL-1-REVIEW-codex.md, reviews/ODBL-1-REVIEW-codex-r2.md, docs/LICENSING_Q_NARROWED.md,
-compiler/terms/registry.json (`org.osm@1`), compiler/attribution.py, DECISIONS.md X and Z,
-requirements/USER_DIRECTIVE_2026-12-09_maps_sources.md, tools/beamng/place_evidence.py, section 3 file references.
+Primary texts re-read 2026-12-09: ODbL 1.0 (https://opendatacommons.org/licenses/odbl/1-0/); DbCL 1.0
+(https://opendatacommons.org/licenses/dbcl/1-0/); CC BY 3.0 Unported legal code; NLOD 2.0; Copernicus WorldDEM-30
+licence PDF (Article 6(e)); OSMF guidelines (Collective Database oldid 3980, Produced Work 3984, Regional Cuts 3986,
+Horizontal Layers 3982, Substantial 5296, Geocoding 4907, Trivial Transformations 3990, Attribution 14786);
+openstreetmap.org/copyright; Overture attribution page; planet.openstreetmap.org/pbf/; Overpass QL wiki. Not re-read by
+me: the ESA GLO-90 licence PDF (cited by reviews r3 and codex-r2 D6 and the registry). Full guideline quotes:
+DESIGN_v2_superseded.md section 2. Repository: reviews/ODBL-1-REVIEW-codex.md, -r2.md, -r3.md;
+requirements/USER_DIRECTIVE_2026-12-09_maps_sources.md items 3-4; DECISIONS.md X, Z; docs/LICENSING_Q_NARROWED.md;
+compiler/terms/registry.json; compiler/attribution.py; tools/beamng/place_evidence.py; section 3 references.
