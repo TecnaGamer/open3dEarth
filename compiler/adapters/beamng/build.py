@@ -16,6 +16,8 @@ from . import check as CK
 from . import dae as D
 from . import facade as FA
 from . import furniture as FU
+from . import osm_furniture as OF
+from . import height_facts as HF
 from . import level as LV
 from . import lidar_shapes as LS
 from . import look as LK
@@ -25,11 +27,15 @@ from . import replace as RP
 from . import road as RL
 from . import roof_elements as RE
 from . import matlib as ML
+from . import pavilion as PV
+from . import paving as PA
 from . import route as RT
 from . import street as ST
 from . import tree_evidence as TE
+from . import tree_policy as TP
 from . import trees as TR
 from . import waterfront as WF
+from . import us_markings as UM
 from .release import Release, ReleaseError
 
 ADAPTER_VERSION = "o3e-beamng-adapter@1"
@@ -139,7 +145,9 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
           trees=False, street=None, facades=None, furniture=None, facade_observations=None,
           facade_obs_open_only=False, building_shapes=None, building_shapes_sha256=None, daylight=False,
           road_look=None, facade_scale=False, drop_trees=None, tree_evidence=None, waterfront=None,
-          roof_elements=None, material_library=None, facade_order=False) -> dict:
+          roof_elements=None, material_library=None, facade_order=False, pavilion_order=None,
+          pavilion_facts=None, plaza_paving=None, height_facts=None,
+          height_facts_sha256=None, us_markings=None, osm_furniture=None, tree_policy=None) -> dict:
     if not CK.LEVEL_ID_RE.match(level or ""):          # FELLS-8: the ONE level id names zip, folder and every path
         raise ValueError(f"level id {level!r} is not of the form [a-z0-9][a-z0-9_]*")
     out_dir = Path(out_dir)
@@ -148,15 +156,23 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     # DESIGN.md 17: lidar-corrected building shells replace listed buildings, visual AND collision, for every reader
     # below; without the flag `rel` is the Release itself
     rel = LS.apply(rel, building_shapes, building_shapes_sha256)
+    if height_facts is not None and not facades:   # HGT-1: the facade report is the fact credit path (ATTR-4)
+        raise ValueError("--height-facts needs --facades")
+    # DESIGN_HGT1.md: height facts re-extrude released boxes (visual AND collision) for every reader below
+    rel = HF.apply(rel, height_facts, height_facts_sha256, facade_obs_open_only, log)
     log(f"release {rel.dir.name[:12]} frame {rel.frame_digest[:20]}")
     feats = rel.features()
     spec = RT.load_spec(route_file)
     rt = RT.resolve(spec, RT.centerlines(feats["features"], rel.frame))
     log(f"route {spec['level_route_id']}: {rt['s'][-1]:.1f} m, {len(rt['segments'])} segments")
     # FELLS-1 (DESIGN_FELLS1.md): released trees left out, visual AND collision; empty set without the option
-    if tree_evidence and not drop_trees:
+    if tree_policy and drop_trees:                 # TREE-1 (DESIGN_TREE1.md): one admission authority per build
+        raise ValueError("--tree-policy and --drop-trees are exclusive")
+    if tree_evidence and not (drop_trees or tree_policy):
         raise ValueError("--tree-evidence needs --drop-trees unconfirmed")
     dropped = TE.dropped_trees(rel, drop_trees, tree_evidence) if drop_trees else None
+    if tree_policy:
+        dropped = TP.dropped_trees(rel, tree_policy, tree_evidence, rt["lane"], CK.CLEAR_HALF_W_M)
     tex = LV.TextureSets(materials_root)
     tex0 = tex                                     # base repeats (ROAD-1 gutter grain matches the road's base tile)
     if daylight:                                   # DESIGN.md 18: macro ground sets report their enlarged repeat
@@ -175,6 +191,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         report["building_shapes"] = {"file": Path(building_shapes).name, "sha256": building_shapes_sha256,
                                      "corrected": sorted(rel.shapes),
                                      "label": "OBSERVED lidar heights, INFERRED terrace shape (DESIGN.md 17)"}
+    if height_facts is not None:
+        report["height_facts"] = {k: v for k, v in rel.height_report.items() if k != "facts"}
     drape = OR.Drape(rel, ortho_root, tile_m, rt["lane"], LV.ROOF_NZ, log, ortho_ground) if ortho_root else None   # DESIGN.md 12
     sd = ST.Street(rel, street, rt["lane"], rt["s"], log) if street else None                        # DESIGN.md 14
     if facade_observations and not facades:
@@ -192,17 +210,37 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
                      **({"order": True} if facade_order else {})) \
         if facades else None                                                                          # DESIGN.md 15
     fu = FU.Furniture(rel, furniture, rt["lane"], rt["s"], log) if furniture else None            # DESIGN.md 16
+    ofu = OF.OsmFurniture(rel, osm_furniture, rt["lane"], rt["s"], log) if osm_furniture else None  # DESIGN_FURN1.md
     wf = WF.Waterfront(rel, waterfront, rt["lane"], rt["s"], log) if waterfront else None     # DESIGN_FELLS5.md
     if wf is not None and wf.has_surfaces and not road_look:
         raise ValueError("--waterfront surfaces need --road-look (road.py owns the drawn surface)")
     rl_kw = {"overrides": wf.surface_overrides()} if wf is not None else {}
+    if plaza_paving is not None:                   # PAV-1 (DESIGN_PAV1.md 3.3): paving evidence -> road.py overrides
+        if not road_look:
+            raise ValueError("--plaza-paving needs --road-look (road.py owns the drawn surface)")
+        pav_ev = PA.Paving(rel, plaza_paving, log)
+        rl_kw = {"overrides": pav_ev.overrides(rl_kw.get("overrides"))}
     rl = RL.RoadLook(rel, tex0, rt["lane"], rel.instance_feature_ids() | set(repl), road_look, daylight, log,
                      **rl_kw) if road_look else None                                                 # DESIGN.md 21
+
+    pav = None
+    if pavilion_facts is not None and pavilion_order is None:
+        raise ValueError("--pavilion-facts needs --pavilion-order")
+    if pavilion_order is not None:                 # PAV-1 (DESIGN_PAV1.md 3.2): the one owner of pavilion buildings
+        if not facade_order:
+            raise ValueError("--pavilion-order needs --facade-order")
+        if roof_elements is None or roof_elements == "prior":
+            raise ValueError("--pavilion-order needs --roof-elements with an observation file")
+        if replacements_index:
+            raise ValueError("--pavilion-order cannot be combined with photo-mesh replacements")
+        pav = PV.Pavilions(rel, pavilion_order, feats["features"], pavilion_facts, building_shapes_sha256, log)
 
     # ---- visual ------------------------------------------------------------------------------------------------------
     skip = rel.instance_feature_ids() | set(repl)
     n_vis = 0
     for vm in rel.visual_meshes(skip):
+        if pav is not None and vm["feature_id"] in pav.fids:
+            continue                                # PAV-1: drawn whole by the pavilion owner (collision as released)
         T = drape.take(vm) if drape else vm["T"]
         if fac is not None and vm["class"] == "building":
             T = fac.take(vm, T)                     # walls -> generated facade; roofs stay on this path
@@ -220,6 +258,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         rl.walls_report()
     if fac is not None:                            # DESIGN.md 15: INVENTED facades, released walls and roofs
         report["facades"] = fac.generate()
+        HF.credit(report["facades"], rel)          # HGT-1: applied height facts, credited as observed facts
         if lib is not None:                        # TEX-1: what the library chose, and on what evidence
             report["facades"]["material_library"] = lib.report()
         for name, (P, T, N, UV) in fac.out.arrays():
@@ -233,6 +272,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         report["walls_rung"] = {f["feature_id"]: ("photo_mesh" if f["feature_id"] in repl else
                                                   "generated" if f["feature_id"] in gen else "released_flat")
                                 for f in feats["features"] if f["class"] == "building"}
+        if pav is not None:
+            report["walls_rung"].update({f: "pavilion" for f in sorted(pav.fids)})
         cnt = {}
         for v in report["walls_rung"].values():
             cnt[v] = cnt.get(v, 0) + 1
@@ -242,12 +283,21 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     added_visual = []                              # corner triangles of option-added geometry that has no collision
     if roof_elements is not None:                  # DESIGN_ROOF1.md: the one roof-element owner (visual only, R5)
         roof = RE.RoofElements(rel, None if roof_elements == "prior" else roof_elements, feats["features"],
-                               fac.layouts if fac is not None else None, building_shapes_sha256, log)
+                               fac.layouts if fac is not None else None, building_shapes_sha256, log,
+                               **({"skip": pav.fids} if pav is not None else {}))
         report["roof_elements"] = roof.build()
         for name, P, T in roof.arrays():
             col.mat_info[name] = roof.material_info(name)
             col.add_visual(name, P, T)
             added_visual.append(P[T])
+    if pav is not None:                            # PAV-1: pavilion geometry (visual only, obstruction-checked)
+        report["pavilions"] = pav.build()
+        for name, P, T, N in pav.arrays():
+            col.mat_info[name] = pav.material_info(name)
+            col.add_visual(name, P, T, N)
+            added_visual.append(P[T])
+    if plaza_paving is not None:
+        report["plaza_paving"] = pav_ev.report
     if sd:                                         # DESIGN.md 14: photo-observed pollards, INVENTED framework
         wood, leaves = [], []
         for fid, m in sd.pollard_meshes(leaves=trees):
@@ -286,6 +336,10 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         report["trees"] = dict(maker.stats, style=TR.STYLE_VERSION, appearance="INVENTED (procedural); position, "
                                "yaw, height, crown radii and crown class from the release")
         log(f"trees: {maker.stats}")
+    if tree_policy:                                # TREE-1: admitted trees get PROCEDURAL leaf-on crowns
+        report["tree_policy_look"] = TP.draw(col, rel, dropped["admitted"], made_trees, added_visual,
+                                             _register(col, rel, tex, "o3e.mat.bark", False))
+        report["tree_policy_admitted"] = dict(sorted(dropped["admitted"].items()))
     n_inst = 0
     for im in rel.instance_meshes():
         if im["feature_id"] in made_trees or (dropped and im["feature_id"] in dropped["ids"]):
@@ -313,6 +367,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
                                       "double_sided": False}
             col.add_visual(name, P, T, np.tile([0.0, 0.0, 1.0], (len(P), 1)))
             added_visual.append(P[T])
+    if us_markings is not None:                    # DESIGN_MARK2.md: US markings from OSM tags (visual only)
+        report["us_markings"] = UM.USMarkings(rel, feats["features"], us_markings, log).build(col, added_visual)
     log(f"visual: {n_vis} feature primitives, {n_inst} instance parts, {n_mark} marking runs")
     if drape:
         drape.verify(rt["s"])                       # measured alignment; raises before anything is written
@@ -389,6 +445,9 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     if wf is not None:                             # DESIGN_FELLS5.md: waterfront objects, rails, coping (gate inside)
         done = {o["key"] for o in report.get("furniture", {}).get("objects", [])}
         report["waterfront"] = wf.build(col, col_mats, skip_keys=done)
+    if ofu is not None:                            # DESIGN_FURN1.md: OSM furniture, lowest rung after the owners above
+        report["osm_furniture"] = ofu.build(col, col_mats, OF.other_claims(
+            rel, fu, report.get("furniture"), wf, report.get("waterfront")))
     if rl is not None:                             # DESIGN.md 21: kerb, kerb face, gutter (visual only)
         allc2 = np.concatenate([np.concatenate(v) for v in col.collision.values()])
         g2 = CK.Ground(allc2[CK.corridor_filter(allc2, rt["lane"], RL.CORRIDOR_M + 2.0)])
@@ -556,8 +615,9 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     # (trees, pollards, rails, wires) is added here (facades and furniture refuse their own visual hits above).
     # Ortho, materials and daylight only change appearance.
     changes_geometry = bool(replacements_index or building_shapes is not None or trees or street or facades
-                            or furniture or road_look or drop_trees or waterfront
-                            or roof_elements is not None)
+                            or furniture or road_look or drop_trees or tree_policy or waterfront
+                            or roof_elements is not None or us_markings is not None
+                            or osm_furniture is not None)
     rep = CK.check_package(tmp / "package", tmp / "route.json", obstruction=changes_geometry)
     if added_visual and "route" in rep:
         vis = CK.route_obstruction(np.concatenate(added_visual), None, ground, {"lane": lane, "s": s})
@@ -718,7 +778,9 @@ def _readme(level, spawn, cams, rt, rep, report, place=None) -> str:
                   f"- {len(o['textures'])} photo textures (PNG, {o['window']['px_near']} px near the route, "
                   f"{o['window']['px_far']} px elsewhere); GPU upper bound "
                   f"{o['texture_gpu_bytes_estimate'] / 2**20:.0f} MiB if loaded uncompressed (ESTIMATE)."]
-    if "released_trees" in report:
+    if "tree_policy_look" in report:               # TREE-1
+        lines += TP.readme_lines(report["released_trees"], report["tree_policy_look"])
+    elif "released_trees" in report:
         lines += TE.readme_lines(report["released_trees"])
     if "trees" in report:
         t = report["trees"]
@@ -766,6 +828,8 @@ def _readme(level, spawn, cams, rt, rep, report, place=None) -> str:
         lines += FU.readme_lines(report["furniture"])
     if "waterfront" in report:
         lines += WF.readme_lines(report["waterfront"])
+    if "osm_furniture" in report:
+        lines += OF.readme_lines(report["osm_furniture"])
     if "daylight" in report:
         lines += LK.readme_lines(report["daylight"], cams)
     if "road_look" in report:
@@ -790,6 +854,9 @@ def _readme(level, spawn, cams, rt, rep, report, place=None) -> str:
                   f"{FA.CLEAR_ABOVE_GROUND_M} m above the ground; lane clearance of the generated geometry: "
                   f"{'pass' if lc.get('pass') else 'FAILED'}."]
         lines += FA.credit_readme_lines(f.get("observations", {}).get("credits"))
+    lines += HF.readme_lines(report.get("height_facts"))
+    if "us_markings" in report:
+        lines += UM.readme_lines(report["us_markings"])
     lines += ["", "## Offline package check (this machine, before any game run)",
               f"- References: {'OK' if rep.get('references_ok') else 'FAILED: ' + '; '.join(rep.get('errors', [])[:5])}",
               f"- Route collision: {r.get('length_m')} m, wheel lines {r.get('wheel_offsets_m')} m, every "

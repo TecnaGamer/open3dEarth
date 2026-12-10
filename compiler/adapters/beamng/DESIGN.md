@@ -845,3 +845,13 @@ window fields `surround` (aedicule) and arch `key`. Protruding parts go through 
 admitted stylobate and entablature, balconettes only on an admitted sill band (no floating relief). Visual only;
 collision unchanged; domestic buildings and the default path byte-identical. Tests: `compiler/tests/test_gen4.py`.
 ROOF-1's pediment front also counts a portal as an entrance (`roof_elements._front`).
+
+## 26. Pavilion class and plaza paving evidence (PAV-1, opt-in `--pavilion-order`, `--plaza-paving`; DESIGN_PAV1.md)
+`pavilion.py` is the ONE owner of pavilion-class buildings: small, rectangular, free-standing buildings on the ground
+whose lidar roof fits a hip/pyramid model (producer `pavilion.py measure` -> o3e-pavilion-observations@1; residential
+OSM tags excluded). It draws all their visual geometry (plinth, base course, white posts and frieze, transom band,
+shutters, fascia and soffit, curved brackets, standing-seam hip roof at the lidar eave and pitch, a louvred cupola
+where the lidar sees one); facade.py and roof_elements.py skip them (`skip` set). Visual only; collision as released.
+`paving.py` owns paving evidence (OBSERVED facts by OSM way or area, area surface tags, INFERRED material of
+`paving_stones` walks learned from nearby observations) and hands road.py overrides (road.py draws). Needs
+`--facade-order` + `--roof-elements OBS`, resp. `--road-look`. Tests: `compiler/tests/test_pav1.py`.

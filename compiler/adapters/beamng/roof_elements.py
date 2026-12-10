@@ -445,9 +445,11 @@ def _coping(wall_material):
 class RoofElements:
     """The one build hook (R1). `obs_path` None -> priors only (stated in the report)."""
 
-    def __init__(self, rel, obs_path, features, layouts=None, shapes_sha256=None, log=print, prm=P, prior=PRIOR):
+    def __init__(self, rel, obs_path, features, layouts=None, shapes_sha256=None, log=print, prm=P, prior=PRIOR,
+                 skip=()):
         import shapely
         self.rel, self.log, self.prm, self.prior = rel, log, prm, prior
+        self.skip = frozenset(skip)         # PAV-1: buildings another owner draws whole (pavilions); none by default
         self.blds = drawn_buildings(rel)
         self.keys = sorted(self.blds)
         self.fps = {k: _footprint(self.blds[k], prm["simplify_m"]) for k in self.keys}
@@ -729,6 +731,8 @@ class RoofElements:
                      for fid in self.keys}
         src = {"observed": 0, "prior": 0, "none": 0}
         for fid in self.keys:
+            if fid in self.skip:
+                continue
             b = self.blds[fid]
             others = _others(self.fps, fid, self.tree, self.keys)
             r = (self.obs or {}).get("buildings", {}).get(fid) if self.obs else None
@@ -749,6 +753,8 @@ class RoofElements:
                        "elements": dict(sorted(counts.items())), "refused": dict(sorted(self.refused.items())),
                        "triangles": self.tris, "collision": "none (visual only; DESIGN_ROOF1.md R5)",
                        "list": self.elements}
+        if self.skip:
+            self.report["skipped_other_owner"] = len(self.skip)
         if self.obs is None:
             self.report["note"] = "no observation file: INFERRED priors only"
         self.log(f"roof elements: {self.report['elements']} tris {self.tris} refused {self.report['refused']}")

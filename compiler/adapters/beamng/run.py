@@ -83,6 +83,11 @@ def main(argv=None):
     b.add_argument("--building-shapes", default=None, metavar="SHAPES_JSON",
                    help="opt-in (DEMO-14): lidar-corrected building shells, kind o3e-building-shapes@1 (DESIGN.md 17)")
     b.add_argument("--building-shapes-sha256", default=None, help="with --building-shapes: required file sha256")
+    b.add_argument("--height-facts", default=None, metavar="HEIGHT_JSON",
+                   help="opt-in (HGT-1, DESIGN_HGT1.md), needs --facades: per-building wall-top height facts "
+                        "(height_facts.py run; o3e-facade-observations@1, fact `height`) re-extrude released boxes, "
+                        "visual and collision")
+    b.add_argument("--height-facts-sha256", default=None, help="with --height-facts: required file sha256")
     b.add_argument("--daylight", action="store_true",
                    help="opt-in (DEMO-22): daylight sky (place, date, ~45 deg afternoon sun, haze, stock sky "
                         "gradients) and matte ground materials with macro wear and AO (DESIGN.md 18)")
@@ -95,6 +100,10 @@ def main(argv=None):
                         "confirmed by --tree-evidence (DESIGN_FELLS1.md)")
     b.add_argument("--tree-evidence", default=None, metavar="EVIDENCE_JSON",
                    help="with --drop-trees unconfirmed: kind o3e-tree-evidence@1 (tools/beamng/place_evidence.py)")
+    b.add_argument("--tree-policy", choices=("admit-credible",), default=None,
+                   help="opt-in (TREE-1, DESIGN_TREE1.md): keep only released trees whose existence is credible "
+                        "(street zone + OSM-confirmed via --tree-evidence; no lidar-only rule met its development bar), drawn "
+                        "as PROCEDURAL leaf-on crowns; excludes --drop-trees")
     b.add_argument("--waterfront", default=None, metavar="SPEC_JSON",
                    help="opt-in (FELLS-5): waterfront and ground details from a data file (kind o3e-waterfront@1): "
                         "paving overrides (needs --road-look), old rails in the carriageway, lamp posts, bollards, "
@@ -104,11 +113,29 @@ def main(argv=None):
                         "the drawn roofs (visual only); observed from an o3e-roof-observations@1 file "
                         "(roof_elements.py measure), INFERRED priors where the lidar cannot see the roof or "
                         "without a file")
+    b.add_argument("--pavilion-order", default=None, metavar="PAV_OBS_JSON",
+                   help="opt-in (PAV-1, DESIGN_PAV1.md), needs --facade-order and --roof-elements OBS: small free-standing "
+                        "buildings with a lidar hip/pyramid roof (pavilion.py measure) drawn as pavilions: hipped "
+                        "standing-seam roof, cupola where the lidar sees one, eaves on brackets, trim, base, transoms "
+                        "(visual only)")
+    b.add_argument("--pavilion-facts", default=None, metavar="FACTS_JSON",
+                   help="with --pavilion-order: OBSERVED pavilion element facts (kind o3e-pavilion-facts@1)")
+    b.add_argument("--plaza-paving", default=None, metavar="SPEC_JSON",
+                   help="opt-in (PAV-1), needs --road-look: paving evidence (kind o3e-paving-spec@1): OBSERVED facts "
+                        "for walks and pedestrian areas, area surface tags, INFERRED material of paving_stones walks "
+                        "learned from nearby observations")
     b.add_argument("--material-library", default=None, metavar="ROOT",
                    help="opt-in (TEX-1, DESIGN_TEX1.md), needs --facades: shared CC0 material library (DEMO-3 "
                         "manifest format): per building a brick/paint/render structure set and a tint from the "
                         "observed wall colour, else an era prior with a per-building step; stone trim and pre-war "
                         "slate roofs")
+    b.add_argument("--us-markings", default=None, metavar="OSM_JSON",
+                   help="opt-in (MARK-2, DESIGN_MARK2.md): US road markings (centre and lane lines, crosswalks, stop lines, parking stalls) INFERRED from the tags of the OSM overpass file the release was built from (sha256 checked); visual only")
+    b.add_argument("--osm-furniture", default=None, metavar="SPEC_JSON",
+                   help="opt-in (FURN-1, DESIGN_FURN1.md): OSM point furniture in the route corridor (street lamps, "
+                        "benches, bins, bike stands, bollards, post boxes, hydrants, planters, picnic tables; spec kind "
+                        "o3e-osm-furniture@1); INVENTED shapes, positions from OSM; objects another owner claims "
+                        "(release, --furniture, --waterfront) are left to it")
     b.add_argument("--level", default=None,
                    help="the ONE level id: zip name, levels/<id>/ folder and every path inside (default "
                         "o3e_rotterdam_demo2; required when the route file names a place)")
@@ -137,8 +164,16 @@ def main(argv=None):
                       daylight=a.daylight, road_look=a.road_look, drop_trees=a.drop_trees,
                       tree_evidence=a.tree_evidence, waterfront=a.waterfront,
                       roof_elements=a.roof_elements,
+                      **({"tree_policy": a.tree_policy} if a.tree_policy else {}),
                       **({"material_library": a.material_library} if a.material_library else {}),
-                      **({"facade_order": True} if a.facade_order else {}))
+                      **({"facade_order": True} if a.facade_order else {}),
+                      **({"pavilion_order": a.pavilion_order, "pavilion_facts": a.pavilion_facts}
+                         if a.pavilion_order or a.pavilion_facts else {}),
+                      **({"plaza_paving": a.plaza_paving} if a.plaza_paving else {}),
+                      **({"height_facts": a.height_facts, "height_facts_sha256": a.height_facts_sha256}
+                         if a.height_facts else {}),
+                      **({"us_markings": a.us_markings} if a.us_markings else {}),
+                      **({"osm_furniture": a.osm_furniture} if a.osm_furniture else {}))
         _write_timing(a.out, a.level, time.monotonic() - _t0, time.process_time() - _c0, not a.no_zip)
         return exit_code(rep)
     if a.zip:
