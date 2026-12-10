@@ -835,3 +835,13 @@ mixed brick, painted brick, plaster) and a tint, in evidence order observed wall
 measured from the build's observed wall colours. Stone trim cells -> CC0 ashlar recoloured; pre-1940 steep roofs ->
 CC0 slate. Geometry, collision and layout records unchanged; without the flag byte-identical. Sets are
 manifest-checked; a missing or failing set refuses the build. Tests: `compiler/tests/test_tex1.py`.
+
+## 25. Civic order vocabulary (GEN-4, opt-in `--facade-order`, needs `--facade-scale`; full note DESIGN_GEN4.md)
+ONE owner `Facades._order_plan`: for civic buildings (class prior) or any non-domestic building with an observed
+`order` fact, the order front (longest street-facing wall >= 12 m, >= 3 GEN-1 bays), its chain of parallel facets,
+pavilions, ends and a mirrored bay grid for paired facets. New record types `portal` (multi-bay arch opening with a
+voussoir ring, keystone and glazed infill), `column` (free-standing, base and capital), `balconette`, `console`;
+window fields `surround` (aedicule) and arch `key`. Protruding parts go through `_admit`; columns only with an
+admitted stylobate and entablature, balconettes only on an admitted sill band (no floating relief). Visual only;
+collision unchanged; domestic buildings and the default path byte-identical. Tests: `compiler/tests/test_gen4.py`.
+ROOF-1's pediment front also counts a portal as an entrance (`roof_elements._front`).

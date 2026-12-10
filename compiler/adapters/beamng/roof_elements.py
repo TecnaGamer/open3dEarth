@@ -526,13 +526,14 @@ class RoofElements:
         return True
 
     def _front(self, fid):
-        """Merged collinear facade walls carrying a door (layout record, read only): -> (a, b, n_in) or None."""
+        """Merged collinear facade walls carrying a door or a GEN-4 portal (layout record, read only): -> (a, b, n_in) or None."""
         lay = self.layouts.get(fid)
         if not lay:
             return None
         groups = []
         for w in lay.get("walls", []):
-            if not any(isinstance(e, dict) and e.get("type") == "door" for e in w.get("elements", [])):
+            if not any(isinstance(e, dict) and e.get("type") in ("door", "portal")      # portal: GEN-4 entrance
+                       for e in w.get("elements", [])):
                 continue
             n, d, (u0, u1) = np.asarray(w["plane"]["n"], float), float(w["plane"]["d"]), w["u"]
             for g in groups:

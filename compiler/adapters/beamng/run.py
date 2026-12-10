@@ -75,6 +75,11 @@ def main(argv=None):
     b.add_argument("--facade-scale", action="store_true",
                    help="opt-in (GEN-1, DESIGN_GEN1.md), needs --facades: building scale class (domestic, civic, "
                         "commercial) from footprint, use and era; storey profiles and a bay module by class")
+    b.add_argument("--facade-order", action="store_true",
+                   help="opt-in (GEN-4, DESIGN_GEN4.md), needs --facade-scale: civic order vocabulary on "
+                        "non-domestic fronts (portal arch, free-standing columns and entablature, balconettes, "
+                        "aedicule surrounds, consoles, mirrored composition) from class priors or an observed "
+                        "order fact")
     b.add_argument("--building-shapes", default=None, metavar="SHAPES_JSON",
                    help="opt-in (DEMO-14): lidar-corrected building shells, kind o3e-building-shapes@1 (DESIGN.md 17)")
     b.add_argument("--building-shapes-sha256", default=None, help="with --building-shapes: required file sha256")
@@ -132,7 +137,8 @@ def main(argv=None):
                       daylight=a.daylight, road_look=a.road_look, drop_trees=a.drop_trees,
                       tree_evidence=a.tree_evidence, waterfront=a.waterfront,
                       roof_elements=a.roof_elements,
-                      **({"material_library": a.material_library} if a.material_library else {}))
+                      **({"material_library": a.material_library} if a.material_library else {}),
+                      **({"facade_order": True} if a.facade_order else {}))
         _write_timing(a.out, a.level, time.monotonic() - _t0, time.process_time() - _c0, not a.no_zip)
         return exit_code(rep)
     if a.zip:

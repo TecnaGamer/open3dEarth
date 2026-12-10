@@ -56,16 +56,21 @@ GROUND_PROBE_M = 0.6
 CLEAR_ABOVE_GROUND_M = 2.5     # overhead protrusions: underside at least this high above the ground below (F5)
 MODELLED_FLOORS = None         # None: modelled frames on every floor; k: floors >= k get painted frames (LOD option)
 LAYOUT_KIND = "o3e-facade-layout@1"
-OPENINGS = ("window", "balcony_door", "door", "shop", "shop_door")
+OPENINGS = ("window", "balcony_door", "door", "shop", "shop_door",
+            "portal")                                                   # GEN-4 (DESIGN_GEN4.md): multi-bay arch
 ELEMENT_TYPES = OPENINGS + ("balcony", "band", "awning", "oriel",       # oriel: DEMO-29
-                            "stoop", "shutter", "cornice")             # FAC-FP
+                            "stoop", "shutter", "cornice",             # FAC-FP
+                            "column", "balconette", "console")         # GEN-4
 COUNT_KEYS = ("windows", "balcony_doors", "doors", "shopfronts", "balconies", "awnings", "cornice_runs", "rejected")
 EXTRA_COUNT_KEYS = ("oriels", "arches", "stoops", "shutters",           # reported only when present
-                    "wall_grids")                                       # FELLS-6: walls with their own storey grid
+                    "wall_grids",                                       # FELLS-6: walls with their own storey grid
+                    "portals", "columns", "balconettes", "consoles", "surrounds")     # GEN-4
 COUNT_OF = {"window": "windows", "balcony_door": "balcony_doors", "door": "doors", "shop_door": "doors",
-            "shop": "shopfronts", "balcony": "balconies", "awning": "awnings", "oriel": "oriels"}
+            "shop": "shopfronts", "balcony": "balconies", "awning": "awnings", "oriel": "oriels",
+            "portal": "portals", "column": "columns", "balconette": "balconettes", "console": "consoles"}
 REC_KIND = {"window": "windows", "balcony_door": "balcony_door", "door": "doors", "shop_door": "doors",
-            "shop": "shopfronts", "balcony": "balconies", "awning": "awning", "oriel": "oriel"}
+            "shop": "shopfronts", "balcony": "balconies", "awning": "awning", "oriel": "oriel",
+            "portal": "portal", "column": "column", "balconette": "balconette", "console": "console"}
 MIN_BAY_M = 1.5
 MIN_WALL_M = 1.6
 MIN_ENTRY_WALL_M = 1.0         # FELLS-4: a wall this short is laid out only through an observed wall_layout entry
@@ -271,7 +276,8 @@ OBS_FACTS = ("wall", "floors", "storey_m", "bay_m", "win_frac", "shop", "frame",
              "arches", "oriels", "ground_windows",            # DEMO-29 (DESIGN.md 15.4)
              "use",                                           # USE-1 (DESIGN.md 15.5)
              "houses", "stoop", "cornice", "shutters", "lintels", "door_transom",      # FAC-FP (DESIGN.md 15.6)
-             "wall_layout", "shopfront", "trim", "group", "win_h")                     # FELLS-4 (DESIGN.md 15.7)
+             "wall_layout", "shopfront", "trim", "group", "win_h",                     # FELLS-4 (DESIGN.md 15.7)
+             "order")                                                                  # GEN-4 (DESIGN_GEN4.md)
 # USE-1: what a building is used for, in words that fit any city's register or parcel data
 USE_CATEGORIES = ("residential", "office", "retail", "commercial", "industrial", "assembly", "lodging", "education",
                   "healthcare", "sport", "other")
@@ -338,6 +344,26 @@ def _ok_arches(v):
         and set(v) <= {"kind", "floors", "top", "openings", "trim"} \
         and ("floors" not in v or _ok_floors(v["floors"], 0)) and isinstance(v.get("top", False), bool) \
         and v.get("openings", "all") in ARCH_OPENINGS and isinstance(v.get("trim", True), bool)
+
+
+ORDER_KEYS = ("portal", "columns", "balconettes", "surrounds", "consoles")
+
+
+def _ok_order(v):
+    """GEN-4 (DESIGN_GEN4.md 2.1): {portal?: false | {bays?: 1-9, kind?: round|segmental}, columns?: false |
+    {depth_m?: 0.05-1.0, diameter_m?: 0.25-1.2}, balconettes?: bool, surrounds?: aedicule|none, consoles?: bool}."""
+    if not (isinstance(v, dict) and v and set(v) <= set(ORDER_KEYS)):
+        return False
+    p, c = v.get("portal", False), v.get("columns", False)
+    ok_p = p is False or p is True or (isinstance(p, dict) and set(p) <= {"bays", "kind"} and
+                                       ("bays" not in p or (_is_int(p["bays"]) and 1 <= p["bays"] <= 9)) and
+                                       p.get("kind", "round") in ARCH_KINDS)
+    ok_c = c is False or c is True or (isinstance(c, dict) and set(c) <= {"depth_m", "diameter_m"} and
+                                       ("depth_m" not in c or (_num(c["depth_m"]) and 0.05 <= c["depth_m"] <= 1.0))
+                                       and ("diameter_m" not in c or (_num(c["diameter_m"]) and
+                                                                      0.25 <= c["diameter_m"] <= 1.2)))
+    return ok_p and ok_c and isinstance(v.get("balconettes", False), bool) and \
+        v.get("surrounds", "none") in ("aedicule", "none") and isinstance(v.get("consoles", False), bool)
 
 
 def _ok_oriels(v):
@@ -436,6 +462,8 @@ def _check_fact_value(fid, name, v):
         ok = _num(v) and 0.3 <= v <= 0.8
     elif name == "group":
         ok = isinstance(v, dict) and set(v) == {"key"} and isinstance(v["key"], str) and 0 < len(v["key"]) <= 200
+    elif name == "order":                  # GEN-4
+        ok = _ok_order(v)
     if not ok:
         raise ValueError(f"bad value for observed fact {name!r} on {fid}: {v!r}")
 
@@ -897,7 +925,9 @@ def _frame_ok(fr, e):
 
 
 ELEMENT_KEYS = {           # DEMO-30: every field the builder reads, per element type (anything else is refused)
-    "window": {"frame", "glass", "sill", "lintel", "arch", "hood"},
+    "window": {"frame", "glass", "sill", "lintel", "arch", "hood", "surround"},       # surround: GEN-4
+    "portal": {"arch", "ring", "glass", "frame"}, "column": {"material", "gap", "base", "cap"},       # GEN-4
+    "balconette": {"material", "spacing"}, "console": {"material"},
     "balcony_door": {"frame", "glass", "sill", "lintel", "arch"},
     "door": {"material", "head", "step", "arch", "transom"}, "shop": {"material", "kick", "frame"},
     "shop_door": {"material", "kick", "frame"},
@@ -964,17 +994,52 @@ def _check_element(e):
             (e["role"] not in GROUND_BANDS or e["depth"] <= PLINTH_MAX_DEPTH_M)   # exempt from placement: a trim
     elif t == "awning":
         ok = e.get("material") in FT.CELLS and _num(e.get("valance", 0.2)) and 0 <= e.get("valance", 0.2) <= 1.0
+    elif t == "portal":                                       # GEN-4: multi-bay arch, glazed, voussoir ring
+        rg, fr = e.get("ring"), e.get("frame")
+        ok = isinstance(e.get("arch"), dict) and e["depth"] <= 1.0 and e.get("glass") in FT.CELLS and \
+            isinstance(rg, dict) and set(rg) == {"material", "h", "out", "n"} and rg["material"] in FT.CELLS and \
+            _num(rg["h"]) and 0.1 <= rg["h"] <= 1.0 and _num(rg["out"]) and 0 < rg["out"] <= 0.2 and \
+            _is_int(rg["n"]) and 5 <= rg["n"] <= 61 and rg["n"] % 2 == 1 and \
+            isinstance(fr, dict) and set(fr) == {"material", "width", "mullions", "transoms"} and \
+            fr["material"] in FT.CELLS and _num(fr["width"]) and 0.03 <= fr["width"] <= 0.2 and \
+            isinstance(fr["mullions"], list) and all(_num(m) and a < m < c for m in fr["mullions"]) and \
+            isinstance(fr["transoms"], list) and all(_num(x) and v0 < x < v1 for x in fr["transoms"])
+    elif t == "column":                                       # GEN-4: free-standing round column
+        ok = e.get("material") in FT.CELLS and _num(e.get("gap")) and 0 <= e["gap"] <= 1.0 and \
+            0.2 <= c - a <= 1.4 and abs(e["depth"] - e["gap"] - (c - a)) <= 2e-3 and v1 - v0 <= 16.0 and \
+            all(_num(e.get(k)) and 0.05 <= e[k] <= 1.0 for k in ("base", "cap")) and \
+            e["base"] + e["cap"] < v1 - v0 - 0.5
+    elif t == "balconette":                                   # GEN-4: iron rail and balusters at a sill
+        ok = e.get("material") in FT.CELLS and _num(e.get("spacing")) and 0.06 <= e["spacing"] <= 0.5 and \
+            e["depth"] <= 0.5 and v1 - v0 <= 1.5 and c - a <= 6.0
+    elif t == "console":                                      # GEN-4: stone bracket under a cornice
+        ok = e.get("material") in FT.CELLS and e["depth"] <= 1.0 and v1 - v0 <= 1.5 and c - a <= 1.0
     if not ok:
         raise ValueError(f"bad {t} record {e}")
+    sr = e.get("surround")
+    if sr is not None and not (t == "window" and isinstance(sr, dict) and
+                               set(sr) == {"material", "w", "out", "head", "ped"} and sr["material"] in FT.CELLS and
+                               _num(sr["w"]) and 0.05 <= sr["w"] <= 0.5 and _num(sr["out"]) and
+                               0.01 <= sr["out"] <= 0.2 and _num(sr["head"]) and 0.05 <= sr["head"] <= 0.8 and
+                               _num(sr["ped"]) and 0 <= sr["ped"] <= 1.0 and not e.get("lintel") and
+                               not e.get("hood")):
+        raise ValueError(f"bad surround {sr}")
     ar = e.get("arch")
     if ar is not None:
         tr = ar.get("trim") if isinstance(ar, dict) else None
-        if not (t in OPENINGS and isinstance(ar, dict) and set(ar) <= {"rise", "trim"} and _num(ar.get("rise")) and
+        ky = ar.get("key") if isinstance(ar, dict) else None
+        if not (t in OPENINGS and isinstance(ar, dict) and set(ar) <= {"rise", "trim", "key"} and
+                _num(ar.get("rise")) and
                 0.0 < ar["rise"] <= 0.5 * (c - a) + 1e-4 and ar["rise"] < v1 - v0 and
                 (tr is None or (isinstance(tr, dict) and set(tr) <= {"material", "h", "out"} and
                                 tr.get("material") in FT.CELLS and _num(tr.get("h")) and
-                                0 < tr["h"] <= 0.5 and _num(tr.get("out")) and 0 < tr["out"] <= 0.2))):
+                                0 < tr["h"] <= 0.5 and _num(tr.get("out")) and 0 < tr["out"] <= 0.2)) and
+                (ky is None or (isinstance(ky, dict) and set(ky) == {"material", "w", "h", "out"} and
+                                ky["material"] in FT.CELLS and all(_num(ky[k]) for k in ("w", "h", "out")) and
+                                0.05 <= ky["w"] <= 1.5 and 0.05 <= ky["h"] <= 1.5 and 0 < ky["out"] <= 0.3))):
             raise ValueError(f"bad arch {ar} for element u {e['u']} v {e['v']}")
+    if t == "portal" and not e["arch"].get("rise"):
+        raise ValueError(f"portal without an arch {e}")
     if t == "oriel":
         ws = e.get("windows")
         d = e.get("depth")
@@ -1214,6 +1279,33 @@ NONRES_OSM = ("retail", "commercial", "office", "industrial", "warehouse", "scho
 # Storey weights (ground, attic from n storeys), bounds and target of the standard storey, bay = k x storey (ESTIMATE)
 PROFILES = {"civic": dict(ground=1.25, attic=0.8, attic_from=4, bounds=(2.8, 7.5), target=4.4, k=(0.7, 0.9)),
             "commercial": dict(ground=1.3, attic=1.0, attic_from=10 ** 6, bounds=(3.0, 5.0), target=3.7, k=(0.7, 0.9))}
+# GEN-4 (DESIGN_GEN4.md): civic order vocabulary. Class priors (INFERRED) and proportions, all ESTIMATE.
+ORDER_PRIOR = {"civic": {"portal": True, "columns": True, "balconettes": True, "surrounds": "aedicule",
+                         "consoles": True},
+               "commercial": {}}                    # nothing by prior: an observed order fact can enable any element
+ORDER_MIN_FRONT_M = 12.0       # the order front: a street-facing wall at least this long with >= 3 bays
+ORDER_CHAIN_COS = math.cos(math.radians(10.0))     # composition chain: walls parallel to the front within 10 deg,
+ORDER_CHAIN_D_M, ORDER_CHAIN_GAP_M = 3.0, 1.5      # planes within 3 m, joined along the front with gaps <= 1.5 m
+ORDER_PAVILION_M = 0.3         # a chain wall whose plane stands this far in front of the order front: a pavilion
+ORDER_PAIR_D_M = 0.6           # mirrored pair: planes within this of each other
+ORDER_BAND = (0.14, 0.16, 0.30)                    # storey-1 sill band: below / above the storey line, depth (m)
+PORTAL_MIN_G = 4.5             # m, ground storey needed for a portal
+PORTAL_SPRING_M = 2.6          # m above the floor: lowest spring (and the infill's door transom)
+PORTAL_MIN_RATIO = 0.25        # rise / span below this: try fewer bays
+PORTAL_DEPTH = 0.45            # m reveal of the portal
+PORTAL_VOUSSOIR_M = 0.55       # m of arc per voussoir
+PORTAL_MULLION_M = 1.3         # m, mullion spacing of the glazed infill
+ORDER_STOREY_MIN = 4.0         # m, storey 1 height needed for a column order
+ORDER_COL_MAX_H = 14.0         # m, tallest column
+ORDER_COL_HD = 9.0             # column height / diameter
+ORDER_COL_D = (0.35, 0.9)      # m, diameter bounds
+ORDER_GAP_D = 0.3              # clear gap wall face to column face, x diameter (prior)
+ORDER_ENT = (0.12, 0.45, 1.0)  # entablature height: x column height, clipped to [0.45, 1.0] m
+ORDER_WIN_GAP = 0.27           # m, order window crown under the entablature (keystone fits)
+BALCONETTE = (1.0, 0.26, 0.12)                     # rail top above the band, depth, baluster spacing (m)
+IRON_CELL = "solid_paint_black"
+STONE_CELL = "solid_stone_light"
+VOUSSOIR_CELL = "solid_brick_lintel"
 
 
 def scale_class(area, fam, use_main=None, usage="", osm_building=None, houses=False):
@@ -1527,9 +1619,9 @@ class _Scratch(Out):
         raise ValueError("an element emits quads only")
 
 
-OCCUPYING = ("oriel", "balcony", "awning", "stoop", "shutter")   # bodies that nothing else may enter (bands may pass under or behind
+OCCUPYING = ("oriel", "balcony", "awning", "stoop", "shutter", "column", "balconette")   # bodies that nothing else may enter (bands may pass under or behind
 #                                              balconies and awnings, as string courses do; nothing enters an oriel)
-PROTRUDING = ("oriel", "balcony", "awning", "band", "stoop", "shutter", "cornice")       # band role plinth starts at the ground by design (exempt)
+PROTRUDING = ("oriel", "balcony", "awning", "band", "stoop", "shutter", "cornice", "column", "balconette", "console")       # band role plinth starts at the ground by design (exempt)
 
 
 def _overlap(a, b, tol=1e-4):
@@ -1566,7 +1658,7 @@ class Facades:
     generate() draws the facades; arrays() hands per-material meshes to the collector."""
 
     def __init__(self, rel, features, tex, lane=None, lane_s=None, style_set=DEFAULT_STYLE, roof_nz=0.7,
-                 log=print, observations=None, open_only=False, scale=False, matlib=None):
+                 log=print, observations=None, open_only=False, scale=False, matlib=None, order=False):
         if style_set not in STYLE_SETS:
             raise ValueError(f"unknown facade style set {style_set!r}; known: {sorted(STYLE_SETS)}")
         self.style_name, self.style = style_set, STYLE_SETS[style_set]
@@ -1578,6 +1670,9 @@ class Facades:
             load_observations(observations, rel.frame_digest, open_only)
         self.credits = {}                # DEMO-28: (source, licence, class) of the facts actually applied
         self.scale = bool(scale)         # GEN-1 (DESIGN_GEN1.md): scale class, storey profile, class bay module
+        self.order = bool(order)         # GEN-4 (DESIGN_GEN4.md): civic order vocabulary (needs scale)
+        if self.order and not self.scale:
+            raise ValueError("the facade order (GEN-4) needs the scale class (GEN-1)")
         self.roof_area = defaultdict(float)   # GEN-1: projected area of the released up-facing triangles (footprint)
         mass, road = [], []
         for vm in rel.visual_meshes():
@@ -2370,6 +2465,8 @@ class Facades:
             rec["scale"] = {"class": sc["class"], "k": sc["k"]}
             if sc["bay_obs"] is not None:
                 rec["scale"]["bay_m"] = sc["bay_obs"]
+        if self.order and B.get("scale"):                # GEN-4: the one order decision (O1); non-domestic only
+            self._order_plan(fid, segs, B)
         if B["info"].get("observed"):                     # DEMO-12: which decisions were observed, from what
             rec["source"] += "; OBSERVED facts replace drawn values: " + ", ".join(sorted(B["info"]["observed"]))
             rec["observed"] = B["info"]["observed"]
@@ -2385,7 +2482,9 @@ class Facades:
             house_walls = {i for i in house_walls if self._wall_entry(B, segs[i]) is None}
         for i, seg in enumerate(segs):
             spans = None
-            Bw = self._wall_plan(seg, B)                   # FELLS-6: B itself unless this wall has its own eave
+            Bp = Bw = self._wall_plan(seg, B)              # FELLS-6: B itself unless this wall has its own eave
+            if B.get("order") and i in B["order"]["roles"]:  # GEN-4: this wall's role in the composition
+                Bw = dict(Bp, order_role=B["order"]["roles"][i])
             if i in house_walls:
                 els, spans = self._layout_houses(fid, seg, i, Bw, rng)
             else:
@@ -2397,13 +2496,390 @@ class Facades:
                                  "u": [seg.u0, seg.u1], "elements": els})
             if spans:
                 rec["walls"][-1]["spans"] = spans
-            if Bw is not B:                                # FELLS-6: what this wall's storeys were fitted to
+            if Bp is not B:                                # FELLS-6: what this wall's storeys were fitted to
                 rec["walls"][-1]["floors"] = dict(Bw["wall_grid"])
                 B["info"]["wall_grids"] = B["info"].get("wall_grids", 0) + 1
         rec = _rounded(rec)
         for w, seg in zip(rec["walls"], segs):           # unit normal: keep it precise (metres are at 0.1 mm)
             w["plane"]["n"] = [round(float(seg.n[0]), 7), round(float(seg.n[1]), 7)]
         return rec
+
+    # -- GEN-4 (DESIGN_GEN4.md): civic order vocabulary --------------------------------------------------------------
+    def _order_plan(self, fid, segs, B):
+        """GEN-4 (O1): the one order decision of a non-domestic building: the element set (observed `order` fact
+        over the class prior), the order front (longest street-facing wall >= ORDER_MIN_FRONT_M with >= 3 bays), its
+        composition chain (parallel walls joined along it), pavilions, ends, the axis and mirrored bay grids of
+        paired chain walls (from their own GEN-1 grids; no bay estimation). No random draw. Writes B["order"] and
+        info["order"]; leaves B untouched when nothing applies (the GEN-1 path)."""
+        info = B["info"]
+        cls = B["scale"]["class"]
+        facts = (self.obs or {}).get(fid) or {}
+        want = dict(ORDER_PRIOR.get(cls, {}))
+        fv = facts["order"]["value"] if "order" in facts else None
+        if fv is not None:
+            want.update(fv)
+        on = {k: v for k, v in want.items() if v not in (False, None, "none")}
+        if not on:
+            return
+        cand = [i for i, sg in enumerate(segs) if sg.length >= ORDER_MIN_FRONT_M and
+                (B["street"].get(i) is not None or B["front"] == i)]
+        if not cand:
+            info["order"] = {"value": None, "source": f"not applied: no street front of >= {ORDER_MIN_FRONT_M:.0f} m"}
+            return
+        iO = min(cand, key=lambda i: (-segs[i].length, B["street"].get(i) if B["street"].get(i) is not None
+                                      else 1e9, i))
+        O = segs[iO]
+        nO, rO, dO = O.n, O.r, O.d
+
+        def grid(j):
+            sg = segs[j]
+            E = self._wall_entry(B, sg) if B.get("wall_layout") and sg.length >= MIN_ENTRY_WALL_M else None
+            return self._bay_grid(sg, self._wall_plan(sg, B), E), E
+        (nb, _, cs, ws), E_O = grid(iO)
+        if nb < 3:
+            info["order"] = {"value": None, "source": f"not applied: the front holds {nb} bays (< 3)"}
+            return
+        near = {}
+        for j, sg in enumerate(segs):
+            if j == iO or float(sg.n @ nO) < ORDER_CHAIN_COS:
+                continue
+            p0, p1 = (np.asarray(sg.world(u, 0.0, 0.0)[:2]) for u in (sg.u0, sg.u1))
+            off = 0.5 * float((p0 + p1) @ nO) - dO
+            if abs(off) <= ORDER_CHAIN_D_M:
+                near[j] = tuple(sorted((float(p0 @ rO), float(p1 @ rO)))) + (off,)
+        chain, lo, hi = {iO: (O.u0, O.u1, 0.0)}, O.u0, O.u1
+        grew = True
+        while grew:
+            grew = False
+            for j, (ua, ub, off) in sorted(near.items()):
+                if j not in chain and ua <= hi + ORDER_CHAIN_GAP_M and ub >= lo - ORDER_CHAIN_GAP_M:
+                    chain[j], lo, hi, grew = (ua, ub, off), min(lo, ua), max(hi, ub), True
+        axis = 0.5 * (O.u0 + O.u1)
+        pav = sorted(j for j, (ua, ub, off) in chain.items()
+                     if j != iO and off >= ORDER_PAVILION_M and segs[j].length >= MIN_WALL_M)
+        pav_bays = {0, nb - 1} if not pav and nb >= 7 else set()
+        order_bays = [i for i in range(nb) if i not in pav_bays]
+        bays = {}
+        if cls == "civic" or fv is not None:          # mirrored composition about the axis
+            grids = {}
+            for j in chain:
+                if j == iO or segs[j].length < MIN_WALL_M:
+                    continue
+                g, Ej = grid(j)
+                if Ej is None or not ("bays" in Ej or "at" in Ej):      # an observed wall layout stands
+                    grids[j] = g
+            cen = {j: 0.5 * (chain[j][0] + chain[j][1]) for j in grids}
+            used = set()
+            for j in sorted((j for j in grids if cen[j] > axis + 1e-6), key=lambda j: (cen[j], j)):
+                m = 2.0 * axis - cen[j]
+                ks = [k for k in grids if k not in used and cen[k] < axis - 1e-6 and
+                      abs(cen[k] - m) <= 0.5 * min(segs[k].length, segs[j].length) and
+                      abs(chain[k][2] - chain[j][2]) <= ORDER_PAIR_D_M]
+                if not ks:
+                    continue
+                k = min(ks, key=lambda k: (abs(cen[k] - m), k))
+                used |= {j, k}
+                (nk, _, ck, wk), (nj, _, _, _) = grids[k], grids[j]
+                n = min(nk, nj)
+                if n == 0:
+                    continue
+                if nk != n:
+                    bk = segs[k].length / n
+                    ck, wk = [segs[k].u0 + (i + 0.5) * bk for i in range(n)], [bk] * n
+                sk, sj = segs[k], segs[j]
+                pr = []
+                for c_, w_ in zip(ck, wk):
+                    um = 2.0 * axis - float(np.asarray(sk.world(c_, 0.0, 0.0)[:2]) @ rO)
+                    u = float((rO * um + nO * (dO + chain[j][2])) @ sj.r)
+                    w = min(w_, 2.0 * (c_ - sk.u0), 2.0 * (sk.u1 - c_), 2.0 * (u - sj.u0), 2.0 * (sj.u1 - u))
+                    if w >= MIN_BAY_M - 1e-9:
+                        pr.append((c_, u, w))
+                if pr:
+                    bays[k] = (len(pr), float(np.mean([p[2] for p in pr])), [p[0] for p in pr], [p[2] for p in pr])
+                    pr.sort(key=lambda p: p[1])
+                    bays[j] = (len(pr), float(np.mean([p[2] for p in pr])), [p[1] for p in pr], [p[2] for p in pr])
+        ends = ()
+        if on.get("consoles"):
+            ends = ((min(chain, key=lambda j: (chain[j][0], j)), "left"),
+                    (max(chain, key=lambda j: (chain[j][1], -j)), "right"))
+        roles = {}
+        sur = None
+        if on.get("surrounds") == "aedicule":
+            sur = {"material": B.get("trim_cell", "solid_" + B["F"]["trim"]), "w": 0.16, "out": 0.07, "head": 0.28}
+        for j in sorted(chain):
+            r = {"kind": "front" if j == iO else "pavilion" if j in pav else "chain"}
+            if j in bays:
+                r["bays"] = bays[j]
+            if j in pav and sur:
+                r["surround"] = sur
+            r["consoles"] = tuple(side for jj, side in ends if jj == j)
+            roles[j] = r
+        p = on.get("portal")
+        npt = None
+        if p:
+            npt = p["bays"] if isinstance(p, dict) and "bays" in p else \
+                min((n for n in range(1, nb + 1) if n % 2 == nb % 2), key=lambda n: (abs(n - 0.5 * nb), -n))
+            if nb >= 5:
+                npt = min(npt, nb - 2)
+            npt = min(npt, len(order_bays))
+        c = on.get("columns")
+        roles[iO].update(portal=npt, portal_kind=p.get("kind", "round") if isinstance(p, dict) else "round",
+                         columns=bool(c), diameter=c.get("diameter_m") if isinstance(c, dict) else None,
+                         depth=c.get("depth_m") if isinstance(c, dict) else None,
+                         balconettes=bool(on.get("balconettes")), order_bays=order_bays, pav_bays=pav_bays,
+                         surround=sur if pav_bays else None)
+        B["order"] = {"roles": roles, "front": iO, "axis": axis}
+        src = f"INFERRED: {cls} class prior (DESIGN_GEN4.md 2.2)"
+        if fv is not None:
+            f = facts["order"]
+            self._credit_fact(f)
+            info.setdefault("observed", {})["order"] = {"value": dict(sorted(fv.items())), "source": f["source"],
+                                                        "licence_class": f["licence_class"],
+                                                        "label": f.get("label", "OBSERVED")}
+            if f.get("ids"):
+                info["observed"]["order"]["ids"] = f["ids"]
+            src = f"OBSERVED: {f['source']}" + (f"; unobserved elements from the {cls} class prior"
+                                                 if ORDER_PRIOR.get(cls) else "")
+        info["order"] = {"value": dict(sorted((k, v if not isinstance(v, dict) else dict(sorted(v.items())))
+                                              for k, v in on.items())),
+                         "front_m": round(O.length, 2), "chain_walls": len(chain), "pavilion_walls": len(pav),
+                         "mirrored_walls": len(bays), "source": src}
+
+    def _order_geom(self, seg, B, ro, floors, centres, widths):
+        """GEN-4: heights of the order on the front wall: the storey-1 sill band, the entablature under the building
+        cornice, the column height (columns only when storey 1 >= ORDER_STOREY_MIN and 2.5 m <= height <=
+        ORDER_COL_MAX_H) and the tall order window (v0, top, arch kind). -> dict or None (no storey 1)."""
+        if B["n_up"] < 1 or len(floors) < 2:
+            return None
+        _, z1lo, z1hi = floors[1]
+        if z1hi - z1lo < 3.0:
+            return None
+        zk = storey_z(B, 1)
+        band = (zk - ORDER_BAND[0], zk + ORDER_BAND[1])
+        ob = ro["order_bays"]
+        sa, sb = centres[ob[0]] - 0.5 * widths[ob[0]], centres[ob[-1]] + 0.5 * widths[ob[-1]]
+        tops = [max(t for _, t in iv) for iv in (seg.region.vline(u) for u in np.linspace(sa + 0.05, sb - 0.05, 9))
+                if iv]
+        if not tops:
+            return None
+        top = min(tops)
+        ck = B.get("cornice_kind")
+        ent_v1 = top - (TOP_MARGIN if ck == "none" else 0.42 if ck == "bracketed" else
+                        (0.4 if B["cornice"] >= 0.2 else 0.22))
+        E = float(np.clip(ORDER_ENT[0] * (ent_v1 - band[1]), ORDER_ENT[1], ORDER_ENT[2]))
+        ent_v0 = ent_v1 - E
+        cols = ro.get("columns") and z1hi - z1lo >= ORDER_STOREY_MIN and 2.5 <= ent_v0 - band[1] <= ORDER_COL_MAX_H
+        A = B.get("arches")
+        win_top = min(z1hi - 0.65, ent_v0 - ORDER_WIN_GAP) if cols else z1hi - 0.65
+        win = {"v0": band[1] + 0.1, "v1": win_top, "arch": A["kind"] if A else "round"}
+        return {"band": band, "ent": (ent_v0, ent_v1), "cols": bool(cols),
+                "win": win if win_top - win["v0"] >= 1.5 else None}
+
+    def _order_bay_plan(self, B, ro, og, i, kind):
+        """GEN-4: the plan of one storey-1 bay of a composition wall: a tall arched order window on the front's order
+        bays, an aedicule surround on pavilion bays and pavilion walls. -> (plan, kind)."""
+        if ro["kind"] == "front" and og is not None and og["win"] is not None and i in ro["order_bays"]:
+            return dict(B, order_win=og["win"]), "window"
+        sur = ro.get("surround") if (ro["kind"] == "pavilion" or i in ro.get("pav_bays", ())) else None
+        if sur is not None and kind == "window":
+            return dict(B, surround=sur), kind
+        return B, kind
+
+    def _layout_portal(self, seg, B, ro, centres, widths, floors):
+        """GEN-4: one arch over the N central bays of the front's ground storey (DESIGN_GEN4.md 2.4): springs >=
+        PORTAL_SPRING_M above the floor, ring top under the storey-1 band, N reduced by 2 while the rise is below
+        PORTAL_MIN_RATIO x span. Region (F3 with the ring), F4 probes, ground and lane (ring, keystone) checks.
+        -> (record, set of bays) or None (counted)."""
+        sk = self.report["skipped"]
+        _, zlo, zhi = floors[0]
+        if zhi - zlo < PORTAL_MIN_G:
+            sk["order_portal_low"] += 1
+            return None
+        top_lim = storey_z(B, 1) - ORDER_BAND[0] - 0.1 if B["n_up"] >= 1 else seg.v1 - TOP_MARGIN - 0.45
+        nb, N = len(centres), ro["portal"]
+        got = None
+        while N >= 1:
+            if (nb - N) % 2:
+                N -= 1
+                continue
+            i0 = (nb - N) // 2
+            A_, C_ = centres[i0] - 0.5 * widths[i0], centres[i0 + N - 1] + 0.5 * widths[i0 + N - 1]
+            h = float(np.clip(0.06 * (C_ - A_), 0.35, 0.7))
+            a, c = A_ + h + 0.15, C_ - h - 0.15
+            S = c - a
+            v1 = top_lim - h - 0.06
+            rise = min(0.5 * S, v1 - (zlo + PORTAL_SPRING_M))
+            if ro.get("portal_kind") == "segmental":
+                rise = min(rise, 0.3 * S)
+            if S >= 2.0 and rise >= PORTAL_MIN_RATIO * S:
+                got = (i0, N, a, c, h, v1, rise)
+                break
+            N -= 2
+        if got is None:
+            sk["order_portal_span"] += 1
+            return None
+        i0, N, a, c, h, v1, rise = got
+        v0, uc, S = zlo, 0.5 * (a + c), c - a
+        if not self._fits(seg, a - h, c + h, v0, v1 + h + 0.06):
+            sk["order_portal_fit"] += 1
+            return None
+        if not self._free(seg, [(u, v0 + 1.2, MASS_PROBE_M) for u in (a + 0.1, uc, c - 0.1)] +
+                          [(uc, v1, MASS_PROBE_M)]):
+            sk["order_portal_blind"] += 1
+            return None
+        gz = self._ground_at([seg.world(u, 0, GROUND_PROBE_M)[:2] for u in (a + 0.3, uc, c - 0.3)], v0)
+        if np.any(np.isfinite(gz) & (gz > v0 + 0.25)):
+            sk["order_portal_below_ground"] += 1
+            return None
+        _, cy, R, vs, _ = _arch_geom(a, c, v1, rise)
+        ang = math.pi - 2.0 * math.atan2(vs - cy, 0.5 * S)
+        n = max(9, int(round((R + 0.5 * h) * ang / PORTAL_VOUSSOIR_M)))
+        n = min(n + 1 - n % 2, 61)
+        m = max(1, int(round(S / PORTAL_MULLION_M)))
+        trans = [x for x in sorted({round(v0 + PORTAL_SPRING_M, 4), round(vs, 4)}) if v0 + 0.3 < x < v1 - 0.3]
+        if len(trans) == 2 and trans[1] - trans[0] < 0.3:
+            trans = trans[:1]
+        e = {"type": "portal", "u": [a, c], "v": [v0, v1], "depth": PORTAL_DEPTH,
+             "arch": {"rise": rise, "trim": None,
+                      "key": {"material": B.get("trim_cell", "solid_" + B["F"]["trim"]),
+                              "w": float(np.clip(0.04 * S, 0.35, 0.7)), "h": h + 0.12, "out": 0.12}},
+             "ring": {"material": VOUSSOIR_CELL, "h": h, "out": 0.06, "n": n},
+             "glass": "bare_" + next((g for g in B["glass"] if g in BAND_GLASS), "sky2"),
+             "frame": {"material": trim_cell(B["frame"]), "width": 0.09, "mullions": [a + S * j / m for j in range(1, m)],
+                       "transoms": trans}}
+        e = _rounded(e)
+        X, _ = self._geometry(seg, e)                 # the proud ring and keystone (the reveal needs a wall type)
+        if self.guard.hits(X):
+            sk["order_portal_lane"] += 1
+            return None
+        return e, set(range(i0, i0 + N))
+
+    def _layout_columns(self, seg, B, ro, og, centres, widths, row):
+        """GEN-4: free-standing columns at the bay lines of the front's order bays, the stylobate band under them and
+        the three entablature bands over them. All or nothing (O5): every record must pass the region test, F4 and
+        _admit (headroom, occupancy, lane); then the columns are registered as occupying bodies.
+        -> (records, (span u0, u1) of the stylobate) or ([], None) (counted)."""
+        sk = self.report["skipped"]
+        ob = sorted(ro["order_bays"])
+        lines = [centres[ob[0]] - 0.5 * widths[ob[0]]]
+        lines += [0.5 * (centres[i] + 0.5 * widths[i] + centres[j] - 0.5 * widths[j]) for i, j in zip(ob, ob[1:])]
+        lines.append(centres[ob[-1]] + 0.5 * widths[ob[-1]])
+        b0, b1 = og["band"]
+        ent_v0, ent_v1 = og["ent"]
+        H = ent_v0 - b1
+        spans = []                                    # every storey-1 window with its archivolt / surround
+        for e in row:
+            ext = ARCH_TRIM_H + 0.02 if e.get("arch") else 0.1
+            if e.get("surround"):
+                ext = max(ext, 0.08 + e["surround"]["w"] + 0.07)
+            spans.append((e["u"][0] - ext, e["u"][1] + ext))
+
+        def room(u):
+            if any(x0 < u < x1 for x0, x1 in spans):
+                return 0.0
+            return min([abs(u - x) for sp in spans for x in sp] or [1e9])
+        D = ro.get("diameter") or float(np.clip(H / ORDER_COL_HD, *ORDER_COL_D))
+        clear = min([room(u) for u in lines[1:-1]] or [1e9])
+        D = min(D, (clear - 0.05) / 0.65)
+        # fix round (DESIGN_GEN4.md 5): an end column fits between the wall end (or the window beyond it) and the
+        # first order window; all columns take the smaller diameter when that keeps both ends (>= 0.8 D), else
+        # both ends go and the order stays mirrored
+        lim_l = max([seg.u0 + SIDE_MARGIN] + [x1 + 0.05 for x0, x1 in spans if x1 <= lines[0] + 1e-6])
+        lim_r = min([seg.u1 - SIDE_MARGIN] + [x0 - 0.05 for x0, x1 in spans if x0 >= lines[-1] - 1e-6])
+        in_l = min([x0 - 0.05 for x0, x1 in spans if x0 >= lines[0] - 1e-6] or [lines[0] + D])
+        in_r = max([x1 + 0.05 for x0, x1 in spans if x1 <= lines[-1] + 1e-6] or [lines[-1] - D])
+        d_end = min(in_l - lim_l, lim_r - in_r) / 1.3
+        if d_end >= 0.8 * D:
+            D = min(D, d_end)
+            lines[0] = min(max(lines[0], lim_l + 0.65 * D), in_l - 0.65 * D)
+            lines[-1] = max(min(lines[-1], lim_r - 0.65 * D), in_r + 0.65 * D)
+        else:
+            lines = lines[1:-1]
+        if D < 0.25 or len(lines) < 2:
+            sk["order_columns_narrow"] += 1
+            return [], None
+        gap = ro.get("depth") or ORDER_GAP_D * D
+        front = gap + D
+        cell = B.get("trim_cell", "solid_" + B["F"]["trim"])
+        cols = [{"type": "column", "u": [u - 0.5 * D, u + 0.5 * D], "v": [b1, ent_v0], "depth": front,
+                 "material": cell, "gap": gap, "base": float(np.clip(0.06 * H, 0.25, 0.6)),
+                 "cap": float(np.clip(0.07 * H, 0.3, 0.7))} for u in lines]
+        sa, sb = lines[0] - 0.65 * D - 0.1, lines[-1] + 0.65 * D + 0.1
+        E = ent_v1 - ent_v0
+
+        def band(role, v0, v1, depth):
+            return {"type": "band", "role": role, "u": [sa, sb], "v": [v0, v1], "depth": depth, "material": cell,
+                    "faces": "ftblr"}
+        bands = [band("stylobate", b0, b1, front + 0.05),
+                 band("entablature", ent_v0, ent_v0 + 0.35 * E, front + 0.02),
+                 band("entablature", ent_v0 + 0.35 * E, ent_v0 + 0.75 * E, front),
+                 band("entablature", ent_v0 + 0.75 * E, ent_v1, front + 0.12)]
+        reg = seg.region
+        if not (reg.rect_inside(sa, sb, b0, b1) and reg.rect_inside(sa, sb, ent_v0, ent_v1) and
+                all(reg.rect_inside(u - 0.65 * D - 0.02, u + 0.65 * D + 0.02, b1, ent_v0) for u in lines)):
+            sk["order_columns_fit"] += 1
+            return [], None
+        probes = [(u, b1 + 0.5 * H, front + 0.3) for u in lines] + \
+            [(u, v, front + 0.25) for u in (sa + 0.05, 0.5 * (sa + sb), sb - 0.05) for v in (b0 + 0.02, ent_v1 - 0.02)]
+        if not self._free(seg, probes):
+            sk["order_columns_blind"] += 1
+            return [], None
+        for e in cols + bands:
+            if self._admit(seg, e, B["z0"], register=False)[1] is not None:
+                sk["order_columns_admit"] += 1
+                return [], None
+        out = [self._admit(seg, e, B["z0"])[0] for e in cols] + [self._admit(seg, e, B["z0"])[0] for e in bands]
+        if any(e is None for e in out):               # cannot happen (same decision as above); fail closed
+            raise ValueError("GEN-4: column order admitted inconsistently")
+        return out, (sa, sb)
+
+    def _layout_balconettes(self, seg, B, wins, supports):
+        """GEN-4: an iron balconette at each order window, standing on an admitted sill band or stylobate piece that
+        covers it and is deep enough (O5); region test and _admit. -> records."""
+        sk = self.report["skipped"]
+        top_h, dep, sp = BALCONETTE
+        sup = [(e["u"][0], e["u"][1], e["v"][1], e["depth"]) for e in supports
+               if e["type"] == "band" and e.get("role") in ("course", "stylobate")]
+        out = []
+        for w in wins:
+            a, c = w["u"][0] - 0.1, w["u"][1] + 0.1
+            vb = w["v"][0] - 0.1
+            s = [x for x in sup if x[0] <= a + 1e-3 and x[1] >= c - 1e-3 and x[3] >= dep + 0.02 and
+                 abs(x[2] - vb) < 0.02]
+            if not s or not seg.region.rect_inside(a, c, vb, vb + top_h):
+                sk["balconette_unsupported"] += 1
+                continue
+            e, why = self._admit(seg, {"type": "balconette", "u": [a, c], "v": [s[0][2], s[0][2] + top_h],
+                                       "depth": dep, "material": IRON_CELL, "spacing": sp}, B["z0"])
+            if e is None:
+                sk["balconette_" + why] += 1
+            else:
+                out.append(e)
+        return out
+
+    def _layout_consoles(self, seg, B, ro, els):
+        """GEN-4: a stone console under the building cornice at the outer end of a composition end wall, only under an
+        admitted cornice piece reaching that end (O5). -> records."""
+        out = []
+        for side in ro.get("consoles", ()):
+            u_end = seg.u1 if side == "right" else seg.u0
+            cs = [e for e in els if (e["type"] == "band" and e.get("role") == "cornice" or e["type"] == "cornice")
+                  and e["u"][0] <= u_end + 0.3 and e["u"][1] >= u_end - 0.3 and e["depth"] >= 0.17]
+            if not cs:
+                self.report["skipped"]["console_no_cornice"] += 1
+                continue
+            cb, dp = cs[0]["v"][0], min(cs[0]["depth"] - 0.02, 0.6)
+            a, c = (u_end - 0.35, u_end - 0.05) if side == "right" else (u_end + 0.05, u_end + 0.35)
+            if not seg.region.rect_inside(a, c, cb - 0.75, cb):
+                self.report["skipped"]["console_fit"] += 1
+                continue
+            e, why = self._admit(seg, {"type": "console", "u": [a, c], "v": [cb - 0.75, cb], "depth": dp,
+                                       "material": B.get("trim_cell", "solid_" + B["F"]["trim"])}, B["z0"])
+            if e is None:
+                self.report["skipped"]["console_" + why] += 1
+            else:
+                out.append(e)
+        return out
 
     def _wall_plan(self, seg, B):
         """FELLS-6 (DESIGN.md 15.8): the plan a wall's storeys are laid out with. One storey grid per building was
@@ -2458,6 +2934,9 @@ class Facades:
         non-domestic class (GEN-1) takes the bay module k x the wall plan's storey (or the observed bay_m), an odd
         count on walls of three or more modules, equal bays (mirrored about the wall centre). wall_layout wins."""
         L = seg.length
+        ro = B.get("order_role")
+        if ro is not None and ro.get("bays") is not None:     # GEN-4: a mirrored pair's bays (from GEN-1 grids)
+            return ro["bays"]
         sc = B.get("scale")
         if sc:
             target = sc["bay_obs"] or sc["k"] * (B["s"] if B["n_up"] >= 1 else B["g"])
@@ -2486,6 +2965,8 @@ class Facades:
         sk = self.report["skipped"]
         self._occ, self._ori = [], []                  # DEMO-30: this wall's admitted bodies and oriel spans
         E = self._wall_entry(B, seg) if L >= MIN_ENTRY_WALL_M else None    # FELLS-4 observed layout of this wall
+        ro = B.get("order_role")                       # GEN-4 role in the composition (None: the GEN-1 path)
+        order_wins, relief, stylo, row1 = [], [], None, []
         if L >= MIN_WALL_M or E is not None:
             nb, b, centres, widths = self._bay_grid(seg, B, E)
             floors = storey_rows(B, seg.v1)                 # GEN-1: the one storey loop (old grid without profile)
@@ -2506,6 +2987,17 @@ class Facades:
                 nd = max(1, int(round(L / 14.0)))
                 door_bays = {min(nb - 1, int((j + 0.5) * nb / nd)) for j in range(nd)} if not B.get("scale") \
                     else sym_doors(nb, nd)                 # GEN-1: doors mirrored about the wall centre
+            portal_bays, og = set(), None
+            if ro is not None and ro["kind"] == "front":   # GEN-4: the order front's heights, then its portal
+                og = self._order_geom(seg, B, ro, floors, centres, widths)
+                made = self._layout_portal(seg, B, ro, centres, widths, floors) if ro.get("portal") else None
+                if made is not None:
+                    els.append(made[0])
+                    holes.append(_opening(made[0]))
+                    portal_bays = made[1]
+                    door_bays = set()                      # the portal is the entrance
+                    if shop_door in portal_bays:
+                        shop_door = None
             zones = B.get("zones")                         # DEMO-20 storey zones (None: the DEMO-19 path)
             bal_any = B["balcony"] or bool(zones and any(z["ovr"].get("balcony") for z in zones.values()))
             bal_rows = bal_any and (street is not None or rng.random() < 0.4)
@@ -2542,6 +3034,8 @@ class Facades:
                 Bh = self._hood_plan(Bk, E, k)             # FELLS-4 window hoods on this wall and storey
                 for i in range(nb):
                     uc, bi = centres[i], widths[i]
+                    if k == 0 and i in portal_bays:            # GEN-4: under the portal arch
+                        continue
                     if k >= 1 and self._behind_oriel(k, uc - 0.5 * bi + 0.3, uc + 0.5 * bi - 0.3):
                         continue
                     if k == 0:
@@ -2554,17 +3048,33 @@ class Facades:
                             kind = "balcony"
                     if kind == "window" and Bk.get("nowin"):
                         continue
-                    made = self._layout_element(seg, kind, k, uc, bi, zlo, zhi, Bh, rng, len(floors) - 1)
+                    Bi = Bh
+                    if ro is not None and k == 1:              # GEN-4: order window or aedicule surround
+                        Bi, kind = self._order_bay_plan(Bh, ro, og, i, kind)
+                    made = self._layout_element(seg, kind, k, uc, bi, zlo, zhi, Bi, rng, len(floors) - 1)
                     if made:
                         els.extend(made)
                         holes.extend(_opening(e) for e in made if e["type"] in OPENINGS)
+                        if Bi is not Bh and Bi.get("order_win") and made[0]["type"] == "window":
+                            order_wins.append(made[0])
+                        if ro is not None and k == 1:
+                            row1.extend(e for e in made if e["type"] == "window")
                     else:
                         sk[kind] += 1
+            if og is not None and og["cols"] and order_wins:   # GEN-4: columns, stylobate, entablature (O5)
+                relief, stylo = self._layout_columns(seg, B, ro, og, centres, widths, row1)
             if shop:                                       # FELLS-4: over the observed shop openings only
                 els.extend(self._layout_shop_trims(seg, B, holes if ground is None else shop_holes))
             if B.get("shutters"):                          # FAC-FP: after every opening of the wall is known
                 els.extend(self._layout_shutters(seg, els, holes, B, seg.u0, seg.u1))
-        els.extend(self._layout_bands(seg, B, holes))
+        if ro is None:
+            els.extend(self._layout_bands(seg, B, holes))
+            return els
+        bands = self._layout_bands(seg, dict(B, order_band={"skip": stylo}), holes)    # GEN-4: storey-1 sill band
+        els.extend(bands)
+        els.extend(relief)
+        els.extend(self._layout_balconettes(seg, B, order_wins, bands + relief) if ro.get("balconettes") else [])
+        els.extend(self._layout_consoles(seg, B, ro, bands))
         return els
 
     @staticmethod
@@ -2723,8 +3233,13 @@ class Facades:
             else:
                 v0 = zlo + F["sill_h"]
                 v1 = min(v0 + F["win_h"] * (zhi - zlo if prof else B["s"]), zhi - 0.4)
+        ow = B.get("order_win") if kind == "window" and k >= 1 else None    # GEN-4: tall arched order window
+        if ow is not None:
+            v0, v1 = ow["v0"], ow["v1"]
+            if A is None:
+                A = {"kind": ow["arch"], "floors": None, "top": False, "openings": "windows", "trim": True}
         hood = None
-        if B.get("hood") and kind == "window":                  # FELLS-4: a hood over the window, under the
+        if B.get("hood") and kind == "window" and ow is None:   # FELLS-4: a hood over the window, under the
             rise = float(np.clip(0.5 * w + 0.1, *HOOD_RISE)) if B["hood"] == "round" else 0.16   # next storey
             v1 = min(v1, zhi - 0.12 - rise - 0.04)
             hood = {"kind": B["hood"], "rise": rise, "out": 0.04,
@@ -2744,6 +3259,14 @@ class Facades:
             top_ext, side_ext = max(top_ext, ARCH_TRIM_H + 0.02), max(side_ext, ARCH_TRIM_H)
         if hood is not None:                                     # FELLS-4: room for the hood
             top_ext, side_ext = max(top_ext, hood["rise"] + 0.04), max(side_ext, 0.12)
+        if ow is not None:                                       # GEN-4: room for the keystone
+            top_ext = max(top_ext, ARCH_TRIM_H + 0.12)
+        sr = B.get("surround") if kind == "window" and k >= 1 else None     # GEN-4: aedicule surround
+        if sr is not None:
+            sr = dict(sr, ped=0.27 * (0.5 * w + 0.08 + sr["w"] + 0.05))      # low pediment, about 15 deg
+            top_ext = max(top_ext, (ARCH_TRIM_H + 0.02 if A is not None and A["trim"] else 0.0) + sr["head"] +
+                          sr["ped"] + 0.04)
+            side_ext = max(side_ext, 0.08 + sr["w"] + 0.06)
         if not self._fits(seg, a - side_ext, c + side_ext, v0 - 0.1, v1 + top_ext):
             return None
         probes = [(a + 0.05, 0.5 * (v0 + v1), MASS_PROBE_M), (c - 0.05, 0.5 * (v0 + v1), MASS_PROBE_M),
@@ -2775,6 +3298,8 @@ class Facades:
             frame = {"style": "painted"}
             pf = B["frame"] if B["frame"] in FT.FRAMES else "white"     # FELLS-4 paints: no painted-frame cell
             glass = f"glass_{pf}_{lay}_{0 if B.get('nonres') else int(rng.integers(2))}"
+        if ow is not None and frame.get("style") == "modelled":   # GEN-4 fix round: ring 3 cm proud, no inner sides
+            frame = dict(frame, sides=False, depth=0.03)
         e = {"type": "balcony_door" if door else "window", "u": [a, c], "v": [v0, v1],
              "depth": F["reveal"] if modelled else 0.10, "frame": frame, "glass": glass,
              "sill": None if door else {"material": B.get("sill_cell", "solid_" + F["sill"]), "h": 0.07,
@@ -2787,8 +3312,13 @@ class Facades:
             arch = self._arch_rec(A, a, c, v0, v1, "solid_" + F["trim"])
             if arch is not None:
                 e["arch"], e["lintel"] = arch, None
+                if ow is not None and e["type"] == "window" and arch.get("trim"):     # GEN-4: keystone
+                    arch["key"] = {"material": B.get("trim_cell", "solid_" + F["trim"]), "w": 0.24,
+                                   "h": ARCH_TRIM_H + 0.10, "out": ARCH_TRIM_OUT + 0.035}
         if hood is not None and not e.get("arch") and e["type"] == "window":
             e["hood"], e["lintel"] = hood, None
+        if sr is not None and e["type"] == "window":            # GEN-4: aedicule (replaces the lintel)
+            e["surround"], e["lintel"] = sr, None
         return [e, bal] if bal is not None else [e]
 
     @staticmethod
@@ -3192,13 +3722,21 @@ class Facades:
         for a, b in self._free_spans(seg, minus_holes(seg.region.band_spans(pv0, pv1), pv0, pv1), pv0, pv1, 0.3):
             out.append(band("plinth", a, b, pv0, pv1, 0.03, "solid_" + F["plinth"], "ftlr"))   # starts at the
             #                                                          ground by design: not an overhead protrusion
-        if B["course"]:
-            for k in range(1, B["n_up"] + 1):
-                zk = storey_z(B, k)                     # GEN-1: the one storey-line function
-                v0, v1 = zk - 0.14, zk + 0.02
-                spans = self._free_spans(seg, minus_holes(seg.region.band_spans(v0, v1), v0, v1), v0, v1, 0.3)
-                out.extend(self._clear_spans(seg, spans, lambda a, b: band(
-                    "course", a, b, v0, v1, 0.04, "solid_" + F["trim"], "ftblr"), z0))
+        ob = B.get("order_band")                        # GEN-4: a composition wall's storey-1 sill band
+        ks = list(range(1, B["n_up"] + 1)) if B["course"] else []
+        if ob is not None and B["n_up"] >= 1 and 1 not in ks:
+            ks = [1] + ks
+        for k in ks:
+            zk = storey_z(B, k)                         # GEN-1: the one storey-line function
+            v0, v1, dep = zk - 0.14, zk + 0.02, 0.04
+            if ob is not None and k == 1:
+                v0, v1, dep = zk - ORDER_BAND[0], zk + ORDER_BAND[1], ORDER_BAND[2]
+            spans = self._free_spans(seg, minus_holes(seg.region.band_spans(v0, v1), v0, v1), v0, v1, 0.3)
+            if ob is not None and k == 1 and ob.get("skip"):          # the stylobate takes the column span
+                s0, s1 = ob["skip"]
+                spans = [(x, y) for a, b in spans for x, y in ((a, min(b, s0)), (max(a, s1), b)) if y - x >= 0.3]
+            out.extend(self._clear_spans(seg, spans, lambda a, b: band(
+                "course", a, b, v0, v1, dep, "solid_" + F["trim"], "ftblr"), z0))
         p = B["cornice"]
         ch = 0.4 if p >= 0.2 else 0.22
         kind = B.get("cornice_kind")                    # FAC-FP (None: the older plain band)
@@ -3738,6 +4276,8 @@ class Facades:
                     counts[key] = counts.get(key, 0) + 1
                 if e["type"] in ("stoop", "shutter"):
                     counts[e["type"] + "s"] = counts.get(e["type"] + "s", 0) + 1
+                if e.get("surround"):                    # GEN-4
+                    counts["surrounds"] = counts.get("surrounds", 0) + 1
                 if op:
                     holes.append(_opening(e))
                     if e.get("arch"):                    # DEMO-29: the spandrels above the arch stay wall
@@ -3775,6 +4315,10 @@ class Facades:
                       _cell(li["material"]))
             if ar and ar.get("trim"):
                 self._archivolt(seg, a, c, v1, ar["rise"], ar["trim"])
+            if ar and ar.get("key"):                               # GEN-4
+                self._keystone(seg, 0.5 * (a + c), v1, ar["key"])
+            if e.get("surround"):                                  # GEN-4
+                self._surround(seg, a, c, v0, v1, ar, e["surround"])
             if e.get("hood"):
                 self._hood(seg, a, c, v1, e["hood"])
         elif t == "door":
@@ -3819,6 +4363,22 @@ class Facades:
             if k:
                 o.box(MAT_DETAIL, seg, a - k["over"], c + k["over"], v0 - k["h"], v0, -D, k["out"], "ftlr",
                       _cell(k["material"]))
+        elif t == "portal":                                        # GEN-4 (DESIGN_GEN4.md 2.4)
+            D = e["depth"]
+            if wtype is not None:                                  # (None: _geometry, the proud parts only matter)
+                self._reveals(seg, a, c, v0, v1, D, wtype, sill=False, arch=ar)
+            self._portal_infill(seg, a, c, v0, v1, D, ar["rise"], e["glass"], e["frame"])
+            self._voussoirs(seg, a, c, v1, ar["rise"], e["ring"])
+            if ar.get("key"):
+                self._keystone(seg, 0.5 * (a + c), v1, ar["key"])
+        elif t == "column":
+            self._column(seg, e)
+        elif t == "balconette":
+            self._balconette(seg, e)
+        elif t == "console":
+            o.box(MAT_DETAIL, seg, a, c, v1 - 0.3 * (v1 - v0), v1, 0.0, e["depth"], "ftblr", _cell(e["material"]))
+            o.box(MAT_DETAIL, seg, a + 0.03, c - 0.03, v0, v1 - 0.3 * (v1 - v0), 0.0, 0.55 * e["depth"], "ftblr",
+                  _cell(e["material"]))
         elif t == "balcony":
             self._balcony(seg, e)
         elif t == "oriel":
@@ -3992,6 +4552,145 @@ class Facades:
             ln = max(math.hypot(du, dv), 1e-9)
             o.quad(MAT_DETAIL, seg, [(P[i][0], P[i][1], 0.0), (P[i][0], P[i][1], out), (Q[i][0], Q[i][1], out),
                                      (Q[i][0], Q[i][1], 0.0)], (du / ln, dv / ln, 0), cm)
+
+    # -- GEN-4 builders (DESIGN_GEN4.md 2.4): drawn from the record only ----------------------------------------------
+    def _portal_infill(self, seg, a, c, v0, v1, D, rise, glass, fr):
+        """GEN-4: the glazed infill of a portal: glass under the whole arch at the reveal's depth, a frame along the
+        jambs, sill and arch, mullions up to the arch and transoms across it (chords above the spring)."""
+        o = self.out
+        fm = _cell(fr["material"])
+        fw = fr["width"]
+        wf = -D + 0.07
+        uc, cy, R, vs, th = _arch_geom(a, c, v1, rise)
+        pts = [(u, v, -D) for u, v in _arch_outline(a, c, v0, v1, rise)]
+        o.quad(MAT_DETAIL, seg, pts, (0, 0, 1), _cell_map(glass, a, c, v0, v1, pts))
+        for u0, u1, w0, w1 in ((a, a + fw, v0, vs), (c - fw, c, v0, vs), (a, c, v0, v0 + fw)):
+            o.quad(MAT_DETAIL, seg, [(u0, w0, wf), (u1, w0, wf), (u1, w1, wf), (u0, w1, wf)], (0, 0, 1), fm)
+        P, Q = _arc(uc, cy, R, th), _arc(uc, cy, max(R - fw, 1e-3), th)
+        for i in range(len(P) - 1):
+            o.quad(MAT_DETAIL, seg, [(P[i][0], P[i][1], wf), (P[i + 1][0], P[i + 1][1], wf),
+                                     (Q[i + 1][0], Q[i + 1][1], wf), (Q[i][0], Q[i][1], wf)], (0, 0, 1), fm)
+
+        def ytop(u):
+            return cy + math.sqrt(max(R * R - (u - uc) ** 2, 0.0)) if u > a and u < c else vs
+        for m in fr["mullions"]:
+            top = min(ytop(m - 0.5 * fw), ytop(m + 0.5 * fw), v1) - 0.5 * fw
+            if top > v0 + fw:
+                o.quad(MAT_DETAIL, seg, [(m - 0.5 * fw, v0, wf), (m + 0.5 * fw, v0, wf), (m + 0.5 * fw, top, wf),
+                                         (m - 0.5 * fw, top, wf)], (0, 0, 1), fm)
+        for t in fr["transoms"]:
+            hw = 0.5 * (c - a) if t <= vs else math.sqrt(max(R * R - (t - cy) ** 2, 0.0))
+            x0, x1 = max(a, uc - hw) + fw, min(c, uc + hw) - fw
+            if x1 - x0 > 0.2:
+                o.quad(MAT_DETAIL, seg, [(x0, t - 0.5 * fw, wf), (x1, t - 0.5 * fw, wf), (x1, t + 0.5 * fw, wf),
+                                         (x0, t + 0.5 * fw, wf)], (0, 0, 1), fm)
+
+    def _voussoirs(self, seg, a, c, v1, rise, ring):
+        """GEN-4: the portal's ring of radiating voussoirs: n blocks between the arch radius R and R + h with 1 cm
+        joints, proud by `out` (every other block 2.5 cm more): front, intrados, extrados and both radial faces."""
+        o = self.out
+        cm = _cell(ring["material"])
+        h, n = ring["h"], ring["n"]
+        uc, cy, R, vs, th = _arch_geom(a, c, v1, rise)
+        t0, t1 = th[0], th[-1]
+        jt = 0.005 / (R + 0.5 * h)
+        for j in range(n):
+            pa = t0 + (t1 - t0) * j / n - (jt if j > 0 else 0.0)
+            pb = t0 + (t1 - t0) * (j + 1) / n + (jt if j < n - 1 else 0.0)
+            out = ring["out"] + (0.025 if (j - n // 2) % 2 == 0 else 0.0)
+            I0, I1 = (uc + R * math.cos(pa), cy + R * math.sin(pa)), (uc + R * math.cos(pb), cy + R * math.sin(pb))
+            X0 = (uc + (R + h) * math.cos(pa), cy + (R + h) * math.sin(pa))
+            X1 = (uc + (R + h) * math.cos(pb), cy + (R + h) * math.sin(pb))
+            o.quad(MAT_DETAIL, seg, [(*I0, out), (*I1, out), (*X1, out), (*X0, out)], (0, 0, 1), cm)
+            pm = 0.5 * (pa + pb)
+            o.quad(MAT_DETAIL, seg, [(*I0, 0.0), (*I0, out), (*I1, out), (*I1, 0.0)],
+                   (-math.cos(pm), -math.sin(pm), 0), cm)
+            o.quad(MAT_DETAIL, seg, [(*X0, 0.0), (*X0, out), (*X1, out), (*X1, 0.0)],
+                   (math.cos(pm), math.sin(pm), 0), cm)
+            o.quad(MAT_DETAIL, seg, [(*I0, 0.0), (*I0, out), (*X0, out), (*X0, 0.0)],
+                   (-math.sin(pa), math.cos(pa), 0), cm)
+            o.quad(MAT_DETAIL, seg, [(*I1, 0.0), (*I1, out), (*X1, out), (*X1, 0.0)],
+                   (math.sin(pb), -math.cos(pb), 0), cm)
+
+    def _keystone(self, seg, uc, v1, key):
+        """GEN-4: a keystone block at an arch crown, from 6 cm under the crown up `h`, `out` proud."""
+        self.out.box(MAT_DETAIL, seg, uc - 0.5 * key["w"], uc + 0.5 * key["w"], v1 - 0.06, v1 - 0.06 + key["h"],
+                     0.0, key["out"], "ftblr", _cell(key["material"]))
+
+    def _surround(self, seg, a, c, v0, v1, ar, sr):
+        """GEN-4: an aedicule round a window: two pilasters from the sill up, a head band over the window (and its
+        archivolt and keystone) and a low triangular pediment on it."""
+        o = self.out
+        cm = _cell(sr["material"])
+        w, out, hh, ped = sr["w"], sr["out"], sr["head"], sr["ped"]
+        base = v1
+        if ar and ar.get("trim"):
+            base = v1 + ar["trim"]["h"] + 0.02
+        if ar and ar.get("key"):
+            base = max(base, v1 - 0.06 + ar["key"]["h"] + 0.01)
+        la, rc = a - 0.08 - w, c + 0.08 + w
+        o.box(MAT_DETAIL, seg, la, a - 0.08, v0 - 0.07, base, 0.0, out, "fblr", cm)
+        o.box(MAT_DETAIL, seg, c + 0.08, rc, v0 - 0.07, base, 0.0, out, "fblr", cm)
+        L, Rr = la - 0.05, rc + 0.05
+        wp = out + 0.03
+        o.box(MAT_DETAIL, seg, L, Rr, base, base + hh, 0.0, wp, "ftblr", cm)
+        if ped > 0:
+            hb, um = base + hh, 0.5 * (L + Rr)
+            o.quad(MAT_DETAIL, seg, [(L, hb, wp), (Rr, hb, wp), (um, hb + ped, wp)], (0, 0, 1), cm[:3])
+            ln = math.hypot(ped, um - L)
+            o.quad(MAT_DETAIL, seg, [(L, hb, 0.0), (L, hb, wp), (um, hb + ped, wp), (um, hb + ped, 0.0)],
+                   (-ped / ln, (um - L) / ln, 0), cm)
+            o.quad(MAT_DETAIL, seg, [(um, hb + ped, 0.0), (um, hb + ped, wp), (Rr, hb, wp), (Rr, hb, 0.0)],
+                   (ped / ln, (Rr - um) / ln, 0), cm)
+
+    def _column(self, seg, e):
+        """GEN-4: a free-standing round column `gap` in front of the wall: square plinth, torus, a slightly tapered
+        12-sided shaft, a flaring echinus and a square abacus (all closed boxes / frusta)."""
+        o = self.out
+        (a, c), (vb, vt) = e["u"], e["v"]
+        D = c - a
+        r, uc = 0.5 * D, 0.5 * (a + c)
+        wc = e["gap"] + r
+        cm = _cell(e["material"])
+        bh, ch = e["base"], e["cap"]
+        ang = [2.0 * math.pi * k / 12 for k in range(12)]
+
+        def frustum(r0, r1, z0, z1):
+            sl = (r0 - r1) / max(z1 - z0, 1e-6)
+            for k in range(12):
+                p, q = ang[k], ang[(k + 1) % 12]
+                m = 0.5 * (p + q) if k < 11 else p + math.pi / 12
+                o.quad(MAT_DETAIL, seg, [(uc + r0 * math.cos(p), z0, wc + r0 * math.sin(p)),
+                                         (uc + r0 * math.cos(q), z0, wc + r0 * math.sin(q)),
+                                         (uc + r1 * math.cos(q), z1, wc + r1 * math.sin(q)),
+                                         (uc + r1 * math.cos(p), z1, wc + r1 * math.sin(p))],
+                       (math.cos(m), sl, math.sin(m)), cm)
+
+        def block(hw, z0, z1):
+            o.box(MAT_DETAIL, seg, uc - hw, uc + hw, z0, z1, wc - hw, wc + hw, "ftblr", cm)
+            o.quad(MAT_DETAIL, seg, [(uc - hw, z0, wc - hw), (uc + hw, z0, wc - hw), (uc + hw, z1, wc - hw),
+                                     (uc - hw, z1, wc - hw)], (0, 0, -1), cm)
+        block(1.3 * r, vb, vb + 0.45 * bh)
+        frustum(1.15 * r, 1.05 * r, vb + 0.45 * bh, vb + bh)
+        frustum(r, 0.88 * r, vb + bh, vt - ch)
+        frustum(0.88 * r, 1.2 * r, vt - ch, vt - 0.4 * ch)
+        block(1.3 * r, vt - 0.4 * ch, vt)
+
+    def _balconette(self, seg, e):
+        """GEN-4: a thin iron balconette: top and bottom rails along the front, returns to the wall at both ends and
+        balusters about every `spacing` (front face only; fix round: triangle budget)."""
+        o = self.out
+        (a, c), (vb, vt) = e["u"], e["v"]
+        d, cm = e["depth"], _cell(e["material"])
+        o.box(MAT_DETAIL, seg, a, c, vt - 0.04, vt, d - 0.045, d, "ftblr", cm)
+        o.box(MAT_DETAIL, seg, a, c, vb, vb + 0.035, d - 0.035, d, "ftlr", cm)
+        for u0, u1 in ((a, a + 0.03), (c - 0.03, c)):
+            o.box(MAT_DETAIL, seg, u0, u1, vt - 0.04, vt, 0.0, d - 0.045, "tblr", cm)
+            o.box(MAT_DETAIL, seg, u0, u1, vb + 0.035, vt - 0.04, 0.5 * d - 0.008, 0.5 * d + 0.008, "flr", cm)
+        n = max(2, int(round((c - a) / e["spacing"])))
+        for j in range(n + 1):
+            u = min(max(a + (c - a) * j / n, a + 0.008), c - 0.008)
+            o.box(MAT_DETAIL, seg, u - 0.008, u + 0.008, vb + 0.035, vt - 0.04, d - 0.03, d - 0.014, "f", cm)
 
     def _oriel(self, seg, e):
         """DEMO-29: a closed oriel body in front of the wall: faces in the oriel's wall material with one recessed

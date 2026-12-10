@@ -139,7 +139,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
           trees=False, street=None, facades=None, furniture=None, facade_observations=None,
           facade_obs_open_only=False, building_shapes=None, building_shapes_sha256=None, daylight=False,
           road_look=None, facade_scale=False, drop_trees=None, tree_evidence=None, waterfront=None,
-          roof_elements=None, material_library=None) -> dict:
+          roof_elements=None, material_library=None, facade_order=False) -> dict:
     if not CK.LEVEL_ID_RE.match(level or ""):          # FELLS-8: the ONE level id names zip, folder and every path
         raise ValueError(f"level id {level!r} is not of the form [a-z0-9][a-z0-9_]*")
     out_dir = Path(out_dir)
@@ -183,10 +183,13 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         raise ValueError("--facade-scale needs --facades")
     if material_library and not facades:
         raise ValueError("--material-library needs --facades")
+    if facade_order and not facade_scale:
+        raise ValueError("--facade-order needs --facade-scale")
     lib = ML.MaterialLibrary(material_library, log) if material_library else None    # DESIGN_TEX1.md
     fac = FA.Facades(rel, feats["features"], tex, rt["lane"], rt["s"], facades, LV.ROOF_NZ, log,
                      observations=facade_observations, open_only=facade_obs_open_only,
-                     scale=facade_scale, **({"matlib": lib} if lib is not None else {})) \
+                     scale=facade_scale, **({"matlib": lib} if lib is not None else {}),
+                     **({"order": True} if facade_order else {})) \
         if facades else None                                                                          # DESIGN.md 15
     fu = FU.Furniture(rel, furniture, rt["lane"], rt["s"], log) if furniture else None            # DESIGN.md 16
     wf = WF.Waterfront(rel, waterfront, rt["lane"], rt["s"], log) if waterfront else None     # DESIGN_FELLS5.md
