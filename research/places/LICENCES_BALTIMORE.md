@@ -81,6 +81,19 @@ named below is publicly served by the city but I cannot find it in the Open Balt
   from a commercial supplier that limits redistribution?" (An earlier project note says some derive from commercial
   street imagery.)
 
+### 1.5 Tree layer re-check, 2026-12-10 (owner asked to clear the tree layer terms)
+
+Re-read the public record only; nobody contacted. PUBLISHED, read today:
+- Portal catalogue <https://data.baltimorecity.gov/api/feed/dcat-us/1.1.json> (988 entries): the only tree-inventory
+  entry is the web app "Baltimore Tree Inventory" (item `d2cfbbe9a24b4d988de127852e6c26c8`, owner `baltimore_forestry`),
+  with an empty licence. `Forestry/TreeInventory_Public` itself is not a catalogue dataset. The other tree entries are
+  area statistics (percent canopy, trees planted per area), not tree positions.
+- App item JSON: `licenseInfo`, `accessInformation`, description all empty; no terms text in the app configuration.
+- Result: unchanged. No grant covers the held layer. Section 9-8(b) reaches datasets on the portal; whether it reaches
+  a catalogued app's underlying layer is not answered by any text (DEDUCED). The layer stays owner-only (evaluation).
+- What would clear it: Q1 above, answered in writing by the Forestry Division (or the portal listing the layer as a
+  dataset). Only the owner can send it. Fallback with no clearance: OSM `natural=tree` nodes (ODbL), 18 kept trees.
+
 ## 2. Maryland iMAP (parcels, CAMA, historic inventory, road centerlines, footprints, imagery, DEM services)
 
 Item `licenseInfo`, full text, for example
