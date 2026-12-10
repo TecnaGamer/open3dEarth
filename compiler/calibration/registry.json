@@ -1,0 +1,2053 @@
+{
+ "entries": {
+  "compiler/adapters/beamng/facade.py::ARCH_MAX_RISE": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ARCH_MAX_RISE",
+   "role": "look",
+   "value_sha256": "bffb16d6fe1445f051b3cff3025340011b817b391ffc04dcd77d1452efa10c25"
+  },
+  "compiler/adapters/beamng/facade.py::ARCH_TRIM_H": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ARCH_TRIM_H",
+   "role": "look",
+   "value_sha256": "628282bc424285cbce7f159e40d08d3bef67200be8a66723db7842899ac0dde6"
+  },
+  "compiler/adapters/beamng/facade.py::ARCH_TRIM_OUT": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ARCH_TRIM_OUT",
+   "role": "look",
+   "value_sha256": "628282bc424285cbce7f159e40d08d3bef67200be8a66723db7842899ac0dde6"
+  },
+  "compiler/adapters/beamng/facade.py::AWNING_OBS_DROP": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "AWNING_OBS_DROP",
+   "role": "look",
+   "value_sha256": "7932a07a8cbc0885919d30c43799f0247ef96badbc79ba5427e6306232508c78"
+  },
+  "compiler/adapters/beamng/facade.py::BALCONETTE": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "BALCONETTE",
+   "role": "look",
+   "value_sha256": "279b907cf668570a6ff98127f42182950d4fda6d605b57cbab26f0252386c3f9"
+  },
+  "compiler/adapters/beamng/facade.py::BAND_CELL_INSET": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "BAND_CELL_INSET",
+   "role": "look",
+   "value_sha256": "a7e46abf169710b34fe8898b950d57ec0863c3a4190e4b38c56b1f9f257d50e7"
+  },
+  "compiler/adapters/beamng/facade.py::BAND_MULLION_W": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "BAND_MULLION_W",
+   "role": "look",
+   "value_sha256": "36819111cffb9e1e90eb1fb7c0c29b56a1bc148d41478af66a3de0e5486bb688"
+  },
+  "compiler/adapters/beamng/facade.py::CLASS_RANK": {
+   "calibration_target": null,
+   "evidence": "Evidence-class ordering OPEN < PRIVATE (project terms rule), not a physical quantity.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "STANDARD",
+   "name": "CLASS_RANK",
+   "role": "format",
+   "value_sha256": "90a95f47fa3b13f1185e1759570b2119d9fd65ce8318dc3c251bb7688d612f72"
+  },
+  "compiler/adapters/beamng/facade.py::CLEAR_ABOVE_GROUND_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "CLEAR_ABOVE_GROUND_M",
+   "role": "tolerance",
+   "value_sha256": "b8736b999909049671d0ea075a42b308a5fbe2df1854899123fe09eb0ee9de61"
+  },
+  "compiler/adapters/beamng/facade.py::COS_TOL": {
+   "calibration_target": null,
+   "evidence": "Angular tolerance (0.5 and 1.0 degree) of wall matching; chosen, not measured.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "COS_TOL",
+   "role": "tolerance",
+   "value_sha256": "81049c1542908c4a9090ccacc7509b908644b49c4b17e39652c5aae62c51a1e7"
+  },
+  "compiler/adapters/beamng/facade.py::DRAWN_AWNING_MAX_LIFT": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "DRAWN_AWNING_MAX_LIFT",
+   "role": "look",
+   "value_sha256": "44896b09365746b5f7167ee4d64988a38f7f4628803cbf86224e74eeb7c69e9d"
+  },
+  "compiler/adapters/beamng/facade.py::EAVE_SAME_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "EAVE_SAME_M",
+   "role": "tolerance",
+   "value_sha256": "0602d7c813c1f6e7351a5832730f29daf739674976caba8d9dd955be838d46ea"
+  },
+  "compiler/adapters/beamng/facade.py::FAMILIES": {
+   "calibration_target": "PRIOR-1 (E4)",
+   "evidence": "In-code comment/ML-1 3.1: bay, window and storey values are ESTIMATE; bay spacing prior MAE 0.17 m held out (MODEL-1, cited by ML-1 3.1).",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "FAMILIES",
+   "role": "world_prior",
+   "value_sha256": "279fe9222007a397a32391985d79ce31865a69d1644ba2a54d17cf2f2c5729c3"
+  },
+  "compiler/adapters/beamng/facade.py::GRID_SLACK_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "GRID_SLACK_M",
+   "role": "tolerance",
+   "value_sha256": "d2cbad71ff333de67d07ec676e352ab7f38248eb69c942950157220607c55e84"
+  },
+  "compiler/adapters/beamng/facade.py::GROUND_BAND_SILL": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "GROUND_BAND_SILL",
+   "role": "look",
+   "value_sha256": "a976726b1d1bda3e1f271287f3aa7229ca3204ff8bf9cb2b581c610b9c811bef"
+  },
+  "compiler/adapters/beamng/facade.py::GROUND_MIN_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "GROUND_MIN_M",
+   "role": "tolerance",
+   "value_sha256": "3135d2d71bff77be4838a7102bbac5b87af7fd0b9aef3d416f963a5afbb19061"
+  },
+  "compiler/adapters/beamng/facade.py::GROUND_PROBE_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "GROUND_PROBE_M",
+   "role": "tolerance",
+   "value_sha256": "b4af4e0d40391d3a00179d935c63b7e15ba8cd3dfa29f218dedc270bd3eb3e79"
+  },
+  "compiler/adapters/beamng/facade.py::HOOD_RISE": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "HOOD_RISE",
+   "role": "look",
+   "value_sha256": "bd5230dbbe63309f06dd8f925b49de5f91dc10c19c15d067210ce15a8ce971dd"
+  },
+  "compiler/adapters/beamng/facade.py::LANE_GUARD_MARGIN": {
+   "calibration_target": null,
+   "evidence": "In-code comment: margins wider than check.CLEAR_* (as since DEMO-10).",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "LANE_GUARD_MARGIN",
+   "role": "tolerance",
+   "value_sha256": "a4205d985abb2b6c587ee3902972d3c02e40a24264a67ce26be1f8445c66c4d3"
+  },
+  "compiler/adapters/beamng/facade.py::LARGE_M2": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE (storey weights, bounds and targets).",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "LARGE_M2",
+   "role": "world_prior",
+   "value_sha256": "1cc2116f6570d13cd1d3e09892b8afd6dc709b8b1c08f8e4c35eece3ec019299"
+  },
+  "compiler/adapters/beamng/facade.py::MASS_PROBE_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "MASS_PROBE_M",
+   "role": "tolerance",
+   "value_sha256": "d2cbad71ff333de67d07ec676e352ab7f38248eb69c942950157220607c55e84"
+  },
+  "compiler/adapters/beamng/facade.py::MATCH_COS": {
+   "calibration_target": null,
+   "evidence": "Angular tolerance (0.5 and 1.0 degree) of wall matching; chosen, not measured.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "MATCH_COS",
+   "role": "tolerance",
+   "value_sha256": "d4b5ddc635bad439637b9776dc757def4e731d8073210a314429950af22dd1b5"
+  },
+  "compiler/adapters/beamng/facade.py::MAX_FLOORS": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "MAX_FLOORS",
+   "role": "tolerance",
+   "value_sha256": "27badc983df1780b60c2b3fa9d3a19a00e46aac798451f0febdca52920faaddf"
+  },
+  "compiler/adapters/beamng/facade.py::MAX_WALL_BAYS": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "MAX_WALL_BAYS",
+   "role": "tolerance",
+   "value_sha256": "b17ef6d19c7a5b1ee83b907c595526dcb1eb06db8227d650d5dda0a9f4ce8cd9"
+  },
+  "compiler/adapters/beamng/facade.py::MIN_BAY_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "MIN_BAY_M",
+   "role": "tolerance",
+   "value_sha256": "9f29a130438b81170b92a42650f9a94291ecad60bd47af2a3886e75f7f728725"
+  },
+  "compiler/adapters/beamng/facade.py::MIN_ENTRY_WALL_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "MIN_ENTRY_WALL_M",
+   "role": "tolerance",
+   "value_sha256": "d0ff5974b6aa52cf562bea5921840c032a860a91a3512f7fe8f768f6bbe005f6"
+  },
+  "compiler/adapters/beamng/facade.py::MIN_WALL_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "MIN_WALL_M",
+   "role": "tolerance",
+   "value_sha256": "ec6c168f4411ec8fa9ab8d47dd25954ce53728404fed0e7a9bc7f29dab38c30d"
+  },
+  "compiler/adapters/beamng/facade.py::ORDER_BAND": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORDER_BAND",
+   "role": "look",
+   "value_sha256": "5d496c43edaf0053ee70f25053e489ca0a7dded26db107875fadcb1c0fd943d4"
+  },
+  "compiler/adapters/beamng/facade.py::ORDER_CHAIN_COS": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORDER_CHAIN_COS",
+   "role": "look",
+   "value_sha256": "1ed74234c120b1ba04feafaa8d8bdbc4d9e17ac16adbdd40baffda359d7f8621"
+  },
+  "compiler/adapters/beamng/facade.py::ORDER_CHAIN_D_M": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORDER_CHAIN_D_M",
+   "role": "look",
+   "value_sha256": "472166f203ad4832d3ddcdfcadca3947c765d30f0fecbaed746cdf9ad474816e"
+  },
+  "compiler/adapters/beamng/facade.py::ORDER_CHAIN_GAP_M": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORDER_CHAIN_GAP_M",
+   "role": "look",
+   "value_sha256": "472166f203ad4832d3ddcdfcadca3947c765d30f0fecbaed746cdf9ad474816e"
+  },
+  "compiler/adapters/beamng/facade.py::ORDER_COL_D": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORDER_COL_D",
+   "role": "look",
+   "value_sha256": "51b506662e43da39863dc46cd2330cb26ed227d9e65aba6bd26136d5fefbd851"
+  },
+  "compiler/adapters/beamng/facade.py::ORDER_COL_HD": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORDER_COL_HD",
+   "role": "look",
+   "value_sha256": "b7edbb1d306a68faf170673ebef76f1dfef2045c0c190bdc1bb37837e37504a4"
+  },
+  "compiler/adapters/beamng/facade.py::ORDER_COL_MAX_H": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORDER_COL_MAX_H",
+   "role": "look",
+   "value_sha256": "65cebb6f370f68502d4af051143fcd0def5afa569cf0176964bdf95bdf1ce5f1"
+  },
+  "compiler/adapters/beamng/facade.py::ORDER_ENT": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORDER_ENT",
+   "role": "look",
+   "value_sha256": "dc21b6b40af2cb6009dae5bb9ce72c85337da7df528e7f3660175b12f6aa1f1e"
+  },
+  "compiler/adapters/beamng/facade.py::ORDER_GAP_D": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORDER_GAP_D",
+   "role": "look",
+   "value_sha256": "221764976efe04132774d96b0253cc31434c5261737469324f222621baf34b20"
+  },
+  "compiler/adapters/beamng/facade.py::ORDER_MIN_FRONT_M": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORDER_MIN_FRONT_M",
+   "role": "look",
+   "value_sha256": "77c52f3feed5acdd119b1f8449d5ccc2d39be94bd0314d5b7302f36e20b6cea9"
+  },
+  "compiler/adapters/beamng/facade.py::ORDER_PAIR_D_M": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORDER_PAIR_D_M",
+   "role": "look",
+   "value_sha256": "b4af4e0d40391d3a00179d935c63b7e15ba8cd3dfa29f218dedc270bd3eb3e79"
+  },
+  "compiler/adapters/beamng/facade.py::ORDER_PAVILION_M": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORDER_PAVILION_M",
+   "role": "look",
+   "value_sha256": "221764976efe04132774d96b0253cc31434c5261737469324f222621baf34b20"
+  },
+  "compiler/adapters/beamng/facade.py::ORDER_STOREY_MIN": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORDER_STOREY_MIN",
+   "role": "look",
+   "value_sha256": "fbd04e1aae9ce0b11a8946e2c9ac2619f7428a64d32d01eff61d809dcb70ee8e"
+  },
+  "compiler/adapters/beamng/facade.py::ORDER_WIN_GAP": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORDER_WIN_GAP",
+   "role": "look",
+   "value_sha256": "5b77c0a957ea84c0deff3918158e990ea91e613ef995d46aa5ade47bdb560bdf"
+  },
+  "compiler/adapters/beamng/facade.py::ORIEL_CAP": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORIEL_CAP",
+   "role": "look",
+   "value_sha256": "7a5e70b1a53d3d1b69e36c753c268a060ece0cb9bcd6da33f81832682a9f01e7"
+  },
+  "compiler/adapters/beamng/facade.py::ORIEL_DEPTH": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORIEL_DEPTH",
+   "role": "look",
+   "value_sha256": "973b372a514f91db8219fef585cdf81b09196afd7948f5fb1e29c2016dd995a0"
+  },
+  "compiler/adapters/beamng/facade.py::ORIEL_REVEAL": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ORIEL_REVEAL",
+   "role": "look",
+   "value_sha256": "36819111cffb9e1e90eb1fb7c0c29b56a1bc148d41478af66a3de0e5486bb688"
+  },
+  "compiler/adapters/beamng/facade.py::PLANE_TOL": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "PLANE_TOL",
+   "role": "tolerance",
+   "value_sha256": "773a15ec53a8a09eadd719b7f5aa67aa87b2175e6ec3c92e9641ddba7e54fb63"
+  },
+  "compiler/adapters/beamng/facade.py::PLINTH_MAX_DEPTH_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "PLINTH_MAX_DEPTH_M",
+   "role": "tolerance",
+   "value_sha256": "0602d7c813c1f6e7351a5832730f29daf739674976caba8d9dd955be838d46ea"
+  },
+  "compiler/adapters/beamng/facade.py::PORTAL_DEPTH": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "PORTAL_DEPTH",
+   "role": "look",
+   "value_sha256": "bffb16d6fe1445f051b3cff3025340011b817b391ffc04dcd77d1452efa10c25"
+  },
+  "compiler/adapters/beamng/facade.py::PORTAL_MIN_G": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "PORTAL_MIN_G",
+   "role": "look",
+   "value_sha256": "32209ccbf8a8e509b9027698cc173343a2695e8ecdbe899bf5335a3100c956fc"
+  },
+  "compiler/adapters/beamng/facade.py::PORTAL_MIN_RATIO": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "PORTAL_MIN_RATIO",
+   "role": "look",
+   "value_sha256": "a30a043314fa89294fa2c1c989a01fbb5329e5c085a5c5a8d27317656de24ae0"
+  },
+  "compiler/adapters/beamng/facade.py::PORTAL_MULLION_M": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "PORTAL_MULLION_M",
+   "role": "look",
+   "value_sha256": "9c193c604ad7de942961af97b39ff541f2e611fdf0b93a3044e16dfbd808f41b"
+  },
+  "compiler/adapters/beamng/facade.py::PORTAL_SPRING_M": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "PORTAL_SPRING_M",
+   "role": "look",
+   "value_sha256": "af3266e6d0f3bba206c2e954c21ff72182e440557702a3f79f4c6bdfb577fed5"
+  },
+  "compiler/adapters/beamng/facade.py::PORTAL_VOUSSOIR_M": {
+   "calibration_target": null,
+   "evidence": "Classical-order composition proportions chosen from architectural convention; in-code comments mark priors; no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "PORTAL_VOUSSOIR_M",
+   "role": "look",
+   "value_sha256": "a2cffa866c48b997372a62104161ba89e68fb439c418fc2559e2a32c44987ce8"
+  },
+  "compiler/adapters/beamng/facade.py::PROFILES": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE (storey weights, bounds and targets).",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "PROFILES",
+   "role": "world_prior",
+   "value_sha256": "d9b8afff420fc66a2156b834b56012907489d7233fd8007ef1a2614fac815f10"
+  },
+  "compiler/adapters/beamng/facade.py::SEGMENTAL_RISE": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "SEGMENTAL_RISE",
+   "role": "look",
+   "value_sha256": "dc08a4e8bbdd4019572c30507de074a79e24846715cd9028fb82bda6f3f8f9d7"
+  },
+  "compiler/adapters/beamng/facade.py::SHUTTER_MAX_DEPTH": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "SHUTTER_MAX_DEPTH",
+   "role": "look",
+   "value_sha256": "14be4b45f18e0d8c67b4f719b5144eee88497e413709d11d85b096d8e2346310"
+  },
+  "compiler/adapters/beamng/facade.py::SIDE_MARGIN": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "SIDE_MARGIN",
+   "role": "tolerance",
+   "value_sha256": "4469f737b2dd804071928d213943ec492df9f8de7007c67001699a846cdccebb"
+  },
+  "compiler/adapters/beamng/facade.py::STEEP_NZ": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "STEEP_NZ",
+   "role": "tolerance",
+   "value_sha256": "44896b09365746b5f7167ee4d64988a38f7f4628803cbf86224e74eeb7c69e9d"
+  },
+  "compiler/adapters/beamng/facade.py::STOOP_BASE_TOL": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "STOOP_BASE_TOL",
+   "role": "look",
+   "value_sha256": "221764976efe04132774d96b0253cc31434c5261737469324f222621baf34b20"
+  },
+  "compiler/adapters/beamng/facade.py::STOOP_MAX_H": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "STOOP_MAX_H",
+   "role": "look",
+   "value_sha256": "9f29a130438b81170b92a42650f9a94291ecad60bd47af2a3886e75f7f728725"
+  },
+  "compiler/adapters/beamng/facade.py::STOOP_MAX_RISER": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "STOOP_MAX_RISER",
+   "role": "look",
+   "value_sha256": "b4de7e78a1c13479c90dc7ee5ba08b6ed95fee0fb46ff18aa1d4ba3e22a20631"
+  },
+  "compiler/adapters/beamng/facade.py::STOOP_MAX_STEPS": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "STOOP_MAX_STEPS",
+   "role": "look",
+   "value_sha256": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+  },
+  "compiler/adapters/beamng/facade.py::STOOP_RISER": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "STOOP_RISER",
+   "role": "look",
+   "value_sha256": "e6743df815da2b68bf6347dc8821a62d7609faefe384eb3cb7b74782864870e3"
+  },
+  "compiler/adapters/beamng/facade.py::STOOP_ROAD_CLEAR_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "STOOP_ROAD_CLEAR_M",
+   "role": "look",
+   "value_sha256": "14be4b45f18e0d8c67b4f719b5144eee88497e413709d11d85b096d8e2346310"
+  },
+  "compiler/adapters/beamng/facade.py::STOOP_TREAD": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "STOOP_TREAD",
+   "role": "look",
+   "value_sha256": "5b77c0a957ea84c0deff3918158e990ea91e613ef995d46aa5ade47bdb560bdf"
+  },
+  "compiler/adapters/beamng/facade.py::STREET_PROBE_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "STREET_PROBE_M",
+   "role": "tolerance",
+   "value_sha256": "dce81cca484053ef71096b308cb234b77b4ff19b507b7e033677c6a3827eaeef"
+  },
+  "compiler/adapters/beamng/facade.py::STYLE_SETS": {
+   "calibration_target": "PRIOR-1 (E4)",
+   "evidence": "In-code comment: era weights calibrated by eye on DEMO street photos; not scored as a distribution (ML-1 3.1).",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "STYLE_SETS",
+   "role": "world_prior",
+   "value_sha256": "f6a6228e10db260364b7317e80ce1eed4f8d02e8c369c6a217f759d61dbe9d72"
+  },
+  "compiler/adapters/beamng/facade.py::TOP_MARGIN": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "TOP_MARGIN",
+   "role": "tolerance",
+   "value_sha256": "221764976efe04132774d96b0253cc31434c5261737469324f222621baf34b20"
+  },
+  "compiler/adapters/beamng/facade.py::TRANSOM_H": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "TRANSOM_H",
+   "role": "look",
+   "value_sha256": "533a26b6cb8cb2c7fa4bb5667e8318d1d75e69872537118cb92f950f4d8739e8"
+  },
+  "compiler/adapters/beamng/facade.py::U_GAP": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "U_GAP",
+   "role": "tolerance",
+   "value_sha256": "a7e46abf169710b34fe8898b950d57ec0863c3a4190e4b38c56b1f9f257d50e7"
+  },
+  "compiler/adapters/beamng/facade.py::WALL_NZ": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "WALL_NZ",
+   "role": "tolerance",
+   "value_sha256": "312b95ee5a344d2f7a16ad817ff70788980da6e30b9bb04b651d53847abd476f"
+  },
+  "compiler/adapters/beamng/facade.py::_ROW_WALLS": {
+   "calibration_target": "PRIOR-1 (E4)",
+   "evidence": "In-code comment: all proportions ESTIMATE (FAC-FP). CIEDE2000 median 12 vs 27 extractor (AUTO-1, cited by ML-1 3.1).",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "_ROW_WALLS",
+   "role": "world_prior",
+   "value_sha256": "f1e756583e18396c26d803f582ddd462e80a2835b7689936a01d48501b75e0de"
+  },
+  "compiler/adapters/beamng/facade.py::_ROW_WALLS_BOUNDED": {
+   "calibration_target": null,
+   "evidence": "COLOR-2 (--brick-tint-bounds): _ROW_WALLS with salmon and orange down-weighted; one bar missed (COLOR-2).",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "INFERRED",
+   "name": "_ROW_WALLS_BOUNDED",
+   "role": "derived",
+   "value_sha256": "5416cbc380aa61843884192d8f519f13b4f18d32c0c28dfdd640cfefe98d667b"
+  },
+  "compiler/adapters/beamng/look.py::AO_MIN": {
+   "calibration_target": null,
+   "evidence": "No comment evidence; GRASS_DRY comment: INVENTED tint.",
+   "file": "compiler/adapters/beamng/look.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "AO_MIN",
+   "role": "look",
+   "value_sha256": "4942870d7312d707982f792e63180e31f72925b998dec46f7ce23db6f16e2d3b"
+  },
+  "compiler/adapters/beamng/look.py::ATMO_MIE_EXTINCTION": {
+   "calibration_target": null,
+   "evidence": "In-code comment: LOCAL-MEASURED in game (demo29, 2026-12-08): 20x/40x engine defaults cut the blue excess of shaded asphalt from 72 to 29 levels.",
+   "file": "compiler/adapters/beamng/look.py",
+   "kind": "py",
+   "label": "MEASURED",
+   "name": "ATMO_MIE_EXTINCTION",
+   "role": "look",
+   "value_sha256": "befb1122f1b82f4ccb355157081351566a6190e99d0f4a1526744471d9aee216"
+  },
+  "compiler/adapters/beamng/look.py::ATMO_MIE_SCATTERING": {
+   "calibration_target": null,
+   "evidence": "In-code comment: LOCAL-MEASURED in game (demo29, 2026-12-08): 20x/40x engine defaults cut the blue excess of shaded asphalt from 72 to 29 levels.",
+   "file": "compiler/adapters/beamng/look.py",
+   "kind": "py",
+   "label": "MEASURED",
+   "name": "ATMO_MIE_SCATTERING",
+   "role": "look",
+   "value_sha256": "befb1122f1b82f4ccb355157081351566a6190e99d0f4a1526744471d9aee216"
+  },
+  "compiler/adapters/beamng/look.py::AXIS_TILT": {
+   "calibration_target": null,
+   "evidence": "In-code comment: unchanged from the engine default sky.",
+   "file": "compiler/adapters/beamng/look.py",
+   "kind": "py",
+   "label": "STANDARD",
+   "name": "AXIS_TILT",
+   "role": "format",
+   "value_sha256": "f1e42019aecc858ffbcca7fddec511b761b474916fde37b1a6ff321a9b459330"
+  },
+  "compiler/adapters/beamng/look.py::COLOUR_PX": {
+   "calibration_target": null,
+   "evidence": "Texture edge sizes (power of two) of the generated macro sets.",
+   "file": "compiler/adapters/beamng/look.py",
+   "kind": "py",
+   "label": "STANDARD",
+   "name": "COLOUR_PX",
+   "role": "format",
+   "value_sha256": "bfa0ec8bdf2946547879d50a68687ea32e2fa628db187357415858b633d194d9"
+  },
+  "compiler/adapters/beamng/look.py::DATA_PX": {
+   "calibration_target": null,
+   "evidence": "Texture edge sizes (power of two) of the generated macro sets.",
+   "file": "compiler/adapters/beamng/look.py",
+   "kind": "py",
+   "label": "STANDARD",
+   "name": "DATA_PX",
+   "role": "format",
+   "value_sha256": "e39eef82f61b21e2e7f762fcc4307358f165757f2e77ec855d6992f7e0191932"
+  },
+  "compiler/adapters/beamng/look.py::FOG_DENSITY": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE, bracketed by official BeamNG levels (not measured at Fells).",
+   "file": "compiler/adapters/beamng/look.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "FOG_DENSITY",
+   "role": "look",
+   "value_sha256": "ad649df6731d094b197156663cfb61a8c1d3b55a86e13873603660d65fabac0f"
+  },
+  "compiler/adapters/beamng/look.py::FOG_HEIGHT_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE, bracketed by official BeamNG levels (not measured at Fells).",
+   "file": "compiler/adapters/beamng/look.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "FOG_HEIGHT_M",
+   "role": "look",
+   "value_sha256": "27badc983df1780b60c2b3fa9d3a19a00e46aac798451f0febdca52920faaddf"
+  },
+  "compiler/adapters/beamng/look.py::GRASS_DRY": {
+   "calibration_target": null,
+   "evidence": "No comment evidence; GRASS_DRY comment: INVENTED tint.",
+   "file": "compiler/adapters/beamng/look.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "GRASS_DRY",
+   "role": "look",
+   "value_sha256": "dafef1eecb33763c3479103efc8205025c04d9220ff260972c48d298c160c502"
+  },
+  "compiler/adapters/beamng/look.py::GROUND": {
+   "calibration_target": null,
+   "evidence": "In-code comment: per-set roughness targets and macro-tile parameters chosen by eye; the map keeps its own variation.",
+   "file": "compiler/adapters/beamng/look.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "GROUND",
+   "role": "look",
+   "value_sha256": "60320ef3a2429fb8f17fbffa647a99c766c3ac1ea8b3e21f7025ff8c9ca879f2"
+  },
+  "compiler/adapters/beamng/look.py::ROUGH_MIN": {
+   "calibration_target": null,
+   "evidence": "No comment evidence; GRASS_DRY comment: INVENTED tint.",
+   "file": "compiler/adapters/beamng/look.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ROUGH_MIN",
+   "role": "look",
+   "value_sha256": "a2cffa866c48b997372a62104161ba89e68fb439c418fc2559e2a32c44987ce8"
+  },
+  "compiler/adapters/beamng/look.py::SKY_DATE": {
+   "calibration_target": null,
+   "evidence": "In-code comment: INVENTED choice (a clear early-summer afternoon); no weather data behind it.",
+   "file": "compiler/adapters/beamng/look.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "SKY_DATE",
+   "role": "look",
+   "value_sha256": "c5bb2d0a43262abf74e40736063030eaa9ced60b4202da6f5294bb24ae23b597"
+  },
+  "compiler/adapters/beamng/look.py::SOLAR_HOUR": {
+   "calibration_target": null,
+   "evidence": "In-code comment: INVENTED choice (a clear early-summer afternoon); no weather data behind it.",
+   "file": "compiler/adapters/beamng/look.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "SOLAR_HOUR",
+   "role": "look",
+   "value_sha256": "c72ae9676454d7cc0014583a9d0a2e28553d5c62f087c7562b5307ebd1cc84c8"
+  },
+  "compiler/adapters/beamng/look.py::TIME": {
+   "calibration_target": null,
+   "evidence": "Derived from SOLAR_HOUR (noon = 0).",
+   "file": "compiler/adapters/beamng/look.py",
+   "kind": "py",
+   "label": "INFERRED",
+   "name": "TIME",
+   "role": "derived",
+   "value_sha256": "0421ab9513d2dfc086872e5ef435f5e81a25c6a15b4269bc7a0844c3384238fd"
+  },
+  "compiler/adapters/beamng/road.py::ANGLE_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ANGLE_M",
+   "role": "tolerance",
+   "value_sha256": "585348dbd28810f9a34f57be46f000c5f9effab894d074713d93fe7ccfeb3b76"
+  },
+  "compiler/adapters/beamng/road.py::ATLAS_STEP": {
+   "calibration_target": null,
+   "evidence": "Atlas row layout of the generated edge/kerb atlases (convention fixed by the texture generator).",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "STANDARD",
+   "name": "ATLAS_STEP",
+   "role": "format",
+   "value_sha256": "ab5dce41fe806d054aa075321fe454e61e0b805a51285c3e01156c0dcaf87f01"
+  },
+  "compiler/adapters/beamng/road.py::ATLAS_V": {
+   "calibration_target": null,
+   "evidence": "Atlas row layout of the generated edge/kerb atlases (convention fixed by the texture generator).",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "STANDARD",
+   "name": "ATLAS_V",
+   "role": "format",
+   "value_sha256": "975cd228e586003d5f4f65df1d71654d353ab5967afb0ffa8389fdf51eaeaf08"
+  },
+  "compiler/adapters/beamng/road.py::BOARDS": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATES.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "BOARDS",
+   "role": "look",
+   "value_sha256": "8d54e8fe3d89a01916d2dd14186e9bb06e122b18dda32950e77b38f44325e664"
+  },
+  "compiler/adapters/beamng/road.py::BORDER_DZ_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "BORDER_DZ_M",
+   "role": "tolerance",
+   "value_sha256": "d0ff5974b6aa52cf562bea5921840c032a860a91a3512f7fe8f768f6bbe005f6"
+  },
+  "compiler/adapters/beamng/road.py::BORDER_PROBE_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "BORDER_PROBE_M",
+   "role": "tolerance",
+   "value_sha256": "44896b09365746b5f7167ee4d64988a38f7f4628803cbf86224e74eeb7c69e9d"
+  },
+  "compiler/adapters/beamng/road.py::BRICK_REPEAT_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: ESTIMATE from the image (8 brick lengths of 0.2 m).",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "BRICK_REPEAT_M",
+   "role": "look",
+   "value_sha256": "ec6c168f4411ec8fa9ab8d47dd25954ce53728404fed0e7a9bc7f29dab38c30d"
+  },
+  "compiler/adapters/beamng/road.py::CORRIDOR_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "CORRIDOR_M",
+   "role": "tolerance",
+   "value_sha256": "184999fc4112ff83be6e918533470be97f00217c85101d9543ef8d3c81e1f181"
+  },
+  "compiler/adapters/beamng/road.py::FACE_MAX_DZ_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment labels both ESTIMATE (kerb face band 0.03-0.30 m). GROUND-3 measured lidar kerb median 0.125 m lies inside; not fitted.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "FACE_MAX_DZ_M",
+   "role": "tolerance",
+   "value_sha256": "221764976efe04132774d96b0253cc31434c5261737469324f222621baf34b20"
+  },
+  "compiler/adapters/beamng/road.py::FACE_MIN_DZ_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment labels both ESTIMATE (kerb face band 0.03-0.30 m). GROUND-3 measured lidar kerb median 0.125 m lies inside; not fitted.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "FACE_MIN_DZ_M",
+   "role": "tolerance",
+   "value_sha256": "773a15ec53a8a09eadd719b7f5aa67aa87b2175e6ec3c92e9641ddba7e54fb63"
+  },
+  "compiler/adapters/beamng/road.py::FLOOR_NUDGE_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "FLOOR_NUDGE_M",
+   "role": "tolerance",
+   "value_sha256": "312b95ee5a344d2f7a16ad817ff70788980da6e30b9bb04b651d53847abd476f"
+  },
+  "compiler/adapters/beamng/road.py::GRID_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "GRID_M",
+   "role": "tolerance",
+   "value_sha256": "d0ff5974b6aa52cf562bea5921840c032a860a91a3512f7fe8f768f6bbe005f6"
+  },
+  "compiler/adapters/beamng/road.py::GUTTER_STRETCH_MAX": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE / design choice; no measurement.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "GUTTER_STRETCH_MAX",
+   "role": "look",
+   "value_sha256": "7932a07a8cbc0885919d30c43799f0247ef96badbc79ba5427e6306232508c78"
+  },
+  "compiler/adapters/beamng/road.py::KERB_ARRIS_LIGHT": {
+   "calibration_target": null,
+   "evidence": "In-code comment (FELLS-6/7): INVENTED look value; no measurement.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "KERB_ARRIS_LIGHT",
+   "role": "look",
+   "value_sha256": "004a9e0878ff83e6b91f50d50dad439d2065c6cbb0d20f1f328b2fd75e085d6a"
+  },
+  "compiler/adapters/beamng/road.py::KERB_FACE": {
+   "calibration_target": null,
+   "evidence": "In-code comment: INVENTED look; widths ESTIMATES (FELLS-7).",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "KERB_FACE",
+   "role": "look",
+   "value_sha256": "6310ee58f32a58fb6948a29dba398a12f440bd4c34e3c010766dcd5be803eb6d"
+  },
+  "compiler/adapters/beamng/road.py::KERB_WALL_CELL_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "KERB_WALL_CELL_M",
+   "role": "tolerance",
+   "value_sha256": "14be4b45f18e0d8c67b4f719b5144eee88497e413709d11d85b096d8e2346310"
+  },
+  "compiler/adapters/beamng/road.py::LIFT_GUTTER_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: lifts sized above the delivered collision floor (markings 0.02, covers 0.015, rails 0.025); chosen to clear sibling layers.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "LIFT_GUTTER_M",
+   "role": "construction",
+   "value_sha256": "6e8117e55f1abda149d87d12743e6dac6e0d116d6050a895ba3bf59faa36a5f1"
+  },
+  "compiler/adapters/beamng/road.py::LIFT_KERB_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: lifts sized above the delivered collision floor (markings 0.02, covers 0.015, rails 0.025); chosen to clear sibling layers.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "LIFT_KERB_M",
+   "role": "construction",
+   "value_sha256": "33489efa25ff2aa92293e9f6695187a8defe09e90fdf34dddea9d45be1c124a8"
+  },
+  "compiler/adapters/beamng/road.py::LOOK_PERIOD": {
+   "calibration_target": null,
+   "evidence": "Derived from SETT, BRICK_REPEAT_M, SIDEWALK and BOARDS periods; no independent value.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "INFERRED",
+   "name": "LOOK_PERIOD",
+   "role": "derived",
+   "value_sha256": "070b296de3a96bdcf8f602dd0780e6286071d1103456cc601ba2cfd561e85e2a"
+  },
+  "compiler/adapters/beamng/road.py::MAX_SEG_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "MAX_SEG_M",
+   "role": "tolerance",
+   "value_sha256": "d2cbad71ff333de67d07ec676e352ab7f38248eb69c942950157220607c55e84"
+  },
+  "compiler/adapters/beamng/road.py::MIN_CHAIN_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "MIN_CHAIN_M",
+   "role": "tolerance",
+   "value_sha256": "d0ff5974b6aa52cf562bea5921840c032a860a91a3512f7fe8f768f6bbe005f6"
+  },
+  "compiler/adapters/beamng/road.py::MITRE_MAX": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "MITRE_MAX",
+   "role": "tolerance",
+   "value_sha256": "d84bdb34d4eeef4034d77e5403f850e35bc4a51b1143e3a83510e1aaad839748"
+  },
+  "compiler/adapters/beamng/road.py::NEAR_WALK_M": {
+   "calibration_target": "CAL later (needs ortho labels)",
+   "evidence": "In-code comment ESTIMATE; not measured (ML-1 3.2 row Unclassified pockets).",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "NEAR_WALK_M",
+   "role": "world_prior",
+   "value_sha256": "fbd04e1aae9ce0b11a8946e2c9ac2619f7428a64d32d01eff61d809dcb70ee8e"
+  },
+  "compiler/adapters/beamng/road.py::PAVING_ELONGATION": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "PAVING_ELONGATION",
+   "role": "tolerance",
+   "value_sha256": "a416ea84421fa7e1351582da48235bac88380a337ec5cb5a9239dc7d57908b4b"
+  },
+  "compiler/adapters/beamng/road.py::POCKET_DOMINANT": {
+   "calibration_target": "CAL later (needs ortho labels)",
+   "evidence": "In-code comment ESTIMATE; not measured (ML-1 3.2 row Unclassified pockets).",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "POCKET_DOMINANT",
+   "role": "world_prior",
+   "value_sha256": "22f9cc9d30ba9d02348243a657a7d39b91581dbc8c00ef3987ab8ea0ba4d04ec"
+  },
+  "compiler/adapters/beamng/road.py::PROBES_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "PROBES_M",
+   "role": "tolerance",
+   "value_sha256": "d90981984d5618ef8178e2f01551846c2a5ee2b3479d4712a7f1a198093e0ad1"
+  },
+  "compiler/adapters/beamng/road.py::PROBE_DZ_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "PROBE_DZ_M",
+   "role": "tolerance",
+   "value_sha256": "d2cbad71ff333de67d07ec676e352ab7f38248eb69c942950157220607c55e84"
+  },
+  "compiler/adapters/beamng/road.py::PX_PER_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: matches the 256 px/m of the daylight asphalt texture (texel density convention).",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "STANDARD",
+   "name": "PX_PER_M",
+   "role": "format",
+   "value_sha256": "51e8ea280b44e16934d4d611901f3d3afc41789840acdff81942c2f65009cd52"
+  },
+  "compiler/adapters/beamng/road.py::ROUGH_TARGET": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE / design choice; no measurement.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ROUGH_TARGET",
+   "role": "look",
+   "value_sha256": "c83c70384a414f53b64b9065c8465e7705f4d61ebb2c0b9d8b9611a296628262"
+  },
+  "compiler/adapters/beamng/road.py::SEAM_DZ_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "SEAM_DZ_M",
+   "role": "tolerance",
+   "value_sha256": "221764976efe04132774d96b0253cc31434c5261737469324f222621baf34b20"
+  },
+  "compiler/adapters/beamng/road.py::SEAM_PROBE_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "SEAM_PROBE_M",
+   "role": "tolerance",
+   "value_sha256": "0602d7c813c1f6e7351a5832730f29daf739674976caba8d9dd955be838d46ea"
+  },
+  "compiler/adapters/beamng/road.py::SETT": {
+   "calibration_target": "CAL-3 colours (deferred)",
+   "evidence": "In-code comment ESTIMATES. albedo 0.20 is about 2.6x the measured luminance (ML-1 3.2 citing COLOR-1 1.1, LOCAL-MEASURED gap).",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "SETT",
+   "role": "look",
+   "value_sha256": "e1a8c2ae17a7f5f12bdc108896dea9a6de7cbc759d4b890793141bf06671ab42"
+  },
+  "compiler/adapters/beamng/road.py::SHADOW_W_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment (FELLS-6/7): INVENTED look value; no measurement.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "SHADOW_W_M",
+   "role": "look",
+   "value_sha256": "bb1a364b44db63819dccae493a7d0cf92a7015ead0d9a92e48c643320aa064ca"
+  },
+  "compiler/adapters/beamng/road.py::SIDEWALK": {
+   "calibration_target": "CAL-3 colours (deferred)",
+   "evidence": "slab_m 1.524 is a 5 ft US panel (STANDARD); albedo 0.36 and joint are ESTIMATES, about 2.5x the measured luminance (ML-1 3.2). Weakest label applies.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "SIDEWALK",
+   "role": "look",
+   "value_sha256": "ff1d0897819e22b29e12d3dea5abecb83eb49abc229a19192baadfd200b37442"
+  },
+  "compiler/adapters/beamng/road.py::SIMPLIFY_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "SIMPLIFY_M",
+   "role": "tolerance",
+   "value_sha256": "312b95ee5a344d2f7a16ad817ff70788980da6e30b9bb04b651d53847abd476f"
+  },
+  "compiler/adapters/beamng/road.py::SPLIT_EPS_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "SPLIT_EPS_M",
+   "role": "tolerance",
+   "value_sha256": "9fca51987c96ba92d35f303353b7065f31114501c9f2afa37463ff1fdffe8f1f"
+  },
+  "compiler/adapters/beamng/road.py::SPLIT_STEP_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "SPLIT_STEP_M",
+   "role": "tolerance",
+   "value_sha256": "a30a043314fa89294fa2c1c989a01fbb5329e5c085a5c5a8d27317656de24ae0"
+  },
+  "compiler/adapters/beamng/road.py::STYLES": {
+   "calibration_target": "CAL-3 colours (deferred)",
+   "evidence": "In-code comment ESTIMATES (NL trottoirband about 13-15 cm top, 1 m stones; US cast curb). Albedo = target mean linear luminance, same 2-2.6x gap family (ML-1 3.2).",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "STYLES",
+   "role": "world_prior",
+   "value_sha256": "2b3806a275b339ecc5428881e875ba6d02013624d7f4bc85690627eb815e03e8"
+  },
+  "compiler/adapters/beamng/road.py::URBAN_MIN": {
+   "calibration_target": "CAL later (needs ortho labels)",
+   "evidence": "In-code comment ESTIMATE; not measured (ML-1 3.2 row Unclassified pockets).",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "URBAN_MIN",
+   "role": "world_prior",
+   "value_sha256": "d2cbad71ff333de67d07ec676e352ab7f38248eb69c942950157220607c55e84"
+  },
+  "compiler/adapters/beamng/road.py::URBAN_WIN_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "URBAN_WIN_M",
+   "role": "tolerance",
+   "value_sha256": "184999fc4112ff83be6e918533470be97f00217c85101d9543ef8d3c81e1f181"
+  },
+  "compiler/adapters/beamng/road.py::VARIED_SCALE": {
+   "calibration_target": null,
+   "evidence": "In-code comment ESTIMATE / design choice; no measurement.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "VARIED_SCALE",
+   "role": "look",
+   "value_sha256": "42657e17bea81c334820546798509a2bdaed09c74ddc3318a54a0a6904e6f0d9"
+  },
+  "compiler/adapters/beamng/road.py::WALL_UV_SNAP_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: engineering tolerance chosen for the algorithm; no measurement on file.",
+   "file": "compiler/adapters/beamng/road.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "WALL_UV_SNAP_M",
+   "role": "tolerance",
+   "value_sha256": "221764976efe04132774d96b0253cc31434c5261737469324f222621baf34b20"
+  },
+  "compiler/adapters/beamng/trees.py::ALPHA_REF": {
+   "calibration_target": null,
+   "evidence": "In-code comment: HYPOTHESIS that the BeamNG alphaRef scale is 0..255 like Torque3D.",
+   "file": "compiler/adapters/beamng/trees.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "ALPHA_REF",
+   "role": "format",
+   "value_sha256": "9bdb2af6799204a299c603994b8e400e4b1fd625efdb74066cc869fee42c9df3"
+  },
+  "compiler/adapters/beamng/trees.py::ATLAS_PX": {
+   "calibration_target": null,
+   "evidence": "Atlas layout (2 x 2 cells of 1024 px, power of two).",
+   "file": "compiler/adapters/beamng/trees.py",
+   "kind": "py",
+   "label": "STANDARD",
+   "name": "ATLAS_PX",
+   "role": "format",
+   "value_sha256": "bfa0ec8bdf2946547879d50a68687ea32e2fa628db187357415858b633d194d9"
+  },
+  "compiler/adapters/beamng/trees.py::BARK_REPEAT_M": {
+   "calibration_target": null,
+   "evidence": "Invented crown form and tint (ML-1 3.3: tree form INVENTED; no species data).",
+   "file": "compiler/adapters/beamng/trees.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "BARK_REPEAT_M",
+   "role": "look",
+   "value_sha256": "77ac319bfe1979e2d799d9e6987e65feb54f61511c03552ebae990826c208590"
+  },
+  "compiler/adapters/beamng/trees.py::CARD_COVER": {
+   "calibration_target": null,
+   "evidence": "Invented crown form and tint (ML-1 3.3: tree form INVENTED; no species data).",
+   "file": "compiler/adapters/beamng/trees.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "CARD_COVER",
+   "role": "look",
+   "value_sha256": "3135d2d71bff77be4838a7102bbac5b87af7fd0b9aef3d416f963a5afbb19061"
+  },
+  "compiler/adapters/beamng/trees.py::CELL": {
+   "calibration_target": null,
+   "evidence": "Atlas layout (2 x 2 cells of 1024 px, power of two).",
+   "file": "compiler/adapters/beamng/trees.py",
+   "kind": "py",
+   "label": "STANDARD",
+   "name": "CELL",
+   "role": "format",
+   "value_sha256": "096d0052243d6a2400a31c67eea777a6d2f3ae64f60f3a7bf22c669642d40ea2"
+  },
+  "compiler/adapters/beamng/trees.py::CROWN_TOP_SLACK": {
+   "calibration_target": null,
+   "evidence": "Invented crown form and tint (ML-1 3.3: tree form INVENTED; no species data).",
+   "file": "compiler/adapters/beamng/trees.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "CROWN_TOP_SLACK",
+   "role": "look",
+   "value_sha256": "7932a07a8cbc0885919d30c43799f0247ef96badbc79ba5427e6306232508c78"
+  },
+  "compiler/adapters/beamng/trees.py::INNER_SHARE": {
+   "calibration_target": null,
+   "evidence": "Invented crown form and tint (ML-1 3.3: tree form INVENTED; no species data).",
+   "file": "compiler/adapters/beamng/trees.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "INNER_SHARE",
+   "role": "look",
+   "value_sha256": "a30a043314fa89294fa2c1c989a01fbb5329e5c085a5c5a8d27317656de24ae0"
+  },
+  "compiler/adapters/beamng/trees.py::LEAF_TINT": {
+   "calibration_target": null,
+   "evidence": "Invented crown form and tint (ML-1 3.3: tree form INVENTED; no species data).",
+   "file": "compiler/adapters/beamng/trees.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "LEAF_TINT",
+   "role": "look",
+   "value_sha256": "89d39ad06bbe18828e489e63216d3e1266cdcda6b53e503dbbb2429f2e27b0c1"
+  },
+  "compiler/adapters/beamng/trees.py::LEAVES_PER_CELL": {
+   "calibration_target": null,
+   "evidence": "Invented crown form and tint (ML-1 3.3: tree form INVENTED; no species data).",
+   "file": "compiler/adapters/beamng/trees.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "LEAVES_PER_CELL",
+   "role": "look",
+   "value_sha256": "a4c6af0cb6f02dff01ba174e4cf11f24f73d9ed16ca7a1e3c9d831c0139faa5c"
+  },
+  "compiler/adapters/beamng/trees.py::STYLE": {
+   "calibration_target": null,
+   "evidence": "Invented crown form and tint (ML-1 3.3: tree form INVENTED; no species data).",
+   "file": "compiler/adapters/beamng/trees.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "STYLE",
+   "role": "look",
+   "value_sha256": "97d6692b34c5c0e73d81c9cce078ded665650a9dcdcadca6e0fc3f4c0bb1681e"
+  },
+  "compiler/adapters/beamng/trees.py::UV_INSET": {
+   "calibration_target": null,
+   "evidence": "4 px of ATLAS_PX; derived.",
+   "file": "compiler/adapters/beamng/trees.py",
+   "kind": "py",
+   "label": "INFERRED",
+   "name": "UV_INSET",
+   "role": "derived",
+   "value_sha256": "34b44f2c7a08e3f0a00ecfcd51f1bf878d0223c851b2aa4010ba1a1eb4d3ac50"
+  },
+  "compiler/real/kerb_osm.py::CLOSE_M": {
+   "calibration_target": null,
+   "evidence": "In-code comment: greater than T = 50 mm so no neck or notch is narrower than 2 x this; derived from the gate.",
+   "file": "compiler/real/kerb_osm.py",
+   "kind": "py",
+   "label": "INFERRED",
+   "name": "CLOSE_M",
+   "role": "tolerance",
+   "value_sha256": "bb1a364b44db63819dccae493a7d0cf92a7015ead0d9a92e48c643320aa064ca"
+  },
+  "compiler/real/kerb_osm.py::DEFAULTS": {
+   "calibration_target": "CAL-2",
+   "evidence": "Defaults mirrored in region params; kerb_default_mm 150 vs lidar median 125 mm (directive item 8; GROUND-3). Individual keys are registered under region_params::.",
+   "file": "compiler/real/kerb_osm.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "DEFAULTS",
+   "role": "world_prior",
+   "value_sha256": "a53f4c766a1768f729e4dad1fa546a5351c0161909d21b19e259a22beadc7ff0"
+  },
+  "compiler/real/kerb_osm.py::GATE_T_MM": {
+   "calibration_target": null,
+   "evidence": "Exact-gate coincidence distance (DEFAULT_POLICY.coincide_mm); read-only mirror.",
+   "file": "compiler/real/kerb_osm.py",
+   "kind": "py",
+   "label": "STANDARD",
+   "name": "GATE_T_MM",
+   "role": "construction",
+   "value_sha256": "1a6562590ef19d1045d06c4055742d38288e9e6dcd71ccde5cee80f1d5a774eb"
+  },
+  "compiler/real/kerb_osm.py::RAMP_PREC": {
+   "calibration_target": null,
+   "evidence": "Surface precedence slot between road_car (2) and road_walk (4) (DESIGN_KERB1 K5); an ordering convention.",
+   "file": "compiler/real/kerb_osm.py",
+   "kind": "py",
+   "label": "STANDARD",
+   "name": "RAMP_PREC",
+   "role": "construction",
+   "value_sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"
+  },
+  "compiler/real/materials.py::SCHEMA_VERSION": {
+   "calibration_target": null,
+   "evidence": "Format version of the material table.",
+   "file": "compiler/real/materials.py",
+   "kind": "py",
+   "label": "STANDARD",
+   "name": "SCHEMA_VERSION",
+   "role": "format",
+   "value_sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+  },
+  "compiler/real/materials.py::_T": {
+   "calibration_target": "CAL-3 colours (deferred)",
+   "evidence": "Table of base colour, roughness, friction and tile size per material; colours INVENTED, 2-2.6x luminance gap on ground sets (ML-1 3.2).",
+   "file": "compiler/real/materials.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "_T",
+   "role": "look",
+   "value_sha256": "6e7d814b4b117ebe596e4507de72ffba5afaf489bbe334048d52c095e003457a"
+  },
+  "compiler/real/scene_osm.py::FOOTPRINT_NOISE_M2": {
+   "calibration_target": null,
+   "evidence": "Area below this is float noise of the buffer round trip; chosen.",
+   "file": "compiler/real/scene_osm.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "FOOTPRINT_NOISE_M2",
+   "role": "tolerance",
+   "value_sha256": "1187132475a4431d8ce6b306fecd75b877993db3279c7769716dacb5ed57e6b7"
+  },
+  "compiler/real/scene_osm.py::WIDTH_RANGE_M": {
+   "calibration_target": null,
+   "evidence": "Plausibility window of a tagged width (0.5-60 m); chosen.",
+   "file": "compiler/real/scene_osm.py",
+   "kind": "py",
+   "label": "GUESS",
+   "name": "WIDTH_RANGE_M",
+   "role": "tolerance",
+   "value_sha256": "b257abebb573ac6be96a7b88aebd1e6d963913d6193d6cc04034f41155d9bf22"
+  },
+  "region_params::bore_pillar_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: ESTIMATE: rock pillar between two bores that NVDB stores on one shared centreline",
+   "key": "bore_pillar_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "world_prior"
+  },
+  "region_params::building_deck_band_mm": {
+   "calibration_target": null,
+   "evidence": "rotterdam_slice1.json param_notes: construction (M2-c): a pand with no single admissible top under decks is split into prism parts per band of admissible top (floored to this band)",
+   "key": "building_deck_band_mm",
+   "kind": "region_param",
+   "label": "STANDARD",
+   "regions": 6,
+   "role": "construction"
+  },
+  "region_params::corridor_v1": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1_terr3v1.json param_notes: TERR-3-V1 (compiler/real/DESIGN_TERR3_V1.md): opt-in corridor slice; {} = corridor_v1.DEFAULTS (widths: NVDB 838/583 Kjorebanebredde, observed totals; ring slope prior 1:1.5 [E])",
+   "key": "corridor_v1",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 3,
+   "role": "world_prior"
+  },
+  "region_params::deck_blend_min_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: ESTIMATE (as Rotterdam): minimum length of the INFERRED landing blend from the NVDB deck Z to the approach road",
+   "key": "deck_blend_min_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 23,
+   "role": "world_prior"
+  },
+  "region_params::deck_joint_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: construction clearance (M2-a): a road linked to a deck is cut back by this joint (was 1 m), so the approach road reaches the deck end",
+   "key": "deck_joint_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 23,
+   "role": "tolerance"
+  },
+  "region_params::deck_max_landing_step_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: PC-1 rule (as Rotterdam): an end whose observed NVDB Z differs from the road by more than this is an elevated end (no blend), reported in report.deck_ends",
+   "key": "deck_max_landing_step_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 23,
+   "role": "world_prior"
+  },
+  "region_params::deck_obs_clamp_report_mm": {
+   "calibration_target": null,
+   "evidence": "rotterdam_slice1.json param_notes: PC-1 spec: a safety clamp moving an observed deck vertex by more than this is reported (datum or ground conflict)",
+   "key": "deck_obs_clamp_report_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 6,
+   "role": "world_prior"
+  },
+  "region_params::deck_station_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: construction (M2-b): outline station spacing for landing heights; stations also include every ring vertex, grid crossing and level-0 node on the outline",
+   "key": "deck_station_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 23,
+   "role": "tolerance"
+  },
+  "region_params::deck_taper_max_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: ESTIMATE (M2-c): max length of a landing taper along the outline",
+   "key": "deck_taper_max_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 23,
+   "role": "world_prior"
+  },
+  "region_params::deck_taper_permille": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: construction (M2-c, as Rotterdam): max growth rate of the deck/road step along a deck outline away from a landing run",
+   "key": "deck_taper_permille",
+   "kind": "region_param",
+   "label": "STANDARD",
+   "regions": 23,
+   "role": "construction"
+  },
+  "region_params::deck_thickness_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: ESTIMATE: box-girder deck depth used for the underside (NVDB gives no deck depth)",
+   "key": "deck_thickness_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 23,
+   "role": "world_prior"
+  },
+  "region_params::default_building_height_mm": {
+   "calibration_target": "CAL-1",
+   "evidence": "rotterdam_slice1.json param_notes: PROCEDURAL default for buildings without a 3D BAG match (kind INFERRED) | osm1 3.4: levels rule median -0.67 m, MAE 1.44 m; retail 8 vs 10.2 m (LOCAL-MEASURED)",
+   "key": "default_building_height_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 6,
+   "role": "world_prior"
+  },
+  "region_params::default_deck_width_mm": {
+   "calibration_target": null,
+   "evidence": "No param_notes entry; value set per region file, no measurement recorded.",
+   "key": "default_deck_width_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "world_prior"
+  },
+  "region_params::default_heights_mm": {
+   "calibration_target": "CAL-1",
+   "evidence": "bergen_slice1.json param_notes: PROCEDURAL defaults by OSM building type where no height/levels tag exists (kind INFERRED) | osm1 3.4: levels rule median -0.67 m, MAE 1.44 m; retail 8 vs 10.2 m (LOCAL-MEASURED)",
+   "key": "default_heights_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "world_prior"
+  },
+  "region_params::default_tunnel_height_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: ESTIMATE: clear height where NVDB Hoyde is absent",
+   "key": "default_tunnel_height_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "world_prior"
+  },
+  "region_params::default_tunnel_width_mm": {
+   "calibration_target": null,
+   "evidence": "No param_notes entry; value set per region file, no measurement recorded.",
+   "key": "default_tunnel_width_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "world_prior"
+  },
+  "region_params::drape_cell_mm": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place2.json param_notes: construction: drape grid 2 m (terrain.build_field requires an even multiple of the 1 m DEM cell; as Bergen)",
+   "key": "drape_cell_mm",
+   "kind": "region_param",
+   "label": "STANDARD",
+   "regions": 23,
+   "role": "construction"
+  },
+  "region_params::footprint_min_half_width_mm": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place2.json param_notes: construction: building footprints are made disjoint and opened by this half width so no part is thinner than 120 mm > 2T = 100 mm of the exact gate (scene_osm.clean_footprints); removed slivers become terrain",
+   "key": "footprint_min_half_width_mm",
+   "kind": "region_param",
+   "label": "STANDARD",
+   "regions": 7,
+   "role": "construction"
+  },
+  "region_params::highway_widths_mm": {
+   "calibration_target": "CAL-2",
+   "evidence": "fellspoint_place2.json param_notes: ESTIMATE: carriageway width by OSM highway class where neither width nor lanes is tagged (INFERRED); footway/path/steps/cycleway widths likewise | ML-1 3.2/ACC-1: width +0.18 m median, MAE 0.48 m vs EoP (eval-only); kerb median 0.125 m",
+   "key": "highway_widths_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 7,
+   "role": "world_prior"
+  },
+  "region_params::kerb_band_mm": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place3_ground4.json param_notes: ESTIMATE: non-carriageway ground within 2.5 m of a kerb line is raised by the full curb height, then blends back to the DEM over 2 m",
+   "key": "kerb_band_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 6,
+   "role": "world_prior"
+  },
+  "region_params::kerb_blend_mm": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place3_ground4.json param_notes: ESTIMATE: non-carriageway ground within 2.5 m of a kerb line is raised by the full curb height, then blends back to the DEM over 2 m",
+   "key": "kerb_blend_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 9,
+   "role": "world_prior"
+  },
+  "region_params::kerb_default_mm": {
+   "calibration_target": "CAL-2",
+   "evidence": "fellspoint_place3_ground4.json param_notes: ESTIMATE: typical US curb reveal 0.15 m, used on car ways without a lidar measurement (the lidar median here is about 0.12 m) | ML-1 3.2/ACC-1: width +0.18 m median, MAE 0.48 m vs EoP (eval-only); kerb median 0.125 m",
+   "key": "kerb_default_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 9,
+   "role": "world_prior"
+  },
+  "region_params::kerb_gate_min_mm": {
+   "calibration_target": null,
+   "evidence": "rotterdam_slice1_int3.json param_notes: M3-T3 representation limit of the exact gate (T + 1 mm, as pier_top_gap_mm): a kerb is >= this or absent; each connected carriageway|rest boundary is all-kerb or all-flush (no taper), decided by the observed majority",
+   "key": "kerb_gate_min_mm",
+   "kind": "region_param",
+   "label": "STANDARD",
+   "regions": 4,
+   "role": "construction"
+  },
+  "region_params::kerb_max_mm": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place3_ground4.json param_notes: construction / ESTIMATE: measured curb heights are floored at 60 mm (> exact-gate T = 50 mm: a lower step cannot be represented between two owners) and capped at 250 mm (counted)",
+   "key": "kerb_max_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 9,
+   "role": "tolerance"
+  },
+  "region_params::kerb_min_mm": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place3_ground4.json param_notes: construction / ESTIMATE: measured curb heights are floored at 60 mm (> exact-gate T = 50 mm: a lower step cannot be represented between two owners) and capped at 250 mm (counted)",
+   "key": "kerb_min_mm",
+   "kind": "region_param",
+   "label": "STANDARD",
+   "regions": 9,
+   "role": "construction"
+  },
+  "region_params::kerb_obs_reach_mm": {
+   "calibration_target": null,
+   "evidence": "rotterdam_slice1_int3.json param_notes: M3-T3: kerb height is OBSERVED only with an observed node of each domain within this distance",
+   "key": "kerb_obs_reach_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 4,
+   "role": "world_prior"
+  },
+  "region_params::kerb_wall_clear_mm": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place3_ground4.json param_notes: construction: no kerb wall within 100 mm (> T) of a building outline (it would coincide with the facade, same facing)",
+   "key": "kerb_wall_clear_mm",
+   "kind": "region_param",
+   "label": "STANDARD",
+   "regions": 9,
+   "role": "construction"
+  },
+  "region_params::lane_width_mm": {
+   "calibration_target": "CAL-2",
+   "evidence": "bergen_slice1.json param_notes: ESTIMATE: lane width for road surface buffers (NVDB vegnett has lane lists, not widths) | ML-1 3.2/ACC-1: width +0.18 m median, MAE 0.48 m vs EoP (eval-only); kerb median 0.125 m",
+   "key": "lane_width_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "world_prior"
+  },
+  "region_params::level_rise_mm": {
+   "calibration_target": null,
+   "evidence": "rotterdam_slice1.json param_notes: ESTIMATE: metres of rise per BGT relatieveHoogteligging step (BGT has order only, no metric height)",
+   "key": "level_rise_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 6,
+   "role": "world_prior"
+  },
+  "region_params::min_area_mm2": {
+   "calibration_target": null,
+   "evidence": "No param_notes entry; value set per region file, no measurement recorded.",
+   "key": "min_area_mm2",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 23,
+   "role": "tolerance"
+  },
+  "region_params::min_building_height_mm": {
+   "calibration_target": null,
+   "evidence": "No param_notes entry; value set per region file, no measurement recorded.",
+   "key": "min_building_height_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 6,
+   "role": "world_prior"
+  },
+  "region_params::min_deck_area_mm2": {
+   "calibration_target": null,
+   "evidence": "No param_notes entry; value set per region file, no measurement recorded.",
+   "key": "min_deck_area_mm2",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "tolerance"
+  },
+  "region_params::min_gap_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: compiler-guaranteed vertical gap between stacked surfaces (declared crossing clearance = half of it)",
+   "key": "min_gap_mm",
+   "kind": "region_param",
+   "label": "STANDARD",
+   "regions": 23,
+   "role": "construction"
+  },
+  "region_params::min_roof_above_ground_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: ESTIMATE: on steep slopes the roof is kept at least this far above the highest ground on the footprint ring",
+   "key": "min_roof_above_ground_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "tolerance"
+  },
+  "region_params::parking_lane_width_mm": {
+   "calibration_target": "CAL-2",
+   "evidence": "fellspoint_place2.json param_notes: ESTIMATE: 8 ft parallel parking lane, added per side tagged parking:* = lane/parallel/yes | ML-1 3.2/ACC-1: width +0.18 m median, MAE 0.48 m vs EoP (eval-only); kerb median 0.125 m",
+   "key": "parking_lane_width_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 7,
+   "role": "world_prior"
+  },
+  "region_params::path_widths_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: ESTIMATE: widths of footways/cycleways by NVDB typeVeg",
+   "key": "path_widths_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 10,
+   "role": "world_prior"
+  },
+  "region_params::pier_len_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: ESTIMATE (M2-b): along-centreline length of an inferred support column (NVDB has no pier geometry)",
+   "key": "pier_len_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "world_prior"
+  },
+  "region_params::pier_top_gap_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: construction (EDGE-1): bearing. Physically the pier head bears on the deck (gap 0), but the exact gate makes two flat surfaces within T = 50 mm one surface (DOUBLE_OWNERSHIP; back-to-back is allowed for steep pairs only; LOCAL-MEASURED: gap 0 failed the Bergen gate, min |dz| 7 mm). 51 = T + 1 mm, ",
+   "key": "pier_top_gap_mm",
+   "kind": "region_param",
+   "label": "STANDARD",
+   "regions": 23,
+   "role": "construction"
+  },
+  "region_params::pier_width_permille": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: ESTIMATE (M2-b): across-width of an inferred support column as a share of the deck width",
+   "key": "pier_width_permille",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "world_prior"
+  },
+  "region_params::ramp_margin_mm": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place3_ground4.json param_notes: ESTIMATE: curb ramp 2.0 m wide, 1.8 m run (0.15 m at 1:12), 0.4 m raised margin owned by the ramp feature (all tapers inside one owner)",
+   "key": "ramp_margin_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 5,
+   "role": "world_prior"
+  },
+  "region_params::ramp_run_mm": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place3_ground4.json param_notes: ESTIMATE: curb ramp 2.0 m wide, 1.8 m run (0.15 m at 1:12), 0.4 m raised margin owned by the ramp feature (all tapers inside one owner)",
+   "key": "ramp_run_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 5,
+   "role": "world_prior"
+  },
+  "region_params::ramp_slope_permille": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: ESTIMATE (as Rotterdam): blend length = max(deck_blend_min, |dz| / ramp slope)",
+   "key": "ramp_slope_permille",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 23,
+   "role": "world_prior"
+  },
+  "region_params::ramp_width_mm": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place3_ground4.json param_notes: ESTIMATE: curb ramp 2.0 m wide, 1.8 m run (0.15 m at 1:12), 0.4 m raised margin owned by the ramp feature (all tapers inside one owner)",
+   "key": "ramp_width_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 5,
+   "role": "world_prior"
+  },
+  "region_params::refline_gap_mm": {
+   "calibration_target": null,
+   "evidence": "No param_notes entry; value set per region file, no measurement recorded.",
+   "key": "refline_gap_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 11,
+   "role": "world_prior"
+  },
+  "region_params::refline_sites": {
+   "calibration_target": null,
+   "evidence": "No param_notes entry; value set per region file, no measurement recorded.",
+   "key": "refline_sites",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 11,
+   "role": "world_prior"
+  },
+  "region_params::road_grading_window_cells": {
+   "calibration_target": null,
+   "evidence": "No param_notes entry; value set per region file, no measurement recorded.",
+   "key": "road_grading_window_cells",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 6,
+   "role": "tolerance"
+  },
+  "region_params::road_on_structure_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: Z safety net: segment portions this far above the DTM inside a deck footprint are on the deck",
+   "key": "road_on_structure_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "world_prior"
+  },
+  "region_params::road_underground_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1.json param_notes: Z safety net: segment portions this far below the DTM are treated as underground (not draped)",
+   "key": "road_underground_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "world_prior"
+  },
+  "region_params::roof_allowance_mm": {
+   "calibration_target": "CAL-1",
+   "evidence": "No param_notes entry; value set per region file, no measurement recorded. | osm1 3.4: levels rule median -0.67 m, MAE 1.44 m; retail 8 vs 10.2 m (LOCAL-MEASURED)",
+   "key": "roof_allowance_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "world_prior"
+  },
+  "region_params::roof_cover_permille": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place2.json param_notes: ESTIMATE: a footprint takes the lidar height only if roof cells cover at least this share of the shrunk footprint (bare winter trees and gaps fall through)",
+   "key": "roof_cover_permille",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 7,
+   "role": "tolerance"
+  },
+  "region_params::roof_min_rise_mm": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place2.json param_notes: ESTIMATE: lidar cells at least this far above the DEM count as roof (cars, walls, fences below)",
+   "key": "roof_min_rise_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 7,
+   "role": "tolerance"
+  },
+  "region_params::roof_percentile": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place2.json param_notes: convention: 70th percentile as 3D BAG LoD1.2 (b3_h_dak_70p)",
+   "key": "roof_percentile",
+   "kind": "region_param",
+   "label": "STANDARD",
+   "regions": 7,
+   "role": "construction"
+  },
+  "region_params::roof_shrink_mm": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place2.json param_notes: ESTIMATE: footprint inset before sampling (walls, eaves, misregistration)",
+   "key": "roof_shrink_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 7,
+   "role": "tolerance"
+  },
+  "region_params::sea_level_mm": {
+   "calibration_target": null,
+   "evidence": "Per region: Fells 70 mm is LOCAL-MEASURED (median lidar water-class z, one tide state, NAVD88); Bergen/Rotterdam are ESTIMATE or PROCEDURAL. Weakest label applies. Needs a datum per coast (R-026).",
+   "key": "sea_level_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "world_prior"
+  },
+  "region_params::shore_band_mm": {
+   "calibration_target": null,
+   "evidence": "fellspoint_place3_ground4.json param_notes: ESTIMATE: the DEM edge is a TIN across the hydro-flattening breakline over about 2 cells (LOCAL-MEASURED); land cells within 3 m of the water take the class-2 cell median (or are excluded)",
+   "key": "shore_band_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 4,
+   "role": "world_prior"
+  },
+  "region_params::storey_height_mm": {
+   "calibration_target": "CAL-1",
+   "evidence": "bergen_slice1.json param_notes: ESTIMATE: storey height for OSM building:levels | osm1 3.4: levels rule median -0.67 m, MAE 1.44 m; retail 8 vs 10.2 m (LOCAL-MEASURED)",
+   "key": "storey_height_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "world_prior"
+  },
+  "region_params::terrain_crease_deg": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1_brg4.json param_notes: M3-T visual only: glb normals average faces within this angle",
+   "key": "terrain_crease_deg",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 12,
+   "role": "tolerance"
+  },
+  "region_params::terrain_deck_margin_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1_brg4.json param_notes: M3-T2: 0 with the TIN (no accuracy exception next to decks)",
+   "key": "terrain_deck_margin_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 12,
+   "role": "tolerance"
+  },
+  "region_params::terrain_fine_cell_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1_brg4.json param_notes: M3-T: node spacing = DTM resolution (pixel centres)",
+   "key": "terrain_fine_cell_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 12,
+   "role": "tolerance"
+  },
+  "region_params::terrain_max_error_mm": {
+   "calibration_target": null,
+   "evidence": "bergen_slice1_brg4.json param_notes: M3-T2 construction bound: |delivered draped mesh - raw DTM| <= this at every observed pixel centre (eps 250 fails the Rotterdam exact gate)",
+   "key": "terrain_max_error_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 12,
+   "role": "tolerance"
+  },
+  "region_params::terrain_tile_mm": {
+   "calibration_target": null,
+   "evidence": "No param_notes entry; value set per region file, no measurement recorded.",
+   "key": "terrain_tile_mm",
+   "kind": "region_param",
+   "label": "GUESS",
+   "regions": 17,
+   "role": "tolerance"
+  },
+  "region_params::water_level_nap_mm": {
+   "calibration_target": null,
+   "evidence": "rotterdam_slice1.json param_notes: PROCEDURAL/ESTIMATE: Nieuwe Maas is tidal; no gauge data ingested; fixed NAP+0.0 m",
+   "key": "water_level_nap_mm",
+   "kind": "region_param",
+   "label": "INFERRED",
+   "regions": 6,
+   "role": "world_prior"
+  }
+ },
+ "label_meaning": {
+  "GUESS": "chosen by hand (ESTIMATE, INVENTED, HYPOTHESIS or engineering tolerance); no measurement behind it",
+  "INFERRED": "derived from other registered constants or from indirect evidence",
+  "MEASURED": "value read or fitted from a local measurement with an evidence pointer",
+  "STANDARD": "fixed by a format, unit convention, published standard or a design precedence rule"
+ },
+ "labels": [
+  "MEASURED",
+  "INFERRED",
+  "GUESS",
+  "STANDARD"
+ ],
+ "roles": [
+  "world_prior",
+  "look",
+  "tolerance",
+  "format",
+  "construction",
+  "derived"
+ ],
+ "schema": "o3e-constant-registry@1"
+}
