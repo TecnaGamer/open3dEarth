@@ -129,6 +129,10 @@ def main(argv=None):
                         "manifest format): per building a brick/paint/render structure set and a tint from the "
                         "observed wall colour, else an era prior with a per-building step; stone trim and pre-war "
                         "slate roofs")
+    b.add_argument("--brick-tint-bounds", action="store_true",
+                   help="opt-in (COLOR-2, research/places/color1/DESIGN.md 4.3), needs --material-library: CIELAB "
+                        "envelope on the prior brick wall tints, fewer salmon/orange facades, 5 value steps; "
+                        "observed walls are never clamped (visual only)")
     b.add_argument("--us-markings", default=None, metavar="OSM_JSON",
                    help="opt-in (MARK-2, DESIGN_MARK2.md): US road markings (centre and lane lines, crosswalks, stop lines, parking stalls) INFERRED from the tags of the OSM overpass file the release was built from (sha256 checked); visual only")
     b.add_argument("--osm-furniture", default=None, metavar="SPEC_JSON",
@@ -167,6 +171,7 @@ def main(argv=None):
                       **({"tree_policy": a.tree_policy} if a.tree_policy else {}),
                       **({"material_library": a.material_library} if a.material_library else {}),
                       **({"facade_order": True} if a.facade_order else {}),
+                      **({"brick_tint_bounds": True} if a.brick_tint_bounds else {}),
                       **({"pavilion_order": a.pavilion_order, "pavilion_facts": a.pavilion_facts}
                          if a.pavilion_order or a.pavilion_facts else {}),
                       **({"plaza_paving": a.plaza_paving} if a.plaza_paving else {}),

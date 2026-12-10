@@ -147,7 +147,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
           road_look=None, facade_scale=False, drop_trees=None, tree_evidence=None, waterfront=None,
           roof_elements=None, material_library=None, facade_order=False, pavilion_order=None,
           pavilion_facts=None, plaza_paving=None, height_facts=None,
-          height_facts_sha256=None, us_markings=None, osm_furniture=None, tree_policy=None) -> dict:
+          height_facts_sha256=None, us_markings=None, osm_furniture=None, tree_policy=None,
+          brick_tint_bounds=False) -> dict:
     if not CK.LEVEL_ID_RE.match(level or ""):          # FELLS-8: the ONE level id names zip, folder and every path
         raise ValueError(f"level id {level!r} is not of the form [a-z0-9][a-z0-9_]*")
     out_dir = Path(out_dir)
@@ -203,7 +204,10 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         raise ValueError("--material-library needs --facades")
     if facade_order and not facade_scale:
         raise ValueError("--facade-order needs --facade-scale")
-    lib = ML.MaterialLibrary(material_library, log) if material_library else None    # DESIGN_TEX1.md
+    if brick_tint_bounds and not material_library:                                    # COLOR-2
+        raise ValueError("--brick-tint-bounds needs --material-library")
+    lib = ML.MaterialLibrary(material_library, log, ML.TINT_BOUNDS if brick_tint_bounds else None) \
+        if material_library else None                                                 # DESIGN_TEX1.md
     fac = FA.Facades(rel, feats["features"], tex, rt["lane"], rt["s"], facades, LV.ROOF_NZ, log,
                      observations=facade_observations, open_only=facade_obs_open_only,
                      scale=facade_scale, **({"matlib": lib} if lib is not None else {}),
