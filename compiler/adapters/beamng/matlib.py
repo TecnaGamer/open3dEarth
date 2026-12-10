@@ -36,6 +36,11 @@ ROOF_KEY = "o3e_v_gen_roof_tile"
 ROOF_REPEAT = 2.9                      # facade.py rest-roof UV repeat
 DETAIL_KEY = "o3e_v_gen_detail"
 K = {-1: "m", 0: "0", 1: "p"}
+# COLOR-2 (research/places/color1/DESIGN.md 4.3, handoffs/COLOR-2-prereg.md): opt-in brick tint bounds. ESTIMATE values.
+K5 = {-2: "n", -1: "m", 0: "0", 1: "p", 2: "q"}      # prior value steps of the bounded variant (5 steps)
+BOUND_STEP_L = 2.0                                    # L* per step of the bounded variant (ESTIMATE)
+TINT_BOUNDS = {"brick": {"Lmin": 28.0, "Lmax": 62.0, "Cmax": 38.0},
+               "painted": {"Lmin": 30.0, "Lmax": 100.0, "Cmax": 45.0}}
 
 
 # ---- colour -----------------------------------------------------------------------------------------------------------
@@ -62,6 +67,29 @@ def rgb_of(L):
     return np.clip(c * 255.0, 0, 255)
 
 
+def check_bounds(b):
+    """Fail closed on an invalid envelope (COLOR-2)."""
+    for cls in ("brick", "painted"):
+        e = (b or {}).get(cls)
+        if not isinstance(e, dict) or set(e) != {"Lmin", "Lmax", "Cmax"}:
+            raise ValueError(f"tint bounds: class {cls!r} needs exactly Lmin, Lmax, Cmax")
+        if not all(isinstance(e[k], (int, float)) and np.isfinite(e[k]) for k in e):
+            raise ValueError(f"tint bounds {cls}: values must be finite numbers")
+        if not (0 <= e["Lmin"] < e["Lmax"] <= 100) or e["Cmax"] <= 0:
+            raise ValueError(f"tint bounds {cls}: need 0 <= Lmin < Lmax <= 100 and Cmax > 0, got {e}")
+    return b
+
+
+def clamp_lab(l, env):
+    """Clamp a CIELAB triple into an envelope: L* clipped, then (a*, b*) scaled down to Cmax keeping the hue."""
+    L = float(np.clip(l[0], env["Lmin"], env["Lmax"]))
+    a, b = float(l[1]), float(l[2])
+    c = float(np.hypot(a, b))
+    if c > env["Cmax"]:
+        a, b = a * env["Cmax"] / c, b * env["Cmax"] / c
+    return np.array([L, a, b])
+
+
 def _h(fid: str) -> bytes:
     return hashlib.sha256(("o3e-tex1:" + fid).encode()).digest()
 
@@ -86,8 +114,9 @@ def _old(layout, info):
 
 # ---- the rule ---------------------------------------------------------------------------------------------------------
 class MaterialLibrary:
-    def __init__(self, root, log=print):
+    def __init__(self, root, log=print, tint_bounds=None):
         self.root = Path(root)
+        self.bounds = check_bounds(tint_bounds) if tint_bounds else None     # COLOR-2: None = the TEX-1 behaviour
         self.tex = LV.TextureSets(self.root)
         bad = [s for s in SETS if self.tex.get(s) is None]
         if bad or self.tex.problems:                     # fail closed: never a silent flat colour
@@ -155,23 +184,29 @@ class MaterialLibrary:
             d = lab(v["rgb"]) - lab(FT.ALL_WALLS[palette][1])
             kL, kb = (int(np.clip(np.round(d[0] / sL), -1, 1)), int(np.clip(np.round(d[2] / sb), -1, 1)))
             ev = f"OBSERVED wall colour ({w.get('licence_class')}), snapped to the tint grid"
+        bounded = ev is None and self.bounds is not None and FT.ALL_WALLS[palette][0] == "brick"     # COLOR-2: priors only, observed walls never clamped
         if ev is None:
-            kL, kb = _h(fid)[1] % 3 - 1, 0
+            kL, kb = (_h(fid)[1] % 5 - 2 if bounded else _h(fid)[1] % 3 - 1), 0
             ev = "PRIOR: palette entry + per-building value step from the building id (no ortho/lidar colour class " \
                  "for walls)"
-        name = f"{PREFIX}wall_{palette}_{s}_{K[kL]}{K[kb]}"
+        name = f"{PREFIX}wall_{palette}_{s}_{(K5 if bounded else K)[kL]}{K[kb]}" + ("c" if bounded else "")
         if name not in self.specs:
             kind, col, mortar, rep = FT.ALL_WALLS[palette]
             col = np.asarray(col, np.float64)
             painted = palette.startswith("brick_painted_")
             base = (1 - MORTAR_SHARE) * col + MORTAR_SHARE * np.asarray(mortar, np.float64) \
                 if s in BRICKS and mortar is not None and not painted else col
-            t = rgb_of(lab(base) + np.array([kL * sL, 0.0, kb * sb]))
+            tl = lab(base) + np.array([(kL * BOUND_STEP_L) if bounded else kL * sL, 0.0, kb * sb])
+            if bounded and kind == "brick":
+                tl = clamp_lab(tl, self.bounds["painted" if painted else "brick"])
+            t = rgb_of(tl)
             srep = self.tex.get(s)["repeat_m"]
             self.specs[name] = {"kind": "wall", "set": s, "target": [round(float(c), 1) for c in t],
                                 "palette": palette, "uv_scale": (rep[0] / srep[0], rep[1] / srep[1]),
                                 "mode": "paint" if painted else "gain" if s in BRICKS else "luma"}
         rec = {"palette": palette, "set": s, "set_rule": why, "tint": [kL, kb], "evidence": ev, "material": name}
+        if bounded:
+            rec["bounds"] = "COLOR-2 envelope applied (ESTIMATE)"
         self.choice[key] = (name, rec)
         self.buildings.setdefault(fid, {}).setdefault("walls", []).append(rec)
         return name
@@ -265,7 +300,9 @@ class MaterialLibrary:
                 by_ev[e] = by_ev.get(e, 0) + 1
                 by_set[w["set"]] = by_set.get(w["set"], 0) + 1
         roofs = sum(1 for v in self.roofs.values() if v)
-        return {"kind": KIND, "root": self.root.name, "px": PX,
+        extra = {"tint_bounds": {"values": self.bounds, "step_L": BOUND_STEP_L, "label": "ESTIMATE (handoffs/COLOR-2-prereg.md); "
+                                 "priors only, observed walls unclamped"}} if self.bounds else {}
+        return {"kind": KIND, "root": self.root.name, "px": PX, **extra,
                 "sets": {s: {"asset_id": self.tex.get(s)["asset_id"], "licence": self.tex.get(s)["licence"],
                              "source": self.tex.get(s)["source_page"], "repeat_m": list(self.tex.get(s)["repeat_m"])}
                          for s in SETS},

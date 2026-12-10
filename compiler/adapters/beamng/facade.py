@@ -133,10 +133,12 @@ DEFAULT_STYLE = "temperate_brick"
 _ROW_WALLS = {"brick_red": 6, "brick_redbrown": 4, "brick_salmon": 3, "brick_orange": 1, "brick_brown": 2,
               "brick_painted_white": 2, "brick_painted_cream": 1, "brick_painted_grey": 1, "brick_painted_blue": 1,
               "brick_painted_green": 1, "brick_painted_yellow": 1, "brick_painted_red": 1}
+# COLOR-2 (--brick-tint-bounds): the same table with fewer salmon and orange facades (all weights doubled, salmon 3, orange 1)
+_ROW_WALLS_BOUNDED = {k: (3 if k == "brick_salmon" else 1 if k == "brick_orange" else 2 * v) for k, v in _ROW_WALLS.items()}
 STYLE_SETS["midatlantic_rowhouse"] = {
     "era": {"old_low": {"masonry_old": 1.0}, "tall": {"masonry_old": 0.2, "postwar": 0.2, "modern": 0.6},
             "other": {"masonry_old": 0.85, "postwar": 0.1, "modern": 0.05}},
-    "walls": {"masonry_old": _ROW_WALLS},
+    "walls": {"masonry_old": _ROW_WALLS}, "walls_bounded": {"masonry_old": _ROW_WALLS_BOUNDED},
     "pool": tuple(FT.STYLE_WALL_TYPES),
     "families": {"masonry_old": dict(
         FAMILIES["masonry_old"], frames={"white": 6, "cream": 2, "dark_green": 1, "dark_grey": 1},
@@ -1700,6 +1702,8 @@ class Facades:
         self.walls, self.rest_wall, self.rest_roof = defaultdict(list), defaultdict(list), defaultdict(list)
         # TEX-1 (DESIGN_TEX1.md): the shared CC0 material library names the materials; None = the plain Out
         self.matlib = matlib
+        if matlib is not None and matlib.bounds and "walls_bounded" in self.style:   # COLOR-2: bounded weights variant
+            self.style = {**self.style, "walls": self.style["walls_bounded"]}
         self.out = Out() if matlib is None else matlib.make_out()
         if matlib is not None:
             matlib.attach(self.obs, self.style.get("pool", ()))
