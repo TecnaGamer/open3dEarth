@@ -16,3 +16,10 @@ User words (abridged): "for 1 look at mapillary.com/terms number 12 specifically
 5. G6-1 shell regeneration owner decisions (2026-12-10): (1) approve a fifth independent review (different model family) before any code; (2) RETIRE old-format (v2) shell files, no need to support old data or levels yet; (3) strict refusal when a shell digest differs across machines: world generation must be deterministic across different machines. Design: compiler/adapters/beamng/DESIGN_G6_REGEN.md.
 
 6. G6-1 outcome (owner, 2026-12-10): after five reviews of the shell-regeneration design (last: reviews/G6-1-REVIEW-codex-r2.md, CHANGES-REQUIRED, stop rule D2), PARK the redesign (compiler/adapters/beamng/DESIGN_G6_REGEN.md stays on file; resume only if shell-level accuracy becomes a priority) AND do the scope-cut: add a per-building observed HEIGHT fact path (labelled OBSERVED, evidence-backed) via the existing observation-facts mechanism, without touching G6 or lidar_shapes.py.
+
+7. Owner decisions 2026-12-10 (answers to four direct questions):
+   (a) Colour numbers measured from the private CC BY-SA street photos may go into a public colour table as numbers only (never the photos, never as texture).
+   (b) The city edge-of-pavement layer stays evaluation-only for sidewalk and road shape (its source dates from 2000-2011); never a build input.
+   (c) The 18-walk brick inference near the plaza (PAV-1) is to be checked against aerial imagery first; it stays off in any build until the check.
+   (d) Street trees: keep the 18 OSM-confirmed trees for now. The canopy height map (TREE-2) is measured but nothing from it enters a build until its licence is settled in writing; no weaker lidar rule.
+   (e) Standing instruction: when the owner must decide something, post it as a question.
