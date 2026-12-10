@@ -1,27 +1,33 @@
-# ODBL-1 final (designer, Claude Opus, 2026-12-09; round 2 after Codex CHANGES-REQUIRED). Not committed. Not legal advice.
+# ODBL-1 final (designer, Claude Opus, 2026-12-09; round 3 redesign). Not committed. Not legal advice.
 
-Deliverable: research/places/odbl1/DESIGN.md (round 2, changelog table at the top mapping findings 1-8 to changes).
-Review: reviews/ODBL-1-REVIEW-codex.md. Checkpoint: handoffs/ODBL-1-1.md. No registry, code or authoritative doc
-edited; no dataset downloads (only licence and guideline pages and the Copernicus licence PDF were read).
-`python3 tools/check_public_text.py` passes.
+Trigger: two Codex reviews CHANGES-REQUIRED (reviews/ODBL-1-REVIEW-codex.md, -r2.md) and the owner decision
+"License everything OSM-derived as ODbL" (relayed by the coordinator; NOT yet recorded in requirements/ or DECISIONS.md:
+coordinator to record; it narrows decision X for OSM-lineage files).
 
-## Round 2 dispositions
-All 8 findings ACCEPTED. Two have partial pushback recorded: (1) the direct-render mode exists in law but has no
-instance in this pipeline (every OSM read goes through the scene compile); (4) byte identity of the offer is a project
-control, not a licence requirement. Primary texts re-checked this round: ODbL s.1 (Publicly, Use, Convey in full), 4.7,
-4.8 (no sublicensing), 5.1(c); Regional Cuts oldid 3986 ("at least a country"); Geocoding names-only clause; Produced
-Work "alternations"; Attribution Guideline (database quotes un-stitched; printed-URL rule attributed to its section);
-CC BY 3.0 s.4(a); NLOD 2.0 s.2 and s.9; Copernicus WorldDEM-30 Article 6(e) (PDF read with pdftotext); Overture
-Transportation theme-level ODbL plus TomTom source line.
+Files: research/places/odbl1/DESIGN.md (rewritten); research/places/odbl1/DESIGN_v2_superseded.md (round 2 kept, with a
+superseded banner). No registry, code or authoritative doc edited; no dataset downloads (only the DbCL licence page was
+newly read this round). `python3 tools/check_public_text.py` passes on both.
 
-## Main design changes
-Scoped classification and four use modes (M0-M3); per-type/property boundary table with UNPROVEN measurement cases;
-artifact dispositions with HOLD for meshes/level pending extraction test E4 (A1/A2/A3); build-time db_inventory as the
-one authority, output lineage, OSM perturbation rebuild + access trace; non-cyclic digest scheme (D_db, then R) and a
-fixed 9-step build order; project retention policy separated from the legal duration question; per-input rights
-decisions (interim: CC BY 3.0, NLOD, Copernicus out of fused public builds, incompatibility UNPROVEN); per-surface
-notice table; G1-G18 plus a list of fixtures that must fail; experiments E1-E6; L1-L6 restated around artifacts and
-phase 3 actors.
+## Root cause and redesign
+Rounds 1-2 tried to make the Produced Work / Derivative / Collective classification machine-checkable per artifact
+(HOLD leaks, self-referential digests, declaration-vs-declaration gates). Now ONE rule: a released file is ODBL iff
+its build lineage has OSM/Overture-ODbL; SEPARATE files come from sandboxed stages with no OSM access; every input of
+a public build must be allowed inside an ODbL release (so a misjudged SEPARATE file is still admissible); full-copy offer
+(4.6(a)) at a write-once path keyed by a pre-assigned DBID, published and verified before dependent surfaces.
+
+## r2 findings
+1 fixed fact (direct readers facades()/trees()) / classification no longer applicable; 2 resolved by simplification,
+Bergen/Rotterdam moved to a comparison note; 3 no longer applicable (no Produced Work claims, HOLD/E4 removed); 4 resolved
+(DBID path, detached approvals, all producing stages before hashing, extract listed once), FK list still open for
+implementation; 5 resolved (one admissibility question bound to input sha256, obligations checked in NOTICE), GLO-90 terms
+open; 6 mostly resolved (inventory-generated notices, archive-only delivery, Overture template), video credit open;
+7 resolved by simplification (invariant I4, sandbox separation, ablation, journal, offer-loss response); 8 fixed.
+
+## New finding this round
+ODbL 2.2(a)/2.4 do not license copyright in individual contents; proposed licence statement adds DbCL 1.0 for our own
+contents (owner O2).
 
 ## Open
-Owner O1-O8; lawyer L1-L6; E1-E6 not run (E6 needs network approval). Next: re-review by Codex, then owner review.
+Owner O1-O5 (host/maintainer, licence statement, admissible sources, private facts and name/addr, counsel); legal Q1-Q5;
+experiments E1 (ablation), E2 (notice screenshots), E3 (Overpass replay, needs network authorization). Next: Codex
+review round 3, then owner.

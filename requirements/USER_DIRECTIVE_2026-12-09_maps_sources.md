@@ -8,3 +8,7 @@ User words (abridged): "for 1 look at mapillary.com/terms number 12 specifically
    Operating rules from now: never unblur or re-identify; images stay in the private data directory; attribution with logo/link where API-derived facts ship; keep to API limits and the bbox limit; no redistribution of images.
 2. Share-alike: owner unsure; explained in plain words by the coordinator; default stays "no BY-SA image adaptations in the main world" until the owner decides after the explanation.
 3. ODbL (OSM, Overture): owner approves. Coordinator reads this as approval to include ODbL data in the main world with a compliant packaging design (credit, notices, an offer of the underlying database); the design is still to be written and shown before release.
+
+4. ODbL packaging direction (owner answer to a direct question, 2026-12-09): "License everything OSM-derived as ODbL". After two Codex reviews of the classification-based design returned CHANGES-REQUIRED, the owner chose this
+   simpler rule: every released file whose build lineage includes OSM (or Overture ODbL themes) is released under ODbL 1.0 together with the full machine-readable database offer; MIT code and separately licensed assets stay outside as separate files;
+   inputs that cannot be bound by ODbL stay out of the public build. Design: research/places/odbl1/DESIGN.md (round 3). Still a design: nothing is released; Codex review of round 3 pending. Not legal advice.
