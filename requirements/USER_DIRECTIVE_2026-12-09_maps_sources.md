@@ -12,3 +12,5 @@ User words (abridged): "for 1 look at mapillary.com/terms number 12 specifically
 4. ODbL packaging direction (owner answer to a direct question, 2026-12-09): "License everything OSM-derived as ODbL". After two Codex reviews of the classification-based design returned CHANGES-REQUIRED, the owner chose this
    simpler rule: every released file whose build lineage includes OSM (or Overture ODbL themes) is released under ODbL 1.0 together with the full machine-readable database offer; MIT code and separately licensed assets stay outside as separate files;
    inputs that cannot be bound by ODbL stay out of the public build. Design: research/places/odbl1/DESIGN.md (round 3). Still a design: nothing is released; Codex review of round 3 pending. Not legal advice.
+
+5. G6-1 shell regeneration owner decisions (2026-12-10): (1) approve a fifth independent review (different model family) before any code; (2) RETIRE old-format (v2) shell files, no need to support old data or levels yet; (3) strict refusal when a shell digest differs across machines: world generation must be deterministic across different machines. Design: compiler/adapters/beamng/DESIGN_G6_REGEN.md.
