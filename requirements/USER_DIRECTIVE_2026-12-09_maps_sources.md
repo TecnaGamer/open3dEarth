@@ -23,3 +23,5 @@ User words (abridged): "for 1 look at mapillary.com/terms number 12 specifically
    (c) The 18-walk brick inference near the plaza (PAV-1) is to be checked against aerial imagery first; it stays off in any build until the check.
    (d) Street trees: keep the 18 OSM-confirmed trees for now. The canopy height map (TREE-2) is measured but nothing from it enters a build until its licence is settled in writing; no weaker lidar rule.
    (e) Standing instruction: when the owner must decide something, post it as a question.
+
+8. Owner decision 2026-12-10: GROUND-4 worst-tile walk-height bar (A2.4, +/-0.06 m; measured +0.074 m deficit mode, +0.0612 m station escalation) is ACCEPTED as a residual. Median error is within 0.025 m. No further tuning of it now; a per-way kerb-height correction (150 mm default vs measured median 125 mm) stays a possible later task.
