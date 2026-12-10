@@ -235,3 +235,10 @@ in the private data directory and are used for reading features, never as textur
 - End pavilions have square windows over a stone aedicule surround; the corner carries a stone bracket (console) under the cornice; brick is laid in banded courses with stone shield
   plaques (cartouches) and keystone blocks on the ground storey. Banners and flagpoles hang on the columns (removable detail).
 - The head front reads as symmetric about the arch. The east return shows a low pediment above the cornice and a smaller door and window set in the brick base.
+
+## Addendum 3 (owner reference views, 2026-12-10): Broadway Square pavilion and plaza
+Source: two owner screenshots (aerial and street-level). The images are third-party imagery and stay only in the local private data dir (`<data>/bench1/user_refs_broadway_square`); this text is the owner's description plus our reading (labels: OBSERVED = owner view; DEDUCED = our reading).
+- OBSERVED: the small market pavilion at the south end of the square is NOT a plain box. It has a hipped roof with standing-seam metal covering, a small louvered cupola on the ridge, deep overhanging eaves carried on curved timber brackets, white painted trim, a pale (cream) brick base course with a darker stone plinth, a row of small-paned transom windows, and shuttered service openings.
+- OBSERVED: the whole square and the surrounding sidewalks are paved in RED BRICK (not grey concrete); the block is mostly red brick. Edging stone strips, steps along the south side, rows of trees in tree pits, a rectangular water feature (reflecting pool/fountain), lamp posts, bollards and benches.
+- DEDUCED: the street surfaces around the square look like stone-textured paving (possibly setts) with angled parking bays marked on both sides of the south-north street; to be checked against lidar/OSM tags, not asserted.
+- Checks to add: (1) pavilion roof reads as a hip with cupola, not a gable/box; (2) paving material over pedestrian areas is red brick from tags/evidence; (3) plaza furniture and water feature present as measured facts, not decoration.
