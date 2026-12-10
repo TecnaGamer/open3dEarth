@@ -13,6 +13,7 @@
 """
 import argparse
 import json
+import time
 import sys
 from pathlib import Path
 
@@ -31,6 +32,16 @@ def exit_code(report) -> int:
         return 2
     route = rep.get("route", {})
     return 3 if "obstruction" in route and not route["pass"] else 0
+
+
+def _write_timing(out_dir, level, wall_s, cpu_s, with_zip):
+    """Run time of the compile step (not the checks). Kept OUTSIDE the output directory, in a sibling file, so build
+    outputs stay byte-identical between runs; the time is a property of the run, not of the world."""
+    out = Path(out_dir)
+    rec = {"level": level, "wall_seconds": round(wall_s, 1), "cpu_seconds": round(cpu_s, 1), "zip_written": with_zip,
+           "note": "compile step only (B.build); drive-path check run separately; wall time depends on machine load"}
+    (out.parent / f"{out.name}.build_timing.json").write_text(json.dumps(rec, indent=1) + "\n")
+    print(f"build time: {wall_s:.1f} s wall, {cpu_s:.1f} s cpu (recorded next to the output directory)")
 
 
 def main(argv=None):
@@ -105,6 +116,7 @@ def main(argv=None):
             if RT.load_spec(a.route).get("place"):
                 ap.error("--level is required when the route file names a place")
             a.level = "o3e_rotterdam_demo2"
+        _t0, _c0 = time.monotonic(), time.process_time()
         rep = B.build(a.release, a.out, a.route, a.materials, a.replacements, a.level, write_zip=not a.no_zip,
                       ortho_root=a.ortho, ortho_ground=not a.ortho_roofs_only, trees=a.trees,
                       street=a.street, facades=a.facades, furniture=a.furniture,
@@ -115,6 +127,7 @@ def main(argv=None):
                       daylight=a.daylight, road_look=a.road_look, drop_trees=a.drop_trees,
                       tree_evidence=a.tree_evidence, waterfront=a.waterfront,
                       roof_elements=a.roof_elements)
+        _write_timing(a.out, a.level, time.monotonic() - _t0, time.process_time() - _c0, not a.no_zip)
         return exit_code(rep)
     if a.zip:
         bad = CK.level_identity(a.zip, a.level)
