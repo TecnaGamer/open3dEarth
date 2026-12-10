@@ -1,38 +1,39 @@
-# G6-1 final (designer, Claude Opus, 2026-12-10)
+# G6-1 final, revision 2 (designer, Claude Opus, 2026-12-10)
 
-Deliverable: `compiler/adapters/beamng/DESIGN_G6_REGEN.md` (design only; nothing committed; no tracked file changed).
-The assigned path `DESIGN_G6.md` already holds the reviewed G6-DESIGN note (rounds 1-4), so it was not overwritten.
-The new note is a round-5 addendum. The coordinator may add a pointer to it from DESIGN_G6.md.
+Deliverable: `compiler/adapters/beamng/DESIGN_G6_REGEN.md`, revision 2. It answers `reviews/G6-1-REVIEW-codex.md`
+(CHANGES-REQUIRED, 10 findings) and owner decisions item 5. Design only. Nothing committed; no tracked file changed.
 
-What G6 is (LOCAL-MEASURED, from the code):
-- Where: `lidar_shapes.py:1574-1579`, with `P["G6_max_m2"] = 0.05` at `:70`.
-- Rule: the plan of the shell's up-facing triangles, symmetric-differenced with the released footprint, must have
-  an area below 0.05 m2.
-- It is a footprint-identity gate. It is not a gate on size, package, triangle, collision or obstruction budgets.
-- The Pendry (0043) is refused by 0.1127 m2 of outline noise along its 549 m outline, not for being larger.
-- G6 changes height and roof form only. Front width (44.9 m) comes from the footprint and does not change.
+Main change (finding 1 and owner item 5(3)): recommendation A2, an integer shell builder.
+- The producer keeps the machine-dependent steps (lidar fit, GEOS stages up to the welded final partition). It
+  writes the partition as `o3e-int-shell@1` facts: integer mm XY, integer 0.1 mm heights, and a frame.
+- The loader and the producer both call `shell_from_facts`. It validates the facts with exact integer predicates
+  (V0-V7: rings, exact tiling by edge cancellation and integer areas, heights, non-crossing walls, canonical order,
+  release binding, v3 only).
+- It triangulates with project-owned integer ear clipping, and applies a fixed sequence of CPython float operations
+  for the world transform.
+- It emits canonical int64 bytes; the digest is compared strictly.
+- GEOS, NumPy and libm no longer affect shell bytes (DEDUCED). This is tested on a second machine (AC2-3) and, for
+  the producer, AC2-4.
 
-Recommendation:
-- Design A: the loader regenerates every v3 shell with `shell_from_facts`, from integer level polygons plus planes.
-  The producer gates and writes the same function's output.
-- This closes the round-4 P1 (coincident-edge base borrowing) by construction, and its root cause (verifying meshes
-  that no trusted code produced).
-- B (the reviewer's one-check fix) is folded in as an assertion. C (raise the limit, budgets, overrides) is rejected.
+Other changes:
+- v2 is retired everywhere, with a message.
+- Release binding uses the manifest digest via `check_release`, plus a per-building footprint digest and an exact
+  integer base.
+- The facts pin is mandatory; the sidecar is untrusted; the producer commits with lock, fsync and rename.
+- Consumer inventory, including the `render_all` bypass.
+- A gate-to-geometry table.
+- Operational stop rules D1-D7.
 
-Measured scope (Fells, PIER-1 shapes file):
-- 7 buildings fail only G6. 6 are admitted under S1, subject to G7 and a refit on the PIER-1 release:
-  17,954 m2 of footprint, 0.5 % of buildings.
-- Pendry head front: about 20.6 m against 13.34 m today (DEDUCED from the PLACE-3 refit).
-- Facts are about 1.9 MB against 3.4 MB of meshes (ESTIMATE).
-- Not in scope: 115 kept buildings whose lidar top is more than 2 m above the released top. Other gates hold them
-  back, not G6.
+Acceptance block:
+- The original block (SHA-256 `5bf41f7f...7868`) is kept verbatim and is still verifiable.
+- The revised block AC2-1 to AC2-18 has SHA-256 `314c6d4a...215c`.
+- Why it changed: v2 retirement; false passes found by the review; A2 retriangulates roofs, so "equal v2 meshes"
+  became geometric equivalence (AC2-9).
+- The numeric bars of R4, R6, R7 and R13 are unchanged.
 
-Pre-registered bars:
-- AC-R1 to AC-R14, SHA-256 `5bf41f7f...7868`, recorded in the note.
-- Key bars: bit-exact regeneration; Pendry head median wall top within 1.0 m of 20.2 m; exactly the S1 status
-  changes; package and triangle growth of 1 % or less; other layouts byte-equal beyond 25 m; check --obstruction,
-  --zip and level_identity pass; determinism; byte identity without a v3 file.
-- Drop rules: D1-D5.
+Rebutted: the review's 17,005 m2 total. The six areas sum to 17,953.7 m2 (LOCAL-MEASURED).
 
-Open owner questions: see note section 8. The first is approval of a fifth review round before any code.
-Scripts and outputs: `<scratch>/g6scope.py`, `summ.py`, `front.py`, `pier1_scope.json`, `refused_scope.json`.
+New measurement (ESTIMATE, `<scratch>/facts2.py`): the v3 file is about 4.25 MB, against 5.24 MB for v2.
+
+Owner question: installing the pinned environment on the Windows LAN PC (CPU only) is a precondition for
+AC2-3/AC2-4 (D7).
