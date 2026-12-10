@@ -15,6 +15,12 @@ The software licence (see `LICENSE`) covers original source code and documentati
 | OpenStreetMap | some features (933 Rotterdam and 1,045 Bergen delivered feature records carry OSM terms; 360 of the Bergen ones are instance-class) | ODbL 1.0 | **open question**: how ODbL applies to compiled 3D packages; blocks publishing compiled products |
 | FKB-Bygning, Norge i bilder, RWS GAR kunstwerkdeel | not used | restricted / not open / unverified | excluded |
 
+## Registered, not yet used (SRC-1, 2026-12-09)
+Terms records with status REGISTERED (licence page re-read 2026-12-09, quoted sentence, class, permissions and UNPROVEN items in `compiler/terms/registry.json`; wording in `attribution.json`). No adapter uses them yet and nothing was downloaded. Basis: research/places/maps1/FINAL.md and codex-r2.md.
+Class A: USDA NAIP (North Dakota 2024 edition only), Natural Earth, Poly Haven (CC0), ambientCG (CC0), NASADEM V001, Landsat, NRW Open Data geobasis (dl-de/zero 2.0).
+Class B: ESA WorldCover 2020/2021 (CC BY 4.0), Microsoft Global ML Building Footprints direct release (CDLA Permissive 2.0, ship the agreement text), GEBCO Grid, WRI/Meta CHMv2 (CC BY 4.0, Vantor imagery notice), Helsinki 3D mesh (CC BY 4.0), Foursquare OS Places (Apache 2.0), Copernicus DEM GLO-30 and GLO-90 (Article 6 notices and the liability sentence must bind anyone we let redistribute), Google Open Buildings (CC BY 4.0 option), Mapillary (facts only, owner decision 2026-12-09 under Terms s.12; image adaptations not allowed).
+Owner decisions 2026-12-09: Mapillary usable under its Terms s.12 on its conditions; ODbL data (OSM, Overture) approved for the main world, packaging design pending (OSM row above: still blocks publishing until that design exists).
+
 ## What this repository publishes
 Source code, documentation, synthetic fixtures, tests, and a few small derived artifacts: renders in `docs/screens/` and two small test fixtures (`compiler/tests/fixtures_brg1/real_*.json`, a handful of facts from NVDB and OSM/AHN-derived measurements). Renders and facts derived from the sources above carry those sources' attribution: AHN (CC0), BGT/NWB (CC0), 3D BAG, PDOK (CC BY 4.0, (c) respective publishers), Kartverket/Statens vegvesen (NLOD/CC BY 4.0), (c) OpenStreetMap contributors (ODbL).
 No compiled regions, raw datasets, point clouds or tiles are published. Official world releases do not exist.

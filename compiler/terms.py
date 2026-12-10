@@ -17,6 +17,7 @@ The step table is a floor: adapters may still downgrade (e.g. void-filled DTM he
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,6 +39,73 @@ M0_STEP_EFFECTS = {"synthetic.generate": "PRESERVES", "synthetic": "PRESERVES", 
                    "gen": "PRESERVES"}
 
 
+# SRC-1: every record states its status. IN_USE = governs existing compile inputs (pre-SRC-1 shape);
+# REGISTERED = licence read and usable on the record's conditions, not yet used by an adapter; UNPROVEN = recorded but
+# not usable; EXCLUDED = explicit restriction. REGISTERED/UNPROVEN records carry the full catalogue fields below.
+STATUSES = ("IN_USE", "REGISTERED", "UNPROVEN", "EXCLUDED")
+CATALOGUE_STATUSES = ("REGISTERED", "UNPROVEN")
+CLASSES = ("A", "B", "C", "D")       # research/places/maps1/codex-r2.md: A any use; B conditions; C restricted; D unresolved
+PERMISSIONS = ("offline_compile", "derived_assets", "redistribute_compiled")
+GRANTS = ("YES", "YES_WITH_CONDITIONS")
+PERMISSION_VALUES = GRANTS + ("UNPROVEN", "NO")
+LABELS = ("PUBLISHED", "LOCAL-MEASURED", "DEDUCED", "ESTIMATE", "HYPOTHESIS", "SPECULATION")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}$")
+
+
+def _text(v) -> bool:
+    return isinstance(v, str) and bool(v.strip())
+
+
+def _url(v) -> bool:
+    return _text(v) and v.startswith(("https://", "http://"))
+
+
+def check_record(r: dict) -> None:
+    """Status and catalogue invariants of one terms record (SRC-1). Raises ProvenanceError."""
+    tid = r.get("terms_id")
+    if r.get("status") not in STATUSES:
+        raise ProvenanceError(f"terms record {tid!r}: status must be one of {STATUSES}")
+    if any(e.get("label") not in LABELS for e in r["evidence"]):
+        raise ProvenanceError(f"terms record {tid!r}: evidence label not in {LABELS}")
+    if r["status"] not in CATALOGUE_STATUSES:
+        return
+    q = r.get("licence_quote")
+    if not (_text(r.get("licence_name")) and _url(r.get("licence_url")) and isinstance(q, dict) and _text(q.get("text"))
+            and len(q["text"]) <= 600 and _url(q.get("url")) and _DATE.match(str(q.get("accessed", "")))
+            and _text(q.get("read_by")) and _DATE.match(str(r.get("accessed", "")))):
+        raise ProvenanceError(f"terms record {tid!r}: needs licence_name, licence_url, accessed and a licence_quote "
+                              "(text up to 600 characters, page url, accessed date, read_by)")
+    cls, perms, unproven = r.get("licence_class"), r.get("permissions"), r.get("unproven")
+    if cls not in CLASSES:
+        raise ProvenanceError(f"terms record {tid!r}: licence_class must be one of {CLASSES}")
+    if not isinstance(perms, dict) or set(perms) != set(PERMISSIONS) or \
+            any(v not in PERMISSION_VALUES for v in perms.values()):
+        raise ProvenanceError(f"terms record {tid!r}: permissions must give {PERMISSIONS} each one of "
+                              f"{PERMISSION_VALUES}")
+    if not isinstance(unproven, list) or any(not isinstance(u, dict) or not _text(u.get("item"))
+                                             or not set(u.get("blocks", [None])) <= set(PERMISSIONS)
+                                             for u in unproven):
+        raise ProvenanceError(f"terms record {tid!r}: unproven must list {{item, blocks}} with blocks in {PERMISSIONS}")
+    granted = {k for k, v in perms.items() if v in GRANTS}
+    blocked = {b for u in unproven for b in u["blocks"]}
+    if granted & blocked:
+        raise ProvenanceError(f"terms record {tid!r}: {sorted(granted & blocked)} marked usable but listed as UNPROVEN")
+    if (r["status"] == "UNPROVEN" or cls in ("C", "D")) and granted:
+        raise ProvenanceError(f"terms record {tid!r}: an UNPROVEN or class C/D record cannot grant {sorted(granted)}")
+    if r["status"] == "UNPROVEN" and (r["sources"] or r["source_prefixes"]):
+        raise ProvenanceError(f"terms record {tid!r}: an UNPROVEN record cannot govern sources")
+    if r["status"] == "REGISTERED" and cls not in ("A", "B"):
+        raise ProvenanceError(f"terms record {tid!r}: only class A or B can be REGISTERED")
+    if not isinstance(r.get("required_notices"), list):
+        raise ProvenanceError(f"terms record {tid!r}: required_notices must be a list")
+    if cls == "B" and not (r.get("attribution_required") is True and _text(r.get("attribution"))
+                           and perms["redistribute_compiled"] != "YES"):
+        raise ProvenanceError(f"terms record {tid!r}: class B needs attribution_required, attribution wording and "
+                              "conditional redistribution")
+    if cls == "A" and r.get("attribution_required") is not False:
+        raise ProvenanceError(f"terms record {tid!r}: class A means no mandatory attribution")
+
+
 @dataclass(frozen=True)
 class TermsRegistry:
     records: dict          # "terms_id@version" -> record
@@ -54,6 +122,7 @@ class TermsRegistry:
                     raise ProvenanceError(f"terms record {r.get('terms_id')!r} lacks {k}")
             if not r["evidence"] or not all(e.get("ref") and e.get("label") for e in r["evidence"]):
                 raise ProvenanceError(f"terms record {r['terms_id']} has no evidence references")
+            check_record(r)
             if "products" in r:
                 if r["source_prefixes"] or not r["products"] or \
                         any(x.get("source_id") not in r["sources"] or len(x.get("sha256", "")) != 64
