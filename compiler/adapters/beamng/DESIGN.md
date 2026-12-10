@@ -826,3 +826,12 @@ row inside a ground storey >= 5.6 m of a multi-storey building (`mezz_row`, reco
 to the ground row; one entrance set per facade composition (`compositions`, `_comp_doors`). Held-out bars for the
 module failed; the reassessment (DESIGN_GEN2.md 6) rejects class x storey as the bay-module abstraction. Tests:
 `compiler/tests/test_gen2.py`.
+
+## 24. Shared CC0 material library (TEX-1, opt-in `--material-library ROOT`, needs `--facades`; full note DESIGN_TEX1.md)
+ONE owner `matlib.py`; one hook in facade.py (`matlib=None`: the library's `Out` subclass names the materials of each
+building after `begin(fid, layout, info)`). Per building and wall palette entry: a CC0 structure set (old / clean /
+mixed brick, painted brick, plaster) and a tint, in evidence order observed wall colour > ortho/lidar colour class
+(not available for walls) > era prior with a per-building value step from sha256 of the building id; tint range
+measured from the build's observed wall colours. Stone trim cells -> CC0 ashlar recoloured; pre-1940 steep roofs ->
+CC0 slate. Geometry, collision and layout records unchanged; without the flag byte-identical. Sets are
+manifest-checked; a missing or failing set refuses the build. Tests: `compiler/tests/test_tex1.py`.

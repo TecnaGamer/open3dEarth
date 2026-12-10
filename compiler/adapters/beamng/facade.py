@@ -1566,7 +1566,7 @@ class Facades:
     generate() draws the facades; arrays() hands per-material meshes to the collector."""
 
     def __init__(self, rel, features, tex, lane=None, lane_s=None, style_set=DEFAULT_STYLE, roof_nz=0.7,
-                 log=print, observations=None, open_only=False, scale=False):
+                 log=print, observations=None, open_only=False, scale=False, matlib=None):
         if style_set not in STYLE_SETS:
             raise ValueError(f"unknown facade style set {style_set!r}; known: {sorted(STYLE_SETS)}")
         self.style_name, self.style = style_set, STYLE_SETS[style_set]
@@ -1603,7 +1603,11 @@ class Facades:
         self.guard = LaneGuard(lane, lane_s, self.ground)
         self._lane, self._ground_guard = (lane, lane_s), None
         self.walls, self.rest_wall, self.rest_roof = defaultdict(list), defaultdict(list), defaultdict(list)
-        self.out = Out()
+        # TEX-1 (DESIGN_TEX1.md): the shared CC0 material library names the materials; None = the plain Out
+        self.matlib = matlib
+        self.out = Out() if matlib is None else matlib.make_out()
+        if matlib is not None:
+            matlib.attach(self.obs, self.style.get("pool", ()))
         self.layouts = {}                    # feature id -> o3e-facade-layout@1 record (what the builder drew)
         self.areas = defaultdict(lambda: [0.0, 0.0])   # feature id -> [wall pieces m2, openings m2] (F2 check)
         self.elements = []                   # (feature id, kind, u0, u1, v0, v1, w0, w1, o, r, n): emitted extents
@@ -2328,6 +2332,8 @@ class Facades:
                     "wall": layout["wall_material"], "use": {"value": "from layout", "source": src}}
             supplied = True
         self.layouts[fid] = layout
+        if self.matlib is not None:                     # TEX-1: the library's evidence for this building
+            self.out.begin(fid, layout, info)
         info.update(self._build(segs, layout, supplied))
         wm = wall_mat(layout["wall_material"])
         for mat, soup, rep in ((wm, self.rest_wall[fid], FT.ALL_WALLS[layout["wall_material"]][3]),
@@ -2339,6 +2345,8 @@ class Facades:
             T = np.arange(len(P)).reshape(-1, 3)
             fn, _ = M.face_normals(P, T)
             self.out.soup(mat, P, T, np.repeat(fn, 3, axis=0), M.corner_uvs(P, T, rep).reshape(-1, 2))
+        if self.matlib is not None:
+            self.out.end()
         return info
 
     def _free(self, seg, pts_local):
@@ -4213,6 +4221,8 @@ class Facades:
 
     # -- textures ---------------------------------------------------------------------------------------------------
     def material_info(self, name):
+        if self.matlib is not None and self.matlib.owns(name):        # TEX-1
+            return self.matlib.material_info(name)
         if name == MAT_DETAIL:
             return {"colour": [0.4, 0.4, 0.4], "roughness": 1.0, "metallic": 0.0}
         if name == MAT_ROOF:
@@ -4228,6 +4238,8 @@ class Facades:
     def write_maps(self, name, out_dir, pkg_dir):
         """Write the textures of one generated material (shared files once) -> {stage field: package path}."""
         from PIL import Image
+        if self.matlib is not None and self.matlib.owns(name):        # TEX-1
+            return self.matlib.write_maps(name, out_dir, pkg_dir)
         if name == MAT_ROOF:                        # no CC0 roof tile set: flat colour
             return None
         out_dir.mkdir(parents=True, exist_ok=True)

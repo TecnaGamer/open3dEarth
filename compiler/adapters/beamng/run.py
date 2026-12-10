@@ -99,6 +99,11 @@ def main(argv=None):
                         "the drawn roofs (visual only); observed from an o3e-roof-observations@1 file "
                         "(roof_elements.py measure), INFERRED priors where the lidar cannot see the roof or "
                         "without a file")
+    b.add_argument("--material-library", default=None, metavar="ROOT",
+                   help="opt-in (TEX-1, DESIGN_TEX1.md), needs --facades: shared CC0 material library (DEMO-3 "
+                        "manifest format): per building a brick/paint/render structure set and a tint from the "
+                        "observed wall colour, else an era prior with a per-building step; stone trim and pre-war "
+                        "slate roofs")
     b.add_argument("--level", default=None,
                    help="the ONE level id: zip name, levels/<id>/ folder and every path inside (default "
                         "o3e_rotterdam_demo2; required when the route file names a place)")
@@ -126,7 +131,8 @@ def main(argv=None):
                       building_shapes=a.building_shapes, building_shapes_sha256=a.building_shapes_sha256,
                       daylight=a.daylight, road_look=a.road_look, drop_trees=a.drop_trees,
                       tree_evidence=a.tree_evidence, waterfront=a.waterfront,
-                      roof_elements=a.roof_elements)
+                      roof_elements=a.roof_elements,
+                      **({"material_library": a.material_library} if a.material_library else {}))
         _write_timing(a.out, a.level, time.monotonic() - _t0, time.process_time() - _c0, not a.no_zip)
         return exit_code(rep)
     if a.zip:
