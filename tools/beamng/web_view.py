@@ -408,7 +408,9 @@ background:#fff;cursor:pointer}
 button.on{background:#1f5f99;color:#fff;border-color:#1f5f99}
 #hud{font:11px monospace;margin-top:6px}
 #help{font-size:11px;color:#445;margin-top:4px}
-#attr{right:8px;bottom:8px;max-width:48vw;font-size:10px;text-align:right}
+#attr{right:8px;bottom:8px;max-width:48vw;font-size:10px;text-align:right;cursor:pointer}
+#attr.c>div{display:none}
+#attr.c::before{content:'Credits (click to expand)';opacity:.7}
 #status{left:50%;top:50%;transform:translate(-50%,-50%);font-size:15px}
 body.shot #ui{display:none}
 </style></head><body>
@@ -438,6 +440,7 @@ try{
 if(shot) document.body.classList.add('shot');
 $('title').textContent=S.level;
 S.attribution.forEach(t=>{ const d=document.createElement('div'); d.textContent=t; $('attr').appendChild(d); });
+$('attr').classList.add('c'); $('attr').onclick=()=>$('attr').classList.toggle('c');
 const gunzip=async b64=>{ const bin=atob(b64), a=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) a[i]=bin.charCodeAt(i);
   return new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); };
 
