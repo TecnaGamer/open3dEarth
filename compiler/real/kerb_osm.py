@@ -32,7 +32,8 @@ WALK_INPUTS = ("road_walk", "road_sidewalk", "road_cycle", "road_stairs", RAMP_R
 DEFAULTS = {"kerb_default_mm": 150, "kerb_min_mm": 60, "kerb_max_mm": 250, "kerb_band_mm": 2500,
             "kerb_blend_mm": 2000, "ramp_width_mm": 2000, "ramp_run_mm": 1800, "ramp_margin_mm": 400,
             "kerb_wall_clear_mm": 100, "kerb_tag_reach_mm": 3000, "lidar_width_range_mm": [2500, 25000],
-            "lidar_side_min_mm": 1000, "kerb_raise_mode": "add", "kerb_station_reach_mm": 15000}
+            "lidar_side_min_mm": 1000, "kerb_raise_mode": "add", "kerb_station_reach_mm": 15000,
+            "ramp_merge": False, "ramp_cluster_max_m2": 12}
 RAISE_MODES = ("add", "deficit", "station")        # GROUND-3 P2 / GROUND-4: "add" = o = h*w (KERB-1); "deficit" = z_R = max(ground_z, z_ref + h*w)
 GATE_T_MM = 50                          # exact-gate coincidence distance (DEFAULT_POLICY.coincide_mm), read-only use
 
@@ -255,6 +256,82 @@ def ramp_rects(site, P):
     return rect(a + m, 0.5 + m, r + m), rect(a, 0.5, r)
 
 
+CLOSE_M = 0.06                          # > T = 50 mm: no neck or notch of a merged zone is narrower than 2 x this
+
+
+def _close(g):
+    """Morphological closing with square corners: two rectangles that only just overlap would leave a neck of
+    micro-metre edges that the partition and the exact gate cannot represent (a sliver wall); a neck narrower than
+    2 x CLOSE_M is filled instead. A single rectangle is returned unchanged."""
+    c = shapely.buffer(shapely.buffer(g, CLOSE_M, join_style="mitre", mitre_limit=5.0),
+                       -CLOSE_M, join_style="mitre", mitre_limit=5.0)
+    return c if c.geom_type == "Polygon" and not c.is_empty else g
+
+
+def _plan_ramps_merged(sites, water, edge, P, cnt):
+    """GROUND-5 (DESIGN GROUND-3 P3, R1), opt-in `ramp_merge`: water/box-edge sites are dropped as before; the others are
+    grouped by union-find over `Z_i intersects Z_j` (key-sorted, so the result does not depend on input order); each
+    cluster is ONE kerb_ramp feature (zone = union of Z, ramp = union of R, key = first key, `~<n>` suffix when n > 1
+    sites). A cluster whose union ramp area exceeds ramp_cluster_max_m2 is split back to the old greedy single ramps
+    (later overlapping ones dropped, counted as dropped_cluster_cap)."""
+    from .scene_no import Cand
+    drop_we, cap_drop = 0, 0
+    items = []
+    for s in sorted(sites, key=lambda s: s[0]):
+        Z, R = ramp_rects(s, P)
+        if shapely.intersects(Z, water) or shapely.intersects(Z, edge):
+            drop_we += 1
+            continue
+        items.append((s, Z, R))
+    par = list(range(len(items)))
+
+    def find(x):
+        while par[x] != x:
+            par[x] = par[par[x]]
+            x = par[x]
+        return x
+    for i in range(len(items)):
+        for j in range(i):
+            if shapely.intersects(items[i][1], items[j][1]):
+                a, b = find(i), find(j)
+                par[max(a, b)] = min(a, b)
+    groups = {}
+    for i in range(len(items)):
+        groups.setdefault(find(i), []).append(i)
+    cap = float(param(P, "ramp_cluster_max_m2"))
+    cands, lines, merged, nclust = [], [], 0, 0
+    for root in sorted(groups):
+        ix = groups[root]
+        R = shapely.union_all([items[i][2] for i in ix]) if len(ix) > 1 else items[ix[0]][2]
+        if len(ix) > 1 and R.area > cap:
+            kept = []
+            for i in ix:
+                if any(shapely.intersects(items[i][1], items[j][1]) for j in kept):
+                    cap_drop += 1
+                else:
+                    kept.append(i)
+            parts = [[i] for i in kept]
+        else:
+            parts = [ix]
+        for part in parts:
+            s0 = items[part[0]][0]
+            if len(part) == 1:
+                Zc, Rc, key, data = items[part[0]][1], items[part[0]][2], s0[0], {"site": s0}
+            else:
+                Zc = _close(shapely.union_all([items[i][1] for i in part]))
+                Rc = shapely.intersection(_close(shapely.union_all([items[i][2] for i in part])), Zc)
+                key = f"{s0[0]}~{len(part)}"
+                data = {"site": s0, "sites": [items[i][0] for i in part]}
+                merged += len(part)
+            data.update(ramp=Rc, zone=Zc)
+            nclust += 1
+            cands.append((RAMP_PREC, RAMP_ROLE, Cand(key, data), Zc))
+            lines.append(shapely.boundary(Rc))
+    cnt.update(dropped_water_or_box_edge=drop_we, dropped_overlap=0, dropped_cluster_cap=cap_drop,
+               merged_sites=merged, clusters=nclust, ramps=len(cands))
+    return cands, lines, cnt
+
+
 def plan_ramps(sb, road_cands, P):
     """Ramp candidates (role kerb_ramp) and their ramp outlines (extra arrangement lines), K5 exclusions applied."""
     walk = [h for h in sb.osm["highway"] if h.tags.get("footway") == "crossing" or h.tags.get("highway") == "crossing"]
@@ -263,6 +340,8 @@ def plan_ramps(sb, road_cands, P):
     from .scene_no import Cand
     water = shapely.union_all([sb.sea] + [w.geom for w in sb.osm["water"]])
     edge = shapely.buffer(shapely.boundary(shapely.box(*sb.bbox)), 1.0)
+    if param(P, "ramp_merge"):
+        return _plan_ramps_merged(sites, water, edge, P, cnt)
     cands, lines, rects, drop = [], [], [], {"water_or_box_edge": 0, "overlap": 0}
     for s in sorted(sites, key=lambda s: s[0]):
         Z, R = ramp_rects(s, P)
@@ -488,6 +567,10 @@ class KerbField:
                 continue
             za_t, zb_t = self.rest_z(a[:, 0], a[:, 1]), self.rest_z(b[:, 0], b[:, 1])
             za_b, zb_b = self.ramp_z(a[:, 0], a[:, 1]), self.ramp_z(b[:, 0], b[:, 1])
+            if param(self.P, "ramp_merge"):
+                # GROUND-5: an end height under 1 mm is a tip, exactly 0 (a 3 um height leaves a near-degenerate sloped
+                # sliver triangle that the exact gate classes as flat and coincident with the walk faces)
+                za_t, zb_t = np.where(za_t - za_b < 1e-3, za_b, za_t), np.where(zb_t - zb_b < 1e-3, zb_b, zb_t)
             ok = np.maximum(za_t - za_b, zb_t - zb_b) > 1e-3
             if not ok.any():
                 continue

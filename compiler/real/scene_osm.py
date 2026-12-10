@@ -588,6 +588,7 @@ class OsmSceneBuilder(NorwaySceneBuilder):
         raised walk; the returned faces between them are emitted with the walls (_kerb_emit)."""
         K = self._kerb
         site = p.rec.data["site"]
+        multi = p.rec.data.get("sites")                      # GROUND-5 ramp_merge cluster: evidence over all sites
         sel = K.piece_ramp_mask[id(p)]
         vr, tr = meshing.drape_faces(p.faces[sel], K.ramp_z)
         vm, tm = meshing.drape_faces(p.faces[~sel], K.rest_z)
@@ -596,6 +597,9 @@ class OsmSceneBuilder(NorwaySceneBuilder):
         attrs.update(material="paved", z_rule="kerb_ramp+dtm_field", z_inferred_permille=pm,
                      ramp_evidence=site[4], osm_kerb=site[5], ramp_width_mm=kerb_osm.param(self.P, "ramp_width_mm"),
                      ramp_run_mm=kerb_osm.param(self.P, "ramp_run_mm"))
+        if multi:
+            attrs.update(ramp_evidence="+".join(sorted({s[4] for s in multi})),
+                         osm_kerb="+".join(sorted({s[5] for s in multi if s[5]})), ramp_sites=len(multi))
         ex = [self.dtm_prov] + ([self.inputs["kerb_obs"].provenance()] if "kerb_obs" in self.inputs else [])
         prov = combine_prov(self.osm_prov(), ex, ("kerb-ramp@1", "kerb-raise@1", cell_step))
         cls = "footway" if self.P.get("walkable_class") else "road"
