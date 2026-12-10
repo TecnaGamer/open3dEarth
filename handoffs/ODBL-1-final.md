@@ -21,3 +21,6 @@ Ablation coverage, clean-consumer readability (format readers not all confirmed 
 recipient-visible notices, channel access, restart safety (E1, E2, E4, E5 not run); E3 needs network authorization;
 GLO-90 pinning; Q1-Q5 legal; residual false passes listed per gate (section 8).
 Next: final Codex check; if findings remain, present residuals to the owner.
+
+## Status (coordinator, 2026-12-09): PARKED by owner
+Four Codex rounds (reviews/ODBL-1-REVIEW-codex*.md) all CHANGES-REQUIRED; owner chose the all-ODbL policy (directive item 4) and then said "park". Round-4 findings (6 blocking, listed in reviews/ODBL-1-REVIEW-codex-r4.md) stay open; nothing is released and nothing depends on this. Resume when distribution (phase 3) approaches: close the r4 findings, run experiments E1-E5, then counsel review (Q1-Q5).
