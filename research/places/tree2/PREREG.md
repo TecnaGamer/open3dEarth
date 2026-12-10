@@ -33,3 +33,14 @@ reported, not a bar. Heights: bias = median(candidate h - register TREE_HT) over
 and as feet (unit not asserted; ESTIMATE). Baselines (from DESIGN_TREE1 / TREE-1-final): lidar base 0.34 street zone, best
 rule 0.56 (14/25) dev, OSM-confirmed kept 7/18 = 0.39.
 Reported also without any rule: all D1 / D2 candidates by half and zone (base rates), and the 1 m-quantised-height caveat.
+
+## Addendum A1 (EXPLORATORY, written after the zero-shift base rates and a registration diagnostic were seen)
+Seen before this addendum: zero-shift base precision of all height>=3 candidates in E and street zone is 0.04-0.07 (below
+the 0.34 lidar base), and sampling the CHM at the register points shows a likely map-to-register offset of about 3-6 m
+(mean CHM at truth 1.76 m unshifted vs 3.83 m at a (-3,+6) m shift on a 3 m grid, over all truth points). The pre-registered
+zero-shift analysis stays the PRIMARY result and is a failure. A1 is a second, exploratory analysis: one global translation
+(1 m grid, +-12 m, maximising the fraction of DEVELOPMENT-half truth points with CHM 3x3 max >= 3 m) is fitted on the
+development half only; candidate positions are shifted by it; the same grid and choice rule are run on the development half;
+the rule is frozen (sha256 recorded) before the held-out half is evaluated. A1 numbers are labelled EXPLORATORY and cannot
+by themselves change the primary verdict; a use of an offset in any build would need a registration source independent
+of the city layer (the city layer is never a build input).

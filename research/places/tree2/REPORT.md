@@ -1,7 +1,7 @@
 # TREE-2: can Meta/WRI CHMv2 supply street-tree positions and heights for Fells Point?
 
-STATUS (2026-12-10): PARTS A AND B DONE; PART C NOT RUN (coordinator paused all CPU jobs for a game test). No result
-about precision, recall or height bias exists yet. Verdict so far: INSUFFICIENT EVIDENCE (not measured). Labels per AGENTS.md.
+STATUS (2026-12-10): ALL PARTS DONE. VERDICT: INSUFFICIENT EVIDENCE; CHMv2 does not reach the 0.90 bar, primary or exploratory.
+Labels per AGENTS.md. Section 4 has the numbers (written after the coordinator lifted the pause).
 
 ## 1. Question
 Do CHMv2 canopy rasters give credible, legally usable tree positions/heights in the Fells Point box, better than our
@@ -55,22 +55,47 @@ lidar crowns (best rule precision 0.56 vs bar 0.90, DESIGN_TREE1 5.1)?
   2019 majority is leaf-off in Baltimore, so a satellite RGB model sees bare crowns, the same weakness as our December
   2024 lidar. 2019 is also 5+ years older than the register and the lidar.
 
-## 4. Measurement (Part C): NOT RUN
-Pre-registered before any detection number: research/places/tree2/PREREG.md, sha256
-98ace66eabca4eb17db9c9067a78b4d31f63c23a611a58191e18ff30b3e72463 (also in handoffs/TREE-2-1.md; the only edit after
-the first hash was one wording fix to the grid-size sentence, before any result). Script written, never completed:
-<data>/build/tmp/tree2/measure_chm.py (modes base, dev, heldout <rulefile>). The one
-attempt (mode base) was queued behind the heavy lock and was stopped on the coordinator's pause before it ran.
-Continuation: `cd <data>/build/tmp/tree2 && flock -w 1800 /tmp/o3e-heavy.lock nice -n 19 env OPENBLAS_NUM_THREADS=2
-PYTHONPATH=<repo>/compiler/adapters <data>/envs/py/bin/python -B measure_chm.py dev`
-then freeze rule file, record its sha256, run `heldout`. Not run until the coordinator lifts the pause.
+## 4. Measurement (Part C; LOCAL-MEASURED, offline city register as truth only, aggregate counts only)
+Pre-registration research/places/tree2/PREREG.md (first hash 98ace66e...2463, before any detection number; the file now
+also carries the exploratory addendum A1, current sha256 e8bf0124b4bc2bfb2dbe7120e79fafd58ea69b5fc41cef914cea46ad5b8f8da4).
+Scripts (outside the repo, they read the owner-only layer): <data>/build/tmp/tree2/measure_chm.py, diag_reg.py.
+Truth: 346 live records, all in scope E (same as TREE-1). Candidates: D1 (3x3 smoothing, 3x3 maxima) 1,104 total, 489 in E;
+D2 (5x5 maxima) 1,035 total, 459 in E.
 
-## 5. Preliminary judgement (DEDUCED, not measured)
-Reasons for doubt before measuring: leaf-off March 2019 imagery for most of the box; 1 m integer heights; ~1.2 m pixels
-cannot separate adjacent street trees whose crowns touch; the model zeroes building footprints so tree-near-building
-sites may be suppressed; maps are about 5 years older than the register. Reasons for hope: a trained model of RGB
-appearance, independent of the lidar bump heuristic. Admit-policy design is only proposed if held-out precision >= 0.90
-with recall >= 0.25; not reached or tested.
+### 4.1 PRIMARY (pre-registered, zero shift)
+- Base rates of all candidates with height >= 3 m, in E, off the road, >= 0.3 m from buildings: street zone (<= 15 m
+  of centreline): D1 dev 3/55 = 0.055, held-out 2/48 = 0.042; D2 dev 3/52, held-out 2/46. Within 6 m of the road surface:
+  D1 dev 3/45 = 0.067, held-out 2/34 = 0.059. (Lidar base in the same zone: 0.34. Random chance would be higher than this.)
+- Grid search (288 conjunctions) on the development half: NO conjunction reaches 0.90 with >= 25 admitted. Best with
+  n >= 25: 3/32 = 0.094 (D2, h >= 3, Z6). => RULE = None; the held-out half was NOT evaluated (nothing to freeze). Recall,
+  height bias: not computed (no admitted set). Primary verdict: INSUFFICIENT EVIDENCE.
+
+### 4.2 Registration diagnostic (why it is so low)
+Sampling the CHM (3x3 pixel max) at the register points: 26.6 % have >= 3 m (random points in scope: 13.6 %), mean 1.76 m.
+Shifting the sampling by (-3,+6) m in EPSG:6347 raises the mean to 3.83 m (3 m grid scan), so the map is displaced
+from the register by roughly 4-7 m (DEDUCED: Maxar mosaic geolocation and/or the city layer offset; which one is
+unknown, the lidar is registered to the project frame). The lidar candidates have no such offset problem (TREE-1).
+
+### 4.3 EXPLORATORY A1 (translation fitted on the development half only, see PREREG addendum; NOT a primary result)
+- Fit on dev-half register points only (1 m grid, +-12 m): shift (dx,dy) = (-4,+5) m, 59.9 % of dev register points then
+  have CHM >= 3 m (mean 4.05 m).
+- Same 288-conjunction grid on the shifted dev half: still NO conjunction reaches 0.90 with >= 25 admitted. Best
+  with n >= 25 (diagnostic, chosen out of 288 so optimistic): 28/45 = 0.622 (D2, h >= 4, building clearance 2 m, Z6); the
+  next ones 16/26 = 0.615, 19/31 = 0.613. Small-n best: 8/11 = 0.727. All below the lidar-based expectations only
+  marginally (lidar best 0.56 at n=25, 0.34 base) and far from 0.90. Held-out not evaluated (no rule). Recall and height
+  bias: not computed (no admitted set; heights are integer metres and the register unit was not asserted).
+- Comparison: lidar best 0.56 (14/25, dev), lidar base 0.34, OSM-confirmed kept 7/18 = 0.39. CHMv2 after an ex-post
+  fitted shift is about the same as the best lidar rule (0.62 vs 0.56, within noise, both selected on the dev half),
+  not better, and the shift itself is fitted to the truth, so it could not be used in a build without an independent
+  registration source.
+
+## 5. Judgement
+INSUFFICIENT EVIDENCE (LOCAL-MEASURED). CHMv2 over Fells Point, as delivered (zero shift), is not credible for tree
+positions (0.04-0.09 precision). With an offset fitted on the truth it reaches about 0.6 at n of 45, not 0.90. Likely
+causes (HYPOTHESIS, not tested): geolocation offset and 1.2 m pixels with March 2019 (leaf-off) imagery for 78 % of the box,
+integer-metre heights, building footprints zeroed. No admit-policy design is proposed (bar not reached). Licence
+unsettled in writing (see addendum), so nothing from this map may enter a build regardless. Not tried: other windows,
+the October 2019 part alone, a different registration source, using CHM as a second-detector boost to lidar crowns.
 
 ## Addendum 2026-12-10 (coordinator): DINOv3 licence read
 Read in full today (PUBLISHED): <https://ai.meta.com/resources/models-and-libraries/dinov3-license/> (dated 2025-08-14).
@@ -85,7 +110,7 @@ Read in full today (PUBLISHED): <https://ai.meta.com/resources/models-and-librar
   most likely points at the model's licence. If a lawyer or Meta read it the other way, the added duties would be the
   licence copy, the "Built with DINOv3" line and the trade-controls end-use ban passed on with derived data. That ban is
   a restriction on use that does not fit an unrestricted MIT/ODbL release, so it needs a decision before distribution.
-- Unresolved without contacting the dataset owner (dataforgood@meta.com per the AWS registry): which licence the
+- Unresolved without contacting the dataset owner (the contact listed on the AWS registry page): which licence the
   raster carries and the Maxar imagery rights. Not sent; outward contact is not authorised.
 - Safe order of work (owner approved 2026-12-10): run the measurement; nothing from the map enters a build or release
   until the licence is settled in writing.
