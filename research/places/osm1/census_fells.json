@@ -1,0 +1,4749 @@
+{
+ "task": "OSM-1",
+ "what": "Tag census of OpenStreetMap elements intersecting the compiler region fellspoint_place3 (Fells Point, Baltimore). Counts only; values of name/address/contact/free-text keys are withheld (distinct-value count only).",
+ "evidence_label": "LOCAL-MEASURED (counts of a dated extract; not a statement about the live database)",
+ "source": {
+  "file": "<data>/raw/osm_fellspoint_north_2026-12-08/overpass.json",
+  "sha256": "9b3a459e4b3ce2ffa5dd9c5050104e5ac3dc23f36ce9a337708579a89783d989",
+  "osm_base_timestamp": "2026-12-09T02:46:48Z",
+  "licence": "ODbL-1.0, (c) OpenStreetMap contributors, https://www.openstreetmap.org/copyright",
+  "extract_bbox_wgs84_w_s_e_n": [
+   -76.5964,
+   39.2803,
+   -76.5903,
+   39.2873
+  ]
+ },
+ "region": {
+  "file": "compiler/real/regions/fellspoint_place3.json",
+  "crs_epsg": 6347,
+  "bbox_m": [
+   362330.0,
+   4349100.0,
+   362830.0,
+   4349850.0
+  ],
+  "area_m2": 375000.0
+ },
+ "method": "Element counted when its geometry (node point; way polyline/ring; relation member geometry) intersects the region box. Only tagged elements. Lengths/areas clipped to the box, projected with pyproj 4326->6347. Multipolygon areas from closed outer minus inner rings (polygonize).",
+ "totals": {
+  "elements_in_extract": {
+   "node": 8568,
+   "way": 1779,
+   "relation": 30
+  },
+  "tagged_in_extract": {
+   "node": 957,
+   "way": 1758,
+   "relation": 30
+  },
+  "tagged_in_region": {
+   "node": 915,
+   "way": 1639,
+   "relation": 30
+  },
+  "distinct_keys_in_region": 296,
+  "distinct_key_values_in_region": 550
+ },
+ "themes": {
+  "address_name": [
+   "addr:street",
+   "addr:housenumber",
+   "addr:city",
+   "addr:postcode",
+   "addr:state",
+   "addr:country",
+   "name",
+   "website",
+   "phone",
+   "operator",
+   "brand",
+   "brand:wikidata",
+   "ref",
+   "name:etymology",
+   "operator:wikidata",
+   "operator:short",
+   "contact:instagram",
+   "email",
+   "contact:facebook",
+   "operator:type",
+   "website:menu",
+   "addr:unit",
+   "short_name",
+   "old_name",
+   "name:etymology:wikidata",
+   "operator:wikipedia",
+   "official_name",
+   "brand:short",
+   "alt_name"
+  ],
+  "barrier": [
+   "barrier",
+   "bollard"
+  ],
+  "building_massing": [
+   "building",
+   "building:levels",
+   "roof:levels",
+   "building:material",
+   "building:colour",
+   "building:part"
+  ],
+  "facade_material_colour": [
+   "material",
+   "colour"
+  ],
+  "highway_attrs": [
+   "highway",
+   "surface",
+   "kerb",
+   "footway",
+   "crossing",
+   "crossing:markings",
+   "tactile_paving",
+   "smoothness",
+   "crossing:island",
+   "foot",
+   "covered",
+   "flashing_lights",
+   "stroller",
+   "bicycle",
+   "dog",
+   "lanes",
+   "maxspeed",
+   "motor_vehicle",
+   "lit",
+   "button_operated",
+   "oneway",
+   "horse",
+   "sidewalk:both",
+   "parking:both",
+   "traffic_signals:vibration",
+   "traffic_signals:countdown",
+   "traffic_signals:arrow",
+   "traffic_signals:minimap",
+   "parking:condition:both",
+   "service",
+   "parking:both:orientation",
+   "bicycle_parking",
+   "traffic_signals:sound",
+   "parking:both:restriction",
+   "lanes:backward",
+   "lanes:forward",
+   "supervised",
+   "hgv",
+   "parking",
+   "parking:lane:both",
+   "parking:left",
+   "parking:left:orientation",
+   "parking:condition:left",
+   "direction",
+   "maxwidth",
+   "parking:condition:right",
+   "parking:right",
+   "cycleway",
+   "parking:both:fee",
+   "parking:right:orientation",
+   "informal",
+   "placement:forward",
+   "sac_scale",
+   "segregated",
+   "ski",
+   "snowmobile",
+   "trail_visibility",
+   "cycleway:right",
+   "parking:condition:both:2",
+   "parking:condition:both:2:reason",
+   "parking:condition:both:2:time_interval",
+   "parking:condition:both:default",
+   "parking:condition:both:maxstay",
+   "parking:condition:both:reason",
+   "parking:condition:both:residents",
+   "oneway:bicycle",
+   "area",
+   "traffic_signals",
+   "traffic_signals:direction",
+   "parking:lane:left",
+   "parking:lane:right",
+   "bus",
+   "width",
+   "parking:right:zone",
+   "tunnel",
+   "turn:lanes:forward",
+   "restriction",
+   "parking:condition:right:2",
+   "parking:condition:right:2:reason",
+   "parking:condition:right:2:time_interval",
+   "parking:condition:right:default",
+   "parking:condition:right:maxstay",
+   "parking:condition:right:reason",
+   "parking:condition:right:residents",
+   "parking:right:maxstay:conditional",
+   "layer",
+   "cargo",
+   "traffic_calming",
+   "cycleway:left",
+   "cycleway:left:buffer",
+   "electrified",
+   "gauge",
+   "sidewalk:left",
+   "service:bicycle:cleaning",
+   "service:bicycle:diy",
+   "service:bicycle:pump",
+   "service:bicycle:rental",
+   "service:bicycle:repair",
+   "service:bicycle:retail",
+   "service:bicycle:second_hand",
+   "crossing:signals",
+   "noexit",
+   "parking:both:maxstay:conditional",
+   "parking:both:zone",
+   "cycleway:left:oneway",
+   "parking:left:restriction",
+   "parking:right:fee",
+   "parking:right:maxstay",
+   "parking:left:fee",
+   "sidewalk",
+   "sidewalk:right",
+   "lane_markings",
+   "turn:lanes:backward",
+   "turn:lanes",
+   "parking:right:restriction",
+   "bridge",
+   "cycleway:both",
+   "cycleway:both:buffer"
+  ],
+  "land_water": [
+   "natural",
+   "landuse",
+   "ele",
+   "seamark:harbour:category",
+   "seamark:type",
+   "mooring",
+   "admin_level",
+   "boundary",
+   "place",
+   "floating",
+   "water"
+  ],
+  "other": [
+   "postal_code",
+   "CCC:CORNER",
+   "inscription",
+   "seasonal"
+  ],
+  "poi_use": [
+   "amenity",
+   "wheelchair",
+   "shop",
+   "opening_hours",
+   "access",
+   "opening_hours:signed",
+   "cuisine",
+   "outdoor_seating",
+   "indoor_seating",
+   "fee",
+   "office",
+   "man_made",
+   "entrance",
+   "leisure",
+   "level",
+   "tourism",
+   "diet:vegetarian",
+   "historic",
+   "emergency",
+   "internet_access",
+   "diet:vegan",
+   "takeaway",
+   "waste",
+   "payment:credit_cards",
+   "payment:debit_cards",
+   "healthcare",
+   "bin",
+   "smoking",
+   "social_facility",
+   "payment:cash",
+   "sport",
+   "branch",
+   "disused:shop",
+   "religion",
+   "atm",
+   "delivery",
+   "payment:mastercard",
+   "payment:unionpay",
+   "payment:visa",
+   "memorial",
+   "craft",
+   "access:delivery",
+   "internet_access:fee",
+   "indoor",
+   "advertising",
+   "abandoned:electrified",
+   "demolished:building",
+   "board_type",
+   "information",
+   "opening_hours:covid19",
+   "social_centre:for",
+   "construction:amenity",
+   "fast_food",
+   "fuel:propane",
+   "social_facility:for",
+   "disused:amenity",
+   "drive_through",
+   "fair_trade",
+   "payment:discover_card",
+   "air_conditioning",
+   "toilets",
+   "toilets:wheelchair",
+   "openplaques:id",
+   "lgbtq",
+   "clothes",
+   "healthcare:speciality",
+   "disused:railway",
+   "payment:american_express",
+   "payment:jcb",
+   "consulting",
+   "initiative:apartheid_free_zone",
+   "museum",
+   "park_ride",
+   "diet:halal",
+   "denomination",
+   "diocese",
+   "cannabis:medical",
+   "cannabis:recreational",
+   "construction",
+   "symbol"
+  ],
+  "power_utility": [
+   "lamp_mount",
+   "fire_hydrant:type",
+   "fire_mains"
+  ],
+  "provenance_misc": [
+   "check_date",
+   "source",
+   "tiger:cfcc",
+   "tiger:county",
+   "tiger:name_base",
+   "tiger:zip_left",
+   "description",
+   "tiger:name_type",
+   "tiger:zip_right",
+   "tiger:name_direction_prefix",
+   "wikidata",
+   "start_date",
+   "check_date:opening_hours",
+   "wikipedia",
+   "note",
+   "gnis:feature_id",
+   "check_date:bench",
+   "wikimedia_commons"
+  ],
+  "public_transport": [
+   "public_transport",
+   "public_transport:version",
+   "route_ref",
+   "railway",
+   "ferry",
+   "stop"
+  ],
+  "relations_meta": [
+   "type",
+   "network",
+   "network:wikidata",
+   "route",
+   "from",
+   "to",
+   "distance",
+   "roundtrip"
+  ],
+  "roof": [
+   "roof:shape"
+  ],
+  "street_furniture": [
+   "capacity",
+   "backrest",
+   "bench",
+   "shelter",
+   "seats"
+  ],
+  "vegetation": [
+   "leaf_cycle",
+   "leaf_type",
+   "denotation"
+  ]
+ },
+ "keys": {
+  "addr:street": {
+   "node": 336,
+   "way": 933,
+   "relation": 5,
+   "total": 1274
+  },
+  "addr:housenumber": {
+   "node": 335,
+   "way": 930,
+   "relation": 5,
+   "total": 1270
+  },
+  "addr:city": {
+   "node": 325,
+   "way": 925,
+   "relation": 5,
+   "total": 1255
+  },
+  "addr:postcode": {
+   "node": 326,
+   "way": 924,
+   "relation": 5,
+   "total": 1255
+  },
+  "addr:state": {
+   "node": 310,
+   "way": 919,
+   "relation": 5,
+   "total": 1234
+  },
+  "addr:country": {
+   "node": 272,
+   "way": 915,
+   "relation": 4,
+   "total": 1191
+  },
+  "building": {
+   "node": 2,
+   "way": 1174,
+   "relation": 7,
+   "total": 1183
+  },
+  "highway": {
+   "node": 196,
+   "way": 395,
+   "total": 591
+  },
+  "name": {
+   "node": 175,
+   "way": 161,
+   "relation": 17,
+   "total": 353
+  },
+  "surface": {
+   "node": 2,
+   "way": 325,
+   "total": 327
+  },
+  "kerb": {
+   "node": 250,
+   "total": 250
+  },
+  "footway": {
+   "way": 235,
+   "total": 235
+  },
+  "crossing": {
+   "node": 125,
+   "way": 105,
+   "total": 230
+  },
+  "barrier": {
+   "node": 199,
+   "way": 9,
+   "total": 208
+  },
+  "crossing:markings": {
+   "node": 106,
+   "way": 101,
+   "total": 207
+  },
+  "tactile_paving": {
+   "node": 204,
+   "total": 204
+  },
+  "amenity": {
+   "node": 140,
+   "way": 37,
+   "relation": 1,
+   "total": 178
+  },
+  "smoothness": {
+   "way": 177,
+   "total": 177
+  },
+  "building:levels": {
+   "way": 175,
+   "total": 175
+  },
+  "crossing:island": {
+   "node": 82,
+   "way": 61,
+   "total": 143
+  },
+  "roof:levels": {
+   "way": 136,
+   "total": 136
+  },
+  "material": {
+   "node": 126,
+   "total": 126
+  },
+  "foot": {
+   "node": 19,
+   "way": 101,
+   "total": 120
+  },
+  "covered": {
+   "node": 27,
+   "way": 92,
+   "total": 119
+  },
+  "flashing_lights": {
+   "node": 69,
+   "way": 48,
+   "total": 117
+  },
+  "stroller": {
+   "node": 42,
+   "way": 74,
+   "total": 116
+  },
+  "wheelchair": {
+   "node": 102,
+   "way": 10,
+   "total": 112
+  },
+  "bicycle": {
+   "node": 17,
+   "way": 90,
+   "total": 107
+  },
+  "dog": {
+   "node": 1,
+   "way": 91,
+   "total": 92
+  },
+  "shop": {
+   "node": 65,
+   "way": 18,
+   "total": 83
+  },
+  "postal_code": {
+   "way": 80,
+   "total": 80
+  },
+  "lanes": {
+   "way": 77,
+   "total": 77
+  },
+  "website": {
+   "node": 53,
+   "way": 21,
+   "relation": 2,
+   "total": 76
+  },
+  "maxspeed": {
+   "way": 76,
+   "total": 76
+  },
+  "motor_vehicle": {
+   "node": 3,
+   "way": 69,
+   "total": 72
+  },
+  "lit": {
+   "way": 71,
+   "total": 71
+  },
+  "phone": {
+   "node": 52,
+   "way": 15,
+   "relation": 1,
+   "total": 68
+  },
+  "button_operated": {
+   "node": 40,
+   "way": 23,
+   "total": 63
+  },
+  "oneway": {
+   "way": 63,
+   "total": 63
+  },
+  "horse": {
+   "way": 60,
+   "total": 60
+  },
+  "sidewalk:both": {
+   "node": 1,
+   "way": 56,
+   "total": 57
+  },
+  "parking:both": {
+   "way": 56,
+   "total": 56
+  },
+  "opening_hours": {
+   "node": 45,
+   "way": 9,
+   "total": 54
+  },
+  "traffic_signals:vibration": {
+   "node": 30,
+   "way": 23,
+   "total": 53
+  },
+  "traffic_signals:countdown": {
+   "node": 31,
+   "way": 18,
+   "total": 49
+  },
+  "access": {
+   "node": 21,
+   "way": 28,
+   "total": 49
+  },
+  "opening_hours:signed": {
+   "node": 40,
+   "way": 2,
+   "total": 42
+  },
+  "operator": {
+   "node": 25,
+   "way": 6,
+   "relation": 11,
+   "total": 42
+  },
+  "traffic_signals:arrow": {
+   "node": 30,
+   "way": 12,
+   "total": 42
+  },
+  "traffic_signals:minimap": {
+   "node": 30,
+   "way": 12,
+   "total": 42
+  },
+  "parking:condition:both": {
+   "way": 41,
+   "total": 41
+  },
+  "service": {
+   "way": 40,
+   "total": 40
+  },
+  "check_date": {
+   "node": 35,
+   "way": 4,
+   "total": 39
+  },
+  "parking:both:orientation": {
+   "way": 38,
+   "total": 38
+  },
+  "cuisine": {
+   "node": 28,
+   "way": 9,
+   "total": 37
+  },
+  "outdoor_seating": {
+   "node": 31,
+   "way": 3,
+   "total": 34
+  },
+  "indoor_seating": {
+   "node": 28,
+   "way": 2,
+   "total": 30
+  },
+  "type": {
+   "relation": 30,
+   "total": 30
+  },
+  "lamp_mount": {
+   "node": 27,
+   "total": 27
+  },
+  "bicycle_parking": {
+   "node": 26,
+   "total": 26
+  },
+  "capacity": {
+   "node": 26,
+   "total": 26
+  },
+  "natural": {
+   "node": 24,
+   "way": 1,
+   "relation": 1,
+   "total": 26
+  },
+  "source": {
+   "node": 1,
+   "way": 20,
+   "relation": 4,
+   "total": 25
+  },
+  "brand": {
+   "node": 19,
+   "way": 2,
+   "total": 21
+  },
+  "tiger:cfcc": {
+   "way": 21,
+   "total": 21
+  },
+  "tiger:county": {
+   "way": 21,
+   "total": 21
+  },
+  "tiger:name_base": {
+   "way": 21,
+   "total": 21
+  },
+  "brand:wikidata": {
+   "node": 19,
+   "way": 1,
+   "total": 20
+  },
+  "traffic_signals:sound": {
+   "node": 20,
+   "total": 20
+  },
+  "backrest": {
+   "node": 19,
+   "total": 19
+  },
+  "parking:both:restriction": {
+   "way": 19,
+   "total": 19
+  },
+  "lanes:backward": {
+   "way": 19,
+   "total": 19
+  },
+  "lanes:forward": {
+   "way": 19,
+   "total": 19
+  },
+  "fee": {
+   "node": 16,
+   "way": 2,
+   "total": 18
+  },
+  "landuse": {
+   "way": 14,
+   "relation": 4,
+   "total": 18
+  },
+  "roof:shape": {
+   "way": 18,
+   "total": 18
+  },
+  "tiger:zip_left": {
+   "way": 17,
+   "total": 17
+  },
+  "bollard": {
+   "node": 15,
+   "way": 1,
+   "total": 16
+  },
+  "ref": {
+   "node": 5,
+   "relation": 11,
+   "total": 16
+  },
+  "office": {
+   "node": 12,
+   "way": 4,
+   "total": 16
+  },
+  "supervised": {
+   "node": 16,
+   "total": 16
+  },
+  "man_made": {
+   "node": 2,
+   "way": 14,
+   "total": 16
+  },
+  "hgv": {
+   "way": 16,
+   "total": 16
+  },
+  "network": {
+   "node": 4,
+   "relation": 11,
+   "total": 15
+  },
+  "description": {
+   "node": 6,
+   "way": 9,
+   "total": 15
+  },
+  "name:etymology": {
+   "way": 15,
+   "total": 15
+  },
+  "operator:wikidata": {
+   "node": 7,
+   "relation": 7,
+   "total": 14
+  },
+  "parking": {
+   "way": 14,
+   "total": 14
+  },
+  "entrance": {
+   "node": 13,
+   "total": 13
+  },
+  "tiger:name_type": {
+   "way": 13,
+   "total": 13
+  },
+  "tiger:zip_right": {
+   "way": 13,
+   "total": 13
+  },
+  "operator:short": {
+   "node": 5,
+   "relation": 7,
+   "total": 12
+  },
+  "parking:lane:both": {
+   "way": 12,
+   "total": 12
+  },
+  "parking:left": {
+   "way": 12,
+   "total": 12
+  },
+  "parking:left:orientation": {
+   "way": 12,
+   "total": 12
+  },
+  "parking:condition:left": {
+   "way": 12,
+   "total": 12
+  },
+  "direction": {
+   "node": 9,
+   "relation": 2,
+   "total": 11
+  },
+  "network:wikidata": {
+   "node": 4,
+   "relation": 7,
+   "total": 11
+  },
+  "leisure": {
+   "node": 4,
+   "way": 7,
+   "total": 11
+  },
+  "maxwidth": {
+   "node": 11,
+   "total": 11
+  },
+  "parking:condition:right": {
+   "way": 11,
+   "total": 11
+  },
+  "tiger:name_direction_prefix": {
+   "way": 11,
+   "total": 11
+  },
+  "parking:right": {
+   "way": 10,
+   "total": 10
+  },
+  "cycleway": {
+   "way": 10,
+   "total": 10
+  },
+  "contact:instagram": {
+   "node": 8,
+   "way": 1,
+   "total": 9
+  },
+  "parking:both:fee": {
+   "way": 9,
+   "total": 9
+  },
+  "parking:right:orientation": {
+   "way": 9,
+   "total": 9
+  },
+  "route": {
+   "relation": 9,
+   "total": 9
+  },
+  "wikidata": {
+   "node": 2,
+   "way": 2,
+   "relation": 4,
+   "total": 8
+  },
+  "level": {
+   "node": 8,
+   "total": 8
+  },
+  "tourism": {
+   "node": 4,
+   "way": 3,
+   "relation": 1,
+   "total": 8
+  },
+  "diet:vegetarian": {
+   "node": 8,
+   "total": 8
+  },
+  "informal": {
+   "node": 4,
+   "way": 4,
+   "total": 8
+  },
+  "placement:forward": {
+   "way": 8,
+   "total": 8
+  },
+  "sac_scale": {
+   "way": 8,
+   "total": 8
+  },
+  "segregated": {
+   "way": 8,
+   "total": 8
+  },
+  "ski": {
+   "way": 8,
+   "total": 8
+  },
+  "snowmobile": {
+   "way": 8,
+   "total": 8
+  },
+  "trail_visibility": {
+   "way": 8,
+   "total": 8
+  },
+  "ele": {
+   "node": 3,
+   "way": 3,
+   "relation": 1,
+   "total": 7
+  },
+  "historic": {
+   "node": 3,
+   "way": 4,
+   "total": 7
+  },
+  "public_transport": {
+   "node": 5,
+   "relation": 2,
+   "total": 7
+  },
+  "email": {
+   "node": 5,
+   "way": 1,
+   "relation": 1,
+   "total": 7
+  },
+  "start_date": {
+   "node": 2,
+   "relation": 5,
+   "total": 7
+  },
+  "contact:facebook": {
+   "node": 6,
+   "way": 1,
+   "total": 7
+  },
+  "emergency": {
+   "node": 7,
+   "total": 7
+  },
+  "cycleway:right": {
+   "way": 7,
+   "total": 7
+  },
+  "parking:condition:both:2": {
+   "way": 7,
+   "total": 7
+  },
+  "parking:condition:both:2:reason": {
+   "way": 7,
+   "total": 7
+  },
+  "parking:condition:both:2:time_interval": {
+   "way": 7,
+   "total": 7
+  },
+  "parking:condition:both:default": {
+   "way": 7,
+   "total": 7
+  },
+  "parking:condition:both:maxstay": {
+   "way": 7,
+   "total": 7
+  },
+  "parking:condition:both:reason": {
+   "way": 7,
+   "total": 7
+  },
+  "parking:condition:both:residents": {
+   "way": 7,
+   "total": 7
+  },
+  "from": {
+   "relation": 7,
+   "total": 7
+  },
+  "public_transport:version": {
+   "relation": 7,
+   "total": 7
+  },
+  "to": {
+   "relation": 7,
+   "total": 7
+  },
+  "check_date:opening_hours": {
+   "node": 5,
+   "way": 1,
+   "total": 6
+  },
+  "internet_access": {
+   "node": 3,
+   "way": 1,
+   "relation": 2,
+   "total": 6
+  },
+  "diet:vegan": {
+   "node": 6,
+   "total": 6
+  },
+  "takeaway": {
+   "node": 5,
+   "way": 1,
+   "total": 6
+  },
+  "waste": {
+   "node": 6,
+   "total": 6
+  },
+  "operator:type": {
+   "node": 6,
+   "total": 6
+  },
+  "oneway:bicycle": {
+   "way": 6,
+   "total": 6
+  },
+  "area": {
+   "way": 6,
+   "total": 6
+  },
+  "traffic_signals": {
+   "node": 5,
+   "total": 5
+  },
+  "traffic_signals:direction": {
+   "node": 5,
+   "total": 5
+  },
+  "wikipedia": {
+   "node": 1,
+   "way": 1,
+   "relation": 3,
+   "total": 5
+  },
+  "parking:lane:left": {
+   "way": 5,
+   "total": 5
+  },
+  "parking:lane:right": {
+   "way": 5,
+   "total": 5
+  },
+  "building:material": {
+   "way": 5,
+   "total": 5
+  },
+  "colour": {
+   "relation": 5,
+   "total": 5
+  },
+  "bench": {
+   "node": 4,
+   "total": 4
+  },
+  "bus": {
+   "node": 4,
+   "total": 4
+  },
+  "route_ref": {
+   "node": 4,
+   "total": 4
+  },
+  "shelter": {
+   "node": 4,
+   "total": 4
+  },
+  "payment:credit_cards": {
+   "node": 4,
+   "total": 4
+  },
+  "payment:debit_cards": {
+   "node": 4,
+   "total": 4
+  },
+  "healthcare": {
+   "node": 3,
+   "way": 1,
+   "total": 4
+  },
+  "website:menu": {
+   "node": 4,
+   "total": 4
+  },
+  "leaf_cycle": {
+   "node": 4,
+   "total": 4
+  },
+  "leaf_type": {
+   "node": 4,
+   "total": 4
+  },
+  "fire_hydrant:type": {
+   "node": 4,
+   "total": 4
+  },
+  "width": {
+   "way": 4,
+   "total": 4
+  },
+  "parking:right:zone": {
+   "way": 4,
+   "total": 4
+  },
+  "tunnel": {
+   "way": 4,
+   "total": 4
+  },
+  "railway": {
+   "way": 4,
+   "total": 4
+  },
+  "building:colour": {
+   "way": 4,
+   "total": 4
+  },
+  "turn:lanes:forward": {
+   "way": 4,
+   "total": 4
+  },
+  "restriction": {
+   "relation": 4,
+   "total": 4
+  },
+  "bin": {
+   "node": 3,
+   "total": 3
+  },
+  "addr:unit": {
+   "node": 3,
+   "total": 3
+  },
+  "smoking": {
+   "node": 3,
+   "total": 3
+  },
+  "note": {
+   "node": 1,
+   "way": 2,
+   "total": 3
+  },
+  "social_facility": {
+   "node": 3,
+   "total": 3
+  },
+  "payment:cash": {
+   "node": 3,
+   "total": 3
+  },
+  "sport": {
+   "node": 3,
+   "total": 3
+  },
+  "branch": {
+   "node": 3,
+   "total": 3
+  },
+  "disused:shop": {
+   "node": 2,
+   "way": 1,
+   "total": 3
+  },
+  "parking:condition:right:2": {
+   "way": 3,
+   "total": 3
+  },
+  "parking:condition:right:2:reason": {
+   "way": 3,
+   "total": 3
+  },
+  "parking:condition:right:2:time_interval": {
+   "way": 3,
+   "total": 3
+  },
+  "parking:condition:right:default": {
+   "way": 3,
+   "total": 3
+  },
+  "parking:condition:right:maxstay": {
+   "way": 3,
+   "total": 3
+  },
+  "parking:condition:right:reason": {
+   "way": 3,
+   "total": 3
+  },
+  "parking:condition:right:residents": {
+   "way": 3,
+   "total": 3
+  },
+  "parking:right:maxstay:conditional": {
+   "way": 3,
+   "total": 3
+  },
+  "seamark:harbour:category": {
+   "way": 3,
+   "total": 3
+  },
+  "seamark:type": {
+   "way": 3,
+   "total": 3
+  },
+  "mooring": {
+   "way": 3,
+   "total": 3
+  },
+  "layer": {
+   "way": 2,
+   "relation": 1,
+   "total": 3
+  },
+  "admin_level": {
+   "relation": 3,
+   "total": 3
+  },
+  "boundary": {
+   "relation": 3,
+   "total": 3
+  },
+  "place": {
+   "node": 1,
+   "way": 1,
+   "total": 2
+  },
+  "gnis:feature_id": {
+   "node": 1,
+   "way": 1,
+   "total": 2
+  },
+  "religion": {
+   "node": 1,
+   "way": 1,
+   "total": 2
+  },
+  "cargo": {
+   "node": 1,
+   "relation": 1,
+   "total": 2
+  },
+  "ferry": {
+   "node": 1,
+   "relation": 1,
+   "total": 2
+  },
+  "atm": {
+   "node": 2,
+   "total": 2
+  },
+  "delivery": {
+   "node": 2,
+   "total": 2
+  },
+  "short_name": {
+   "node": 2,
+   "total": 2
+  },
+  "payment:mastercard": {
+   "node": 2,
+   "total": 2
+  },
+  "payment:unionpay": {
+   "node": 2,
+   "total": 2
+  },
+  "payment:visa": {
+   "node": 2,
+   "total": 2
+  },
+  "memorial": {
+   "node": 2,
+   "total": 2
+  },
+  "craft": {
+   "node": 2,
+   "total": 2
+  },
+  "access:delivery": {
+   "node": 2,
+   "total": 2
+  },
+  "denotation": {
+   "node": 2,
+   "total": 2
+  },
+  "traffic_calming": {
+   "node": 2,
+   "total": 2
+  },
+  "seats": {
+   "node": 2,
+   "total": 2
+  },
+  "internet_access:fee": {
+   "node": 1,
+   "way": 1,
+   "total": 2
+  },
+  "indoor": {
+   "node": 2,
+   "total": 2
+  },
+  "advertising": {
+   "node": 2,
+   "total": 2
+  },
+  "cycleway:left": {
+   "way": 2,
+   "total": 2
+  },
+  "cycleway:left:buffer": {
+   "way": 2,
+   "total": 2
+  },
+  "abandoned:electrified": {
+   "way": 2,
+   "total": 2
+  },
+  "electrified": {
+   "way": 2,
+   "total": 2
+  },
+  "gauge": {
+   "way": 2,
+   "total": 2
+  },
+  "old_name": {
+   "way": 1,
+   "relation": 1,
+   "total": 2
+  },
+  "demolished:building": {
+   "way": 2,
+   "total": 2
+  },
+  "sidewalk:left": {
+   "way": 2,
+   "total": 2
+  },
+  "floating": {
+   "way": 2,
+   "total": 2
+  },
+  "building:part": {
+   "way": 2,
+   "total": 2
+  },
+  "name:etymology:wikidata": {
+   "way": 2,
+   "total": 2
+  },
+  "stop": {
+   "node": 1,
+   "total": 1
+  },
+  "CCC:CORNER": {
+   "node": 1,
+   "total": 1
+  },
+  "service:bicycle:cleaning": {
+   "node": 1,
+   "total": 1
+  },
+  "service:bicycle:diy": {
+   "node": 1,
+   "total": 1
+  },
+  "service:bicycle:pump": {
+   "node": 1,
+   "total": 1
+  },
+  "service:bicycle:rental": {
+   "node": 1,
+   "total": 1
+  },
+  "service:bicycle:repair": {
+   "node": 1,
+   "total": 1
+  },
+  "service:bicycle:retail": {
+   "node": 1,
+   "total": 1
+  },
+  "service:bicycle:second_hand": {
+   "node": 1,
+   "total": 1
+  },
+  "board_type": {
+   "node": 1,
+   "total": 1
+  },
+  "information": {
+   "node": 1,
+   "total": 1
+  },
+  "operator:wikipedia": {
+   "node": 1,
+   "total": 1
+  },
+  "opening_hours:covid19": {
+   "node": 1,
+   "total": 1
+  },
+  "social_centre:for": {
+   "node": 1,
+   "total": 1
+  },
+  "construction:amenity": {
+   "node": 1,
+   "total": 1
+  },
+  "official_name": {
+   "node": 1,
+   "total": 1
+  },
+  "fast_food": {
+   "node": 1,
+   "total": 1
+  },
+  "fuel:propane": {
+   "node": 1,
+   "total": 1
+  },
+  "social_facility:for": {
+   "node": 1,
+   "total": 1
+  },
+  "disused:amenity": {
+   "node": 1,
+   "total": 1
+  },
+  "drive_through": {
+   "node": 1,
+   "total": 1
+  },
+  "brand:short": {
+   "node": 1,
+   "total": 1
+  },
+  "fair_trade": {
+   "node": 1,
+   "total": 1
+  },
+  "payment:discover_card": {
+   "node": 1,
+   "total": 1
+  },
+  "air_conditioning": {
+   "node": 1,
+   "total": 1
+  },
+  "toilets": {
+   "node": 1,
+   "total": 1
+  },
+  "toilets:wheelchair": {
+   "node": 1,
+   "total": 1
+  },
+  "check_date:bench": {
+   "node": 1,
+   "total": 1
+  },
+  "openplaques:id": {
+   "node": 1,
+   "total": 1
+  },
+  "wikimedia_commons": {
+   "node": 1,
+   "total": 1
+  },
+  "lgbtq": {
+   "node": 1,
+   "total": 1
+  },
+  "clothes": {
+   "node": 1,
+   "total": 1
+  },
+  "healthcare:speciality": {
+   "node": 1,
+   "total": 1
+  },
+  "fire_mains": {
+   "node": 1,
+   "total": 1
+  },
+  "disused:railway": {
+   "node": 1,
+   "total": 1
+  },
+  "crossing:signals": {
+   "node": 1,
+   "total": 1
+  },
+  "payment:american_express": {
+   "node": 1,
+   "total": 1
+  },
+  "payment:jcb": {
+   "node": 1,
+   "total": 1
+  },
+  "noexit": {
+   "node": 1,
+   "total": 1
+  },
+  "consulting": {
+   "node": 1,
+   "total": 1
+  },
+  "initiative:apartheid_free_zone": {
+   "node": 1,
+   "total": 1
+  },
+  "inscription": {
+   "node": 1,
+   "total": 1
+  },
+  "seasonal": {
+   "node": 1,
+   "total": 1
+  },
+  "museum": {
+   "node": 1,
+   "total": 1
+  },
+  "parking:both:maxstay:conditional": {
+   "way": 1,
+   "total": 1
+  },
+  "parking:both:zone": {
+   "way": 1,
+   "total": 1
+  },
+  "cycleway:left:oneway": {
+   "way": 1,
+   "total": 1
+  },
+  "parking:left:restriction": {
+   "way": 1,
+   "total": 1
+  },
+  "parking:right:fee": {
+   "way": 1,
+   "total": 1
+  },
+  "parking:right:maxstay": {
+   "way": 1,
+   "total": 1
+  },
+  "parking:left:fee": {
+   "way": 1,
+   "total": 1
+  },
+  "sidewalk": {
+   "way": 1,
+   "total": 1
+  },
+  "sidewalk:right": {
+   "way": 1,
+   "total": 1
+  },
+  "lane_markings": {
+   "way": 1,
+   "total": 1
+  },
+  "park_ride": {
+   "way": 1,
+   "total": 1
+  },
+  "diet:halal": {
+   "way": 1,
+   "total": 1
+  },
+  "alt_name": {
+   "way": 1,
+   "total": 1
+  },
+  "denomination": {
+   "way": 1,
+   "total": 1
+  },
+  "diocese": {
+   "way": 1,
+   "total": 1
+  },
+  "cannabis:medical": {
+   "way": 1,
+   "total": 1
+  },
+  "cannabis:recreational": {
+   "way": 1,
+   "total": 1
+  },
+  "turn:lanes:backward": {
+   "way": 1,
+   "total": 1
+  },
+  "turn:lanes": {
+   "way": 1,
+   "total": 1
+  },
+  "parking:right:restriction": {
+   "way": 1,
+   "total": 1
+  },
+  "bridge": {
+   "way": 1,
+   "total": 1
+  },
+  "construction": {
+   "way": 1,
+   "total": 1
+  },
+  "cycleway:both": {
+   "way": 1,
+   "total": 1
+  },
+  "cycleway:both:buffer": {
+   "way": 1,
+   "total": 1
+  },
+  "symbol": {
+   "relation": 1,
+   "total": 1
+  },
+  "distance": {
+   "relation": 1,
+   "total": 1
+  },
+  "roundtrip": {
+   "relation": 1,
+   "total": 1
+  },
+  "water": {
+   "relation": 1,
+   "total": 1
+  }
+ },
+ "key_values": {
+  "abandoned:electrified": {
+   "contact_line": {
+    "way": 2
+   }
+  },
+  "access": {
+   "private": {
+    "node": 1,
+    "way": 22
+   },
+   "yes": {
+    "node": 18,
+    "way": 2
+   },
+   "no": {
+    "way": 3
+   },
+   "permissive": {
+    "node": 2
+   },
+   "customers": {
+    "way": 1
+   }
+  },
+  "access:delivery": {
+   "no": {
+    "node": 2
+   }
+  },
+  "admin_level": {
+   "10": {
+    "relation": 3
+   }
+  },
+  "advertising": {
+   "billboard": {
+    "node": 2
+   }
+  },
+  "air_conditioning": {
+   "yes": {
+    "node": 1
+   }
+  },
+  "amenity": {
+   "restaurant": {
+    "node": 35,
+    "way": 11
+   },
+   "bicycle_parking": {
+    "node": 26
+   },
+   "bar": {
+    "node": 18,
+    "way": 3
+   },
+   "bench": {
+    "node": 19
+   },
+   "parking": {
+    "way": 18
+   },
+   "waste_basket": {
+    "node": 9
+   },
+   "pub": {
+    "node": 6
+   },
+   "cafe": {
+    "node": 4,
+    "way": 1
+   },
+   "bank": {
+    "node": 4
+   },
+   "social_facility": {
+    "node": 3
+   },
+   "fast_food": {
+    "node": 3
+   },
+   "place_of_worship": {
+    "node": 1,
+    "way": 1
+   },
+   "atm": {
+    "node": 2
+   },
+   "ferry_terminal": {
+    "node": 1,
+    "relation": 1
+   },
+   "social_centre": {
+    "node": 2
+   },
+   "school": {
+    "node": 1,
+    "way": 1
+   },
+   "post_box": {
+    "node": 2
+   },
+   "marketplace": {
+    "node": 1,
+    "way": 1
+   },
+   "ice_cream": {
+    "node": 2
+   },
+   "stripclub": {
+    "node": 1
+   },
+   "theatre": {
+    "way": 1
+   }
+  },
+  "area": {
+   "yes": {
+    "way": 6
+   }
+  },
+  "atm": {
+   "yes": {
+    "node": 2
+   }
+  },
+  "backrest": {
+   "yes": {
+    "node": 12
+   },
+   "no": {
+    "node": 7
+   }
+  },
+  "barrier": {
+   "kerb": {
+    "node": 172
+   },
+   "bollard": {
+    "node": 20,
+    "way": 3
+   },
+   "gate": {
+    "node": 7,
+    "way": 1
+   },
+   "fence": {
+    "way": 3
+   },
+   "block": {
+    "way": 1
+   },
+   "wall": {
+    "way": 1
+   }
+  },
+  "bench": {
+   "yes": {
+    "node": 2
+   },
+   "no": {
+    "node": 2
+   }
+  },
+  "bicycle": {
+   "yes": {
+    "node": 17,
+    "way": 29
+   },
+   "dismount": {
+    "way": 31
+   },
+   "no": {
+    "way": 22
+   },
+   "designated": {
+    "way": 8
+   }
+  },
+  "bicycle_parking": {
+   "stands": {
+    "node": 16
+   },
+   "bollard": {
+    "node": 7
+   },
+   "rack": {
+    "node": 2
+   },
+   "wall_loops": {
+    "node": 1
+   }
+  },
+  "bin": {
+   "yes": {
+    "node": 2
+   },
+   "no": {
+    "node": 1
+   }
+  },
+  "board_type": {
+   "history": {
+    "node": 1
+   }
+  },
+  "bollard": {
+   "removable": {
+    "node": 13
+   },
+   "fixed": {
+    "node": 2,
+    "way": 1
+   }
+  },
+  "boundary": {
+   "administrative": {
+    "relation": 3
+   }
+  },
+  "branch": {
+   "Chocolates & Ice Cream": {
+    "node": 1
+   },
+   "Retail Store": {
+    "node": 1
+   },
+   "Homesale Realty": {
+    "node": 1
+   }
+  },
+  "bridge": {
+   "yes": {
+    "way": 1
+   }
+  },
+  "building": {
+   "yes": {
+    "node": 1,
+    "way": 951,
+    "relation": 7
+   },
+   "house": {
+    "way": 105
+   },
+   "retail": {
+    "way": 77
+   },
+   "terrace": {
+    "node": 1,
+    "way": 25
+   },
+   "apartments": {
+    "way": 8
+   },
+   "parking_garage": {
+    "way": 2
+   },
+   "church": {
+    "way": 2
+   },
+   "industrial": {
+    "way": 1
+   },
+   "office": {
+    "way": 1
+   },
+   "kiosk": {
+    "way": 1
+   },
+   "warehouse": {
+    "way": 1
+   }
+  },
+  "building:colour": {
+   "burlywood": {
+    "way": 2
+   },
+   "white": {
+    "way": 1
+   },
+   "seagreen": {
+    "way": 1
+   }
+  },
+  "building:levels": {
+   "3": {
+    "way": 108
+   },
+   "2": {
+    "way": 48
+   },
+   "4": {
+    "way": 9
+   },
+   "1": {
+    "way": 6
+   },
+   "6": {
+    "way": 2
+   },
+   "5": {
+    "way": 2
+   }
+  },
+  "building:material": {
+   "brick": {
+    "way": 5
+   }
+  },
+  "building:part": {
+   "yes": {
+    "way": 2
+   }
+  },
+  "bus": {
+   "yes": {
+    "node": 4
+   }
+  },
+  "button_operated": {
+   "no": {
+    "node": 26,
+    "way": 21
+   },
+   "yes": {
+    "node": 14,
+    "way": 2
+   }
+  },
+  "cannabis:medical": {
+   "yes": {
+    "way": 1
+   }
+  },
+  "cannabis:recreational": {
+   "no": {
+    "way": 1
+   }
+  },
+  "capacity": {
+   "2": {
+    "node": 11
+   },
+   "4": {
+    "node": 8
+   },
+   "6": {
+    "node": 2
+   },
+   "8": {
+    "node": 2
+   },
+   "5": {
+    "node": 1
+   },
+   "30": {
+    "node": 1
+   },
+   "7": {
+    "node": 1
+   }
+  },
+  "cargo": {
+   "passengers": {
+    "node": 1,
+    "relation": 1
+   }
+  },
+  "colour": {
+   "#000080": {
+    "relation": 3
+   },
+   "green": {
+    "relation": 1
+   },
+   "#84c74d": {
+    "relation": 1
+   }
+  },
+  "construction": {
+   "sidewalk": {
+    "way": 1
+   }
+  },
+  "construction:amenity": {
+   "cafe": {
+    "node": 1
+   }
+  },
+  "covered": {
+   "no": {
+    "node": 22,
+    "way": 91
+   },
+   "yes": {
+    "node": 5,
+    "way": 1
+   }
+  },
+  "craft": {
+   "electronics_repair": {
+    "node": 1
+   },
+   "bakery": {
+    "node": 1
+   }
+  },
+  "crossing": {
+   "unmarked": {
+    "node": 74,
+    "way": 59
+   },
+   "traffic_signals": {
+    "node": 40,
+    "way": 28
+   },
+   "marked": {
+    "node": 7,
+    "way": 9
+   },
+   "uncontrolled": {
+    "node": 4,
+    "way": 9
+   }
+  },
+  "crossing:island": {
+   "no": {
+    "node": 68,
+    "way": 52
+   },
+   "yes": {
+    "node": 14,
+    "way": 9
+   }
+  },
+  "crossing:markings": {
+   "no": {
+    "node": 74,
+    "way": 59
+   },
+   "lines": {
+    "node": 18,
+    "way": 23
+   },
+   "yes": {
+    "node": 8,
+    "way": 9
+   },
+   "ladder": {
+    "node": 6,
+    "way": 7
+   },
+   "ladder:skewed": {
+    "way": 3
+   }
+  },
+  "crossing:signals": {
+   "no": {
+    "node": 1
+   }
+  },
+  "cuisine": {
+   "american": {
+    "node": 4,
+    "way": 1
+   },
+   "mexican": {
+    "node": 4,
+    "way": 1
+   },
+   "pizza": {
+    "node": 2,
+    "way": 1
+   },
+   "italian": {
+    "node": 2
+   },
+   "seafood": {
+    "way": 2
+   },
+   "coffee_shop": {
+    "node": 1
+   },
+   "chocolate;ice_cream;popcorn": {
+    "node": 1
+   },
+   "sandwich": {
+    "node": 1
+   },
+   "breakfast": {
+    "node": 1
+   },
+   "asian": {
+    "node": 1
+   },
+   "sushi": {
+    "node": 1
+   },
+   "ice_cream": {
+    "node": 1
+   },
+   "hotpot": {
+    "node": 1
+   },
+   "juice": {
+    "node": 1
+   },
+   "japanese": {
+    "node": 1
+   },
+   "regional": {
+    "node": 1
+   },
+   "burger": {
+    "node": 1
+   },
+   "ramen": {
+    "node": 1
+   },
+   "coffee_shop;ethiopian": {
+    "node": 1
+   },
+   "polish": {
+    "node": 1
+   },
+   "american;burger": {
+    "node": 1
+   },
+   "yemeni;middle_eastern": {
+    "way": 1
+   },
+   "chinese": {
+    "way": 1
+   },
+   "peruvian": {
+    "way": 1
+   },
+   "bubble_tea": {
+    "way": 1
+   }
+  },
+  "cycleway": {
+   "shared_lane": {
+    "way": 9
+   },
+   "crossing": {
+    "way": 1
+   }
+  },
+  "cycleway:both": {
+   "lane": {
+    "way": 1
+   }
+  },
+  "cycleway:both:buffer": {
+   "no": {
+    "way": 1
+   }
+  },
+  "cycleway:left": {
+   "lane": {
+    "way": 2
+   }
+  },
+  "cycleway:left:buffer": {
+   "no": {
+    "way": 2
+   }
+  },
+  "cycleway:left:oneway": {
+   "-1": {
+    "way": 1
+   }
+  },
+  "cycleway:right": {
+   "shared_lane": {
+    "way": 7
+   }
+  },
+  "delivery": {
+   "yes": {
+    "node": 2
+   }
+  },
+  "demolished:building": {
+   "yes": {
+    "way": 2
+   }
+  },
+  "denomination": {
+   "roman_catholic": {
+    "way": 1
+   }
+  },
+  "denotation": {
+   "avenue": {
+    "node": 2
+   }
+  },
+  "diocese": {
+   "Baltimore": {
+    "way": 1
+   }
+  },
+  "direction": {
+   "forward": {
+    "node": 5
+   },
+   "backward": {
+    "node": 2
+   },
+   "north": {
+    "relation": 2
+   },
+   "180": {
+    "node": 1
+   },
+   "357": {
+    "node": 1
+   }
+  },
+  "distance": {
+   "8.5": {
+    "relation": 1
+   }
+  },
+  "disused:amenity": {
+   "restaurant": {
+    "node": 1
+   }
+  },
+  "disused:railway": {
+   "level_crossing": {
+    "node": 1
+   }
+  },
+  "disused:shop": {
+   "yes": {
+    "node": 2,
+    "way": 1
+   }
+  },
+  "dog": {
+   "leashed": {
+    "way": 91
+   },
+   "outside": {
+    "node": 1
+   }
+  },
+  "drive_through": {
+   "no": {
+    "node": 1
+   }
+  },
+  "ele": {
+   "2": {
+    "node": 2
+   },
+   "3": {
+    "way": 2
+   },
+   "7": {
+    "node": 1
+   },
+   "8": {
+    "way": 1
+   },
+   "0": {
+    "relation": 1
+   }
+  },
+  "electrified": {
+   "no": {
+    "way": 2
+   }
+  },
+  "emergency": {
+   "fire_hydrant": {
+    "node": 4
+   },
+   "life_ring": {
+    "node": 2
+   },
+   "fire_service_inlet": {
+    "node": 1
+   }
+  },
+  "entrance": {
+   "yes": {
+    "node": 11
+   },
+   "service": {
+    "node": 1
+   },
+   "main": {
+    "node": 1
+   }
+  },
+  "fair_trade": {
+   "only": {
+    "node": 1
+   }
+  },
+  "fast_food": {
+   "yes": {
+    "node": 1
+   }
+  },
+  "fee": {
+   "no": {
+    "node": 16
+   },
+   "yes": {
+    "way": 2
+   }
+  },
+  "ferry": {
+   "yes": {
+    "node": 1,
+    "relation": 1
+   }
+  },
+  "fire_hydrant:type": {
+   "pillar": {
+    "node": 4
+   }
+  },
+  "flashing_lights": {
+   "no": {
+    "node": 69,
+    "way": 48
+   }
+  },
+  "floating": {
+   "yes": {
+    "way": 2
+   }
+  },
+  "foot": {
+   "designated": {
+    "way": 84
+   },
+   "yes": {
+    "node": 19,
+    "way": 13
+   },
+   "no": {
+    "way": 4
+   }
+  },
+  "footway": {
+   "sidewalk": {
+    "way": 121
+   },
+   "crossing": {
+    "way": 106
+   },
+   "traffic_island": {
+    "way": 8
+   }
+  },
+  "fuel:propane": {
+   "yes": {
+    "node": 1
+   }
+  },
+  "gauge": {
+   "1435": {
+    "way": 2
+   }
+  },
+  "healthcare": {
+   "physiotherapist": {
+    "node": 3
+   },
+   "alternative": {
+    "way": 1
+   }
+  },
+  "healthcare:speciality": {
+   "massage_therapy": {
+    "node": 1
+   }
+  },
+  "hgv": {
+   "destination": {
+    "way": 12
+   },
+   "no": {
+    "way": 4
+   }
+  },
+  "highway": {
+   "footway": {
+    "way": 246
+   },
+   "crossing": {
+    "node": 127
+   },
+   "service": {
+    "way": 47
+   },
+   "street_lamp": {
+    "node": 45
+   },
+   "residential": {
+    "way": 35
+   },
+   "secondary": {
+    "way": 18
+   },
+   "primary": {
+    "way": 15
+   },
+   "traffic_signals": {
+    "node": 12
+   },
+   "path": {
+    "way": 12
+   },
+   "stop": {
+    "node": 8
+   },
+   "cycleway": {
+    "way": 8
+   },
+   "unclassified": {
+    "way": 6
+   },
+   "bus_stop": {
+    "node": 4
+   },
+   "tertiary": {
+    "way": 2
+   },
+   "steps": {
+    "way": 2
+   },
+   "pedestrian": {
+    "way": 1
+   },
+   "tertiary_link": {
+    "way": 1
+   },
+   "construction": {
+    "way": 1
+   },
+   "track": {
+    "way": 1
+   }
+  },
+  "historic": {
+   "yes": {
+    "way": 4
+   },
+   "memorial": {
+    "node": 2
+   },
+   "district": {
+    "node": 1
+   }
+  },
+  "horse": {
+   "no": {
+    "way": 52
+   },
+   "yes": {
+    "way": 8
+   }
+  },
+  "indoor": {
+   "yes": {
+    "node": 2
+   }
+  },
+  "indoor_seating": {
+   "yes": {
+    "node": 28,
+    "way": 2
+   }
+  },
+  "informal": {
+   "yes": {
+    "node": 4,
+    "way": 4
+   }
+  },
+  "information": {
+   "board": {
+    "node": 1
+   }
+  },
+  "initiative:apartheid_free_zone": {
+   "yes": {
+    "node": 1
+   }
+  },
+  "internet_access": {
+   "wlan": {
+    "node": 2,
+    "way": 1
+   },
+   "no": {
+    "node": 1,
+    "relation": 1
+   },
+   "yes": {
+    "relation": 1
+   }
+  },
+  "internet_access:fee": {
+   "no": {
+    "node": 1,
+    "way": 1
+   }
+  },
+  "kerb": {
+   "lowered": {
+    "node": 241
+   },
+   "raised": {
+    "node": 9
+   }
+  },
+  "lamp_mount": {
+   "straight_mast": {
+    "node": 27
+   }
+  },
+  "landuse": {
+   "residential": {
+    "way": 7,
+    "relation": 1
+   },
+   "construction": {
+    "way": 2
+   },
+   "brownfield": {
+    "way": 2
+   },
+   "commercial": {
+    "relation": 2
+   },
+   "cemetery": {
+    "way": 1
+   },
+   "grass": {
+    "way": 1
+   },
+   "religious": {
+    "way": 1
+   },
+   "industrial": {
+    "relation": 1
+   }
+  },
+  "lane_markings": {
+   "no": {
+    "way": 1
+   }
+  },
+  "lanes": {
+   "2": {
+    "way": 49
+   },
+   "1": {
+    "way": 23
+   },
+   "3": {
+    "way": 5
+   }
+  },
+  "lanes:backward": {
+   "1": {
+    "way": 18
+   },
+   "2": {
+    "way": 1
+   }
+  },
+  "lanes:forward": {
+   "1": {
+    "way": 15
+   },
+   "2": {
+    "way": 4
+   }
+  },
+  "layer": {
+   "-1": {
+    "way": 2
+   },
+   "1": {
+    "relation": 1
+   }
+  },
+  "leaf_cycle": {
+   "deciduous": {
+    "node": 4
+   }
+  },
+  "leaf_type": {
+   "broadleaved": {
+    "node": 4
+   }
+  },
+  "leisure": {
+   "fitness_centre": {
+    "node": 3
+   },
+   "marina": {
+    "way": 3
+   },
+   "outdoor_seating": {
+    "way": 2
+   },
+   "picnic_table": {
+    "node": 1
+   },
+   "garden": {
+    "way": 1
+   },
+   "swimming_pool": {
+    "way": 1
+   }
+  },
+  "level": {
+   "0": {
+    "node": 7
+   },
+   "1": {
+    "node": 1
+   }
+  },
+  "lgbtq": {
+   "welcome": {
+    "node": 1
+   }
+  },
+  "lit": {
+   "yes": {
+    "way": 70
+   },
+   "no": {
+    "way": 1
+   }
+  },
+  "man_made": {
+   "pier": {
+    "way": 14
+   },
+   "planter": {
+    "node": 2
+   }
+  },
+  "material": {
+   "concrete": {
+    "node": 86
+   },
+   "metal": {
+    "node": 19
+   },
+   "wood": {
+    "node": 18
+   },
+   "plastic": {
+    "node": 2
+   },
+   "stone": {
+    "node": 1
+   }
+  },
+  "maxspeed": {
+   "25 mph": {
+    "way": 68
+   },
+   "30 mph": {
+    "way": 7
+   },
+   "15 mph": {
+    "way": 1
+   }
+  },
+  "maxwidth": {
+   "1": {
+    "node": 11
+   }
+  },
+  "memorial": {
+   "plaque": {
+    "node": 2
+   }
+  },
+  "mooring": {
+   "private": {
+    "way": 3
+   }
+  },
+  "motor_vehicle": {
+   "no": {
+    "node": 3,
+    "way": 61
+   },
+   "yes": {
+    "way": 8
+   }
+  },
+  "museum": {
+   "art": {
+    "node": 1
+   }
+  },
+  "natural": {
+   "tree": {
+    "node": 24
+   },
+   "coastline": {
+    "way": 1
+   },
+   "water": {
+    "relation": 1
+   }
+  },
+  "noexit": {
+   "yes": {
+    "node": 1
+   }
+  },
+  "office": {
+   "yes": {
+    "node": 5,
+    "way": 1
+   },
+   "estate_agent": {
+    "node": 2
+   },
+   "insurance": {
+    "node": 2
+   },
+   "mortgage": {
+    "node": 1
+   },
+   "company": {
+    "node": 1
+   },
+   "consulting": {
+    "node": 1
+   },
+   "employment_agency": {
+    "way": 1
+   },
+   "labour_union": {
+    "way": 1
+   },
+   "therapist": {
+    "way": 1
+   }
+  },
+  "oneway": {
+   "yes": {
+    "way": 41
+   },
+   "no": {
+    "way": 22
+   }
+  },
+  "oneway:bicycle": {
+   "yes": {
+    "way": 5
+   },
+   "no": {
+    "way": 1
+   }
+  },
+  "outdoor_seating": {
+   "yes": {
+    "node": 25,
+    "way": 3
+   },
+   "no": {
+    "node": 6
+   }
+  },
+  "park_ride": {
+   "no": {
+    "way": 1
+   }
+  },
+  "parking": {
+   "surface": {
+    "way": 9
+   },
+   "street_side": {
+    "way": 4
+   },
+   "multi-storey": {
+    "way": 1
+   }
+  },
+  "parking:both": {
+   "yes": {
+    "way": 23
+   },
+   "no": {
+    "way": 18
+   },
+   "lane": {
+    "way": 15
+   }
+  },
+  "parking:both:fee": {
+   "no": {
+    "way": 8
+   },
+   "yes": {
+    "way": 1
+   }
+  },
+  "parking:both:maxstay:conditional": {
+   "2 hours @ 07:00-02:00": {
+    "way": 1
+   }
+  },
+  "parking:both:orientation": {
+   "parallel": {
+    "way": 37
+   },
+   "perpendicular": {
+    "way": 1
+   }
+  },
+  "parking:both:restriction": {
+   "no_parking": {
+    "way": 16
+   },
+   "no_stopping": {
+    "way": 3
+   }
+  },
+  "parking:both:zone": {
+   "16": {
+    "way": 1
+   }
+  },
+  "parking:condition:both": {
+   "free": {
+    "way": 19
+   },
+   "ticket": {
+    "way": 15
+   },
+   "residents": {
+    "way": 7
+   }
+  },
+  "parking:condition:both:2": {
+   "free": {
+    "way": 7
+   }
+  },
+  "parking:condition:both:2:reason": {
+   "area": {
+    "way": 7
+   }
+  },
+  "parking:condition:both:2:time_interval": {
+   "Su-Sa 02:00-07:00": {
+    "way": 7
+   }
+  },
+  "parking:condition:both:default": {
+   "Su-Sa 07:00-02:00": {
+    "way": 7
+   }
+  },
+  "parking:condition:both:maxstay": {
+   "48 h": {
+    "way": 7
+   }
+  },
+  "parking:condition:both:reason": {
+   "area": {
+    "way": 7
+   }
+  },
+  "parking:condition:both:residents": {
+   "16": {
+    "way": 7
+   }
+  },
+  "parking:condition:left": {
+   "free": {
+    "way": 10
+   },
+   "ticket": {
+    "way": 2
+   }
+  },
+  "parking:condition:right": {
+   "free": {
+    "way": 5
+   },
+   "ticket": {
+    "way": 3
+   },
+   "residents": {
+    "way": 3
+   }
+  },
+  "parking:condition:right:2": {
+   "free": {
+    "way": 3
+   }
+  },
+  "parking:condition:right:2:reason": {
+   "area": {
+    "way": 3
+   }
+  },
+  "parking:condition:right:2:time_interval": {
+   "Su-Sa 02:00-07:00": {
+    "way": 3
+   }
+  },
+  "parking:condition:right:default": {
+   "Su-Sa 07:00-02:00": {
+    "way": 3
+   }
+  },
+  "parking:condition:right:maxstay": {
+   "48 h": {
+    "way": 3
+   }
+  },
+  "parking:condition:right:reason": {
+   "area": {
+    "way": 3
+   }
+  },
+  "parking:condition:right:residents": {
+   "16": {
+    "way": 3
+   }
+  },
+  "parking:lane:both": {
+   "parallel": {
+    "way": 9
+   },
+   "no_parking": {
+    "way": 2
+   },
+   "no_stopping": {
+    "way": 1
+   }
+  },
+  "parking:lane:left": {
+   "parallel": {
+    "way": 5
+   }
+  },
+  "parking:lane:right": {
+   "parallel": {
+    "way": 3
+   },
+   "diagonal": {
+    "way": 2
+   }
+  },
+  "parking:left": {
+   "yes": {
+    "way": 9
+   },
+   "street_side": {
+    "way": 2
+   },
+   "no": {
+    "way": 1
+   }
+  },
+  "parking:left:fee": {
+   "yes": {
+    "way": 1
+   }
+  },
+  "parking:left:orientation": {
+   "parallel": {
+    "way": 10
+   },
+   "perpendicular": {
+    "way": 2
+   }
+  },
+  "parking:left:restriction": {
+   "no_stopping": {
+    "way": 1
+   }
+  },
+  "parking:right": {
+   "yes": {
+    "way": 7
+   },
+   "lane": {
+    "way": 1
+   },
+   "parallel": {
+    "way": 1
+   },
+   "no": {
+    "way": 1
+   }
+  },
+  "parking:right:fee": {
+   "no": {
+    "way": 1
+   }
+  },
+  "parking:right:maxstay": {
+   "2 hours @ (07:00-02:00)": {
+    "way": 1
+   }
+  },
+  "parking:right:maxstay:conditional": {
+   "2 hours @ 07:00-17:00": {
+    "way": 2
+   },
+   "2 hours @ 07:00-02:00": {
+    "way": 1
+   }
+  },
+  "parking:right:orientation": {
+   "parallel": {
+    "way": 5
+   },
+   "diagonal": {
+    "way": 4
+   }
+  },
+  "parking:right:restriction": {
+   "no_parking": {
+    "way": 1
+   }
+  },
+  "parking:right:zone": {
+   "16": {
+    "way": 4
+   }
+  },
+  "place": {
+   "neighbourhood": {
+    "node": 1
+   },
+   "square": {
+    "way": 1
+   }
+  },
+  "placement:forward": {
+   "left_of:1": {
+    "way": 8
+   }
+  },
+  "public_transport": {
+   "platform": {
+    "node": 4
+   },
+   "station": {
+    "node": 1,
+    "relation": 1
+   },
+   "stop_area": {
+    "relation": 1
+   }
+  },
+  "public_transport:version": {
+   "2": {
+    "relation": 7
+   }
+  },
+  "railway": {
+   "disused": {
+    "way": 3
+   },
+   "abandoned": {
+    "way": 1
+   }
+  },
+  "religion": {
+   "christian": {
+    "node": 1,
+    "way": 1
+   }
+  },
+  "restriction": {
+   "no_u_turn": {
+    "relation": 2
+   },
+   "no_left_turn": {
+    "relation": 2
+   }
+  },
+  "roof:levels": {
+   "0": {
+    "way": 108
+   },
+   "1": {
+    "way": 28
+   }
+  },
+  "roof:shape": {
+   "flat": {
+    "way": 14
+   },
+   "gabled": {
+    "way": 2
+   },
+   "saltbox": {
+    "way": 1
+   },
+   "hipped": {
+    "way": 1
+   }
+  },
+  "roundtrip": {
+   "yes": {
+    "relation": 1
+   }
+  },
+  "route": {
+   "bus": {
+    "relation": 7
+   },
+   "foot": {
+    "relation": 1
+   },
+   "bicycle": {
+    "relation": 1
+   }
+  },
+  "sac_scale": {
+   "hiking": {
+    "way": 8
+   }
+  },
+  "seamark:harbour:category": {
+   "marina": {
+    "way": 3
+   }
+  },
+  "seamark:type": {
+   "harbour": {
+    "way": 3
+   }
+  },
+  "seasonal": {
+   "yes": {
+    "node": 1
+   }
+  },
+  "seats": {
+   "2": {
+    "node": 2
+   }
+  },
+  "segregated": {
+   "no": {
+    "way": 8
+   }
+  },
+  "service": {
+   "alley": {
+    "way": 22
+   },
+   "driveway": {
+    "way": 9
+   },
+   "parking_aisle": {
+    "way": 8
+   },
+   "drive-through": {
+    "way": 1
+   }
+  },
+  "service:bicycle:cleaning": {
+   "no": {
+    "node": 1
+   }
+  },
+  "service:bicycle:diy": {
+   "no": {
+    "node": 1
+   }
+  },
+  "service:bicycle:pump": {
+   "yes": {
+    "node": 1
+   }
+  },
+  "service:bicycle:rental": {
+   "no": {
+    "node": 1
+   }
+  },
+  "service:bicycle:repair": {
+   "yes": {
+    "node": 1
+   }
+  },
+  "service:bicycle:retail": {
+   "yes": {
+    "node": 1
+   }
+  },
+  "service:bicycle:second_hand": {
+   "no": {
+    "node": 1
+   }
+  },
+  "shelter": {
+   "no": {
+    "node": 3
+   },
+   "yes": {
+    "node": 1
+   }
+  },
+  "shop": {
+   "clothes": {
+    "node": 13
+   },
+   "hairdresser": {
+    "node": 6,
+    "way": 2
+   },
+   "antiques": {
+    "node": 2,
+    "way": 6
+   },
+   "gift": {
+    "node": 5
+   },
+   "art": {
+    "node": 3,
+    "way": 2
+   },
+   "furniture": {
+    "node": 4
+   },
+   "tobacco": {
+    "node": 4
+   },
+   "convenience": {
+    "node": 3
+   },
+   "beauty": {
+    "node": 3
+   },
+   "bakery": {
+    "node": 2
+   },
+   "music": {
+    "node": 2
+   },
+   "alcohol": {
+    "node": 2
+   },
+   "deli": {
+    "node": 1,
+    "way": 1
+   },
+   "interior_decoration": {
+    "node": 2
+   },
+   "dry_cleaning": {
+    "node": 1,
+    "way": 1
+   },
+   "cannabis": {
+    "node": 1,
+    "way": 1
+   },
+   "bicycle": {
+    "node": 1
+   },
+   "craft": {
+    "node": 1
+   },
+   "books": {
+    "node": 1
+   },
+   "confectionery": {
+    "node": 1
+   },
+   "chemist": {
+    "node": 1
+   },
+   "religion": {
+    "node": 1
+   },
+   "charity": {
+    "node": 1
+   },
+   "sports": {
+    "node": 1
+   },
+   "bag": {
+    "node": 1
+   },
+   "psychic": {
+    "node": 1
+   },
+   "pastry": {
+    "node": 1
+   },
+   "bed": {
+    "way": 1
+   },
+   "doityourself": {
+    "way": 1
+   },
+   "laundry": {
+    "way": 1
+   },
+   "mobile_phone": {
+    "way": 1
+   },
+   "fashion_accessories": {
+    "way": 1
+   }
+  },
+  "sidewalk": {
+   "separate": {
+    "way": 1
+   }
+  },
+  "sidewalk:both": {
+   "separate": {
+    "node": 1,
+    "way": 56
+   }
+  },
+  "sidewalk:left": {
+   "separate": {
+    "way": 2
+   }
+  },
+  "sidewalk:right": {
+   "separate": {
+    "way": 1
+   }
+  },
+  "ski": {
+   "no": {
+    "way": 8
+   }
+  },
+  "smoking": {
+   "outside": {
+    "node": 3
+   }
+  },
+  "smoothness": {
+   "intermediate": {
+    "way": 111
+   },
+   "good": {
+    "way": 34
+   },
+   "bad": {
+    "way": 17
+   },
+   "excellent": {
+    "way": 15
+   }
+  },
+  "snowmobile": {
+   "no": {
+    "way": 8
+   }
+  },
+  "social_facility": {
+   "food_bank": {
+    "node": 3
+   }
+  },
+  "sport": {
+   "chess": {
+    "node": 1
+   },
+   "boxing": {
+    "node": 1
+   },
+   "yoga": {
+    "node": 1
+   }
+  },
+  "start_date": {
+   "2017-06-18": {
+    "relation": 3
+   },
+   "2018-02-04": {
+    "relation": 2
+   },
+   "2022-06": {
+    "node": 1
+   },
+   "2007": {
+    "node": 1
+   }
+  },
+  "stop": {
+   "all": {
+    "node": 1
+   }
+  },
+  "stroller": {
+   "yes": {
+    "node": 42,
+    "way": 74
+   }
+  },
+  "supervised": {
+   "no": {
+    "node": 14
+   },
+   "yes": {
+    "node": 2
+   }
+  },
+  "surface": {
+   "concrete": {
+    "way": 101
+   },
+   "asphalt": {
+    "node": 2,
+    "way": 97
+   },
+   "paving_stones": {
+    "way": 57
+   },
+   "sett": {
+    "way": 39
+   },
+   "paved": {
+    "way": 28
+   },
+   "wood": {
+    "way": 2
+   },
+   "cobblestone": {
+    "way": 1
+   }
+  },
+  "symbol": {
+   "green sign": {
+    "relation": 1
+   }
+  },
+  "tactile_paving": {
+   "no": {
+    "node": 149
+   },
+   "yes": {
+    "node": 55
+   }
+  },
+  "takeaway": {
+   "yes": {
+    "node": 5,
+    "way": 1
+   }
+  },
+  "toilets": {
+   "yes": {
+    "node": 1
+   }
+  },
+  "toilets:wheelchair": {
+   "yes": {
+    "node": 1
+   }
+  },
+  "tourism": {
+   "museum": {
+    "node": 2,
+    "way": 1
+   },
+   "hotel": {
+    "way": 1,
+    "relation": 1
+   },
+   "information": {
+    "node": 1
+   },
+   "gallery": {
+    "node": 1
+   },
+   "apartment": {
+    "way": 1
+   }
+  },
+  "traffic_calming": {
+   "hump": {
+    "node": 2
+   }
+  },
+  "traffic_signals": {
+   "signal": {
+    "node": 5
+   }
+  },
+  "traffic_signals:arrow": {
+   "no": {
+    "node": 30,
+    "way": 12
+   }
+  },
+  "traffic_signals:countdown": {
+   "yes": {
+    "node": 31,
+    "way": 18
+   }
+  },
+  "traffic_signals:direction": {
+   "both": {
+    "node": 5
+   }
+  },
+  "traffic_signals:minimap": {
+   "no": {
+    "node": 30,
+    "way": 12
+   }
+  },
+  "traffic_signals:sound": {
+   "no": {
+    "node": 20
+   }
+  },
+  "traffic_signals:vibration": {
+   "no": {
+    "node": 30,
+    "way": 23
+   }
+  },
+  "trail_visibility": {
+   "excellent": {
+    "way": 8
+   }
+  },
+  "tunnel": {
+   "building_passage": {
+    "way": 4
+   }
+  },
+  "turn:lanes": {
+   "left|": {
+    "way": 1
+   }
+  },
+  "turn:lanes:backward": {
+   "left|": {
+    "way": 1
+   }
+  },
+  "turn:lanes:forward": {
+   "left|through": {
+    "way": 2
+   },
+   "left|none": {
+    "way": 2
+   }
+  },
+  "type": {
+   "multipolygon": {
+    "relation": 12
+   },
+   "route": {
+    "relation": 9
+   },
+   "restriction": {
+    "relation": 4
+   },
+   "boundary": {
+    "relation": 3
+   },
+   "public_transport": {
+    "relation": 1
+   },
+   "site": {
+    "relation": 1
+   }
+  },
+  "waste": {
+   "trash": {
+    "node": 6
+   }
+  },
+  "water": {
+   "lagoon": {
+    "relation": 1
+   }
+  },
+  "wheelchair": {
+   "yes": {
+    "node": 96,
+    "way": 9
+   },
+   "limited": {
+    "node": 5
+   },
+   "no": {
+    "node": 1,
+    "way": 1
+   }
+  },
+  "width": {
+   "5": {
+    "way": 1
+   },
+   "22'8\"": {
+    "way": 1
+   },
+   "21'8\"": {
+    "way": 1
+   },
+   "22'0\"": {
+    "way": 1
+   }
+  }
+ },
+ "values_withheld_distinct_count": {
+  "CCC:CORNER": 1,
+  "addr:city": 1,
+  "addr:country": 1,
+  "addr:housenumber": 407,
+  "addr:postcode": 13,
+  "addr:state": 1,
+  "addr:street": 24,
+  "addr:unit": 3,
+  "alt_name": 1,
+  "brand": 21,
+  "brand:short": 1,
+  "brand:wikidata": 20,
+  "check_date": 18,
+  "check_date:bench": 1,
+  "check_date:opening_hours": 5,
+  "clothes": 1,
+  "consulting": 1,
+  "contact:facebook": 7,
+  "contact:instagram": 9,
+  "description": 8,
+  "diet:halal": 1,
+  "diet:vegan": 2,
+  "diet:vegetarian": 2,
+  "email": 7,
+  "fire_mains": 1,
+  "from": 6,
+  "gnis:feature_id": 2,
+  "inscription": 1,
+  "name": 259,
+  "name:etymology": 2,
+  "name:etymology:wikidata": 1,
+  "network": 5,
+  "network:wikidata": 2,
+  "note": 3,
+  "official_name": 1,
+  "old_name": 2,
+  "opening_hours": 53,
+  "opening_hours:covid19": 1,
+  "opening_hours:signed": 1,
+  "openplaques:id": 1,
+  "operator": 14,
+  "operator:short": 3,
+  "operator:type": 3,
+  "operator:wikidata": 5,
+  "operator:wikipedia": 1,
+  "payment:american_express": 1,
+  "payment:cash": 1,
+  "payment:credit_cards": 1,
+  "payment:debit_cards": 1,
+  "payment:discover_card": 1,
+  "payment:jcb": 1,
+  "payment:mastercard": 1,
+  "payment:unionpay": 1,
+  "payment:visa": 1,
+  "phone": 66,
+  "postal_code": 1,
+  "ref": 11,
+  "route_ref": 2,
+  "short_name": 2,
+  "social_centre:for": 1,
+  "social_facility:for": 1,
+  "source": 9,
+  "tiger:cfcc": 2,
+  "tiger:county": 1,
+  "tiger:name_base": 6,
+  "tiger:name_direction_prefix": 2,
+  "tiger:name_type": 1,
+  "tiger:zip_left": 2,
+  "tiger:zip_right": 1,
+  "to": 7,
+  "website": 69,
+  "website:menu": 4,
+  "wikidata": 7,
+  "wikimedia_commons": 1,
+  "wikipedia": 4
+ },
+ "buildings": {
+  "count": 1181,
+  "footprint_m2": 156808.3,
+  "attr": {
+   "height": {
+    "count": 0,
+    "footprint_m2": 0.0,
+    "share_count": 0.0,
+    "share_area": 0.0
+   },
+   "building:levels": {
+    "count": 175,
+    "footprint_m2": 34353.1,
+    "share_count": 0.1482,
+    "share_area": 0.2191
+   },
+   "min_height": {
+    "count": 0,
+    "footprint_m2": 0.0,
+    "share_count": 0.0,
+    "share_area": 0.0
+   },
+   "building:min_level": {
+    "count": 0,
+    "footprint_m2": 0.0,
+    "share_count": 0.0,
+    "share_area": 0.0
+   },
+   "roof:shape": {
+    "count": 18,
+    "footprint_m2": 3689.6,
+    "share_count": 0.0152,
+    "share_area": 0.0235
+   },
+   "roof:levels": {
+    "count": 136,
+    "footprint_m2": 18503.8,
+    "share_count": 0.1152,
+    "share_area": 0.118
+   },
+   "roof:height": {
+    "count": 0,
+    "footprint_m2": 0.0,
+    "share_count": 0.0,
+    "share_area": 0.0
+   },
+   "roof:colour": {
+    "count": 0,
+    "footprint_m2": 0.0,
+    "share_count": 0.0,
+    "share_area": 0.0
+   },
+   "roof:material": {
+    "count": 0,
+    "footprint_m2": 0.0,
+    "share_count": 0.0,
+    "share_area": 0.0
+   },
+   "roof:orientation": {
+    "count": 0,
+    "footprint_m2": 0.0,
+    "share_count": 0.0,
+    "share_area": 0.0
+   },
+   "roof:direction": {
+    "count": 0,
+    "footprint_m2": 0.0,
+    "share_count": 0.0,
+    "share_area": 0.0
+   },
+   "building:colour": {
+    "count": 3,
+    "footprint_m2": 326.1,
+    "share_count": 0.0025,
+    "share_area": 0.0021
+   },
+   "building:material": {
+    "count": 3,
+    "footprint_m2": 326.1,
+    "share_count": 0.0025,
+    "share_area": 0.0021
+   },
+   "building:architecture": {
+    "count": 0,
+    "footprint_m2": 0.0,
+    "share_count": 0.0,
+    "share_area": 0.0
+   },
+   "start_date": {
+    "count": 0,
+    "footprint_m2": 0.0,
+    "share_count": 0.0,
+    "share_area": 0.0
+   },
+   "addr:housenumber": {
+    "count": 932,
+    "footprint_m2": 99625.7,
+    "share_count": 0.7892,
+    "share_area": 0.6353
+   },
+   "name": {
+    "count": 54,
+    "footprint_m2": 20162.2,
+    "share_count": 0.0457,
+    "share_area": 0.1286
+   },
+   "levels": {
+    "count": 0,
+    "footprint_m2": 0.0,
+    "share_count": 0.0,
+    "share_area": 0.0
+   },
+   "building:use": {
+    "count": 0,
+    "footprint_m2": 0.0,
+    "share_count": 0.0,
+    "share_area": 0.0
+   }
+  },
+  "by_type": {
+   "yes": 958,
+   "house": 105,
+   "retail": 77,
+   "terrace": 25,
+   "apartments": 8,
+   "parking_garage": 2,
+   "church": 2,
+   "industrial": 1,
+   "office": 1,
+   "kiosk": 1,
+   "warehouse": 1
+  }
+ },
+ "building_parts": {
+  "count": 2,
+  "attr": {
+   "building:material": 2,
+   "building:colour": 1
+  }
+ },
+ "highways": {
+  "residential": {
+   "ways": 35,
+   "length_m": 3147.0,
+   "area_ways": 0,
+   "attr_len_m": {
+    "name": 3147.0,
+    "lanes": 2312.6,
+    "surface": 3147.0,
+    "maxspeed": 3147.0,
+    "parking:both": 1793.0,
+    "parking:both:orientation": 1670.2,
+    "oneway": 1668.3,
+    "sidewalk:both": 1474.3,
+    "parking:lane:both": 436.1,
+    "smoothness": 751.2,
+    "lit": 212.5,
+    "cycleway:left": 67.5,
+    "cycleway:right": 567.9,
+    "parking:right": 737.9,
+    "sidewalk": 28.8,
+    "parking:lane:left": 169.5,
+    "parking:lane:right": 169.5,
+    "parking:left": 670.4,
+    "hgv": 417.8,
+    "lane_markings": 19.7
+   },
+   "attr_ways": {
+    "name": 35,
+    "lanes": 25,
+    "surface": 35,
+    "maxspeed": 35,
+    "parking:both": 16,
+    "parking:both:orientation": 14,
+    "oneway": 14,
+    "sidewalk:both": 20,
+    "parking:lane:both": 6,
+    "smoothness": 11,
+    "lit": 3,
+    "cycleway:left": 1,
+    "cycleway:right": 6,
+    "parking:right": 6,
+    "sidewalk": 1,
+    "parking:lane:left": 4,
+    "parking:lane:right": 4,
+    "parking:left": 5,
+    "hgv": 4,
+    "lane_markings": 1
+   },
+   "attr_share_len": {
+    "name": 1.0,
+    "lanes": 0.735,
+    "surface": 1.0,
+    "maxspeed": 1.0,
+    "parking:both": 0.57,
+    "parking:both:orientation": 0.531,
+    "oneway": 0.53,
+    "sidewalk:both": 0.468,
+    "parking:lane:both": 0.139,
+    "smoothness": 0.239,
+    "lit": 0.068,
+    "cycleway:left": 0.021,
+    "cycleway:right": 0.18,
+    "parking:right": 0.234,
+    "sidewalk": 0.009,
+    "parking:lane:left": 0.054,
+    "parking:lane:right": 0.054,
+    "parking:left": 0.213,
+    "hgv": 0.133,
+    "lane_markings": 0.006
+   }
+  },
+  "service": {
+   "ways": 47,
+   "length_m": 3497.9,
+   "area_ways": 0,
+   "attr_len_m": {
+    "name": 2218.4,
+    "lanes": 1806.2,
+    "surface": 2228.1,
+    "oneway": 2069.9,
+    "parking:both": 1496.8,
+    "service": 3233.7,
+    "bicycle": 2027.5,
+    "parking:lane:both": 145.9,
+    "access": 449.3,
+    "foot": 1015.2,
+    "smoothness": 113.2
+   },
+   "attr_ways": {
+    "name": 17,
+    "lanes": 10,
+    "surface": 20,
+    "oneway": 15,
+    "parking:both": 10,
+    "service": 40,
+    "bicycle": 15,
+    "parking:lane:both": 3,
+    "access": 9,
+    "foot": 5,
+    "smoothness": 2
+   },
+   "attr_share_len": {
+    "name": 0.634,
+    "lanes": 0.516,
+    "surface": 0.637,
+    "oneway": 0.592,
+    "parking:both": 0.428,
+    "service": 0.924,
+    "bicycle": 0.58,
+    "parking:lane:both": 0.042,
+    "access": 0.128,
+    "foot": 0.29,
+    "smoothness": 0.032
+   }
+  },
+  "unclassified": {
+   "ways": 6,
+   "length_m": 450.3,
+   "area_ways": 0,
+   "attr_len_m": {
+    "name": 450.3,
+    "lanes": 450.3,
+    "surface": 450.3,
+    "oneway": 403.4,
+    "maxspeed": 450.3,
+    "sidewalk:both": 450.3,
+    "cycleway:right": 108.4,
+    "parking:left": 276.5,
+    "parking:right": 108.4,
+    "smoothness": 450.3,
+    "bicycle": 264.2,
+    "foot": 264.2,
+    "hgv": 217.3,
+    "width": 186.2,
+    "parking:both": 173.8,
+    "lit": 82.3,
+    "parking:both:orientation": 108.9
+   },
+   "attr_ways": {
+    "name": 6,
+    "lanes": 6,
+    "surface": 6,
+    "oneway": 5,
+    "maxspeed": 6,
+    "sidewalk:both": 6,
+    "cycleway:right": 1,
+    "parking:left": 3,
+    "parking:right": 1,
+    "smoothness": 6,
+    "bicycle": 3,
+    "foot": 3,
+    "hgv": 2,
+    "width": 3,
+    "parking:both": 3,
+    "lit": 1,
+    "parking:both:orientation": 1
+   },
+   "attr_share_len": {
+    "name": 1.0,
+    "lanes": 1.0,
+    "surface": 1.0,
+    "oneway": 0.896,
+    "maxspeed": 1.0,
+    "sidewalk:both": 1.0,
+    "cycleway:right": 0.241,
+    "parking:left": 0.614,
+    "parking:right": 0.241,
+    "smoothness": 1.0,
+    "bicycle": 0.587,
+    "foot": 0.587,
+    "hgv": 0.482,
+    "width": 0.413,
+    "parking:both": 0.386,
+    "lit": 0.183,
+    "parking:both:orientation": 0.242
+   }
+  },
+  "secondary": {
+   "ways": 18,
+   "length_m": 1297.2,
+   "area_ways": 0,
+   "attr_len_m": {
+    "name": 1297.2,
+    "lanes": 1297.2,
+    "surface": 1297.2,
+    "oneway": 868.3,
+    "maxspeed": 1297.2,
+    "sidewalk:both": 1066.9,
+    "parking:both": 959.8,
+    "parking:both:orientation": 885.0,
+    "hgv": 796.8,
+    "lit": 500.4,
+    "cycleway": 500.4,
+    "smoothness": 301.9,
+    "parking:lane:both": 265.9,
+    "sidewalk:right": 168.6,
+    "turn:lanes": 85.4,
+    "sidewalk:left": 61.7,
+    "parking:lane:left": 71.5,
+    "parking:lane:right": 71.5
+   },
+   "attr_ways": {
+    "name": 18,
+    "lanes": 18,
+    "surface": 18,
+    "oneway": 10,
+    "maxspeed": 18,
+    "sidewalk:both": 15,
+    "parking:both": 14,
+    "parking:both:orientation": 13,
+    "hgv": 9,
+    "lit": 9,
+    "cycleway": 9,
+    "smoothness": 6,
+    "parking:lane:both": 3,
+    "sidewalk:right": 1,
+    "turn:lanes": 1,
+    "sidewalk:left": 2,
+    "parking:lane:left": 1,
+    "parking:lane:right": 1
+   },
+   "attr_share_len": {
+    "name": 1.0,
+    "lanes": 1.0,
+    "surface": 1.0,
+    "oneway": 0.669,
+    "maxspeed": 1.0,
+    "sidewalk:both": 0.822,
+    "parking:both": 0.74,
+    "parking:both:orientation": 0.682,
+    "hgv": 0.614,
+    "lit": 0.386,
+    "cycleway": 0.386,
+    "smoothness": 0.233,
+    "parking:lane:both": 0.205,
+    "sidewalk:right": 0.13,
+    "turn:lanes": 0.066,
+    "sidewalk:left": 0.048,
+    "parking:lane:left": 0.055,
+    "parking:lane:right": 0.055
+   }
+  },
+  "footway": {
+   "ways": 246,
+   "length_m": 9116.2,
+   "area_ways": 6,
+   "attr_len_m": {
+    "surface": 7334.9,
+    "width": 61.2,
+    "lit": 781.1,
+    "smoothness": 4834.8,
+    "covered": 3910.9,
+    "bicycle": 3146.0,
+    "foot": 3736.6,
+    "footway": 8028.9,
+    "crossing": 1244.8,
+    "crossing:markings": 1139.0,
+    "access": 275.7,
+    "tunnel": 62.3,
+    "bridge": 35.3,
+    "layer": 150.8
+   },
+   "attr_ways": {
+    "surface": 205,
+    "width": 1,
+    "lit": 51,
+    "smoothness": 137,
+    "covered": 90,
+    "bicycle": 53,
+    "foot": 77,
+    "footway": 233,
+    "crossing": 104,
+    "crossing:markings": 100,
+    "access": 5,
+    "tunnel": 2,
+    "bridge": 1,
+    "layer": 2
+   },
+   "attr_share_len": {
+    "surface": 0.805,
+    "width": 0.007,
+    "lit": 0.086,
+    "smoothness": 0.53,
+    "covered": 0.429,
+    "bicycle": 0.345,
+    "foot": 0.41,
+    "footway": 0.881,
+    "crossing": 0.137,
+    "crossing:markings": 0.125,
+    "access": 0.03,
+    "tunnel": 0.007,
+    "bridge": 0.004,
+    "layer": 0.017
+   }
+  },
+  "primary": {
+   "ways": 15,
+   "length_m": 1000.7,
+   "area_ways": 0,
+   "attr_len_m": {
+    "name": 1000.7,
+    "lanes": 1000.7,
+    "surface": 1000.7,
+    "oneway": 847.2,
+    "maxspeed": 1000.7,
+    "sidewalk:both": 1000.7,
+    "parking:both": 974.3,
+    "parking:both:orientation": 874.4,
+    "smoothness": 769.2,
+    "hgv": 164.8,
+    "parking:left": 26.4,
+    "parking:right": 26.4
+   },
+   "attr_ways": {
+    "name": 15,
+    "lanes": 15,
+    "surface": 15,
+    "oneway": 12,
+    "maxspeed": 15,
+    "sidewalk:both": 15,
+    "parking:both": 12,
+    "parking:both:orientation": 9,
+    "smoothness": 11,
+    "hgv": 1,
+    "parking:left": 3,
+    "parking:right": 3
+   },
+   "attr_share_len": {
+    "name": 1.0,
+    "lanes": 1.0,
+    "surface": 1.0,
+    "oneway": 0.847,
+    "maxspeed": 1.0,
+    "sidewalk:both": 1.0,
+    "parking:both": 0.974,
+    "parking:both:orientation": 0.874,
+    "smoothness": 0.769,
+    "hgv": 0.165,
+    "parking:left": 0.026,
+    "parking:right": 0.026
+   }
+  },
+  "cycleway": {
+   "ways": 8,
+   "length_m": 575.5,
+   "area_ways": 0,
+   "attr_len_m": {
+    "name": 575.5,
+    "surface": 575.5,
+    "lit": 236.3,
+    "oneway": 236.3,
+    "bicycle": 575.5,
+    "foot": 575.5,
+    "segregated": 575.5,
+    "smoothness": 41.9,
+    "footway": 0.5,
+    "covered": 0.5,
+    "access": 0.5,
+    "cycleway": 0.1,
+    "crossing": 0.1,
+    "crossing:markings": 0.1
+   },
+   "attr_ways": {
+    "name": 8,
+    "surface": 8,
+    "lit": 6,
+    "oneway": 6,
+    "bicycle": 8,
+    "foot": 8,
+    "segregated": 8,
+    "smoothness": 3,
+    "footway": 2,
+    "covered": 2,
+    "access": 2,
+    "cycleway": 1,
+    "crossing": 1,
+    "crossing:markings": 1
+   },
+   "attr_share_len": {
+    "name": 1.0,
+    "surface": 1.0,
+    "lit": 0.411,
+    "oneway": 0.411,
+    "bicycle": 1.0,
+    "foot": 1.0,
+    "segregated": 1.0,
+    "smoothness": 0.073,
+    "footway": 0.001,
+    "covered": 0.001,
+    "access": 0.001,
+    "cycleway": 0.0,
+    "crossing": 0.0,
+    "crossing:markings": 0.0
+   }
+  },
+  "path": {
+   "ways": 12,
+   "length_m": 253.7,
+   "area_ways": 0,
+   "attr_len_m": {
+    "surface": 251.1,
+    "bicycle": 97.3,
+    "foot": 87.9,
+    "tunnel": 37.8,
+    "name": 35.4
+   },
+   "attr_ways": {
+    "surface": 11,
+    "bicycle": 8,
+    "foot": 6,
+    "tunnel": 2,
+    "name": 1
+   },
+   "attr_share_len": {
+    "surface": 0.99,
+    "bicycle": 0.384,
+    "foot": 0.346,
+    "tunnel": 0.149,
+    "name": 0.14
+   }
+  },
+  "pedestrian": {
+   "ways": 1,
+   "length_m": 62.9,
+   "area_ways": 0,
+   "attr_len_m": {
+    "name": 62.9,
+    "surface": 62.9,
+    "lit": 62.9,
+    "smoothness": 62.9,
+    "bicycle": 62.9
+   },
+   "attr_ways": {
+    "name": 1,
+    "surface": 1,
+    "lit": 1,
+    "smoothness": 1,
+    "bicycle": 1
+   },
+   "attr_share_len": {
+    "name": 1.001,
+    "surface": 1.001,
+    "lit": 1.001,
+    "smoothness": 1.001,
+    "bicycle": 1.001
+   }
+  },
+  "tertiary_link": {
+   "ways": 1,
+   "length_m": 9.7,
+   "area_ways": 0,
+   "attr_len_m": {
+    "lanes": 9.7,
+    "surface": 9.7,
+    "oneway": 9.7
+   },
+   "attr_ways": {
+    "lanes": 1,
+    "surface": 1,
+    "oneway": 1
+   },
+   "attr_share_len": {
+    "lanes": 0.996,
+    "surface": 0.996,
+    "oneway": 0.996
+   }
+  },
+  "tertiary": {
+   "ways": 2,
+   "length_m": 32.0,
+   "area_ways": 0,
+   "attr_len_m": {
+    "name": 32.0,
+    "lanes": 32.0,
+    "surface": 32.0,
+    "maxspeed": 32.0,
+    "cycleway:left": 17.8,
+    "parking:left": 17.8,
+    "cycleway:both": 14.2,
+    "parking:both": 14.2,
+    "parking:both:orientation": 14.2
+   },
+   "attr_ways": {
+    "name": 2,
+    "lanes": 2,
+    "surface": 2,
+    "maxspeed": 2,
+    "cycleway:left": 1,
+    "parking:left": 1,
+    "cycleway:both": 1,
+    "parking:both": 1,
+    "parking:both:orientation": 1
+   },
+   "attr_share_len": {
+    "name": 0.998,
+    "lanes": 0.998,
+    "surface": 0.998,
+    "maxspeed": 0.998,
+    "cycleway:left": 0.556,
+    "parking:left": 0.556,
+    "cycleway:both": 0.443,
+    "parking:both": 0.443,
+    "parking:both:orientation": 0.443
+   }
+  },
+  "steps": {
+   "ways": 2,
+   "length_m": 6.5,
+   "area_ways": 0,
+   "attr_len_m": {},
+   "attr_ways": {},
+   "attr_share_len": {}
+  },
+  "construction": {
+   "ways": 1,
+   "length_m": 30.3,
+   "area_ways": 0,
+   "attr_len_m": {},
+   "attr_ways": {},
+   "attr_share_len": {}
+  },
+  "track": {
+   "ways": 1,
+   "length_m": 74.1,
+   "area_ways": 0,
+   "attr_len_m": {},
+   "attr_ways": {},
+   "attr_share_len": {}
+  }
+ },
+ "roads_length_m": 9434.8,
+ "road_attr_share_by_length": {
+  "name": 0.863,
+  "lanes": 0.732,
+  "surface": 0.865,
+  "width": 0.02,
+  "lit": 0.084,
+  "oneway": 0.622,
+  "maxspeed": 0.628,
+  "sidewalk": 0.003,
+  "sidewalk:both": 0.423,
+  "sidewalk:left": 0.007,
+  "sidewalk:right": 0.018,
+  "cycleway": 0.053,
+  "cycleway:both": 0.002,
+  "cycleway:left": 0.009,
+  "cycleway:right": 0.072,
+  "parking:both": 0.574,
+  "parking:left": 0.105,
+  "parking:right": 0.092,
+  "parking:lane:both": 0.09,
+  "parking:lane:left": 0.026,
+  "parking:lane:right": 0.026,
+  "parking:both:orientation": 0.377,
+  "turn:lanes": 0.009,
+  "smoothness": 0.253,
+  "footway": 0.0,
+  "crossing": 0.0,
+  "crossing:markings": 0.0,
+  "tactile_paving": 0.0,
+  "kerb": 0.0,
+  "incline": 0.0,
+  "bridge": 0.0,
+  "tunnel": 0.0,
+  "layer": 0.0,
+  "maxheight": 0.0,
+  "step_count": 0.0,
+  "handrail": 0.0,
+  "ramp": 0.0,
+  "covered": 0.0,
+  "service": 0.343,
+  "access": 0.048,
+  "bicycle": 0.243,
+  "foot": 0.136,
+  "lane_markings": 0.002,
+  "placement": 0.0,
+  "width:carriageway": 0.0,
+  "est_width": 0.0,
+  "traffic_calming": 0.0,
+  "hgv": 0.169,
+  "bus": 0.0,
+  "segregated": 0.0
+ },
+ "area_coverage": {
+  "landuse": {
+   "polygons": 18,
+   "area_m2": 295685.4,
+   "share_region": 0.7885
+  },
+  "natural": {
+   "polygons": 1,
+   "area_m2": 22271.7,
+   "share_region": 0.0594
+  },
+  "leisure": {
+   "polygons": 7,
+   "area_m2": 13001.7,
+   "share_region": 0.0347
+  },
+  "amenity": {
+   "polygons": 37,
+   "area_m2": 20570.1,
+   "share_region": 0.0549
+  },
+  "man_made": {
+   "polygons": 7,
+   "area_m2": 11906.6,
+   "share_region": 0.0318
+  },
+  "water": {
+   "polygons": 1,
+   "area_m2": 22271.7,
+   "share_region": 0.0594
+  },
+  "highway": {
+   "polygons": 6,
+   "area_m2": 1215.1,
+   "share_region": 0.0032
+  },
+  "parking": {
+   "polygons": 14,
+   "area_m2": 8713.1,
+   "share_region": 0.0232
+  },
+  "place": {
+   "polygons": 1,
+   "area_m2": 2468.2,
+   "share_region": 0.0066
+  },
+  "tourism": {
+   "polygons": 4,
+   "area_m2": 5267.2,
+   "share_region": 0.014
+  },
+  "historic": {
+   "polygons": 4,
+   "area_m2": 268.7,
+   "share_region": 0.0007
+  }
+ },
+ "relations": {
+  "route/foot": 1,
+  "route/bus": 7,
+  "multipolygon": 12,
+  "route/bicycle": 1,
+  "restriction/no_u_turn": 2,
+  "public_transport": 1,
+  "restriction/no_left_turn": 2,
+  "boundary": 3,
+  "site": 1
+ },
+ "lidar_check_building_heights": {
+  "buildings_sampled": 1094,
+  "lidar_cover_ok": 1089,
+  "with_levels_and_lidar": 169,
+  "levels_x3_plus1_vs_lidar_p70": {
+   "median_err_m": -0.67,
+   "mae_m": 1.44,
+   "p90_abs_err_m": 2.9,
+   "share_abs_err_le_2m": 0.793
+  },
+  "lidar_p70_per_level_m": {
+   "median": 3.6,
+   "p10": 2.89,
+   "p90": 4.59
+  },
+  "best_fit_storey_m_no_allowance": {
+   "s": 3.55,
+   "mae_m": 1.44
+  },
+  "lidar_p70_by_levels": {
+   "1": {
+    "n": 6,
+    "median_m": 5.21
+   },
+   "2": {
+    "n": 47,
+    "median_m": 8.14
+   },
+   "3": {
+    "n": 106,
+    "median_m": 10.28
+   },
+   "4": {
+    "n": 8,
+    "median_m": 14.45
+   },
+   "5": {
+    "n": 1,
+    "median_m": 17.7
+   },
+   "6": {
+    "n": 1,
+    "median_m": 18.51
+   }
+  },
+  "levels_contradictions_abs_err_gt_4m": 8,
+  "lidar_p70_by_building_type": {
+   "yes": {
+    "n": 874,
+    "median_m": 9.04,
+    "p10": 6.42,
+    "p90": 11.82,
+    "region_default_m": 9
+   },
+   "house": {
+    "n": 103,
+    "median_m": 9.39,
+    "p10": 7.44,
+    "p90": 11.3,
+    "region_default_m": 9
+   },
+   "retail": {
+    "n": 77,
+    "median_m": 10.18,
+    "p10": 6.63,
+    "p90": 12.21,
+    "region_default_m": 8
+   },
+   "terrace": {
+    "n": 22,
+    "median_m": 8.96,
+    "p10": 7.98,
+    "p90": 12.03,
+    "region_default_m": 10
+   },
+   "apartments": {
+    "n": 7,
+    "median_m": 14.72,
+    "p10": 13.07,
+    "p90": 17.28,
+    "region_default_m": 15
+   },
+   "church": {
+    "n": 2,
+    "median_m": 15.76,
+    "p10": 14.9,
+    "p90": 16.62,
+    "region_default_m": 9
+   },
+   "industrial": {
+    "n": 1,
+    "median_m": 10.53,
+    "p10": 10.53,
+    "p90": 10.53,
+    "region_default_m": 9
+   },
+   "office": {
+    "n": 1,
+    "median_m": 6.94,
+    "p10": 6.94,
+    "p90": 6.94,
+    "region_default_m": 9
+   },
+   "kiosk": {
+    "n": 1,
+    "median_m": 5.34,
+    "p10": 5.34,
+    "p90": 5.34,
+    "region_default_m": 9
+   },
+   "warehouse": {
+    "n": 1,
+    "median_m": 4.81,
+    "p10": 4.81,
+    "p90": 4.81,
+    "region_default_m": 9
+   }
+  },
+  "roof_spread_p90_p10_by_roof_shape": {
+   "untagged": {
+    "n": 1071,
+    "median_m": 2.9
+   },
+   "flat": {
+    "n": 14,
+    "median_m": 1.22
+   },
+   "saltbox": {
+    "n": 1,
+    "median_m": 2.71
+   },
+   "gabled": {
+    "n": 2,
+    "median_m": 4.6
+   },
+   "hipped": {
+    "n": 1,
+    "median_m": 2.07
+   }
+  },
+  "roof_spread_by_roof_levels": {
+   "0": {
+    "n": 108,
+    "median_m": 3.1
+   },
+   "1": {
+    "n": 28,
+    "median_m": 3.62
+   }
+  },
+  "method": "Footprints fully inside the region, area >= 15 m2, inset 0.5 m; ground = min DEM in a 1 m ring outside the footprint; roof cells = lidar max-z surface (0.5 m) >= 2.5 m above ground; height = p70 of roof cells when they cover >= 50% of the inset footprint (same rule family as scene_osm.lidar_roof, not the same code). DEM EPSG:26918 grid taken as aligned with EPSG:6347 (same bounds).",
+  "evidence_label": "LOCAL-MEASURED (USGS 3DEP MD_4County_D24 lidar max-z surface and 1 m DEM; leaf-off Dec 2024)"
+ },
+ "poi_nodes_in_buildings": {
+  "poi_nodes_in_a_building": 154,
+  "poi_nodes_outside_buildings": 16,
+  "distinct_buildings_with_poi": 139,
+  "host_building_type": {
+   "yes": 79,
+   "retail": 59,
+   "house": 12,
+   "terrace": 2,
+   "church": 2
+  },
+  "poi_keys": "shop, amenity (excluding bench, waste_basket, bicycle_parking, parking, post_box, parking_entrance, binoculars, atm), office, craft, tourism, leisure, healthcare nodes"
+ },
+ "highway_length_m_by_surface": {
+  "car:asphalt": 6307,
+  "walk:concrete": 3243,
+  "walk:paving_stones": 3235,
+  "walk:untagged": 1790,
+  "car:untagged": 1374,
+  "walk:paved": 1214,
+  "car:sett": 1141,
+  "walk:asphalt": 582,
+  "car:concrete": 500,
+  "walk:sett": 261,
+  "car:cobblestone": 157,
+  "car:paved": 60,
+  "walk:wood": 14
+ },
+ "highway_length_note": "walk = footway/path/pedestrian/steps/cycleway; lengths clipped to region box, rounded m",
+ "pier_polygon_area_m2": 11907,
+ "withheld_rule": "values withheld (distinct count only) for names, addresses, contact, brand/operator/network, free text, provenance text, route endpoints, refs and postal codes"
+}
