@@ -221,3 +221,17 @@ cities; section 10 names the count that would test it.
   USGS 3DEP lidar via `derived/lidar1_2026-12-08/work/frame.npz`; MD iMAP 3-inch ortho
   `raw/ortho_fellspoint_2026-12-08` (State of Maryland, attribution required).
 - Scripts and outputs: `<data>/bench1/scripts/`, `<data>/bench1/work/`, `<data>/bench1/img/`.
+
+## Addendum 2026-12-09: owner-supplied reference views (hand-read, one reader)
+
+The project owner supplied four phone screenshots of Apple Maps Look Around views of the north (Thames St) front and its east corner. They are kept only
+in the private data directory and are used for reading features, never as texture or training data (Apple's terms; image policy: measurement only). What they add or confirm
+(LOCAL-MEASURED by eye, ESTIMATE for sizes):
+
+- The ground-storey portal is one large round arch with radiating brick voussoirs (a header-course ring) under a stone string course, with a fully glazed infill and a second glazed
+  storey visible through it to the courtyard behind. The arch is far wider than any window: it spans the central bays and is the entrance. It confirms the "portal arch" item (M9 feature 1).
+- Above the arch, the first-floor bays are tall round-arched windows with multi-pane steel/dark frames, separated by full-height columns with capitals (the "giant columns", confirmed), each
+  window with its own iron balconette at the sill line, set on a continuous stone cornice/string band. The columns stand clear of the wall face (an open order), not flat pilasters.
+- End pavilions have square windows over a stone aedicule surround; the corner carries a stone bracket (console) under the cornice; brick is laid in banded courses with stone shield
+  plaques (cartouches) and keystone blocks on the ground storey. Banners and flagpoles hang on the columns (removable detail).
+- The head front reads as symmetric about the arch. The east return shows a low pediment above the cornice and a smaller door and window set in the brick base.
