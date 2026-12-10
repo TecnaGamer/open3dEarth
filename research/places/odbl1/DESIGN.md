@@ -1,45 +1,69 @@
 # ODBL-1: packaging design for ODbL data (OpenStreetMap, Overture ODbL themes) in released worlds
 
-TASK ODBL-1, designer round 1 (Claude Opus, 2026-12-09). Codex review follows. **Not legal advice.** No case law or
-OSMF Licensing Working Group (LWG) ruling on 3D worlds, game levels or mesh packages was found. Every classification
-below is a reading of the licence text and the OSMF guidelines. A court or counsel could read them differently.
-Labels follow AGENTS.md: PUBLISHED (primary text, quoted, re-read 2026-12-09 by plain HTTP GET of the page),
-LOCAL-MEASURED (seen in this repository's code or data), DEDUCED, ESTIMATE, HYPOTHESIS.
+TASK ODBL-1, designer round 2 (Claude Opus, 2026-12-09), after the Codex review `reviews/ODBL-1-REVIEW-codex.md`
+(CHANGES-REQUIRED, 8 findings). **Not legal advice.** No case law or OSMF Licensing Working Group (LWG) statement on
+3D meshes, game levels or method offers was found **in the sources searched** (the endorsed OSMF guideline pages, the
+Attribution Guideline, the ODbL text; mailing lists, LWG minutes and court databases were NOT searched). Every
+classification below is a reading of the licence text and the OSMF guidelines; a court or counsel could read them
+differently. Labels (AGENTS.md): PUBLISHED (primary text, re-read 2026-12-09 by plain HTTP GET; "verbatim" means
+exact text, "paraphrase" is marked), LOCAL-MEASURED (seen in this repository's code or the private build), DEDUCED,
+UNPROVEN (an open question that evidence could settle), HYPOTHESIS.
 
 Owner basis: requirements/USER_DIRECTIVE_2026-12-09_maps_sources.md item 3 (ODbL approved for the main world, with a
-compliant packaging design shown to the owner before any release); decisions X (2026-12-06) and Z (2026-12-07):
+compliant packaging design shown to the owner before any release); DECISIONS.md X (2026-12-06) and Z (2026-12-07):
 "Do not automatically place all geographic data, software, assets or independently derived products under ODbL";
 "qualifying OSM-derived geographic databases" may be distributed under ODbL "provided all contributing source licenses
 are compatible"; compiler code stays MIT; NLOD 2.0 x ODbL is UNRESOLVED.
 
+## Round 2 changelog (review finding -> change)
+
+| # | Finding (short) | Disposition | Change made (section) |
+|---|---|---|---|
+| 1 | "Every build" overstates classification and offer trigger | ACCEPTED, with one scoping note | Classification scoped to the documented generic-profile Fells Point pipeline (4.1). Four use modes separated: internal use, direct Produced Work use, public use of a Produced Work from a Derivative Database, public conveyance of database copies (4.1). Substantiality now argued from the ODbL definition, not from exceeding the OSMF safe harbour. Experiments E1 to E3 added (7). Note kept: in this pipeline no public output is rendered from unchanged OSM (every OSM read goes through the scene compile, section 3), so the "direct render" mode has no instance today (DEDUCED). |
+| 2 | Collective conclusion does not follow package-wide; boundary per type/property | ACCEPTED | Boundary table per feature type and property with join, selection, fallback and dedup (4.2). Measurements located by OSM footprints/axes marked UNPROVEN. Design B: split columns explicitly do NOT settle independence (5). Regional Cuts "at least a country" quoted; its bearing on B kept open (L4). Independent USGS-only products and code/assets keep their own terms where lineage supports it. |
+| 3 | Automatic Produced Work label turns indicators into legal tests | ACCEPTED | §6.1 automatic label replaced by artifact-specific dispositions with a HOLD state (4.3, 6.2). Extraction test on exact shipped files (stripped mesh, keyed mesh, raster control; individually and together) added as E4 (7). Id stripping is a reversible release control, not a classification. manifest.json and NOTICE now treated as documentation unless a payload carries contents. |
+| 4 | G5/G6 prove integrity of a declared list, not completeness of the offer | ACCEPTED (one clarification) | Authoritative database inventory written at build time (6.1); every public output bound to the snapshot digest it used; non-self-referential digest scheme and fixed build order (6.3); clean-consumer readability check; tests for digest-correct incomplete offer, stale preview, missing sidecar, post-gate revision (9). Retention stated as project policy separately from the legal duration question (6.3, L6). Clarification: byte identity is a project control; the licence does not require it (PUBLISHED: 4.6 names no format beyond "machine readable form"). |
+| 5 | Keep unresolved source terms out; G7 owner boolean too coarse | ACCEPTED | G7 replaced by a per-input rights decision record (dataset, edition, terms version and text digest, permitted uses, obligations, waivers, scope per output surface) (6.7). Interim: CC BY 3.0 (City of Baltimore), NLOD 2.0, Copernicus DEM out of the fused public build; incompatibility marked UNPROVEN, with the evidence that would settle each (6.7). Private/unresolved inputs that influenced a build force a rebuild without them; deleting rows from the offer afterwards is not allowed (6.7, F6). |
+| 6 | Notice checks must test what recipients see | ACCEPTED | Per-surface notice table (game menu, loading/credits, viewer, preview image, gallery image, video, offer page, detached database file, Overture-only build) with the check for each (6.4). N1 now carries the licence URI. N2 names the database and has correct paths from both locations. N3 preserves upstream notices (ODbL 4.2(c)) instead of replacing them. N4 rewritten: the Overture combined line is its Explore-tool example; the pinned release's theme and source notices are preserved. 4.7(b) parallel copy must be the same database and "at least as accessible" (6.4). |
+| 7 | G1 to G12 leave reproducible false passes | ACCEPTED | Independent propagation test (OSM ablation/perturbation rebuild plus input-access trace) so an omitted lineage edge fails (6.1, G2b). Archive members, nested and format-encoded data scanned (G3). The §6.1/§6.5 contradiction removed (6.5). New rows: concurrency, interrupted upload, restart, redirects, host loss, stale approval, channel terms, cross-project extraction accounting, exact input pinning and canonicalisation (Overpass vs planet), privacy of retained tags and provenance (9). |
+| 8 | Source audit corrections; L1 to L6 around exact artifacts and actors | ACCEPTED | Quotes corrected or marked paraphrase; revisions pinned (2). Added ODbL 4.8 "You may not sublicense the Database." and 5.1(c). Full "Publicly", "Use", "Convey" definitions. Produced Work "alternations" kept verbatim and read subject to the 4.6 trigger. Geocoding names-only clause added. Attribution quotes un-stitched and the printed-URL rule attributed to its media section. Regional Cuts quoted. Overture: Transportation has a theme-level ODbL licence; the TomTom line is a source-level evidence gap, not a block. Planet + Overpass do not verify exact replay; the retained extract is called a curated extract with removed fields listed. L1 to L6 rewritten around artifacts and phase 3 actors (10). |
+
+No finding is rebutted outright. Partial pushback is recorded in rows 1 and 4.
+
 ## Summary for the owner (plain words)
-- Every build with OSM makes an OSM "derived database" (all buildings and roads of the area, with our changes). That
-  is ODbL whenever anything made from it (a level, a render, a video) is shown publicly. Rendering is not a way out.
-- Recommended: publish the game level and meshes with OSM ids and tags removed, under a licence you choose, with a
-  short OpenStreetMap credit in the level menu; publish the derived database itself, free, under ODbL, at a fixed web
-  address named in every credit. Only the files that actually come from OSM are ODbL; code stays MIT, CC0 textures stay
-  CC0, other sources keep their licences.
-- The compiler must record, for every file, whether OSM influenced it (it misses some cases today), and a release gate
-  checks labels, credits and the offer automatically (section 8).
-- Your decisions: section 9 (host of the offer, licence for the meshes, which other licences may sit inside the ODbL
-  database, dropping private facts from public builds). Three legal readings are uncertain and would benefit from
-  counsel (L1 to L3).
+- In the documented Fells Point pipeline, the compiler builds an OSM-derived database (the building and road records,
+  changed with lidar heights and inferred widths). If anything made from it is shown publicly (a level, a render, a
+  video), that database must be offered free under ODbL. A private build creates no public duties.
+- Recommended now: offer that database itself under ODbL, at a fixed web address named in every credit; show a short
+  OpenStreetMap credit wherever a person sees or receives the world. Code stays MIT, CC0 textures stay CC0, other
+  sources keep their licences.
+- Not yet decided by evidence: whether the downloadable meshes and the BeamNG level count as "pictures" (Produced
+  Works) or as databases themselves. They stay ON HOLD until an extraction test on the exact files (E4) and a decision
+  (yours, ideally with counsel) settle it; a fallback is to license them under ODbL too where all their inputs allow it.
+- Inputs whose terms are unresolved with ODbL (City of Baltimore CC BY 3.0 facts, Norwegian NLOD data, Copernicus
+  DEM) are kept out of public builds for now. That is a caution, not a finding that they are incompatible.
+- The compiler must record, per output, exactly which databases and inputs it used; a release gate checks labels,
+  credits, the offer and the rights decisions automatically, and a perturbation test catches missed OSM influence.
+- Your decisions: section 10 (offer host and who maintains it, licence for outputs, per-input rights decisions,
+  private facts, counsel). Counsel questions L1 to L6 are listed with the exact artifacts and actors.
 
 ## 1. Question
 
 What must a public release of a compiled world contain, and how must it be licensed, when OpenStreetMap (or an
 Overture ODbL theme) is an input? In particular:
-1. Which released files are an ODbL Derivative Database, which are Produced Works, which may stay outside ODbL?
-2. What notice text goes where (repository NOTICE, release NOTICE, in-game/in-viewer credit)?
-3. What is offered under ODbL 4.6, where, for how long, and how does it survive deletion of raw data (roadmap phase 3)?
-4. How is the share-alike scope bounded so that MIT code, CC0 materials and non-OSM layers are not pulled in?
-5. Which checks can a release gate run automatically?
+1. Which released files are an ODbL Derivative Database, which are Produced Works, which may stay outside ODbL, and
+   which cannot be decided yet?
+2. What notice text goes where, and how is it checked on what recipients actually see?
+3. What is offered under ODbL 4.6, how is its completeness proven, where does it live, and how does it survive deletion
+   of raw data (roadmap phase 3)?
+4. How is the share-alike scope bounded so that MIT code, CC0 materials and independent non-OSM layers are not pulled in?
+5. Which checks can a release gate run automatically, and which need a recorded human decision?
 
-## 2. Definitions and operative text (PUBLISHED)
+## 2. Definitions and operative text (PUBLISHED, verbatim unless marked)
 
-Source: ODbL 1.0, https://opendatacommons.org/licenses/odbl/1-0/ (re-read 2026-12-09).
+ODbL 1.0, https://opendatacommons.org/licenses/odbl/1-0/ (re-read 2026-12-09; the page carries no revision id).
 
-**Section 1, definitions (verbatim).**
+**Section 1, definitions.**
 - "Database" – "A collection of material (the Contents) arranged in a systematic or methodical way and individually
   accessible by electronic or other means offered under the terms of this License."
 - "Derivative Database" – "Means a database based upon the Database, and includes any translation, adaptation,
@@ -55,12 +79,24 @@ Source: ODbL 1.0, https://opendatacommons.org/licenses/odbl/1-0/ (re-read 2026-1
 - "Substantial" – "Means substantial in terms of quantity or quality or a combination of both. The repeated and
   systematic Extraction or Re-utilisation of insubstantial parts of the Contents may amount to the Extraction or
   Re-utilisation of a Substantial part of the Contents."
-- "Convey" – "... Conveying does not include interaction with a user through a computer network, or creating and Using
-  a Produced Work, where no transfer of a copy of the Database or a Derivative Database occurs."
-- "Publicly" – "means to Persons other than You or under Your control ..."
+- "Extraction" – "Means the permanent or temporary transfer of all or a Substantial part of the Contents to another
+  medium by any means or in any form."
+- "Convey" – "As a verb, means Using the Database, a Derivative Database, or the Database as part of a Collective
+  Database in any way that enables a Person to make or receive copies of the Database or a Derivative Database.
+  Conveying does not include interaction with a user through a computer network, or creating and Using a Produced
+  Work, where no transfer of a copy of the Database or a Derivative Database occurs."
+- "Publicly" – "means to Persons other than You or under Your control by either more than 50% ownership or by the power
+  to direct their activities (such as contracting with an independent consultant)."
+- "Use" – "As a verb, means doing any act that is restricted by copyright or Database Rights whether in the original
+  medium or any other; and includes without limitation distributing, copying, publicly performing, publicly displaying,
+  and preparing derivative works of the Database, as well as modifying the Database as may be technically necessary to
+  use it in a different mode or format."
+- Read together (DEDUCED): agents and contractors we direct are not "Publicly"; players, viewers and downloaders are.
+  Showing a Produced Work is Use; handing over a copy of a database is Conveying.
 
-**2.4** "this License does not cover any rights (other than Database Rights or in contract) in individual Contents
-contained in the Database."
+**2.4** "The individual items of the Contents contained in this Database may be covered by other rights, including
+copyright, patent, data protection, privacy, or personality rights, and this License does not cover any rights (other
+than Database Rights or in contract) in individual Contents contained in the Database."
 
 **4.2 Notices.** "If You Publicly Convey this Database, any Derivative Database, or the Database as part of a
 Collective Database, then You must: a. Do so only under the terms of this License or another license permitted under
@@ -75,25 +111,28 @@ likely to look for it."
 4.2. However, if you Publicly Use a Produced Work, You must include a notice associated with the Produced Work
 reasonably calculated to make any Person that uses, views, accesses, interacts with, or is otherwise exposed to the
 Produced Work aware that Content was obtained from the Database, Derivative Database, or the Database as part of a
-Collective Database, and that it is available under this License." Example: "Contains information from DATABASE NAME,
-which is made available here under the Open Database License (ODbL)." ("DATABASE NAME" hyperlinked to the database
-URI, "Open Database License" to the licence; "If hyperlinks are not possible, You should include the plain text of the
-required URI's with the above notice.")
+Collective Database, and that it is available under this License." "a. Example notice. The following text will
+satisfy notice under Section 4.3: Contains information from DATABASE NAME, which is made available here under the
+Open Database License (ODbL). DATABASE NAME should be replaced with the name of the Database and a hyperlink to the
+URI of the Database. "Open Database License" should contain a hyperlink to the URI of the text of this License. If
+hyperlinks are not possible, You should include the plain text of the required URI's with the above notice."
 
 **4.4 Share alike.** "a. Any Derivative Database that You Publicly Use must be only under the terms of: i. This
-License; ii. A later version of this License similar in spirit to this License; or iii. A compatible license." ...
-"b. ... Extraction or Re-utilisation of the whole or a Substantial part of the Contents into a new database is a
-Derivative Database and must comply with Section 4.4." "c. ... A Derivative Database is Publicly Used and so must
-comply with Section 4.4. if a Produced Work created from the Derivative Database is Publicly Used." "d. ... You must
-not add Contents to Derivative Databases under Section 4.4 a that are incompatible with the rights granted under this
-License."
+License; ii. A later version of this License similar in spirit to this License; or iii. A compatible license. If You
+license the Derivative Database under one of the licenses mentioned in (iii), You must comply with the terms of that
+license." "b. For the avoidance of doubt, Extraction or Re-utilisation of the whole or a Substantial part of the
+Contents into a new database is a Derivative Database and must comply with Section 4.4." "c. Derivative Databases and
+Produced Works. A Derivative Database is Publicly Used and so must comply with Section 4.4. if a Produced Work created
+from the Derivative Database is Publicly Used." "d. Share Alike and additional Contents. For the avoidance of doubt,
+You must not add Contents to Derivative Databases under Section 4.4 a that are incompatible with the rights granted
+under this License."
 
-**4.5 Limits of Share Alike.** "a. ... You are not required to license Collective Databases under this License if You
-incorporate this Database or a Derivative Database in the collection, but this License still applies to this Database
-or a Derivative Database as a part of the Collective Database; b. Using this Database, a Derivative Database, or this
-Database as part of a Collective Database to create a Produced Work does not create a Derivative Database for purposes
-of Section 4.4; and c. Use of a Derivative Database internally within an organisation is not to the public and
-therefore does not fall under the requirements of Section 4.4."
+**4.5 Limits of Share Alike.** "a. For the avoidance of doubt, You are not required to license Collective Databases
+under this License if You incorporate this Database or a Derivative Database in the collection, but this License still
+applies to this Database or a Derivative Database as a part of the Collective Database; b. Using this Database, a
+Derivative Database, or this Database as part of a Collective Database to create a Produced Work does not create a
+Derivative Database for purposes of Section 4.4; and c. Use of a Derivative Database internally within an
+organisation is not to the public and therefore does not fall under the requirements of Section 4.4."
 
 **4.6 Access to Derivative Databases.** "If You Publicly Use a Derivative Database or a Produced Work from a Derivative
 Database, You must also offer to recipients of the Derivative Database or Produced Work a copy in a machine readable
@@ -103,68 +142,136 @@ up all the differences between the Database and the Derivative Database. The Der
 alteration file (under b.) must be available at no more than a reasonable production cost for physical distributions
 and free of charge if distributed over the internet."
 
-**4.7 / 4.8.** 4.7(a): no "terms or any technological measures ... that alter or restrict the terms of this License";
-4.7(b) parallel distribution: a restricted copy is allowed only if an "Unrestricted Database" is also available
-"without additional fee" and "at least as accessible to the recipient as a practical matter". 4.8: "You may not
-impose any further restrictions on the exercise of the rights granted or affirmed under this License."
+**4.7** "a. This License does not allow You to impose (except subject to Section 4.7 b.) any terms or any
+technological measures on the Database, a Derivative Database, or the whole or a Substantial part of the Contents that
+alter or restrict the terms of this License, or any rights granted under it, or have the effect or intent of
+restricting the ability of any person to exercise those rights." "b. Parallel distribution. You may impose terms or
+technological measures on the Database, a Derivative Database, or the whole or a Substantial part of the Contents (a
+"Restricted Database") in contravention of Section 4.7 a. only if You also make a copy of the Database or a Derivative
+Database available to the recipient of the Restricted Database: i. That is available without additional fee; ii. That
+is available in a medium that does not alter or restrict the terms of this License, or any rights granted under it, or
+have the effect or intent of restricting the ability of any person to exercise those rights (an "Unrestricted
+Database"); and iii. The Unrestricted Database is at least as accessible to the recipient as a practical matter as the
+Restricted Database." "c. ... You may place this Database or a Derivative Database in an authenticated environment,
+behind a password, or within a similar access control scheme provided that You do not alter or restrict the terms of
+this License ..."
 
-**5.** Moral rights: waived by the Licensor where possible, otherwise not asserted. No duty for us beyond 4.x (DEDUCED).
+**4.8** "You may not sublicense the Database. Each time You communicate the Database, the whole or Substantial part of
+the Contents, or any Derivative Database to anyone else in any way, the Licensor offers to the recipient a license to
+the Database on the same terms and conditions as this License. ... You may not impose any further restrictions on the
+exercise of the rights granted or affirmed under this License."
 
-**OSMF Community Guidelines** (osmfoundation.org/wiki/Licence/Community_Guidelines, oldid 9904: "On legal advice,
-what a Licensor says carries weight with users of our data and, potentially, to a judge. A court would make a final
-decision"). Guidelines are not the licence.
-- Produced Work guideline (endorsed 2014-06-06, oldid 3984): "If the published result of your project is intended for
-  the extraction of the original data, then it is a database and not a Produced Work. Otherwise it is a Produced Work.
-  However, if you publish a produced work, the underlying database has to be published as well (or alternations to the
-  original database as is the case of derived databases), according to section 4.6 of ODbL." "USUALLY Produced Works:
-  .PNG, JPG, .PDF, SVG images and any raster image; a map in a physically printed work. Database dumps are usually not
-  Produced Works". Examples: "None". 3D, meshes and games are not mentioned.
-- Collective Database guideline (endorsed 2016-06-17, oldid 3980): "An OSM dataset and a non-OSM dataset combined in a
-  single database will be considered independent (and thus form a Collective Database rather than a Derivative
-  Database) so long as the data used for a particular data type is either all OSM or all non-OSM within the same
-  regional cut." No share-alike when "the non-OSM and OSM datasets do not reference each other; or" non-OSM data
-  "completely replaces a particular type of geometry or data for a primary feature within a regional cut"; or "adds a
-  particular type of geometry or data for a primary feature that was not already present ... and the added feature
-  data includes no OSM data; or" "a non-OSM database replaces or adds a property of a primary feature, and uses either
-  all OSM data or no OSM data for that property of that primary feature within the same regional cut"; "or a
-  combination". A reference is "by a database key or any other method of identifying a specific OSM or non-OSM element
-  that may be used with a database join". "Two data sets need not be physically separated". Example accepted: GPS
-  traffic data used "to categorize roads" in a database that also holds OSM "is not subject to share-alike". Example
-  not covered: complementing a list with OSM "removing any duplicate objects".
-- Horizontal Map Layers guideline (endorsed 2014-06-06, oldid 3982; "primarily relates to ... visual 2D maps"): "if
-  all data for that Feature Type is from non-OpenStreetMap sources, then the ODbl share-alike conditions do not apply to
-  that Feature Type"; "If you use OpenStreetMap data along with non-OpenStreetMap data for a given Feature Type, then the
-  share-alike condition would apply regardless of whether some data for that Feature Type is in a different layer".
-- Substantial guideline (endorsed 2014-06-06, oldid 5296): insubstantial = one-off and "Less than 100 Features" or an
-  area "of up to 1,000 inhabitants"; "village map OK, town map not OK"; "we regard repeated small extractions as one big
-  extraction!"
-- Geocoding guideline (endorsed 2017-08-24, oldid 4907): collections of results are insubstantial only if "only names,
-  addresses, and/or latitude/longitude information are included" and not "a systematic attempt to aggregate all or
-  substantially all Primary Features of a given type ... within a geographic area city-sized or larger". Our footprints,
-  centerlines and tags are neither (DEDUCED).
-- Trivial Transformations guideline (oldid 3990): marked "at the proposal stage", NOT endorsed. It lists "Faster access
-  for a game" and coordinate changes as trivial, but only "provided that no other source of data is involved". Our
-  compile merges lidar, so it does not apply even if it were endorsed (DEDUCED).
-- Attribution Guideline (adopted by the OSMF board 2021-06-25, oldid 14786): "Attribution must be to
-  'OpenStreetMap'." "Attribution must also make it clear that the data is available under the Open Database License.
-  This may be done by making the text 'OpenStreetMap' a link to openstreetmap.org/copyright". "The historical forms of
-  attribution '© OpenStreetMap contributors' or '© OpenStreetMap' are acceptable." Databases: "You must include
-  attribution to OpenStreetMap and either the text of the ODbL or a link to it as part of the database ... in a location
-  (such as a relevant directory) where users would be likely to look for it, such as a readme file, or within the data
-  or metadata." Computer games and simulations: "attribution can be provided either by a splash screen on application
-  startup, in the game view, during gameplay, on the credits page, in the menu, or in another suitable location.
-  Detailed information must be provided in a suitable location if the initial attribution does not provide detailed
-  information." Printed or non-link media: "The URL to openstreetmap.org/copyright must be printed out." Partial use:
-  "we prefer to only be attributed for those areas or features that actually contain OpenStreetMap data."
-- openstreetmap.org/copyright: "you credit OpenStreetMap and its contributors. If you alter or build upon our data, you
-  may distribute the result only under the same license." "If you are distributing OSM in data form, please name and
-  link directly to the license(s)."
-- Overture (https://docs.overturemaps.org/attribution/): Base, Buildings, Divisions, Transportation: "License for
-  theme: ODbL", each with "© OpenStreetMap contributors. Available under the Open Database License." plus per-theme
-  sources (Buildings also lists "Global ML Building Footprints. Licensed by Microsoft under the Open Database License.",
-  Esri Community Maps CC BY 4.0, Google Open Buildings CC BY 4.0, USGS 3DEP and others; Transportation lists "Data from
-  TomTom." with no licence named). Overture's own combined line: "© OpenStreetMap contributors, Overture Maps
-  Foundation." Places is CDLA Permissive 2.0 / Apache 2.0 / CC0 per source, not ODbL.
+**5.1** (a) Licensor waives moral rights where waiver is allowed; (b) otherwise agrees not to assert them (paraphrase
+of a and b); "c. For jurisdictions not allowing waiver or an agreement not to assert moral rights under Section 5.1 a
+and b, the author may retain their moral rights over certain aspects of the Database." DEDUCED: in some jurisdictions
+contributors' moral rights may survive; our design does not misattribute or present OSM data as from another source
+(Attribution Guideline: no "false or misleading impression"), which is the practical safeguard.
+
+**OSMF Community Guidelines** (index https://osmfoundation.org/wiki/Licence/Community_Guidelines, oldid 9904): "On
+legal advice, what a Licensor says carries weight with users of our data and, potentially, to a judge. A court would
+make a final decision on the issue". Guidelines are not the licence.
+- **Produced Work** (oldid 3984, "Endorsed by the OSMF board 2014-06-06"): "If the published result of your project is
+  intended for the extraction of the original data, then it is a database and not a Produced Work. Otherwise it is a
+  Produced Work. However, if you publish a produced work, the underlying database has to be published as well (or
+  alternations to the original database as is the case of derived databases), according to section 4.6 of ODbL."
+  ("alternations" is the page's spelling.) "We can clearly define things that are USUALLY Produced Works: .PNG, JPG,
+  .PDF, SVG images and any raster image; a map in a physically printed work." "Database dumps are usually not Produced
+  Works, e.g a Planet dump." Examples: "None". DEDUCED: the "has to be published as well" sentence must be read subject
+  to the 4.6 trigger, which applies to a Produced Work "from a Derivative Database", not to one made directly from the
+  unmodified Database. 3D, meshes and games are not mentioned.
+- **Collective Database** (oldid 3980, endorsed 2016-06-17): "An OSM dataset and a non-OSM dataset combined in a single
+  database will be considered independent (and thus form a Collective Database rather than a Derivative Database) so
+  long as the data used for a particular data type is either all OSM or all non-OSM within the same regional cut."
+  No share-alike when: "the non-OSM and OSM datasets do not reference each other; or" "non-OSM data completely replaces
+  a particular type of geometry or data for a primary feature within a regional cut (e.g., non-OSM highway data replaces
+  all OSM highway=motorway feature data in a regional cut); or" "the non-OSM data adds a particular type of geometry or
+  data for a primary feature that was not already present within a regional cut, and the added feature data includes no
+  OSM data; or" "a non-OSM database replaces or adds a property of a primary feature, and uses either all OSM data or no
+  OSM data for that property of that primary feature within the same regional cut ...; or" "a combination of the
+  above." "Technically a reference between non-OSM and OSM data can be by a database key or any other method of
+  identifying a specific OSM or non-OSM element that may be used with a database join." "Technical implementations that
+  are functionally equivalent to a reference but facilitate performance improvements -- for example joining two
+  databases together by a key for purposes of a production database -- are equivalent to a reference." "'Primary
+  feature' means data from a key value pair, or combination thereof, but not inclusive of properties (e.g. colour,
+  brand, operator, or width)." "Two data sets need not be physically separated to qualify as 'independent' for purposes
+  of the definition of a Collective Database." Example: "You generate traffic data from in-car GPS information and
+  store and use the location information from your traffic data in a database that also contains OSM data. You use
+  your location and traffic information to categorize roads to optimize routes produced in your routing application.
+  Your location and traffic information is not subject to share-alike." Example outside the guideline: complementing a
+  proprietary list with OSM data "removing any duplicate objects in the process".
+- **Regional Cuts** (oldid 3986, endorsed 2014-06-06): "This primarily relates to making and publicly publishing visual
+  2D maps, (a Produced Work within the terms of our ODbL license), and where the map covers a very large, probably
+  global, area." Criteria include "OpenStreetMap data should be used completely through out the Regional Cut. No cuts
+  from other data within the Regional Cut." and "The Regional Cut is at least a country. [Allowing smaller areas is an
+  ongoing matter of discussion.]" Whether the Collective guideline's "regional cut" carries this criterion is not
+  stated on either page (UNPROVEN; L4).
+- **Horizontal Map Layers** (oldid 3982, endorsed 2014-06-06): "This primarily relates to making and publicly
+  publishing visual 2D maps"; "if all data for that Feature Type is from non-OpenStreetMap sources, then the ODbl
+  share-alike conditions do not apply to that Feature Type"; "If you use OpenStreetMap data along with
+  non-OpenStreetMap data for a given Feature Type, then the share-alike condition would apply regardless of whether
+  some data for that Feature Type is in a different layer than the other data for that Feature Type." Its interacting
+  example is restaurants added "only those restaurants not present in the OpenStreetMap layer". DEDUCED: it informs but
+  does not settle our 3D cases (e.g. lidar trees filtered by OSM roads).
+- **Substantial** (oldid 5296, endorsed 2014-06-06): insubstantial if "the extraction is one-off and not repeated over
+  time for the same or a similar project" and "Less than 100 Features." or "The features relating to an area of up to
+  1,000 inhabitants"; "village map OK, town map not OK. If you intended use is obviously larger than our guideline,
+  well, you'll have to consult your lawyer."; "we regard repeated small extractions as one big extraction!" DEDUCED:
+  being above this safe harbour does not by itself make an extraction Substantial; it only removes the safe harbour.
+- **Geocoding** (oldid 4907, endorsed 2017-08-24): a collection of results is not substantial provided "1. only names,
+  addresses, and/or latitude/longitude information are included in the Geocoding Results, and 2. the collection is not
+  a systematic attempt to aggregate all or substantially all Primary Features of a given type (as defined in the
+  Collective Database Guideline) within a geographic area city-sized or larger." "Furthermore, if only names are
+  provided in Geocoding Results from OSM -- in particular, latitude/longitude information from OSM is not included in
+  the Geocoding Results -- a collection of such results is not a substantial extract." Our footprints, centerlines and
+  tags are not geocoding results (DEDUCED).
+- **Trivial Transformations** (oldid 3990): listed on the index, but the page says "This is at the proposal stage in our
+  process - it may change after discussion by the OpenStreetMap community". Its examples ("Faster access for a game")
+  are conditioned on "provided that no other source of data is involved"; our compile merges lidar (DEDUCED: not
+  applicable even if endorsed).
+- **Attribution Guideline** (oldid 14786, "Adopted by the OpenStreetMap Foundation board on 2021-06-25"):
+  "Attribution must be to “OpenStreetMap”." "Attribution must also make it clear that the data is available under the
+  Open Database License. This may be done by making the text “OpenStreetMap” a link to openstreetmap.org/copyright".
+  "The historical forms of attribution “© OpenStreetMap contributors” or “© OpenStreetMap” are acceptable." "if you have
+  rendered OSM data to your own design, you may wish to use “Map data from OpenStreetMap.”" Databases (two separate
+  sentences): "You must include attribution to OpenStreetMap and either the text of the ODbL or a link to it as part of
+  the database, derivative database, or database as part of a collective database." and "You must include the notices
+  in a location (such as a relevant directory) where users would be likely to look for it, such as a readme file, or
+  within the data or metadata." Computer games and simulations: "attribution can be provided either by a splash screen
+  on application startup, in the game view, during gameplay, on the credits page, in the menu, or in another suitable
+  location. Detailed information must be provided in a suitable location if the initial attribution does not provide
+  detailed information." "Attribution text on a splash screen must be easily legible and visible such that the typical
+  viewer has time to comprehend the attribution". Interactive maps: if collapsed, "the user must still be able to find
+  the licence information if they look for it". The rule "The URL to openstreetmap.org/copyright must be printed out."
+  belongs to the "Books, magazines, and printed maps" section (and similar wording to merchandise and video end
+  credits); DEDUCED: we apply it by analogy wherever a link cannot be clicked. "we prefer to only be attributed for
+  those areas or features that actually contain OpenStreetMap data." The page also states the guidelines "may not be
+  the only, best or absolute minimum attribution necessary" and are a "technically feasible safe harbour".
+- **openstreetmap.org/copyright**: "You are free to copy, distribute, transmit and adapt our data, as long as you credit
+  OpenStreetMap and its contributors. If you alter or build upon our data, you may distribute the result only under the
+  same license." "If you are distributing OSM in data form, please name and link directly to the license(s)."
+- **Overture** (https://docs.overturemaps.org/attribution/, page has no revision id; read 2026-12-09): Base, Buildings,
+  Divisions and Transportation each say "License for theme: ODbL" and "© OpenStreetMap contributors. Available under the
+  Open Database License." followed by source lines (Buildings: "Global ML Building Footprints. Licensed by Microsoft
+  under the Open Database License.", "Esri Community Maps contributors. Available under CC BY 4.0.", "Google Open
+  Buildings. Available under CC BY 4.0.", USGS 3DEP and others; Transportation: "Data from TomTom." with no licence on
+  that line). Places lists CDLA Permissive 2.0, Apache 2.0 and CC0 sources. The line "© OpenStreetMap contributors,
+  Overture Maps Foundation." is introduced as what "our Explore tool" displays. DEDUCED: Transportation has a
+  theme-level ODbL licence; the TomTom line is a source-level evidence gap to check against the pinned release's own
+  notices, not by itself a block.
+
+Other licences re-read this round (for 6.7): CC BY 3.0 Unported legal code
+(https://creativecommons.org/licenses/by/3.0/legalcode) s.4(a): "You may Distribute or Publicly Perform the Work only
+under the terms of this License. You must include a copy of, or the Uniform Resource Identifier (URI) for, this License
+with every copy ... You may not sublicense the Work. ... You may not impose any effective technological measures on the
+Work that restrict the ability of a recipient of the Work from You to exercise the rights granted ... This Section 4(a)
+applies to the Work as incorporated in a Collection, but this does not require the Collection apart from the Work
+itself to be made subject to the terms of this License." NLOD 2.0 (https://data.norge.no/nlod/en/2.0) s.2: "The
+Licensee shall not sub-license or transfer this licence."; s.9 lists "for those parts of the information which
+constitute databases: Open Data Commons Attribution License (version 1.0)" and "This provision does not prevent other
+licences from being compatible with this licence based on their content." ODbL is not listed. Copernicus WorldDEM-30
+licence PDF (documentation.dataspace.copernicus.eu .../License-COPDEM-30.pdf), Article 6(e): "Where the user grants to
+any Subsequent User the rights to distribute or communicate to the General Public the Copernicus WorldDEM-30, modified
+or not, he shall ensure that its Subsequent Users are bound by the above obligations."
 
 ## 3. Inventory: OSM-derived content per output artifact class
 
@@ -235,299 +342,388 @@ terrain tiles). Not covered: build report, facade layouts, route, evidence files
 (3.3). An OSM-free variant exists only for Rotterdam (`rotterdam_slice1_int3_osmfree.json`); the generic profile used
 by Fells Point cannot run without OSM (`scene_osm.py:226`).
 
-## 4. Classification per artifact class (DEDUCED; uncertainty stated)
+## 4. Classification (DEDUCED; uncertainty stated)
 
-Common premise (DEDUCED, high confidence): the compiled feature set takes all OSM buildings (1,179) and all OSM ways
-of the selected highway classes in the area. That is far above the Substantial guideline's "Less than 100 Features"
-and is a "town map", and it is "Extracting ... a Substantial part of the Contents in a new Database" (definition of
-Derivative Database; 4.4(b)). It is also altered (lidar heights, inferred widths). So **a Derivative Database exists
-in every build**, even if it is never published. Under 4.4(c) it becomes "Publicly Used" as soon as any Produced Work
-from it (a render, a level, a video) is publicly used, and 4.6 then requires the offer. The Collective Database route
-is not available for the release as built: within one place, building height and road width are mixed-origin
-properties (3.3), which fails "either all OSM or all non-OSM", and lidar trees are filtered and moved by OSM roads (the
-Horizontal Layers guideline: layers "interacting" for a feature type trigger share-alike). No file of the current
-release is "this Database in unmodified form".
+### 4.1 Scope and use modes
+Scope: the documented generic-profile pipeline as built for Fells Point (section 3). Other profiles (Bergen, Rotterdam,
+OSM-free Rotterdam) and future inputs need their own inventory before any conclusion carries over.
 
-| Artifact | Class | Confidence | Reasoning |
+Four use modes, kept apart because the licence attaches different duties to each:
+
+| Mode | What happens | Duties (PUBLISHED text, DEDUCED application) | Instance in this pipeline |
 |---|---|---|---|
-| features.arrow, provenance.json, ledger.json | Derivative Database | high | systematic per-feature records with OSM keys and tags; built for querying |
-| ownership.json, instances.arrow | Derivative Database (parts of the same) | medium | no OSM ids, but per-record data computed from or altered by OSM geometry (3.3); lineage decides, not id scans |
-| manifest.json | part of the Derivative Database's documentation | medium | contains OSM pier ids and OSM vintage; insubstantial alone, but cannot be separated from the release it describes |
-| visual.glb (as released, with `extras.key`) | Derivative Database | medium-high | one node per feature with source key: joinable to OSM by key, so "intended for the extraction" cannot be excluded |
-| visual.glb with keys stripped and features merged; collision.o3col; level DAE tiles, items, materials | Produced Work (likely) | LOW-MEDIUM | made for display and physics, not extraction; no keys or tags. But building walls preserve OSM footprint vertices and road meshes follow centerlines, so geometry is recoverable. No guideline covers 3D. Lawyer question L1 |
-| preview jpg, renders, videos | Produced Work | high | Produced Work guideline: "any raster image" is usually a Produced Work; 4.3 notice and 4.6 offer still apply |
-| build_report.json facade/waterfront/furniture/route sections, facade_layouts.json, facade observations, tree evidence, route.json | Derivative Database if published | high | per-building records with OSM ids and OSM-derived values; these are exactly the phase 3 "instruction" content |
-| kerb_obs.json and other measurement files whose computation reads OSM geometry | Derivative content (taint) unless L2 is answered "no OSM data" | low | the Collective traffic example suggests measurements matched to OSM can stay independent; here the measurement locations come from OSM |
-| DEM crop, lidar surface raster, canopy candidates, shore observations (if their lineage has no OSM) | not derived from OSM | high (once lineage is checked) | inputs are USGS 3DEP only |
-| CC0 material library (textures), MIT code | not derived | high | contain no OSM Contents; a reference from an ODbL record to a texture id does not move OSM data into the texture |
-| attribution manifest, NOTICE | documentation, not a database of OSM Contents | high | lists sources and licences only |
-| repo route specs (18 way ids), small fixtures | insubstantial references/extracts | medium | under 100 features and one-off; but "repeated small extractions" count as one, so keep the count bounded and credited |
+| M0 internal | build, inspect, test on our machines or by agents/contractors we direct ("Publicly" excludes persons "under Your control") | none under 4.4 (4.5(c)); a Derivative Database may exist without public duties | every build today |
+| M1 direct Produced Work | a work made from the unmodified Database and shown publicly | 4.3 notice only; 4.6 applies only to a Produced Work "from a Derivative Database" | none today: every OSM read goes through the scene compile, which alters and merges (section 3) |
+| M2 Produced Work from a Derivative Database | a render, video or (if so classified) a level made from the fused database and shown or handed out | 4.3 notice; 4.4(c) makes the Derivative Database Publicly Used; 4.6 offer to recipients | renders, preview images, videos; meshes and level if they are Produced Works |
+| M3 public conveyance of a database copy | handing over a copy of the Derivative Database (feature table, keyed mesh, instruction files, or any output classified as a database) | 4.2 notices, 4.4(a) licence, 4.6 offer (satisfied by the copy itself if complete), 4.7, 4.8 | the offer itself; phase 3 instruction files; meshes and level if they are databases |
 
-**What keeping vs stripping OSM tags and ids changes (DEDUCED).**
-- Inside a file already classed as Derivative Database: nothing; ids help traceability and contributing back.
-- In a mesh or level: keeping ids, tags, names or per-feature attribute payloads makes the file joinable by key (the
-  Collective guideline's definition of a reference) and strongly suggests a database. Stripping them is necessary for a
-  Produced Work claim but not sufficient (geometry stays recoverable, L1).
-- In a non-OSM layer: any OSM key is a reference; it is acceptable only under Collective cases (2) to (4), i.e. the
-  referenced property is single-origin within the cut. Our mixed ladders fail that today.
+Classification of the documented database (DEDUCED, medium-high confidence): the scene compile takes all OSM buildings
+(1,179) and all OSM ways of the selected highway classes in the place into a systematic, individually accessible
+feature table, then alters it (lidar heights, inferred widths, kerbs, pier acceptance). That fits "Extracting ...
+the whole or a Substantial part of the Contents in a new Database" and "modification" in the Derivative Database
+definition, on the Substantial definition's own terms ("quantity or quality"; a complete local building and road set
+is a qualitatively complete extract of the area). The OSMF Substantial guideline's safe harbour does not apply ("town
+map not OK"), but exceeding it is not itself the reason. Uncertainty: no court has applied "Substantial" to an OSM
+neighbourhood extract (UNPROVEN).
+
+### 4.2 Database boundary per feature type and property (Fells Point)
+
+| Feature type | Property | Origins (counts LOCAL-MEASURED) | Join / selection / fallback / dedup | Boundary status |
+|---|---|---|---|---|
+| Building | existence, footprint | OSM | selection by OSM tags (building/layer/location) | OSM: in the Derivative Database |
+| Building | height | lidar p70 inside the OSM footprint 1,165; OSM height tag; levels x storey 1; default by OSM building type 13 | spatial mask = OSM footprint; fallback ladder | fused property fails Collective case (4) ("all OSM data or no OSM data for that property"); the lidar values alone: UNPROVEN (their location is defined by OSM) |
+| Building | tags kept (building, name, roof:shape, addr:*) | OSM | copied | OSM |
+| Building | facade facts (floors, wall) | OSM tags win; City of Baltimore (CC BY 3.0) and PRIVATE CAMA/Mapillary fill or conflict | joined by OSM key (opaque key join = "reference"); precedence between sources | fused; resembles the guideline's excluded "removing any duplicate objects" pattern; derivative |
+| Road | centerline, class, surface, oneway, lanes | OSM | copied | OSM |
+| Road | width | lidar kerb along OSM axes 64; OSM tag 2; inferred from OSM lanes/class 256 | fallback ladder; measurement located by OSM axis | fused fails case (4); lidar rung UNPROVEN |
+| Kerb, ramp | geometry | OSM kerb/crossing nodes plus inferred walls | OSM-driven | OSM-derived |
+| Water, coast | polygons | OSM | copied | OSM |
+| Pier | land/deck | OSM polygon accepted against lidar shore observations, merged into terrain | spatial match + selection | fused |
+| Terrain | heights | USGS DEM; 40 tiles altered by OSM (piers, footprint slivers, road seating) | geometric dependency | altered tiles fused; untouched DEM crop independent |
+| Tree (Fells) | existence, position | lidar candidates; moved off OSM carriageways; optionally dropped unless an OSM tree node is within 3 m | selection and placement by OSM | moved/selected trees UNPROVEN, treated as derivative; trees neither moved nor filtered: independent candidates |
+| Pole | class (streetlight) | lidar + proximity to OSM roads | classification by OSM | UNPROVEN, treated as derivative |
+| Furniture (Bergen/Rotterdam) | existence, height | BGT, else OSM node, else lidar | cross-source dedup by preference | derivative (dedup pattern) |
+| Measurement files | kerb_obs | lidar returns sampled along OSM axes | location from OSM | UNPROVEN (L3) |
+| Measurement files | DEM crop, lidar surface, canopy candidates, shore observations | USGS only (if lineage confirms) | none | independent |
+
+What is conveyed matters as much as how it was computed: a property that stays internal (M0) creates no duty even if
+fused. The traffic example in the Collective guideline supports keeping independently collected measurements outside
+share-alike; it does not settle measurements whose sample locations come from OSM geometry (UNPROVEN).
+
+### 4.3 Artifact dispositions (replaces the automatic Produced Work label)
+Dispositions: `ODBL_DB` (part of the Derivative Database, licensed ODbL), `DOC` (documentation, carries no database
+contents), `PW` (Produced Work, strong case), `HOLD` (classification unresolved; not published until E4 and a recorded
+decision), `INDEPENDENT` (own source terms), `INTERNAL` (never published). Removing ids is a reversible release control;
+it does not by itself change a disposition.
+
+| Artifact | Disposition | Reason / evidence still needed |
+|---|---|---|
+| features.arrow | ODBL_DB | systematic, individually accessible records with OSM keys and tags: strongest database case |
+| provenance.json, ledger.json | ODBL_DB (components) | supply linked contents (keys, sources, values) of the feature database |
+| ownership.json, instances.arrow | ODBL_DB (provisional) | per-record outputs of the fused scene; record-by-record review of what they carry is still needed |
+| manifest.json | DOC once the 14 pier ids and rung payloads move into the database files; until then ODBL_DB component | editorial metadata is documentation; record payloads are contents |
+| attribution manifest, NOTICE | DOC | sources and licences only |
+| visual.glb as compiled (keyed) | HOLD, conveyed only inside the offer as part of the database | joinability by key strongly suggests a database, but does not alone settle it |
+| visual.glb stripped, collision.o3col, level DAE tiles, level items, materials | HOLD | object boundaries, transforms, tile indexes and materials can still yield individual buildings and roads; E4 measures this on the exact files, individually and together |
+| preview image, renders, ordinary video | PW (strong) | Produced Work guideline: "any raster image"; M2 duties apply |
+| build-report fact sections, facade_layouts.json, facade observations, tree evidence, route.json | ODBL_DB when they fed a public output (whether or not their files are published) | per-building records with OSM ids and OSM-derived values |
+| kerb_obs and other OSM-located measurements | in the database inventory; ODBL_DB (conservative) until L3 is answered | UNPROVEN independence |
+| USGS-only derived rasters | INDEPENDENT (not shipped now) | lineage and perturbation test must confirm (E3) |
+| CC0 material library, MIT code | INDEPENDENT | contain no OSM contents |
+| repo route specs (18 way ids), small fixtures | repository policy item (6.5), not a substantiality determination | accounted in the cross-project extraction ledger (G16) |
 
 ## 5. Candidate packaging designs
 
-**(A) Produced Works plus an offer of the derived OSM database.** Ship the level/meshes (ids stripped) under the
-owner's chosen licence with the 4.3 notice; do not ship the release database files to players, but offer the entire
-Derivative Database (features, provenance, ledger, ownership, instances, manifest, OSM-derived facts) under ODbL 1.0
-at a public URL (4.6(a)).
-- Consequences: smallest share-alike footprint for assets; players get a small notice and a URL. Residual risk: if a
-  court reads meshes as a database (L1), the meshes needed ODbL too. All non-OSM contents merged into OSM records (lidar
-  heights, city facts) go into the offered database, so each such licence must be compatible (O3); PRIVATE facts
-  (Mapillary, CAMA) must be dropped from public builds. Needs a host and a retention commitment.
+**(A) Database offer plus Produced Works.** Offer the complete Derivative Database under ODbL (4.6(a)); publish only
+outputs with a supported Produced Work case (raster previews, renders, video) with the 4.3 notice. Meshes and the level:
+- A1: publish as Produced Works only if E4 and a recorded decision (ideally with counsel, L1) support it;
+- A2: publish them under ODbL as part of, or as a second, database, where every input's rights decision allows that
+  surface (6.7);
+- A3: withhold them.
+Consequences: share-alike stays on the database; meshes are the open risk, handled by HOLD, not by a label. All non-OSM
+contents fused into the database must have a rights decision allowing them inside an ODbL database; PRIVATE and
+unresolved inputs force a rebuild without them.
 
-**(B) Instruction files with an ODbL layer separate from CC0/MIT/other layers (phase 3).** The published artifact is a
-small instruction set; OSM-derived facts form one ODbL file set; non-OSM facts (lidar measurements) form other file
-sets under their own licences; the reader rebuilds the world at the user's end.
-- Consequences: the instruction set IS a database, so a Produced Work claim is unavailable for it; the ODbL layer is
-  its own offer (4.6(a) is satisfied by shipping it). The non-OSM layers stay outside ODbL only if they qualify as
-  independent under the Collective guideline: each property single-origin within the cut, references only per cases
-  (2) to (4). Today's ladders (lidar else OSM tag else OSM-class default) must be split into separate properties
-  (e.g. `height_lidar` in the lidar layer, `height_osm` in the ODbL layer) with the choice made by the reader; and L2
-  (measurement along OSM geometry) must be answered, else those measurement layers join the ODbL layer. The reader's
-  rebuild on the user's machine is a Produced Work by the user (L3).
+**(B) Instruction files (phase 3).** The published artifact is the instruction set, which is a database (M3), so a
+Produced Work claim is unavailable for it; a complete instruction database is its own 4.6(a) copy. Splitting a fused
+property into columns or files (for example `height_lidar` in one layer and `height_osm` in another, chosen by the
+reader) does **not** settle independence: the lidar values are still sampled inside OSM footprints (UNPROVEN, L3), the
+place is far smaller than the Regional Cuts guideline's "at least a country" (bearing on the Collective guideline
+UNPROVEN, L4), and an opaque key join is a "reference". Until those are settled, every layer whose values depend on OSM
+geometry is part of the ODbL database. Reader actors (phase 3) need separate analysis (L5): our conveyance of the
+instruction database; any hosted or publisher-directed rebuild (our public use); private local rebuild by a recipient
+(the recipient's internal use, 4.5(c), and possibly the recipient's own Produced Work); a later public release by that
+recipient (their duties, not ours, but our notices must reach them).
 
 **(C) Permissive-only substitutes in the default release.** Replace OSM buildings and roads with non-ODbL sources
-(USGS 3DEP lidar-derived footprints, Microsoft footprints direct release under CDLA, national/municipal centerlines;
-none registered for Baltimore streets yet) and keep OSM only for internal comparison (4.5(c)).
-- Consequences: no ODbL duties for the default release; but the generic profile cannot run without OSM today (3.4),
-  road classes, sidewalks, kerbs and widths would be lost or re-derived, and decision X says OSM stays and national
-  sources are not dropped to simplify licensing. Useful as an alternative publication path (the Rotterdam OSM-free
-  profile), not as the main world.
+(lidar-derived footprints, Microsoft footprints direct release under CDLA, municipal centerlines; none registered for
+Baltimore streets yet), keep OSM internal (M0). Consequences: no ODbL duties; but the generic profile cannot run without
+OSM today, road classes, sidewalks, kerbs and widths would be lost or re-derived, and decision X says OSM stays and
+national sources are not dropped to simplify licensing. Useful as an alternative publication path, not the main world.
 
-## 6. Recommended design: (A) now, built so that it becomes (B) in phase 3 under the same rules
+## 6. Recommended design: (A) now (A1/A2/A3 chosen per artifact after E4), built so that (B) uses the same rules
 
-### 6.1 One authoritative rule: ODbL follows lineage, never file location
-Every released file gets exactly one layer label in a per-release licence manifest `LAYERS.json`:
-`ODBL_DB`, `PRODUCED_WORK`, `NON_OSM_DATA`, `ASSET`, `CODE_MIT`, `NOTICE`.
-- **Taint**: a file is OSM-tainted iff its recorded build lineage (the transitive closure of every input it read,
-  including inputs used only to select, filter, confirm, move, clip, classify or measure) contains an input whose terms
-  record is share-alike ODbL (`org.osm@*`; later the Overture ODbL themes). The compiler writes the lineage; the gate
-  reads it. String scans for ids are a second, leak-catching check, never the authority.
-- **Label rule**: tainted and structured as records (tables, JSON records, per-feature nodes, any source key, tag or
-  attribute) -> `ODBL_DB`. Tainted, rendered geometry or imagery with no source keys, tags, names, addresses or
-  per-feature attribute payloads -> `PRODUCED_WORK`. Untainted -> its own source licences (`NON_OSM_DATA`, `ASSET`,
-  `CODE_MIT`). `NOTICE` for licence and attribution text.
-- **Replaces**: the release-level `terms_used` union as the only record of OSM use, and per-observation terms that
-  name only the main source. It closes the 787-feature taint gap (3.3): every OSM read must add `org.osm` to the
-  lineage of what it influences (code change for a later implementation task, not this round).
+### 6.1 One authoritative record: the database inventory and output lineage
+- At build time the compiler writes `db_inventory.json`: every database the build reads or constructs, input,
+  intermediate or output (OSM curated extract, scene feature set, kerb_obs, facade observations, tree evidence, route
+  spec, build-report fact sections, instances, ownership), each with: id, kind, file (or named in-memory table that is
+  serialised into the release), canonical content digest, terms records, upstream database ids.
+- Every output file (database, mesh, level file, image, video, report) gets an output lineage record:
+  `uses_db: [{id, digest}]` and the inputs it opened.
+- **Taint** = the transitive closure over inventory edges reaches a share-alike ODbL terms record (`org.osm@*`, later
+  Overture ODbL themes). Taint selects candidates; the disposition (4.3) is a recorded decision, not computed from
+  taint alone.
+- **The Derivative Database D of a release** = every tainted inventory entry that fed any public output, whether or not
+  its own file is published.
+- **Independent propagation check** (so an unrecorded edge cannot pass): (a) an input-access trace records every file
+  each stage opens; an open not reflected in lineage fails; (b) an OSM perturbation rebuild with caches bypassed: shift
+  one footprint by 1 m, change one highway class, remove one tree node, change one building:levels tag; every output
+  that changes must have OSM in its lineage, and every output whose lineage has no OSM must be byte-identical.
+- Replaces: the release-level `terms_used` union as the only record of OSM use, and per-observation terms that name
+  only the main source (the 787-feature gap, 3.3). Code changes are for a later implementation task.
 
 ### 6.2 What is licensed how (first release, Fells Point shape)
-- `ODBL_DB` (licensed ODbL 1.0 as one Derivative Database named "open3dearth <place> OpenStreetMap-derived database,
-  release <release sha256>"): features.arrow, provenance.json, ledger.json, ownership.json, instances.arrow,
-  manifest.json, visual.glb as compiled (keyed), and, when published, the OSM-derived facts (facade observations and
-  layouts, waterfront/furniture/route sections, tree evidence). Contents from other sources keep their own licences
-  (ODbL 2.4) and are credited; only contents whose licence the owner marked compatible (O3) may be inside.
-- `PRODUCED_WORK` (licence chosen by the owner, O2; proposed CC BY 4.0 plus all source credits): the BeamNG level
-  (DAE tiles, items, materials, info.json, preview), collision.o3col, a key-stripped viewer mesh, renders, videos.
-  Each carries the 4.3 notice and the offer URL.
-- `NON_OSM_DATA`: USGS-only derived inputs whose lineage has no OSM (DEM crop, lidar surface, canopy candidates).
-  Not shipped in the first release; listed for completeness.
-- `ASSET`: the CC0 material library. Rule: library assets are made from no geodata; a texture atlas baked from an
-  OSM-driven layout is tainted and becomes `PRODUCED_WORK`, never `ASSET`.
-- `CODE_MIT`: this repository. Rule: no OSM Contents beyond bounded insubstantial references (route specs, fixtures),
-  each listed in docs/DATA_LICENSING.md and credited.
-- Dropped from public builds: PRIVATE facts (Mapillary, Maryland CAMA) and any non-redistributable content (O5).
+- `ODBL_DB`: D, licensed ODbL 1.0 under the name "open3dearth <place> OpenStreetMap-derived database <first 16 hex of
+  D_db>". Contents from other sources keep their own terms (ODbL 2.4) only where their rights decision allows the
+  surface "content of an ODbL database" (6.7).
+- `PW`: raster previews, renders, video. Licence chosen by the owner and scoped to what the project can grant (our own
+  contribution), always subject to the source terms and notices.
+- `HOLD`: keyed and stripped meshes, collision, level package until E4 and a decision; then A1, A2 or A3 per artifact.
+- `INDEPENDENT`: USGS-only rasters (not shipped now), CC0 material library, MIT code.
+- `INTERNAL`: everything else. PRIVATE facts (Mapillary, Maryland CAMA) and inputs without a permitting rights decision
+  are excluded by **rebuilding without them** before any public output (6.7).
 
-### 6.3 The offer (ODbL 4.6(a), not (b))
-- Offer the **entire Derivative Database** (the `ODBL_DB` files, byte-identical, sha256 listed), not a method. Reason:
-  a method offer needs the base extract, every non-OSM input ("including any additional Contents") and a reproducible
-  toolchain (LIC-2 Q1: determinism tested on one platform only); raw data is deleted in phase 3. Option (a) depends on
-  none of these.
-- Location: a public host chosen by the owner (O1), path `<OFFER_BASE>/odbl/<place>/<release sha256>/`,
-  content-addressed, containing: the `ODBL_DB` files; `LICENSE-ODbL-1.0.txt` (full text) and a README with the N2
-  notice and the list of other contents' licences and credits; `MANIFEST.json` (file names, sha256, release sha256,
-  `OSM_BASE.json` digest); `OSM_BASE.json` (6.6). Proposed host shape: a separate public data repository or release
-  assets of one, not this MIT code repository (keeps geographic data out of the code repo, which today publishes no
-  compiled regions).
-- Free of charge, no account, no technical measure (4.6, 4.7(a)); if any distribution channel restricts copies, the
-  offer is the parallel unrestricted copy (4.7(b)).
-- Retention: content-addressed and never deleted; at minimum while any package or Produced Work of the release is
-  publicly available (the text gives no duration, L5).
-- Order of writes: the offer directory is published and verified first; the release manifest then binds the offer
-  `MANIFEST.json` sha256 and URL; only then may a Produced Work be published.
+### 6.3 Offer, digest scheme, fixed build order, retention
+- **4.6(a) full copy**, not 4.6(b): a method offer needs the base, every additional content and a reproducible
+  toolchain (LIC-2 Q1: determinism tested on one platform only); phase 3 deletes raw data. Byte identity of the offered
+  files is a project control; the licence asks only for "a copy in a machine readable form".
+- **Digests (no cycle)**: `D_db` = sha256 of the canonical JSON list of (path, sha256) of D's files. D's files never
+  contain the offer URL or any digest computed over themselves or over the release. Offer path
+  `<OFFER_BASE>/odbl/<place>/<D_db>/`. Produced Works and level files carry the URL in their notices (they are not in
+  D). The release manifest covers the non-D files plus `D_db`, the URL, the offer verification record digest, the
+  rights decision ids and the approval ids; the release digest `R` is computed last. Nothing in D references `R`.
+- **Fixed build order**: (1) build; write `db_inventory.json`, lineage and D's files; (2) compute `D_db`; (3) assemble
+  the offer directory: D's files, `LICENSE-ODbL-1.0.txt` (full text), README (N2, preserved upstream notices, per-content
+  licences, schema, CRS, relations), `OSM_BASE.json`, curated extract, `MANIFEST.json` (files, sha256, `D_db`);
+  (4) clean-consumer check: in a fresh environment (python -I, pyarrow and json only) load every file with the documented
+  schema, check CRS metadata, check every relation resolves (feature ids in provenance, ledger, ownership, instances and
+  fact files exist in features); (5) upload; fetch every file from the public URL without credentials and compare
+  digests; write a verification record (UTC time, URL, digests, HTTP status); (6) write Produced Work and level outputs
+  with notices containing the URL; (7) write the release manifest; compute `R`; (8) gate; (9) publish. Any change after
+  step 2 means a new `D_db`, a new offer path and a new run from step 3. Offers are never overwritten.
+- **Completeness**: the gate reconciles the offer `MANIFEST.json` against D from `db_inventory.json` (not against a
+  hand-written list); every Produced Work's `uses_db` digests must be members of D.
+- **Retention (project policy, separate from the legal question)**: offer paths are never deleted; two independent
+  copies (primary host and an archive mirror) plus the private archive; a named maintainer (owner decision O1) runs a
+  reachability check at least quarterly while any release is public and restores from the archive on loss. Whether the
+  licence requires any particular duration is open (L6); the policy is chosen to exceed any reading found so far.
 
-### 6.4 Notice texts (exact)
-- **N1, in game / in viewer** (level menu description in `info.json`, level README, any credits screen; OSMF games
-  safe harbour "in the menu ... on the credits page"; links are not possible in the menu text, so URLs are printed):
-  `Map data from OpenStreetMap (https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, available
-  under the Open Database License (ODbL) 1.0. OpenStreetMap-derived database of this world: <OFFER_URL>`
-  Basis: "Attribution must be to 'OpenStreetMap'"; "Map data from OpenStreetMap" is the guideline's own qualified form;
-  "© OpenStreetMap contributors" is an accepted historical form; the ODbL is named explicitly.
-- **N2, release NOTICE and offer README** (4.3 example form, 4.2(b) licence URI, 4.6 offer):
-  `Contains information from OpenStreetMap (https://www.openstreetmap.org/copyright), which is made available here
-  under the Open Database License (ODbL) (https://opendatacommons.org/licenses/odbl/1-0/). © OpenStreetMap
-  contributors.`
-  `The files listed in odbl/MANIFEST.json form a Derivative Database of OpenStreetMap, licensed under the ODbL 1.0.
-  Contents from other sources keep their own licences (ODbL section 2.4), listed below. A free copy is offered at
-  <OFFER_URL>.`
-- **N3, inside each `ODBL_DB` file** where the format allows (4.2(b) "both in the Database ... and in any relevant
-  documentation"): Arrow schema metadata, glTF `asset.copyright`/`asset.extras`, top-level JSON fields:
-  `license: "ODbL-1.0"`, `license_url: "https://opendatacommons.org/licenses/odbl/1-0/"`,
-  `attribution: "© OpenStreetMap contributors"`, `odbl_offer: "<OFFER_URL>"`. Where a format cannot hold it, the
-  `odbl/` directory README carries it (4.2(d)).
-- **N4, Overture** (only when an Overture ODbL theme is used): `© OpenStreetMap contributors, Overture Maps
-  Foundation` plus the theme's own credit lines verbatim from docs.overturemaps.org/attribution (Transportation's
-  "Data from TomTom." names no licence: blocks use until resolved).
-- Repository NOTICE (code repo): the code is MIT; OSM content in the repo is limited to the listed insubstantial
-  references and fixtures, credited "© OpenStreetMap contributors (ODbL)".
-- The registry wording "(c) OpenStreetMap contributors, ODbL 1.0" is acceptable as a credit; a new record version with
-  the N1/N2 strings and the offer requirement as `required_notices` is a later task (registry not edited here).
+### 6.4 Notices, by what recipients actually see
+Texts (placeholders in angle brackets are filled by the build):
+- **N1 (short credit)**: `Map data from OpenStreetMap (https://www.openstreetmap.org/copyright), © OpenStreetMap
+  contributors, available under the Open Database License (ODbL) 1.0 (https://opendatacommons.org/licenses/odbl/1-0/).
+  OpenStreetMap-derived database of this world: <OFFER_URL>`. Where links work (viewer, web page), "OpenStreetMap"
+  links to the copyright page and "Open Database License" to the licence, per the 4.3 example and the Attribution
+  Guideline.
+- **N2 (database README / release NOTICE)**: `This directory contains <DB_NAME>, a Derivative Database of OpenStreetMap
+  (https://www.openstreetmap.org/copyright). Contains information from OpenStreetMap, which is made available here under
+  the Open Database License (ODbL) (https://opendatacommons.org/licenses/odbl/1-0/). © OpenStreetMap contributors.
+  <DB_NAME> is licensed under the ODbL 1.0. Contents from other sources keep their own licences (ODbL section 2.4); they
+  and their notices are listed below. File list: MANIFEST.json in this directory (in a release package:
+  odbl/MANIFEST.json). Free copy: <OFFER_URL>.`
+- **N3 (inside each D file)** where the format allows (Arrow schema metadata, glTF `asset.copyright`/`asset.extras`,
+  top-level JSON fields): `license: "ODbL-1.0"`, `license_url`, `attribution: "© OpenStreetMap contributors"`,
+  `database_name`, and `upstream_notices`: the verbatim notices carried by every input that contributed (ODbL 4.2(c)
+  "Keep intact any copyright or Database Right notices"), not a fixed four-field replacement. No offer URL inside D
+  (digest cycle); the README beside the files carries it (4.2(d)).
+- **N4 (Overture)**: for each Overture theme in the lineage, the pinned release's "License for theme" line, its source
+  lines and any licence or NOTICE files shipped with that release, verbatim; plus N1/N2 for the database. The Explore
+  tool line may be used as a short credit only alongside them.
 
-### 6.5 Bounding share-alike
-- ODbL attaches to the `ODBL_DB` file set of a release and to nothing else; the gate checks both directions: every
-  tainted record file is `ODBL_DB`, and no non-ODbL file contains an OSM key or tainted value.
-- MIT code that reads OSM is not Contents; it stays MIT (decision X).
-- CC0 textures stay CC0: ODbL facts may reference a texture id; textures never contain OSM-derived information.
-- Non-OSM inputs keep their licences at their source; only our compiled collection carries the ODbL database licence.
-- Phase 3 (B): the instruction set splits into `odbl/` (all facts whose lineage has OSM) and other layers. A non-OSM
-  layer may hold OSM keys only if, for the place, every referenced property is single-origin non-OSM (Collective case
-  4) and L2 is answered in our favour; otherwise that layer is `ODBL_DB` too. The reader's choice between
-  `height_lidar` and `height_osm` happens at the user's end.
+| Surface | What the recipient sees | Required | Check (G4) |
+|---|---|---|---|
+| BeamNG level menu (`info.json` title/description) | text in the level selector | N1 complete and legible | E5 screenshot record per release; fail if truncated or hidden |
+| Level loading screen or credits page (if added) | splash or credits | N1, visible long enough to read | E5 screenshot record |
+| Level archive | README and LICENSE at the archive root | N1, N2 summary, PW licence scope, upstream notices | archive member scan (G3/G4) |
+| Interactive viewer (future) | corner credit, collapsible to an (i) control | N1 with links | UI test: credit present at start; licence reachable when collapsed |
+| Preview image inside the level | image next to the menu text | covered by the menu N1; a standalone copy needs its own caption | G8 publication check |
+| Gallery image (README, web page) | a bare image | caption with N1 adjacent; a bare image fails | G8 publication check of the page source |
+| Video | end credits or description | N1 with URLs printed | G8 checks the description text; credits by recorded review |
+| Offer location | directory listing and README | N2, LICENSE, upstream notices | G6 fetch |
+| Detached database file | file metadata only | N3 | G4 reads metadata from each D file standalone |
+| Overture-only build | as above | N4 plus N1/N2 | fixture build in G11 |
 
-### 6.6 Raw OSM extract: retained or reproducibly fetchable
-- 4.6(a) does not depend on the raw extract, so deleting raw data (phase 3) does not break the offer.
-- Each release still records `OSM_BASE.json`: endpoint, exact Overpass QL, bbox, `timestamp_osm_base` from the
-  response (the acquire scripts already record it in sidecars: LOCAL-MEASURED, e.g. `tools/acquire/acquire_m3v2.py:104`),
-  raw sha256, a canonical digest of the element set (sorted type/id/tags/geometry, metadata excluded), and the
-  name and md5 of the last weekly planet file before the timestamp. PUBLISHED: planet.openstreetmap.org/pbf/ keeps
-  dated weekly planets with `.md5` files (listing read 2026-12-09, back to 2020 in that folder; older years under
-  /planet/<year>/); Overpass `[date:"..."]` returns the database as of that time, with attic data from
-  2012-09-12. Future acquisition should put `[date:"<timestamp_osm_base>"]` in the query (none does today:
-  LOCAL-MEASURED).
-- Proposed: also keep a canonical extract (elements, tags, geometry; no user, uid, changeset or timestamp metadata) in
-  the offer directory. It is unmodified OSM data, redistributable under ODbL with the notices. `acquire_m3v2.py:96`
-  uses `out meta` (user names and uids): never republish those fields.
+Channels: before a store, launcher or mod repository is used, its terms are recorded. If it restricts copies of any
+artifact classified as a database (keyed mesh, level under A2, instruction set), the 4.7(b) parallel copy must be an
+unrestricted copy of **that same database**, free, and "at least as accessible to the recipient as a practical matter"
+(e.g. a link on the same page). An offer of a different database elsewhere does not cure it. A channel whose terms bind
+recipients beyond ODbL for a database is not used until this is satisfied.
 
-## 7. Failure cases
+### 6.5 Bounding share-alike (contradiction of round 1 removed)
+- Rule 1: ODbL attaches to D and to any output whose disposition is `ODBL_DB` (including A2 meshes).
+- Rule 2: `PW` outputs may have ODbL lineage (they are made from D); they carry no database records (no ids, tags,
+  names, addresses, per-feature attribute payloads), and they carry N1 and the offer.
+- Rule 3: `INDEPENDENT` data files have no ODbL taint in lineage and pass the perturbation test byte-identically.
+- Rule 4 (phase 3, not now): a non-OSM layer may reference OSM keys and stay `INDEPENDENT` only by a recorded decision
+  per property after L3 and L4; until then it is part of D.
+- MIT code reading OSM is not Contents and stays MIT (decision X). CC0 textures stay CC0: D may reference a texture id;
+  a texture baked from an OSM-driven layout is tainted and gets a disposition like any other output.
+- Repository policy (separate from substantiality): OSM-derived items in the code repo are listed in
+  docs/DATA_LICENSING.md, credited, and counted in a cross-project extraction ledger; the count across all repo items,
+  releases and revisions is what G16 reads, not a per-file count.
 
-- F1 Mixed layers / leak: an OSM key, tag or tainted value ends up in a `NON_OSM_DATA`, `ASSET` or `PRODUCED_WORK` file.
-  Caught by lineage (G2) and by the secondary string scan (G3).
-- F2 Taint gap: OSM influences an item whose provenance names only lidar (787 Fells trees/poles; kerb_obs measured
-  along OSM axes; terrain with OSM contributor). Caught only if every OSM read writes lineage (6.1); G2 fixtures must
-  include such an item.
-- F3 MIT code contamination: real OSM extracts above 100 features copied into tests or docs; route specs growing.
-  G9 bounds the count and requires each to be listed.
-- F4 CC0 asset contamination: atlases or "library" assets baked from OSM-driven layouts. Rule 6.2; G2.
-- F5 Deleted raw data with a method offer: avoided by choosing 4.6(a); G6 refuses a release whose offer is a method.
-- F6 Offered database not "entire": PRIVATE or non-redistributable facts (Mapillary, CAMA) were applied but cannot be
-  offered. The existing NOT_DISTRIBUTABLE mechanism (ATTR-4) must cover the ODbL layer; G7.
-- F7 Incompatible contents inside the ODbL database (4.4(d)): Copernicus Article 6(e) flow-down, NLOD 2.0
-  (UNRESOLVED), CC BY 3.0 (L4). G7 requires an owner-recorded compatibility flag per licence.
-- F8 Stale offer: URL dead, host gone, offer files differ from the release, offer names another release. G5/G6; the
-  manifest binds the offer digest; offers are content-addressed and never overwritten.
-- F9 Attribution in the wrong place: credit only in the repo but not in the level menu, or only in game but not in the
-  package README; collapsed or timed-out splash with no menu entry. G4.
-- F10 Produced Works published before the offer exists (renders, videos, README gallery, level preview): the gallery
-  was withdrawn on 2026-12-06 for this reason. The write order (6.3) and G8 apply to every publication, not only
-  packages.
-- F11 Overture mix-ups: Microsoft footprints via Overture are ODbL while the direct release is CDLA; Transportation's
-  TomTom line has no licence. Never mix the two Microsoft paths; G2 treats Overture ODbL themes as tainting.
-- F12 Restricting channels (4.7): a store or launcher that adds DRM or terms requires the unrestricted parallel copy.
-- F13 Changed or deleted OSM ids: ids are meaningful only against `OSM_BASE.json`; the offer stores the base pin.
-- F14 Partial writes / crashes: release written but offer not yet published, or offer half uploaded. G6 checks
-  presence and digests before any release is marked publishable.
-- F15 Personal data: OSM user names and uids (`out meta`), addresses (addr:* tags are in features.arrow). Strip
-  metadata always; whether to keep addr:* is owner choice (proposed: drop, not needed for the world).
-- F16 Many small places: "repeated small extractions" count as one, so no place may rely on being insubstantial.
+### 6.6 Input pinning, curated extract, privacy
+- `OSM_BASE.json` per release: endpoint, exact Overpass QL, bbox, response `timestamp_osm_base` (the acquire scripts
+  already record it in sidecars: LOCAL-MEASURED, `tools/acquire/acquire_m3v2.py:104`), raw sha256, curated extract
+  sha256, canonicalisation spec version, list of removed fields.
+- Canonicalisation spec v1: elements sorted by (type, id); keep type, id, version if present, tags (sorted keys),
+  geometry or member references exactly as returned (coordinates as the returned decimal strings); remove user, uid,
+  changeset, timestamp; canonical JSON (sorted keys, no insignificant whitespace, UTF-8).
+- Replay honesty: the planet archive lists dated weekly planets with `.md5` files, and Overpass documents `[date:]`
+  attic queries back to 2012-09-12 (PUBLISHED); neither is shown to replay our exact query result (UNPROVEN; E6). A
+  weekly planet also does not by itself reconstruct an arbitrary Overpass timestamp (replication diffs and identical
+  query semantics would be needed). Therefore the **curated extract itself** is kept in the offer, described as curated,
+  with the removed fields listed. Future acquisition should add `[date:"<timestamp_osm_base>"]` (none does today).
+- Every other database input is pinned by digest through its sidecar and rights decision.
+- Privacy: never retain or publish OSM user/uid/changeset metadata (`acquire_m3v2.py:96` uses `out meta`). `name` and
+  `addr:*` tags are public OSM data but not needed for the world; proposed: drop them from D and every output unless a
+  feature needs them (owner O5). The same check covers provenance, build reports and publication surfaces.
 
-## 8. Acceptance checks for a release gate (machine-checkable unless marked)
+### 6.7 Rights decisions per exact input (replaces G7's owner boolean)
+A `rights_decision` record per input: id, dataset, edition/version, source URL, terms record id@version, digest of the
+licence text read (page or PDF snapshot), permitted uses, obligations, waivers or permissions, allowed surfaces
+(`INTERNAL`, `PW`, `ODBL_DB_CONTENT`, `INDEPENDENT_DIST`), decided by, date, evidence references, recheck date. The gate
+requires, for every input in the lineage of every public output, a decision whose surfaces include that output's
+disposition and whose terms digest matches the registry record version the release pins. An owner preference (host,
+licence, privacy) is not a rights decision.
 
-- G1 Completeness of labels: the set of files in the package equals the set in `LAYERS.json`; every file has exactly
-  one label from the six.
-- G2 Lineage taint: every file whose lineage contains an ODbL-share-alike terms record is `ODBL_DB` or
-  `PRODUCED_WORK`; every `NON_OSM_DATA`, `ASSET`, `CODE_MIT` file has no such record in its lineage.
-- G3 Leak scan: no `PRODUCED_WORK`, `NON_OSM_DATA` or `ASSET` file contains `org.osm`, `osm:`, `way/<digits>`,
-  `node/<digits>`, `relation/<digits>`, or OSM tag keys used by the compiler (`building:levels`, `highway`, `addr:`,
-  `name` as an attribute key, ...); no `PRODUCED_WORK` has per-feature attribute payloads (e.g. glTF node extras
-  with `key`/`source`).
-- G4 Notices: the release NOTICE contains N2 verbatim with the real offer URL; the level `info.json` description and
-  level README contain N1 verbatim; every `ODBL_DB` file carries the N3 fields or the `odbl/` README does; N4 present
-  iff an Overture ODbL theme is in the lineage.
-- G5 Offer manifest: `odbl/MANIFEST.json` lists exactly the `ODBL_DB` files with matching sha256 and the release sha256;
-  the release manifest records the offer URL and the `MANIFEST.json` sha256.
-- G6 Offer reachability (scripted at release time, network; result stored with UTC time): every file at the offer URL
-  is fetchable without login or fee and matches its sha256; the offer is a 4.6(a) database copy (no method-only offer).
-- G7 Offerable contents: no `ODBL_DB` file contains PRIVATE facts or content under a record that does not grant
-  redistribution; every non-OSM licence in the ODbL layer's lineage has an owner-recorded `odbl_compatible: YES`.
-- G8 Publication order: any Produced Work publication (render, video, level) cites a release that passed G4 to G7.
-- G9 Repository bound: OSM-derived items in the code repo are listed in docs/DATA_LICENSING.md, each under 100
-  features, total count recorded.
-- G10 Base pin: `OSM_BASE.json` exists with query, endpoint, `timestamp_osm_base`, raw sha256, canonical digest; any
-  retained canonical extract has no user/uid/changeset fields.
-- G11 Fail-first fixtures (greenfield: show the gate rejects deliberately invalid inputs): an OSM key in a
-  `NON_OSM_DATA` file; a lidar item moved by OSM without OSM lineage labelled `NON_OSM_DATA`; a keyed visual.glb
-  labelled `PRODUCED_WORK`; NOTICE without the offer URL; offer manifest digest mismatch; a PRIVATE fact in the ODbL
-  layer; an unlabelled file; a CC BY 3.0 fact with no compatibility flag. Each must fail with a distinct code.
-- G12 (manual, owner) The owner has seen this design and answered O1 to O5 before the constant
-  `DISTRIBUTION_STATUS = "BLOCKED"` is changed for any release with OSM content.
+Interim decisions proposed (owner to confirm), with what would settle each:
+- City of Baltimore real property facts (CC BY 3.0 Unported): `INTERNAL` only; not in fused public builds. Incompatibility
+  UNPROVEN. Settles it: which facts are used and whether they are protected material under CC BY 3.0 at all (facts as
+  such; US law has no sui generis database right: DEDUCED, counsel to confirm); whether CC BY 3.0 s.4(a) ("applies to
+  the Work as incorporated in a Collection", no technological measures, no sublicensing) is consistent with carrying the
+  facts inside an ODbL database with their own notice (ODbL 2.4); a publisher statement would also settle it.
+- NVDB (NLOD 2.0): `INTERNAL` for fused public builds. UNPROVEN. Settles it: a Norwegian authority statement on ODbL, or
+  a reading that NLOD contents stay under NLOD inside an ODbL database (ODbL 2.4) without sub-licensing (NLOD s.2), given
+  that s.9 is non-exhaustive ("does not prevent other licences from being compatible ... based on their content").
+- Copernicus DEM GLO-30/GLO-90: `INTERNAL` for fused public builds. UNPROVEN. Settles it: whether a released artifact
+  distributes or communicates the DEM "modified or not" (a mesh draped on it may or may not), and whether binding
+  Subsequent Users by the Article 6 obligations (notice, liability, non-endorsement) is an "additional term" restricting
+  ODbL rights (4.7(a), 4.8) or an attribution-type duty that coexists with them; counsel or the licensor.
+- Mapillary facts, Maryland CAMA facts: PRIVATE; never in any public build.
+- USGS 3DEP: allowed surfaces per its record once the open registry caveat (USGS_PD_UNVERIFIED) is closed.
+- CC0 material library: all surfaces. OSM: `ODBL_DB_CONTENT` and `PW` with N1-N3.
+Rule: an input that influenced a build cannot be removed from the offer afterwards; its effects remain in the outputs.
+The release is rebuilt from an approved input set or held (F6).
 
-## 9. Questions only the owner or a lawyer can settle
+## 7. Experiments to run before approval (engineering facts, not legal conclusions)
+- E1 Direct render: render from the unmodified curated extract alone; record lineage; confirms mode M1 has its own path
+  and that no current public output uses it.
+- E2 Fused render: render from the normal build; lineage must name D's digest.
+- E3 OSM-free output in a mixed build: for every output claimed `INDEPENDENT`, the perturbation rebuild is
+  byte-identical.
+- E4 Extraction test on the exact shipped files, individually and together, with ordinary tools (a glTF/DAE reader,
+  JSON parser, Blender-class editor): (a) keyed visual.glb, (b) stripped visual.glb, (c) collision.o3col, (d) level
+  package (DAE tiles, items, materials), (e) preview image as raster control. Metrics: share of OSM building footprints
+  recoverable at polygon IoU >= 0.9 against the curated extract; share of road centerlines recoverable within 0.5 m
+  Hausdorff; recoverable tag values (class, levels, surface); recoverable per-object boundaries. HYPOTHESIS: (a) to (d)
+  yield most footprints, (e) does not beyond pixel resolution. Results are evidence for L1 and for the A1/A2/A3 choice.
+- E5 Notice visibility: screenshots of the level menu and any loading/credits screen; archive listing.
+- E6 Base replay: re-run the recorded QL with `[date:"<timestamp_osm_base>"]` and compare curated digests. Needs a
+  public API read (network); run only with coordinator approval.
 
-Owner (policy choices; the design works with either answer, the gate enforces whichever is recorded):
-- O1. Host of the offer (section 6.3): a separate public repository, release assets, or another host. Retention
-  commitment: "as long as any Produced Work or package of the release is publicly offered, plus 3 years" is proposed.
-- O2. Licence of PRODUCED_WORK files (meshes, level, renders): proposed CC BY 4.0 with the source credits; or ODbL as
-  well (simplest, removes the mesh-is-a-database risk, but places geometry assets under ODbL, which decision X says not
-  to do automatically); or "all rights reserved apart from the source licences".
-- O3. Per non-OSM licence: may its content sit inside the ODbL layer (4.4(d))? Needed for: CC BY 3.0 (City of
-  Baltimore real property facts), CC BY 4.0 (Kartverket, 3DBAG, PDOK, WorldCover, CHMv2), NLOD 2.0 (NVDB; already
-  UNRESOLVED per decision Z), Copernicus DEM (Article 6(e) flow-down looks like an additional term under ODbL
-  4.7(a)/4.8: DEDUCED risk; proposed answer NO), CDLA Permissive 2.0 (Microsoft footprints; proposed YES, text
-  carried), public domain / CC0 (YES).
-- O4. Whether to keep OSM element ids inside the ODbL layer (proposed YES: traceability, contribution back, and it does
-  not change the classification of a file that is ODbL anyway).
-- O5. Whether Mapillary facts and Maryland CAMA facts (PRIVATE today) are dropped from public builds (proposed YES:
-  they cannot be part of an offered "entire Derivative Database", see F6).
-- O6. Whether to spend on counsel before the first public release with OSM content (decision X: "reconsider counsel
-  before first substantial geographic distribution"). Recommended for L1 to L3 below.
-- O7. Whether to ask the OSMF LWG for a view (outward contact; owner only).
+## 8. Failure cases
 
-Lawyer (legal readings the design cannot settle):
-- L1. Is a textured 3D mesh (glTF/DAE) or a BeamNG level whose building walls preserve OSM footprint vertices
-  "intended for the extraction of the original data" (database) or a Produced Work? No guideline example; geometry is
-  recoverable by reading vertex rings.
-- L2. Does a lidar measurement taken inside an OSM footprint or along an OSM centerline "include no OSM data" in the
-  sense of Collective case (4) (the traffic example suggests yes)? This decides whether the per-feature measurement
-  files can stay outside the ODbL layer in the phase 3 design.
-- L3. Is a reader that rebuilds the world from an ODbL layer plus non-ODbL layers on the user's machine a Produced Work
-  use by the user (4.5(b), internal use 4.5(c)) or a public use by us?
-- L4. CC BY 3.0 Unported has no sui generis database clause comparable to CC BY 4.0 s.4(b); can its facts be carried
-  inside an ODbL database with credits (ODbL 2.4)?
-- L5. How long must a 4.6 offer stay available (the text names no duration)?
-- L6. Is a "regional cut" in the Collective guideline bound by the Regional Cuts guideline's "at least a country"
-  (relevant only to design C or to Collective claims for small places)?
+- F1 Leak: an OSM key, tag or tainted value in an `INDEPENDENT` file or a `PW`. G2, G3.
+- F2 Propagation gap: OSM influences an output through selection, geometry, defaults, adapters or caches without a
+  lineage edge (787 Fells trees/poles; kerb_obs; altered terrain). G2b perturbation and access trace.
+- F3 MIT code contamination: real OSM extracts copied into tests, docs or generated docs. G16.
+- F4 CC0 asset contamination: atlases or library assets baked from OSM-driven layouts. G2.
+- F5 Method offer without base: not used (4.6(a)); G6.
+- F6 Offer not "entire": a fused intermediate, sidecar-derived property, fact table or PRIVATE/unresolved input fed a
+  public output but is missing from the offer, or was deleted afterwards. G5 reconciles against the inventory; G7.
+- F7 Contents inside D without a permitting rights decision (4.4(d)). G7.
+- F8 Stale offer: dead URL, changed redirect, host loss, files differ, offer of another build. G6, G14, G15.
+- F9 Notices missing, truncated, hidden or only in one place; upstream notices dropped. G4.
+- F10 Produced Work published before its offer exists or from a newer build than the offer (stale preview). G8.
+- F11 Overture: Microsoft footprints via Overture (ODbL) vs direct release (CDLA) mixed; TomTom source line unchecked
+  for the pinned release. G2 treats Overture ODbL themes as tainting; G7 needs a decision per pinned release.
+- F12 Restricting channel without an equivalent unrestricted copy of the same database (4.7(b)). G15.
+- F13 Changed or deleted OSM ids: ids are meaningful only against `OSM_BASE.json`. G10.
+- F14 Partial writes, interrupted upload, crash between steps, restart, concurrent publication of two builds. G13.
+- F15 Personal data in retained extract, D, provenance or reports. G10, G17.
+- F16 Repeated small extractions across places, releases, fixtures and revisions treated as insubstantial. G16.
+- F17 Stale approval: a rights decision or owner approval made for another release, registry version or terms text. G12.
+- F18 Revision after the gate passed (file edited between gate and publish). G13 re-verifies digests at publish time.
 
-## 10. Evidence index
+## 9. Acceptance criteria for a release gate
 
-Primary texts, all re-read 2026-12-09 by plain HTTP GET (raw HTML converted to text; quotes verbatim):
-- ODbL 1.0: https://opendatacommons.org/licenses/odbl/1-0/
+| Id | Criterion | How checked | Covers |
+|---|---|---|---|
+| G1 | Every package member (including nested archives and sidecars) is listed in `LAYERS.json` with one disposition and a decision reference | archive walk vs manifest, automatic | F1 |
+| G2 | Dispositions consistent with lineage: tainted -> `ODBL_DB`, `PW` or `HOLD`; `INDEPENDENT` has no taint; `HOLD` items are not in the publish set | automatic, from `db_inventory.json` and lineage | F1, F4 |
+| G2b | Propagation independently verified: access trace matches lineage; OSM perturbation rebuild (caches bypassed) changes only outputs with OSM lineage; a fixture with a deliberately omitted edge fails | automatic, heavy (rebuild) | F2 |
+| G3 | Leak scan of `PW` and `INDEPENDENT` members, including format-encoded content (glTF extras and node names, DAE ids and names, JSON in archives, image metadata): no `org.osm`, `osm:`, `way/<n>`, `node/<n>`, `relation/<n>`, compiler OSM tag keys, names or addresses | automatic | F1, F15 |
+| G4 | Notices: N2 in release NOTICE and offer README; N1 in level `info.json` and archive README; N3 readable from each D file standalone with upstream notices intact; N4 iff Overture in lineage; E5 screenshot record present for each user-facing surface | automatic plus recorded review | F9 |
+| G5 | Offer `MANIFEST.json` equals D as computed from `db_inventory.json`; `D_db` recomputes; no D file contains the offer URL or `R` | automatic | F6, cycle |
+| G6 | Offer verification record: every file fetched from the public URL without credentials or fee matches its digest; offer is a full copy (4.6(a)); clean-consumer readability check passed | network, scripted at release | F5, F8 |
+| G7 | Every input in the lineage of every public output has a rights decision allowing that output's disposition; terms digest matches the pinned registry record version; no PRIVATE input in the lineage of any public output | automatic | F6, F7, F11 |
+| G8 | Every publication (level, render, gallery page, video description) names an `R` that passed G1 to G7, its `uses_db` digests are in that release's D, and its surface carries N1 | automatic for files and page sources; recorded review for video credits | F10 |
+| G9 | Fail-first fixtures (section 9.1) each fail with a distinct code | automatic | all |
+| G10 | `OSM_BASE.json` complete; curated extract digest recomputes under spec v1; removed fields listed; no user/uid/changeset anywhere in D or the offer; every other database input pinned by digest | automatic | F13, F15 |
+| G11 | An Overture-only fixture build produces N4 and passes G4 | automatic | F11 |
+| G12 | Approvals and rights decisions are bound to this `R`, this registry snapshot and these terms digests; an approval for another release or older terms fails | automatic | F17 |
+| G13 | Publication is atomic per release: a lock prevents two releases publishing at once; publish re-verifies all digests; an interrupted upload or crash leaves the release unpublished and restartable from the last completed step | automatic, crash-injection test | F14, F18 |
+| G14 | Offer durability: two copies verified; maintainer recorded; scheduled reachability results stored; redirects resolved to the content-addressed path and digests rechecked | network, scheduled | F8 |
+| G15 | Channel terms recorded for each distribution channel; a restricting channel has the same database available unrestricted and at least as accessible | recorded review | F12 |
+| G16 | Cross-project extraction ledger: count of OSM features across repo items, fixtures, routes, generated docs, releases and revisions; repo items stay listed and credited; the substantiality question is never answered by a per-file count | automatic count plus policy | F3, F16 |
+| G17 | Privacy: no `name`/`addr:*` in outputs unless a decision allows it; provenance and build reports scanned too | automatic | F15 |
+| G18 | `DISTRIBUTION_STATUS = "BLOCKED"` changes for a release with OSM content only after G1 to G17 pass and every `HOLD` item is either resolved by a recorded decision or excluded | manual owner decision, recorded | all |
+
+**9.1 Deliberately invalid fixtures (each must fail):** OSM key in an `INDEPENDENT` file; a lidar item moved by OSM with
+no OSM lineage edge (G2b); a keyed visual.glb in the publish set as `PW`; a `HOLD` item in the publish set; NOTICE
+without the offer URL; a truncated menu credit; a D file carrying the offer URL; an offer missing one inventory table but
+digest-correct for its own list; a preview whose `uses_db` digest is from a newer build; a missing sidecar; a file edited
+after the gate; a PRIVATE fact in the lineage; a CC BY 3.0 input without a decision; a decision bound to another
+release; an extract with `user` fields; two concurrent publishes; an interrupted upload.
+
+## 10. Questions only the owner or a lawyer can settle
+
+Owner (policy; these do not resolve legal questions):
+- O1. Offer host, archive mirror and the named maintainer who restores offers after publication.
+- O2. Licence for `PW` outputs, scoped to the project's own contribution.
+- O3. After E4: A1, A2 or A3 per mesh/level artifact.
+- O4. Confirm the interim rights decisions of 6.7 (CC BY 3.0, NLOD, Copernicus out of fused public builds; PRIVATE facts
+  never in public builds) and who may record future decisions.
+- O5. Drop `name` and `addr:*` from outputs (proposed yes); keep OSM ids inside D (proposed yes).
+- O6. Counsel before the first public release with OSM content (decision X), at least for L1, L3 and L5.
+- O7. Whether to ask the OSMF LWG for a view (outward contact; owner only). O8. Approve E6 (network replay).
+
+Lawyer (each tied to exact artifacts and actors; engineering supplies lineage, E4 extraction results, the actual terms
+texts and the notice screenshots):
+- L1. Given E4 results, are (a) the keyed visual.glb, (b) the stripped visual.glb, (c) collision.o3col and (d) the BeamNG
+  level package (DAE tiles, items, materials), as downloaded by players, databases or Produced Works under ODbL s.1 and
+  the OSMF "intended for the extraction" test?
+- L2. Is the documented Fells Point feature set (all buildings and selected roads of a neighbourhood, altered) a
+  Derivative Database of a "Substantial" part, given ODbL's "quantity or quality" definition?
+- L3. Do lidar measurements sampled inside OSM footprints or along OSM axes (building heights, kerb_obs, road widths)
+  "include no OSM data" under Collective case (4), in light of the traffic example?
+- L4. Does the Collective guideline's "regional cut" carry the Regional Cuts guideline's "at least a country" for a
+  neighbourhood-sized property replacement?
+- L5. Phase 3 actors: who Publicly Uses what when (a) we convey the instruction database, (b) we or a host we direct run
+  the reader and serve results, (c) a recipient rebuilds privately on their own machine, (d) that recipient then
+  publishes the rebuilt world? Which duties are ours in each case?
+- L6. Duration of the 4.6 offer; and, source-specific: CC BY 3.0 facts, NLOD 2.0 contents and Copernicus Article 6(e)
+  inside or alongside an ODbL database (6.7 lists the facts each turns on).
+
+## 11. Evidence index
+
+Primary texts re-read 2026-12-09 by plain HTTP GET (HTML converted to text; quotes verbatim unless marked paraphrase):
+- ODbL 1.0: https://opendatacommons.org/licenses/odbl/1-0/ (no revision id on the page)
 - OSMF Community Guidelines index (oldid 9904): https://osmfoundation.org/wiki/Licence/Community_Guidelines
 - Produced Work (oldid 3984): https://osmfoundation.org/wiki/Licence/Community_Guidelines/Produced_Work_-_Guideline
 - Collective Database (oldid 3980):
   https://osmfoundation.org/wiki/Licence/Community_Guidelines/Collective_Database_Guideline_Guideline
+- Regional Cuts (oldid 3986): https://osmfoundation.org/wiki/Licence/Community_Guidelines/Regional_Cuts_-_Guideline
 - Horizontal Map Layers (oldid 3982):
   https://osmfoundation.org/wiki/Licence/Community_Guidelines/Horizontal_Map_Layers_-_Guideline
 - Substantial (oldid 5296): https://osmfoundation.org/wiki/Licence/Community_Guidelines/Substantial_-_Guideline
 - Geocoding (oldid 4907): https://osmfoundation.org/wiki/Licence/Community_Guidelines/Geocoding_-_Guideline
 - Trivial Transformations (oldid 3990, proposal stage):
   https://osmfoundation.org/wiki/Licence/Community_Guidelines/Trivial_Transformations_-_Guideline
-- Attribution Guideline (adopted 2021-06-25, oldid 14786): https://osmfoundation.org/wiki/Licence/Attribution_Guidelines
-- https://www.openstreetmap.org/copyright
-- Overture attribution: https://docs.overturemaps.org/attribution/
-- Planet archive listing: https://planet.openstreetmap.org/pbf/ ; Overpass QL `date` setting:
+- Attribution Guideline (oldid 14786): https://osmfoundation.org/wiki/Licence/Attribution_Guidelines
+- https://www.openstreetmap.org/copyright (no revision id)
+- Overture attribution: https://docs.overturemaps.org/attribution/ (no revision id)
+- Planet archive listing: https://planet.openstreetmap.org/pbf/ ; Overpass QL `date`:
   https://wiki.openstreetmap.org/wiki/Overpass_API/Overpass_QL
-Not re-read here (earlier records): Regional Cuts guideline (LIC-2, oldid 3986), CC BY 4.0 legal code, NLOD 2.0,
-OSMF Licence Compatibility page (all in docs/LICENSING_Q_NARROWED.md).
-Repository records: docs/LICENSING_Q_NARROWED.md (LIC-2, Q1 to Q5), docs/LICENSING_DECISION_SUMMARY.md (LIC-1),
-research/reports/R-014-licensing.md, research/places/maps1/{FINAL.md, codex-r2.md D3/D4, compare-r1.md D3},
-compiler/terms/registry.json (`org.osm@1`), compiler/attribution.py and compiler/DESIGN_ATTR2.md, DESIGN_ATTR4.md,
-docs/ROADMAP_PHASES.md, docs/GALLERY_WITHDRAWN.md, DECISIONS.md X and Z. Code inventory: section 3 (file:line).
-Not found: any OSMF/LWG guideline, ruling or case law on 3D meshes, game levels or method offers (insufficient
-evidence; searched only the endorsed guideline pages above, not mailing lists or LWG minutes).
+- CC BY 3.0 Unported legal code: https://creativecommons.org/licenses/by/3.0/legalcode
+- NLOD 2.0: https://data.norge.no/nlod/en/2.0
+- Copernicus WorldDEM-30 licence PDF:
+  https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf
+Repository records: reviews/ODBL-1-REVIEW-codex.md; docs/LICENSING_Q_NARROWED.md (LIC-2); docs/LICENSING_DECISION_SUMMARY.md
+(LIC-1); research/reports/R-014-licensing.md; research/places/maps1/{FINAL.md, codex-r2.md D3/D4/D6, compare-r1.md D3};
+compiler/terms/registry.json (`org.osm@1`); compiler/attribution.py; compiler/DESIGN_ATTR2.md; DESIGN_ATTR4.md;
+docs/ROADMAP_PHASES.md; docs/GALLERY_WITHDRAWN.md; DECISIONS.md X and Z. Code inventory: section 3 (file:line).
+Not searched: OSM mailing lists, LWG minutes, court databases. Within the sources searched, no statement on 3D meshes,
+game levels or method offers was found (insufficient evidence). The OSMF games guidance gives an attribution option; it
+leaves mesh classification open.

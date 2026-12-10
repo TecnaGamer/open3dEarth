@@ -1,29 +1,27 @@
-# ODBL-1 final (designer round 1, Claude Opus, 2026-12-09). Not committed. Not legal advice.
+# ODBL-1 final (designer, Claude Opus, 2026-12-09; round 2 after Codex CHANGES-REQUIRED). Not committed. Not legal advice.
 
-Deliverable: research/places/odbl1/DESIGN.md (owner summary, 10 sections). Checkpoint: handoffs/ODBL-1-1.md.
-No registry, code or authoritative doc edited; no dataset downloads (only licence/guideline web pages read).
-`python3 tools/check_public_text.py` passes on both files.
+Deliverable: research/places/odbl1/DESIGN.md (round 2, changelog table at the top mapping findings 1-8 to changes).
+Review: reviews/ODBL-1-REVIEW-codex.md. Checkpoint: handoffs/ODBL-1-1.md. No registry, code or authoritative doc
+edited; no dataset downloads (only licence and guideline pages and the Copernicus licence PDF were read).
+`python3 tools/check_public_text.py` passes.
 
-## Done / evidence
-- Primary texts re-read 2026-12-09 by plain GET and quoted: ODbL 1.0 (defs, 2.4, 4.2-4.8, 5), OSMF Produced Work,
-  Collective Database, Horizontal Layers, Substantial, Geocoding, Trivial Transformations (proposal stage only),
-  Attribution Guideline 2021 (games and databases safe harbours), osm.org/copyright, Overture attribution, planet
-  archive listing, Overpass `[date:]`.
-- Code/data inventory (Explore subagent, read-only, LOCAL-MEASURED): OSM ids survive in features.arrow (2,120 of 2,947
-  rows OSM main source), visual.glb extras, provenance, ledger, manifest (pier ids), build report, facade layouts,
-  route files (also 18 way ids in repo route specs). Level DAE/items have no ids. Mixed-origin height and width
-  ladders; 787 lidar trees/poles changed by OSM roads carry no OSM terms (taint gap).
+## Round 2 dispositions
+All 8 findings ACCEPTED. Two have partial pushback recorded: (1) the direct-render mode exists in law but has no
+instance in this pipeline (every OSM read goes through the scene compile); (4) byte identity of the offer is a project
+control, not a licence requirement. Primary texts re-checked this round: ODbL s.1 (Publicly, Use, Convey in full), 4.7,
+4.8 (no sublicensing), 5.1(c); Regional Cuts oldid 3986 ("at least a country"); Geocoding names-only clause; Produced
+Work "alternations"; Attribution Guideline (database quotes un-stitched; printed-URL rule attributed to its section);
+CC BY 3.0 s.4(a); NLOD 2.0 s.2 and s.9; Copernicus WorldDEM-30 Article 6(e) (PDF read with pdftotext); Overture
+Transportation theme-level ODbL plus TomTom source line.
 
-## Recommendation
-(A) now -> (B) in phase 3: lineage-based layer labels (ODBL_DB / PRODUCED_WORK / NON_OSM_DATA / ASSET / CODE_MIT /
-NOTICE); 4.6(a) offer of the entire derived DB at `<OFFER_BASE>/odbl/<place>/<release sha256>/`; exact N1-N4 notices;
-OSM_BASE.json pin; gate checks G1-G12 with fail-first fixtures.
+## Main design changes
+Scoped classification and four use modes (M0-M3); per-type/property boundary table with UNPROVEN measurement cases;
+artifact dispositions with HOLD for meshes/level pending extraction test E4 (A1/A2/A3); build-time db_inventory as the
+one authority, output lineage, OSM perturbation rebuild + access trace; non-cyclic digest scheme (D_db, then R) and a
+fixed 9-step build order; project retention policy separated from the legal duration question; per-input rights
+decisions (interim: CC BY 3.0, NLOD, Copernicus out of fused public builds, incompatibility UNPROVEN); per-surface
+notice table; G1-G18 plus a list of fixtures that must fail; experiments E1-E6; L1-L6 restated around artifacts and
+phase 3 actors.
 
 ## Open
-Owner O1-O7 (host, mesh licence, per-licence ODbL compatibility incl. CC BY 3.0/NLOD/Copernicus, ids, private facts,
-counsel, LWG contact); lawyer L1-L6 (meshes as database, measurements along OSM geometry, reader rebuild, CC BY 3.0,
-offer duration, regional cut). No OSMF guidance on 3D/games found (insufficient evidence).
-
-## Next
-Codex review of DESIGN.md; then owner review; implementation tasks (lineage taint, LAYERS.json, gate, registry record
-version with notices) only after owner answers.
+Owner O1-O8; lawyer L1-L6; E1-E6 not run (E6 needs network approval). Next: re-review by Codex, then owner review.
