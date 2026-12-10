@@ -10,6 +10,12 @@ each use (a small SPDX table is the fallback for standard ids only; unknown ids 
 registry digest it was built with; every registry read of a run is answered by the current registry AND checked against
 that pinned registry (a content-addressed snapshot in compiler/terms/snapshots), so records the release does not read
 may change freely while any change to a record it reads fails (TERMS_RECORD_CHANGED).
+
+ATTR-4 (compiler/DESIGN_ATTR4.md): a level's facade facts (build report facades.buildings[].observed) are credited
+through the ONE terms record their fact source key maps to (rules fact_sources, pinned to reviewed source records);
+an unknown key fails closed. Facts that are not distributable (PRIVATE class, or a record that does not grant
+redistribution) are listed as distribution blockers; a distributable NOTICE refuses them. Upstream sidecar bytes are
+pinned in the manifest. Reviewed credit_aliases collapse near-duplicate wordings in the rendered credit lists.
 """
 from __future__ import annotations
 
@@ -39,6 +45,8 @@ DISTRIBUTION_REASON = ("Compiled geographic distribution is blocked until the ap
 SPDX = {"CC0-1.0": ("Creative Commons CC0 1.0 Universal", "https://creativecommons.org/publicdomain/zero/1.0/", True),
         "PDM-1.0": ("Creative Commons Public Domain Mark 1.0", "https://creativecommons.org/publicdomain/mark/1.0/",
                     True),
+        "CC-BY-3.0": ("Creative Commons Attribution 3.0 Unported", "https://creativecommons.org/licenses/by/3.0/",
+                      False),
         "CC-BY-4.0": ("Creative Commons Attribution 4.0 International",
                       "https://creativecommons.org/licenses/by/4.0/", False),
         "CC-BY-SA-4.0": ("Creative Commons Attribution-ShareAlike 4.0 International",
@@ -242,7 +250,7 @@ def _upstream(sc: dict, data_root: Path, carrier: dict, registry, what: str, see
             _fail("UPSTREAM_OUTSIDE_DATA_ROOT", f"{what}: {p.name}")
         want = leaf["sha256"].removeprefix("sha256:")
         name = f"{what} <- {p.name}"
-        _, usc = _sidecar(p, name, reviewed)
+        sraw, usc = _sidecar(p, name, reviewed)
         if usc["sha256"] != want:
             _fail("UPSTREAM_CHANGED", f"{name}: sidecar sha256 differs from the one the derived document used")
         if want in seen:
@@ -256,7 +264,8 @@ def _upstream(sc: dict, data_root: Path, carrier: dict, registry, what: str, see
         deeper = _upstream(usc, data_root, carrier, registry, name, seen, reviewed)
         if not _urls(usc) and not deeper:
             _fail("SOURCE_URL_MISSING", name)
-        out[(p.name, want)] = {"file": p.name, "digest": "sha256:" + want, "source_id": leaf.get("source_id", ""),
+        out[(p.name, want)] = {"file": p.name, "digest": "sha256:" + want, "sidecar": canon.digest_bytes(sraw),
+                               "source_id": leaf.get("source_id", ""),
                                "licence_id": lic, "licence_id_source": usc.get("licence_id_source", "SIDECAR"),
                                "licences": lics,
                                "attribution": usc["attribution"], "urls": _urls(usc),
@@ -276,7 +285,15 @@ def _load_rules(path: Path):
     raw, doc = _json(Path(path), "RULES_UNREADABLE")
     if doc.get("schema") != "o3e.attribution_rules" or doc.get("schema_version") != 1:
         _fail("RULES_UNREADABLE", "unsupported attribution rules schema")
-    return canon.digest_bytes(raw), doc["records"], doc.get("reviewed_labels") or [], doc.get("licence_refs") or {}
+    fsrc, aliases = doc.get("fact_sources") or {}, doc.get("credit_aliases") or {}
+    for k, e in fsrc.items():
+        if not (isinstance(e, dict) and _text(e.get("terms")) and isinstance(e.get("source_records"), list)
+                and all(isinstance(d, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", d) for d in e["source_records"])):
+            _fail("RULES_UNREADABLE", f"fact source {k!r} needs terms and a list of source record digests")
+    if not all(_text(a) and _text(c) and c not in aliases for a, c in aliases.items()):
+        _fail("RULES_UNREADABLE", "credit aliases must map text to a canonical text that is not itself an alias")
+    return (canon.digest_bytes(raw), doc["records"], doc.get("reviewed_labels") or [], doc.get("licence_refs") or {},
+            fsrc, aliases)
 
 
 def _expand(strings, names) -> list:
@@ -317,9 +334,11 @@ def _assets(texture_sets, rules, registry: _Pinned) -> list:
     return out
 
 
-def texture_sets_from_report(path) -> dict:
-    """The material sets a BeamNG build report says it used (texture_sets_used, plus facade material_library sets)."""
-    _, rep = _json(Path(path), "ASSETS_UNREADABLE")
+def texture_sets_from_report(path, rep=None) -> dict:
+    """The material sets a BeamNG build report says it used (texture_sets_used, plus facade material_library sets).
+    `rep`: the already parsed report (read once by write())."""
+    if rep is None:
+        _, rep = _json(Path(path), "ASSETS_UNREADABLE")
     sets = dict(rep.get("texture_sets_used") or {})
     for k, v in (((rep.get("facades") or {}).get("material_library") or {}).get("sets") or {}).items():
         v = {f: v.get(f) for f in ("asset_id", "source", "licence")}
@@ -329,10 +348,133 @@ def texture_sets_from_report(path) -> dict:
     return sets
 
 
+FACT_CLASSES = ("OPEN", "PRIVATE")
+RELEASE_ID_NAMESPACES = ("wall",)        # fact ids naming parts of the release itself (facade.RELEASE_ID_NAMESPACES)
+
+
+def facts_from_report(path, loaded=None) -> dict:
+    """ATTR-4: the facade facts a BeamNG build report says it applied, read as data (no adapter import):
+    {report: sha256 of the report bytes, facts: [(building, fact, record)], sources: {key: source record},
+    credits: [credit entries]}. The report digest is pinned in the manifest."""
+    raw, rep = loaded or _json(Path(path), "REPORT_UNREADABLE")
+    fac = rep.get("facades") or {}
+    if not isinstance(fac, dict) or not isinstance(fac.get("buildings") or {}, dict):
+        _fail("FACTS_MALFORMED", "facades.buildings must be an object")
+    facts = []
+    for fid, b in sorted((fac.get("buildings") or {}).items()):
+        obs = b.get("observed") if isinstance(b, dict) else None
+        if obs is None:
+            continue
+        if not isinstance(obs, dict):
+            _fail("FACTS_MALFORMED", f"{fid}: observed must be an object")
+        facts += [(fid, name, f) for name, f in sorted(obs.items())]
+    o = fac.get("observations")
+    if facts and not (isinstance(o, dict) and isinstance(o.get("sources"), dict)
+                      and isinstance(o.get("credits"), list)):
+        _fail("FACTS_MALFORMED", "observed facts without facades.observations sources and credits")
+    o = o if isinstance(o, dict) else {}
+    return {"report": canon.digest_bytes(raw), "release": rep.get("release"), "facts": facts,
+            "sources": o.get("sources") or {},
+            "credits": o.get("credits") or []}
+
+
+def _fact_keys(fid, name, f) -> list:
+    if not (isinstance(f, dict) and f.get("licence_class") in FACT_CLASSES and _text(f.get("source"))
+            and isinstance(f.get("ids") or [], list) and all(isinstance(i, str) for i in f.get("ids") or [])):
+        _fail("FACTS_MALFORMED", f"fact {name!r} of {fid} needs a source text, a licence class and text ids")
+    keys = sorted({ns for ns, sep, _ in (i.partition(":") for i in f.get("ids") or [])
+                   if sep and ns not in RELEASE_ID_NAMESPACES})
+    if not keys:
+        _fail("FACT_SOURCE_MISSING", f"fact {name!r} of {fid} cites no fact source (ids <key>:...); it cannot be "
+                                     "credited")
+    return keys
+
+
+def _facts(fx, fact_rules, now: TermsRegistry):
+    """Facade facts -> (fact_sources, fact_credits, blockers). Every cited source key must have a rules entry whose
+    reviewed source record digests include the report's record for that key, and its terms record must exist; else
+    fail closed. A key is not distributable when any fact citing it is PRIVATE, its record does not grant
+    redistribute_compiled, or its record's fact_class is not OPEN."""
+    per_key, by_text = {}, {}
+    for fid, name, f in fx["facts"]:
+        keys = _fact_keys(fid, name, f)
+        for k in keys:
+            per_key.setdefault(k, {c: 0 for c in FACT_CLASSES})[f["licence_class"]] += 1
+        t = by_text.setdefault(f["source"], {"keys": set(), "facts": 0})
+        t["keys"] |= set(keys)
+        t["facts"] += 1
+    sources, blockers = [], []
+    term_of = {}
+    for k in sorted(per_key):
+        rule = fact_rules.get(k)
+        if rule is None:
+            _fail("FACT_SOURCE_UNKNOWN", f"fact source {k!r} has no reviewed mapping to a terms record")
+        if k not in fx["sources"]:
+            _fail("FACT_SOURCE_UNDECLARED", f"fact source {k!r} is cited by facts but not declared in the report")
+        rd = _rec_digest(fx["sources"][k])
+        if rd not in rule["source_records"]:
+            _fail("FACT_SOURCE_UNREVIEWED", f"fact source {k!r}: source record {rd} is not a reviewed record for "
+                                            f"{rule['terms']}")
+        trec = now.records.get(rule["terms"])
+        if trec is None:
+            _fail("UNKNOWN_TERMS", f"fact source {k!r}: unresolvable terms record {rule['terms']!r}")
+        term_of[k] = rule["terms"]
+        n = per_key[k]
+        why = []
+        if n["PRIVATE"]:
+            why.append(f"{n['PRIVATE']} facts have licence class PRIVATE")
+        redis = (trec.get("permissions") or {}).get("redistribute_compiled")
+        if redis is not None and redis not in GRANTS:
+            why.append(f"{rule['terms']} grants redistribute_compiled {redis!r}")
+        if n["OPEN"] and trec.get("fact_class") not in (None, "OPEN"):
+            why.append(f"{rule['terms']} has fact_class {trec.get('fact_class')!r}")
+        sources.append({"key": k, "terms": rule["terms"], "source_record": rd, "facts": n,
+                        "distributable": not why})
+        if why:
+            blockers.append({"id": "NOT_DISTRIBUTABLE_FACTS_" + re.sub(r"[^A-Z0-9]+", "_", k.upper()), "key": k,
+                             "terms": rule["terms"],
+                             "text": f"Facade facts citing fact source {k!r} ({rule['terms']}) are not distributable: "
+                                     + "; ".join(why) + "."})
+    counted = {}
+    credits = []
+    for c in fx["credits"]:
+        if not (isinstance(c, dict) and _text(c.get("source")) and isinstance(c.get("facts"), int)
+                and c.get("licence_class") in FACT_CLASSES):
+            _fail("FACTS_MALFORMED", "credit entries need source text, a fact count and a licence class")
+        at = c.get("attribution") or []
+        at = [at] if isinstance(at, str) else at
+        if not (isinstance(at, list) and all(_text(a) for a in at)):
+            _fail("FACTS_MALFORMED", f"credit {c['source']!r}: attribution must be text")
+        t = by_text.get(c["source"])
+        if t is None:
+            _fail("FACT_CREDITS_INCONSISTENT", f"credit {c['source']!r} names no applied fact")
+        counted[c["source"]] = counted.get(c["source"], 0) + c["facts"]
+        credits.append({"source": c["source"], "keys": sorted(t["keys"]),
+                        "terms": sorted({term_of[k] for k in t["keys"]}), "licence_class": c["licence_class"],
+                        "facts": c["facts"], "attribution": sorted(set(at))})
+    bad = sorted(s for s in by_text if counted.get(s) != by_text[s]["facts"])
+    if bad:
+        _fail("FACT_CREDITS_INCONSISTENT", f"applied facts and credit counts differ for {bad}")
+    credits.sort(key=lambda c: (c["source"], c["licence_class"], c["facts"], c["attribution"]))
+    return sources, credits, blockers
+
+
+def _collapse(strings, aliases) -> list:
+    out = []
+    for s in strings:
+        s = aliases.get(s, s)
+        if s not in out:
+            out.append(s)
+    return out
+
+
 def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, texture_sets=None,
-          registry_path: Path = REGISTRY_PATH, snapshot_dir: Path = SNAPSHOT_DIR) -> dict:
+          registry_path: Path = REGISTRY_PATH, snapshot_dir: Path = SNAPSHOT_DIR, facts=None,
+          distributable: bool = False) -> dict:
     """-> the attribution manifest document (without the text digest). Raises AttributionError.
-    `texture_sets`: material sets an adapter applied on top of the release (build report texture_sets_used)."""
+    `texture_sets`: material sets an adapter applied on top of the release (build report texture_sets_used).
+    `facts`: facts_from_report() of the level's build report (ATTR-4). `distributable`: refuse (NOT_DISTRIBUTABLE)
+    when any content is not distributable; this never lifts the constant BLOCKED status."""
     release_dir, data_root = Path(release_dir), Path(data_root)
     try:
         chk = check_release(release_dir)
@@ -345,7 +487,7 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
     cfg = man.get("config") or {}
     now, then = _registries(cfg.get("terms_registry"), registry_path, snapshot_dir)
     registry = _Pinned(now, then)
-    rules_digest, rules, reviewed, refs = _load_rules(rules_path)
+    rules_digest, rules, reviewed, refs, fact_rules, aliases = _load_rules(rules_path)
 
     # 1. declared scene inputs and derived-product inputs, with sidecars the manifest bound
     declared = [("scene", r, (region.get("inputs") or {}).get(r["name"])) for r in man.get("inputs") or []]
@@ -383,11 +525,19 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
             _fail("SOURCE_URL_MISSING", name)
         terms_of[key] = term
         sources[key] = {"name": name, "source_id": sid, "used_by": [use], "digest": rec["digest"],
+                        "sidecar": rec["sidecar"],
                         "version": _version(sc), "urls": _urls(sc),
                         "retrieved": sc.get("retrieval_time_utc") or sc.get("downloaded_utc") or "unrecorded",
                         "terms": term, "attribution": sc["attribution"], "upstream": up}
 
     assets = _assets(texture_sets, rules, registry)
+    fx = facts or {"report": None, "facts": [], "sources": {}, "credits": []}
+    fact_sources, fact_credits, blockers = _facts(fx, fact_rules, now)
+    if fx.get("release") is not None and fx["release"] != canon.hex_of(chk["manifest_digest"]):
+        blockers.insert(0, {"id": "REPORT_RELEASE_MISMATCH", "key": "", "terms": "",
+                            "text": f"The build report names release {str(fx['release'])[:16]}..., not this release; "
+                                    "its facts and material sets are credited as given, but a distributable NOTICE "
+                                    "needs the level rebuilt from this release."})
 
     # 2. what the delivered features and relations actually reference
     _, prov = _json(release_dir / "provenance.json", "PROVENANCE_UNREADABLE")
@@ -402,11 +552,16 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
         if not p.get("terms"):
             _fail("UNKNOWN_TERMS", f"provenance of {p['source_id']} references no terms record")
         used_terms |= set(p["terms"])
+    # facade-fact records the release does not read are answered by the current registry (the facts are a level
+    # build input, not bound to the release's registry); a record the release also reads stays pinned
+    fact_terms = {s["terms"] for s in fact_sources}
+    fact_only = fact_terms - used_terms
+    used_terms |= fact_terms
 
     # 3. per terms record: licence + attribution rule
     mandatory, courtesy, unresolved, terms_out, notices, pins = set(), set(), {}, {}, [], {}
     for t in sorted(used_terms):
-        trec = registry.record(t)
+        trec = now.records[t] if t in fact_only else registry.record(t)
         pins[t] = _rec_digest(trec)
         perms = trec.get("permissions") or {}
         if trec.get("status") not in USABLE or (perms and perms.get("offline_compile") not in GRANTS):
@@ -428,7 +583,7 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
         must, cour = _expand(must, mine), _expand(cour, mine)
         users = [s for k, s in sources.items() if terms_of[k] == t]
         users += [s for s in sources.values() if t in registry.covering(s["source_id"]) and s not in users]
-        if not users and not mine and not trec.get("synthetic"):
+        if not users and not mine and t not in fact_terms and not trec.get("synthetic"):
             _fail("NO_SOURCE_FOR_TERMS", f"{t} is referenced but no declared input (with URL) is covered by it")
         mandatory |= set(must)
         courtesy |= set(cour)
@@ -488,6 +643,34 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
                         "which has no terms record; its CC BY 4.0 status is not confirmed from a primary source and "
                         "whether a measured value carries an attribution duty is open."}
 
+    # 7. facade facts of the level (ATTR-4): per-fact credits (e.g. photo creators) at the duty of their record
+    for c in fact_credits:
+        for t in c["terms"]:
+            req = bool(now.records[t].get("attribution_required") if t in fact_only
+                       else registry.record(t).get("attribution_required"))
+            info = terms_out[t]
+            for a in c["attribution"]:
+                (mandatory if req else courtesy).add(a)
+                if a not in info["mandatory"] + (info["courtesy"] if not req else []):
+                    (info["mandatory"] if req else info["courtesy"]).append(a)
+    if distributable and blockers:
+        _fail("NOT_DISTRIBUTABLE", "; ".join(b["text"].rstrip(".") for b in blockers))
+
+    # 8. reviewed aliases: one wording per credit; a wording keeps the strongest duty of any of its aliases. The
+    # canonical wording must be one that a used record or its rule states (never invented by the alias table).
+    stated = set()
+    for t in used_terms:
+        r, rl = (now.records[t] if t in fact_only else registry.record(t)), rules[t]
+        stated |= {r.get("attribution")} | set(rl.get("mandatory") or []) | set(rl.get("courtesy") or [])
+    for a in mandatory | courtesy:
+        if a in aliases and aliases[a] not in stated:
+            _fail("ALIAS_UNANCHORED", f"credit alias target {aliases[a]!r} is not stated by any used terms record")
+    mandatory = set(_collapse(sorted(mandatory), aliases))
+    courtesy = set(_collapse(sorted(courtesy), aliases))
+    for info in terms_out.values():
+        info["mandatory"] = _collapse(info["mandatory"], aliases)
+        info["courtesy"] = [x for x in _collapse(info["courtesy"], aliases) if x not in info["mandatory"]]
+
     return {"schema": "o3e.attribution_manifest", "schema_version": 1, "region": man["region"],
             "release_manifest": chk["manifest_digest"], "terms_registry": now.digest,
             "release_terms_registry": then.digest, "terms_records": pins,
@@ -499,13 +682,20 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
             "courtesy_attribution": sorted(courtesy - mandatory),
             "modification_notice": "The source data has been modified: it was transformed, clipped, combined and "
                                    "meshed by the open3dearth compiler.",
-            "unresolved": [unresolved[k] for k in sorted(unresolved)]}
+            "unresolved": [unresolved[k] for k in sorted(unresolved)],
+            "build_report": fx["report"], "fact_sources": fact_sources, "fact_credits": fact_credits,
+            "distribution_blockers": blockers}
 
 
 def render_text(doc: dict) -> bytes:
     lines = [f"Attribution and notices for region {doc['region']}", f"Release manifest: {doc['release_manifest']}",
-             f"Distribution status: {doc['distribution_status']}. {doc['distribution_reason']}", "",
-             "Mandatory attribution:"]
+             f"Distribution status: {doc['distribution_status']}. {doc['distribution_reason']}"]
+    if doc["build_report"]:
+        lines += [f"Level build report: {doc['build_report']}"]
+    if doc["distribution_blockers"]:
+        lines += ["", "NOT DISTRIBUTABLE (a distributable NOTICE is refused while any of these remain):"]
+        lines += [f"  {b['id']}: {b['text']}" for b in doc["distribution_blockers"]]
+    lines += ["", "Mandatory attribution:"]
     lines += [f"  {s}" for s in doc["mandatory_attribution"]]
     lines += ["", "Required notices (keep with every copy; anyone allowed to redistribute must be bound by them):"]
     lines += [f"  [{n['terms']}] {n['text']}" for n in doc["required_notices"]]
@@ -525,12 +715,21 @@ def render_text(doc: dict) -> bytes:
     if doc["assets"]:
         lines += ["", "Material sets applied by the adapter:"]
         lines += [f"  {a['set']}: {a['asset_id']} {a['url']} [{a['terms']}]" for a in doc["assets"]]
+    if doc["fact_sources"]:
+        lines += ["", "Facade facts applied by the level (from its build report):"]
+        for f in doc["fact_sources"]:
+            lines += [f"  {f['key']} [{f['terms']}]: {f['facts']['OPEN']} OPEN, {f['facts']['PRIVATE']} PRIVATE facts"
+                      + ("" if f["distributable"] else "; NOT DISTRIBUTABLE")]
+        for c in doc["fact_credits"]:
+            lines += [f"  {c['source']} ({c['licence_class']}, {c['facts']} facts) [{', '.join(c['terms'])}]"]
+            lines += [f"    {a}" for a in c["attribution"]]
     lines += ["", "Unresolved:"] + [f"  {u['id']}: {u['text']}" for u in doc["unresolved"]]
     lines += ["", f"Sources, versions and URLs: {MANIFEST_NAME}"]
     return ("\n".join(lines) + "\n").encode()
 
 
-def write(release_dir, region_path, data_root, out_dir, rules_path: Path = RULES_PATH, build_report=None) -> dict:
+def write(release_dir, region_path, data_root, out_dir, rules_path: Path = RULES_PATH, build_report=None,
+          distributable: bool = False) -> dict:
     """Write ATTRIBUTION.txt then the JSON manifest (commit point, binds the text). A failed run leaves neither."""
     release_dir, out = Path(release_dir), Path(out_dir)
     if out.resolve().is_relative_to(release_dir.resolve()):
@@ -538,8 +737,13 @@ def write(release_dir, region_path, data_root, out_dir, rules_path: Path = RULES
     mkdirs(out)
     for n in (MANIFEST_NAME, TEXT_NAME):
         (out / n).unlink(missing_ok=True)
-    sets = texture_sets_from_report(build_report) if build_report else None
-    doc = build(release_dir, region_path, data_root, rules_path, texture_sets=sets)
+    sets = facts = None
+    if build_report:                                   # read once: the pinned digest is of the bytes credited
+        loaded = _json(Path(build_report), "REPORT_UNREADABLE")
+        sets = texture_sets_from_report(build_report, loaded[1])
+        facts = facts_from_report(build_report, loaded)
+    doc = build(release_dir, region_path, data_root, rules_path, texture_sets=sets, facts=facts,
+                distributable=distributable)
     text = render_text(doc)
     doc["text_digest"] = canon.digest_bytes(text)
     atomic_write_bytes(out / TEXT_NAME, text)
