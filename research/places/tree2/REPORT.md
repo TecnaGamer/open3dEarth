@@ -71,3 +71,21 @@ cannot separate adjacent street trees whose crowns touch; the model zeroes build
 sites may be suppressed; maps are about 5 years older than the register. Reasons for hope: a trained model of RGB
 appearance, independent of the lidar bump heuristic. Admit-policy design is only proposed if held-out precision >= 0.90
 with recall >= 0.25; not reached or tested.
+
+## Addendum 2026-12-10 (coordinator): DINOv3 licence read
+Read in full today (PUBLISHED): <https://ai.meta.com/resources/models-and-libraries/dinov3-license/> (dated 2025-08-14).
+- It licenses the "DINO Materials": documentation, models, software, algorithms, model code, trained weights and
+  training/inference code "distributed by Meta". A canopy-height raster is not in that list; it is model output.
+- It grants use, copy, distribution, derivative works, royalty-free, with no commercial-use bar. Conditions on DINO
+  Materials and their derivatives: pass on the licence text, show "Built with DINOv3", acknowledge in published
+  research, no reverse engineering, comply with trade controls (no ITAR/military/weapons/nuclear/espionage end use).
+- The only mention of "outputs" is in the warranty disclaimer ("as is") and the patent-litigation termination clause.
+  It claims no ownership of, and puts no use limit on, outputs.
+- DEDUCED: the raster is most likely CC BY 4.0 alone (the registry, Zenodo and paper all say so), and the arXiv sentence
+  most likely points at the model's licence. If a lawyer or Meta read it the other way, the added duties would be the
+  licence copy, the "Built with DINOv3" line and the trade-controls end-use ban passed on with derived data. That ban is
+  a restriction on use that does not fit an unrestricted MIT/ODbL release, so it needs a decision before distribution.
+- Unresolved without contacting the dataset owner (dataforgood@meta.com per the AWS registry): which licence the
+  raster carries and the Maxar imagery rights. Not sent; outward contact is not authorised.
+- Safe order of work (owner approved 2026-12-10): run the measurement; nothing from the map enters a build or release
+  until the licence is settled in writing.
