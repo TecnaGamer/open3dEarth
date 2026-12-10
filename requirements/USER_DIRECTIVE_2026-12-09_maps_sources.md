@@ -1,0 +1,10 @@
+# User decisions after MAPS-1 (2026-12-09)
+
+User words (abridged): "for 1 look at mapillary.com/terms number 12 specifically, I'd like to use Mapillary if possible and here it says we may use it for commercial use. 2 I'm not sure what this means. 3 I approve." Also pointed to the Mapillary API documentation, OpenSfM, the Mapillary Vistas dataset and the Mapillary traffic sign dataset as related tools.
+
+1. Mapillary: the owner wants to use it. Terms effective 2024-02-15, read 2026-12-09: section 12 lists permitted commercial purposes (improvement, training and development of products, maps, datasets, algorithms; services for clients) on conditions
+   (no re-identification or unblurring of people or plates, processes against inadvertent disclosure of Content, incident notice to the address the Terms name). Section 11: attribute data taken via the API (Mapillary logo and link). Section 5.1: only published interfaces,
+   no unapproved scraping, obey robots.txt. Our practice (official API with token, small boxes, images kept private, facts only) fits; the owner's reading and the quoted text are the basis. Not legal advice.
+   Operating rules from now: never unblur or re-identify; images stay in the private data directory; attribution with logo/link where API-derived facts ship; keep to API limits and the bbox limit; no redistribution of images.
+2. Share-alike: owner unsure; explained in plain words by the coordinator; default stays "no BY-SA image adaptations in the main world" until the owner decides after the explanation.
+3. ODbL (OSM, Overture): owner approves. Coordinator reads this as approval to include ODbL data in the main world with a compliant packaging design (credit, notices, an offer of the underlying database); the design is still to be written and shown before release.
