@@ -25,3 +25,9 @@ User words (abridged): "for 1 look at mapillary.com/terms number 12 specifically
    (e) Standing instruction: when the owner must decide something, post it as a question.
 
 8. Owner decision 2026-12-10: GROUND-4 worst-tile walk-height bar (A2.4, +/-0.06 m; measured +0.074 m deficit mode, +0.0612 m station escalation) is ACCEPTED as a residual. Median error is within 0.025 m. No further tuning of it now; a per-way kerb-height correction (150 mm default vs measured median 125 mm) stays a possible later task.
+
+9. Owner decisions 2026-12-10 (answers to four direct questions after the ML-1 strategy report, research/places/ml1/REPORT.md):
+   (a) Natural environments: target is STATISTICALLY right (cover, height and density distributions match reality; individual trees invented), not instance-right.
+   (b) One-off GPU training runs on private LAN hardware are allowed; inference and verification stay CPU-reference with results baked into pinned facts files; the shared main-PC GPU window rules are unchanged. No hardware details go in the public repo.
+   (c) A data download budget of up to 1 GB in total is approved for the first learned-component and natural-environment experiments (public open data only, each download in its own empty directory, size estimated first, each licence re-read on its primary page first).
+   (d) Priors trained on OSM features MAY ship inside the instruction set as ODbL material (the owner chose this over "baked facts only"); the ODBL-1 packaging design (parked) must cover it before any distribution. Not legal advice.
