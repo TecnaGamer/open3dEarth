@@ -79,11 +79,14 @@ def main(argv=None) -> int:
     at.add_argument("--region", required=True, help="region config JSON the release was compiled from")
     at.add_argument("--data-root", default="/home/tecnagamer/open3dearth-data")
     at.add_argument("--out", required=True)
+    at.add_argument("--build-report", default=None, help="ATTR-2: adapter build report; its material sets "
+                                                         "(texture_sets_used) are credited through their terms records")
     args = ap.parse_args(argv)
     if args.cmd == "attribution":
         from . import attribution
         try:
-            doc = attribution.write(args.release, args.region, args.data_root, args.out)
+            doc = attribution.write(args.release, args.region, args.data_root, args.out,
+                                   build_report=args.build_report)
         except attribution.AttributionError as e:
             print(json.dumps({"status": "ERROR", "error": "AttributionError", "detail": str(e)}, sort_keys=True))
             return 2

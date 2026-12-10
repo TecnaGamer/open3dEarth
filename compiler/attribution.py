@@ -4,6 +4,12 @@ A read-only transform of a verified release plus the acquisition sidecars it was
 release and bound to it by the manifest digest. Fail closed: any contributing source without complete licence data
 raises AttributionError and leaves no output. Open licence questions are listed as unresolved, never decided.
 Distribution status is the constant BLOCKED. Not legal advice.
+
+ATTR-2 (compiler/DESIGN_ATTR2.md): licence names, URLs and required notices come from the terms record that governs
+each use (a small SPDX table is the fallback for standard ids only; unknown ids fail closed). A release pins the
+registry digest it was built with; every registry read of a run is answered by the current registry AND checked against
+that pinned registry (a content-addressed snapshot in compiler/terms/snapshots), so records the release does not read
+may change freely while any change to a record it reads fails (TERMS_RECORD_CHANGED).
 """
 from __future__ import annotations
 
@@ -11,26 +17,43 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlparse
 
 from . import canon
 from .release_integrity import ReleaseIntegrityError, check_release
 from .store import atomic_write_bytes, mkdirs
 from .observations import ProvenanceError
-from .terms import TermsRegistry
+from .terms import REGISTRY_PATH, TermsRegistry
 
 RULES_PATH = Path(__file__).resolve().parent / "terms" / "attribution.json"
+SNAPSHOT_DIR = Path(__file__).resolve().parent / "terms" / "snapshots"   # <sha256 hex>.json = exact registry bytes
 MANIFEST_NAME = "attribution_manifest.json"
 TEXT_NAME = "ATTRIBUTION.txt"
 DISTRIBUTION_STATUS = "BLOCKED"          # owner directive 2026-12-06; deliberately not configurable
 DISTRIBUTION_REASON = ("Compiled geographic distribution is blocked until the applicable obligations are established "
                        "(owner directive 2026-12-06). A complete attribution list does not lift the block.")
 
-FREE = {"CC0-1.0", "PDM-1.0"}            # no attribution duty
-LICENCE_URLS = {"CC0-1.0": "https://creativecommons.org/publicdomain/zero/1.0/",
-                "PDM-1.0": "https://creativecommons.org/publicdomain/mark/1.0/",
-                "CC-BY-4.0": "https://creativecommons.org/licenses/by/4.0/",
-                "NLOD-2.0": "https://data.norge.no/nlod/en/2.0",
-                "ODbL-1.0": "https://opendatacommons.org/licenses/odbl/1-0/"}
+# Standard SPDX ids: id -> (name, canonical URL, no attribution duty). FALLBACK only: the governing terms record's own
+# licence_name / licence_url win for the licence it states. A LicenseRef-* id is known only through its record (or a
+# rules licence_refs entry for transformation grids, which have no record); any other id fails closed.
+SPDX = {"CC0-1.0": ("Creative Commons CC0 1.0 Universal", "https://creativecommons.org/publicdomain/zero/1.0/", True),
+        "PDM-1.0": ("Creative Commons Public Domain Mark 1.0", "https://creativecommons.org/publicdomain/mark/1.0/",
+                    True),
+        "CC-BY-4.0": ("Creative Commons Attribution 4.0 International",
+                      "https://creativecommons.org/licenses/by/4.0/", False),
+        "CC-BY-SA-4.0": ("Creative Commons Attribution-ShareAlike 4.0 International",
+                         "https://creativecommons.org/licenses/by-sa/4.0/", False),
+        "NLOD-2.0": ("Norwegian Licence for Open Government Data 2.0", "https://data.norge.no/nlod/en/2.0", False),
+        "ODbL-1.0": ("Open Data Commons Open Database License 1.0", "https://opendatacommons.org/licenses/odbl/1-0/",
+                     False),
+        "CDLA-Permissive-2.0": ("Community Data License Agreement - Permissive - Version 2.0",
+                                "https://cdla.dev/permissive-2-0/", False),
+        "Apache-2.0": ("Apache License, Version 2.0", "https://www.apache.org/licenses/LICENSE-2.0", False),
+        "DL-DE-ZERO-2.0": ("Datenlizenz Deutschland - Zero - Version 2.0", "https://www.govdata.de/dl-de/zero-2-0",
+                           True)}
+USABLE = ("IN_USE", "REGISTERED")         # terms.STATUSES that may govern a released use
+GRANTS = ("YES", "YES_WITH_CONDITIONS")
+ASSET_PLACEHOLDER = "<asset name>"
 DERIVED_SOURCE = "o3e.derived"           # compiler-made remainder features (real/scene.py); terms name the real sources
 _AHN5 = re.compile(r"ahn[\s._-]?[56](?!\d)", re.IGNORECASE)
 
@@ -43,12 +66,110 @@ def _fail(code, detail):
     raise AttributionError(f"{code}: {detail}")
 
 
-def _atoms(licence_id: str, what: str) -> list:
-    out = licence_id.split(" AND ")
-    for a in out:
-        if a not in LICENCE_URLS:
+def _text(v) -> bool:
+    return isinstance(v, str) and bool(v.strip())
+
+
+def _is_url(v) -> bool:
+    return _text(v) and v.startswith(("https://", "http://"))
+
+
+def _licences(expr: str, rec, what: str, refs=None) -> list:
+    """SPDX expression -> [{id, name, url, free}]. An atom the governing record `rec` states is described by that record
+    (licence_name for a single licence; licence_url, ' | '-separated per atom for a combination); only an SPDX-table
+    id or a LicenseRef-* id may be stated that way. Otherwise: the SPDX table, then `refs` (rules licence_refs).
+    `free` = no attribution duty: the SPDX table for standard ids, the record's attribution_required for its own
+    LicenseRef. Anything without a name and an http(s) URL fails closed (LICENCE_UNKNOWN)."""
+    out = []
+    ratoms = rec["licence_id"].split(" AND ") if rec else []
+    rurls = rec["licence_url"].split(" | ") if rec and _text(rec.get("licence_url")) else []
+    for a in expr.split(" AND "):
+        name = url = None
+        free = False
+        if a in ratoms and (a in SPDX or a.startswith("LicenseRef-")):
+            url = rurls[ratoms.index(a)] if len(rurls) == len(ratoms) else SPDX.get(a, (None, None))[1]
+            name = (rec.get("licence_name") if len(ratoms) == 1 else None) or SPDX.get(a, (a,))[0]
+            free = SPDX[a][2] if a in SPDX else rec.get("attribution_required") is False
+        elif a in SPDX:
+            name, url, free = SPDX[a]
+        elif refs and a in refs:
+            name, url, free = refs[a].get("name"), refs[a].get("url"), refs[a].get("free") is True
+        if not (_text(name) and _is_url(url)):
             _fail("LICENCE_UNKNOWN", f"{what}: licence {a!r}")
+        out.append({"id": a, "name": name, "url": url, "free": bool(free)})
     return out
+
+
+def _rec_digest(r: dict) -> str:
+    return canon.digest_bytes(json.dumps(r, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode())
+
+
+class _Pinned:
+    """Every registry read of one run: answered by the current registry and required to give the same answer in the
+    registry the release was built with (identical record content, identical coverage, identical label mapping).
+    Records the run never reads may differ. When both are the same registry the check is trivially true."""
+
+    def __init__(self, now: TermsRegistry, then: TermsRegistry):
+        self.now, self.then = now, then
+
+    def _same(self, a, b, what):
+        if self.then is not self.now and a != b:
+            _fail("TERMS_RECORD_CHANGED", f"{what} differs from the terms registry the release was built with "
+                                          f"({self.then.digest}); recompile the release")
+
+    def record(self, t: str) -> dict:
+        r = self.now.records.get(t)
+        if r is None:
+            _fail("UNKNOWN_TERMS", f"unresolvable terms record {t!r}")
+        old = self.then.records.get(t)
+        self._same(_rec_digest(r), old is not None and _rec_digest(old), f"terms record {t}")
+        return r
+
+    def covering(self, source_id: str) -> list:
+        c = self.now.covering(source_id)
+        self._same(c, self.then.covering(source_id), f"the terms coverage of {source_id}")
+        for t in c:
+            self.record(t)
+        return c
+
+    def check_product(self, source_id: str, digest: str, what: str):
+        self.covering(source_id)
+        self.now.check_product(source_id, digest, what)
+
+    def label(self, label: str):
+        def find(reg):
+            return [r["licence_id"] for r in reg.records.values() if label in r.get("sidecar_licence_ids", [])][:1]
+        got = find(self.now)
+        self._same(got, find(self.then), f"the sidecar licence label mapping of {label!r}")
+        return got[0] if got else None
+
+
+def _registries(pinned, registry_path, snapshot_dir):
+    """-> (current registry, registry the release was built with). The latter comes from the content-addressed
+    snapshot store; a missing snapshot fails closed as before (TERMS_REGISTRY_MISMATCH)."""
+    now = TermsRegistry.load(registry_path)
+    if pinned == now.digest:
+        return now, now
+    if not (isinstance(pinned, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", pinned)):
+        _fail("TERMS_REGISTRY_MISMATCH", "the release records no usable terms registry digest; recompile first")
+    p = Path(snapshot_dir) / (pinned.removeprefix("sha256:") + ".json")
+    if not p.is_file():
+        _fail("TERMS_REGISTRY_MISMATCH", "the release was built with a different terms registry and no snapshot of it "
+                                         "exists in compiler/terms/snapshots; recompile first")
+    raw = p.read_bytes()
+    if canon.digest_bytes(raw) != pinned:
+        _fail("TERMS_SNAPSHOT_CORRUPT", f"{p.name}: content does not match its name")
+    try:
+        doc = canon.migrate(json.loads(raw))
+        recs = {}
+        for r in doc["records"]:
+            k = f"{r['terms_id']}@{r['version']}"
+            if k in recs:
+                raise ValueError(f"duplicate terms record {k}")
+            recs[k] = r
+    except (ValueError, KeyError, TypeError) as e:
+        _fail("TERMS_SNAPSHOT_CORRUPT", f"{p.name}: {e}")
+    return now, TermsRegistry(recs, pinned)
 
 
 def _json(path: Path, code: str):
@@ -86,18 +207,15 @@ def _version(sc: dict) -> str:
     return sc.get("source_version") or sc.get("producer") or sc.get("http_last_modified") or "unrecorded"
 
 
-def _label_licence(label: str, registry: TermsRegistry, what: str) -> str:
-    """A sidecar licence label -> SPDX expression, only through the registry or known SPDX ids (never free text)."""
-    for r in registry.records.values():
-        if label in r.get("sidecar_licence_ids", []):
-            return r["licence_id"]
-    _atoms(label, what)
-    return label
+def _label_licence(label: str, registry: _Pinned, what: str) -> str:
+    """A sidecar licence label -> SPDX expression, only through the registry's reviewed label mappings, else the label
+    itself (checked by _licences: never free text)."""
+    return registry.label(label) or label
 
 
 def _upstream_leaves(obj, what: str):
     if isinstance(obj, dict):
-        if "path" in obj or "laz" in obj:
+        if isinstance(obj.get("path"), str) or isinstance(obj.get("laz"), str):   # an input NAMED "laz" is not a leaf
             if not isinstance(obj.get("sha256"), str):
                 _fail("UPSTREAM_UNBOUND", f"{what}: upstream input without sha256")
             yield obj
@@ -111,8 +229,9 @@ def _upstream_leaves(obj, what: str):
         _fail("UPSTREAM_UNRECOGNISED", f"{what}: cannot interpret upstream input record {str(obj)[:40]!r}")
 
 
-def _upstream(sc: dict, data_root: Path, carried: set, registry, what: str, seen: set, reviewed) -> list:
-    """Inputs a derived observation document was made from (recursive). Their duties must be carried by `carried`."""
+def _upstream(sc: dict, data_root: Path, carrier: dict, registry, what: str, seen: set, reviewed) -> list:
+    """Inputs a derived observation document was made from (recursive). Their duties must be carried by the terms
+    record `carrier` that governs the derived document."""
     if "inputs" not in sc:
         return []
     out = {}
@@ -130,14 +249,16 @@ def _upstream(sc: dict, data_root: Path, carried: set, registry, what: str, seen
             continue
         seen.add(want)
         lic = _label_licence(usc["licence_id"], registry, name)
-        lost = set(_atoms(lic, name)) - FREE - carried
+        lics = _licences(lic, carrier, name)
+        lost = {x["id"] for x in lics if not x["free"]} - set(carrier["licence_id"].split(" AND "))
         if lost:
             _fail("UPSTREAM_LICENCE_NOT_CARRIED", f"{name}: {sorted(lost)} is not in the derived record's licence")
-        deeper = _upstream(usc, data_root, carried, registry, name, seen, reviewed)
+        deeper = _upstream(usc, data_root, carrier, registry, name, seen, reviewed)
         if not _urls(usc) and not deeper:
             _fail("SOURCE_URL_MISSING", name)
         out[(p.name, want)] = {"file": p.name, "digest": "sha256:" + want, "source_id": leaf.get("source_id", ""),
                                "licence_id": lic, "licence_id_source": usc.get("licence_id_source", "SIDECAR"),
+                               "licences": lics,
                                "attribution": usc["attribution"], "urls": _urls(usc),
                                "version": _version(usc),
                                "retrieved": usc.get("retrieval_time_utc") or usc.get("downloaded_utc") or "unrecorded",
@@ -155,11 +276,63 @@ def _load_rules(path: Path):
     raw, doc = _json(Path(path), "RULES_UNREADABLE")
     if doc.get("schema") != "o3e.attribution_rules" or doc.get("schema_version") != 1:
         _fail("RULES_UNREADABLE", "unsupported attribution rules schema")
-    return canon.digest_bytes(raw), doc["records"], doc.get("reviewed_labels") or []
+    return canon.digest_bytes(raw), doc["records"], doc.get("reviewed_labels") or [], doc.get("licence_refs") or {}
 
 
-def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH) -> dict:
-    """-> the attribution manifest document (without the text digest). Raises AttributionError."""
+def _expand(strings, names) -> list:
+    """Registry/rule wording with the asset placeholder -> one line per asset actually used (deduplicated, ordered)."""
+    out = []
+    for s in strings:
+        for x in ([s.replace(ASSET_PLACEHOLDER, n) for n in names] if ASSET_PLACEHOLDER in s and names else [s]):
+            if x not in out:
+                out.append(x)
+    return out
+
+
+def _assets(texture_sets, rules, registry: _Pinned) -> list:
+    """Adapter material sets (the BeamNG build report's texture_sets_used shape: name -> {asset_id, source, licence})
+    -> asset uses resolved to exactly one terms record via the rules' asset_hosts and the record's source prefix."""
+    hosts = {}
+    for t, r in rules.items():
+        for h in r.get("asset_hosts") or []:
+            hosts.setdefault(h, []).append(t)
+    out = []
+    for name in sorted(texture_sets or {}):
+        e = texture_sets[name] if isinstance(texture_sets[name], dict) else {}
+        aid, url, lic = e.get("asset_id"), e.get("source"), e.get("licence")
+        if not (_text(aid) and _is_url(url) and _text(lic)):
+            _fail("ASSET_INCOMPLETE", f"material set {name!r} needs asset_id, an http(s) source page and a licence")
+        ts = hosts.get(urlparse(url).hostname, [])
+        if len(ts) != 1:
+            _fail("ASSET_UNKNOWN", f"material set {name!r}: {urlparse(url).hostname!r} maps to {len(ts)} terms records")
+        trec = registry.record(ts[0])
+        if len(trec["source_prefixes"]) != 1 or trec.get("products") is not None:
+            _fail("ASSET_UNKNOWN", f"material set {name!r}: {ts[0]} has no single source prefix")
+        sid = trec["source_prefixes"][0] + aid
+        if registry.covering(sid) != ts:
+            _fail("UNKNOWN_TERMS", f"material set {name!r}: {sid} is not covered by {ts[0]} alone")
+        if lic != trec["licence_id"] and lic not in trec.get("sidecar_licence_ids", []):
+            _fail("LICENCE_MISMATCH", f"material set {name!r}: licence {lic!r} != {trec['licence_id']}")
+        out.append({"set": name, "asset_id": aid, "source_id": sid, "url": url, "terms": ts[0]})
+    return out
+
+
+def texture_sets_from_report(path) -> dict:
+    """The material sets a BeamNG build report says it used (texture_sets_used, plus facade material_library sets)."""
+    _, rep = _json(Path(path), "ASSETS_UNREADABLE")
+    sets = dict(rep.get("texture_sets_used") or {})
+    for k, v in (((rep.get("facades") or {}).get("material_library") or {}).get("sets") or {}).items():
+        v = {f: v.get(f) for f in ("asset_id", "source", "licence")}
+        if k in sets and sets[k] != v:
+            _fail("ASSETS_UNREADABLE", f"material set {k!r} is reported twice with different content")
+        sets[k] = v
+    return sets
+
+
+def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, texture_sets=None,
+          registry_path: Path = REGISTRY_PATH, snapshot_dir: Path = SNAPSHOT_DIR) -> dict:
+    """-> the attribution manifest document (without the text digest). Raises AttributionError.
+    `texture_sets`: material sets an adapter applied on top of the release (build report texture_sets_used)."""
     release_dir, data_root = Path(release_dir), Path(data_root)
     try:
         chk = check_release(release_dir)
@@ -169,11 +342,10 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH) ->
     _, region = _json(Path(region_path), "REGION_UNREADABLE")
     if region.get("name") != man.get("region"):
         _fail("REGION_MISMATCH", f"release is {man.get('region')!r}, config is {region.get('name')!r}")
-    registry = TermsRegistry.load()
     cfg = man.get("config") or {}
-    if cfg.get("terms_registry") != registry.digest:
-        _fail("TERMS_REGISTRY_MISMATCH", "the release was built with a different terms registry; recompile first")
-    rules_digest, rules, reviewed = _load_rules(rules_path)
+    now, then = _registries(cfg.get("terms_registry"), registry_path, snapshot_dir)
+    registry = _Pinned(now, then)
+    rules_digest, rules, reviewed, refs = _load_rules(rules_path)
 
     # 1. declared scene inputs and derived-product inputs, with sidecars the manifest bound
     declared = [("scene", r, (region.get("inputs") or {}).get(r["name"])) for r in man.get("inputs") or []]
@@ -199,14 +371,14 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH) ->
         if len(covering) != 1:
             _fail("UNKNOWN_TERMS", f"{name}: source {sid!r} is covered by {len(covering)} terms records")
         term = covering[0]
-        trec = registry.records[term]
+        trec = registry.record(term)
         try:
             registry.check_product(sid, rec["digest"], name)
         except ProvenanceError as e:
             _fail("UNKNOWN_TERMS", str(e))
         if sc["licence_id"] != trec["licence_id"] and sc["licence_id"] not in trec.get("sidecar_licence_ids", []):
             _fail("LICENCE_MISMATCH", f"{name}: sidecar label {sc['licence_id']!r} != {trec['licence_id']}")
-        up = _upstream(sc, data_root, set(_atoms(trec["licence_id"], name)), registry, name, set(), reviewed)
+        up = _upstream(sc, data_root, trec, registry, name, set(), reviewed)
         if not _urls(sc) and not up:
             _fail("SOURCE_URL_MISSING", name)
         terms_of[key] = term
@@ -215,10 +387,13 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH) ->
                         "retrieved": sc.get("retrieval_time_utc") or sc.get("downloaded_utc") or "unrecorded",
                         "terms": term, "attribution": sc["attribution"], "upstream": up}
 
+    assets = _assets(texture_sets, rules, registry)
+
     # 2. what the delivered features and relations actually reference
     _, prov = _json(release_dir / "provenance.json", "PROVENANCE_UNREADABLE")
     declared_ids = {k[0] for k in sources}
-    used_terms = set((man.get("terms") or {}).get("terms_used") or []) | set(terms_of.values())
+    used_terms = set((man.get("terms") or {}).get("terms_used") or []) | set(terms_of.values()) | \
+        {a["terms"] for a in assets}
     records = [o["provenance"] for f in prov.get("features") or [] for o in f["observations"]]
     records += [r["provenance"] for r in prov.get("relations") or []]
     for p in records:
@@ -229,33 +404,45 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH) ->
         used_terms |= set(p["terms"])
 
     # 3. per terms record: licence + attribution rule
-    mandatory, courtesy, unresolved, terms_out = set(), set(), {}, {}
+    mandatory, courtesy, unresolved, terms_out, notices, pins = set(), set(), {}, {}, [], {}
     for t in sorted(used_terms):
-        if t not in registry.records:
-            _fail("UNKNOWN_TERMS", f"unresolvable terms record {t!r}")
-        trec = registry.records[t]
+        trec = registry.record(t)
+        pins[t] = _rec_digest(trec)
+        perms = trec.get("permissions") or {}
+        if trec.get("status") not in USABLE or (perms and perms.get("offline_compile") not in GRANTS):
+            _fail("TERMS_NOT_USABLE", f"{t} has status {trec.get('status')!r} / offline_compile "
+                                      f"{perms.get('offline_compile', 'unstated')!r}")
         rule = rules.get(t)
         if rule is None:
             _fail("NO_ATTRIBUTION_RULE", t)
-        atoms = _atoms(trec["licence_id"], t)
-        must = list(rule.get("mandatory") or [])
-        if trec.get("attribution") and trec["attribution"] not in must:
-            must.append(trec["attribution"])                 # the registry's own wording is preserved too
-        if (trec.get("attribution_required") or set(atoms) - FREE) and not must:
+        lics = _licences(trec["licence_id"], trec, t)
+        req = list(trec.get("required_notices") or [])        # registry wording, carried verbatim and listed once
+        must = [s for s in rule.get("mandatory") or [] if s not in req]
+        cour = [s for s in rule.get("courtesy") or [] if s not in must]
+        if _text(trec.get("attribution")) and trec["attribution"] not in must + cour:
+            # the registry's own wording is preserved; required only where the record says attribution is required
+            (must if trec.get("attribution_required") else cour).append(trec["attribution"])
+        if (trec.get("attribution_required") or not all(x["free"] for x in lics)) and not must:
             _fail("NO_MANDATORY_ATTRIBUTION", t)
+        mine = sorted({a["asset_id"] for a in assets if a["terms"] == t})
+        must, cour = _expand(must, mine), _expand(cour, mine)
         users = [s for k, s in sources.items() if terms_of[k] == t]
         users += [s for s in sources.values() if t in registry.covering(s["source_id"]) and s not in users]
-        if not users and not trec.get("synthetic"):
+        if not users and not mine and not trec.get("synthetic"):
             _fail("NO_SOURCE_FOR_TERMS", f"{t} is referenced but no declared input (with URL) is covered by it")
         mandatory |= set(must)
-        courtesy |= set(rule.get("courtesy") or [])
+        courtesy |= set(cour)
+        notices += [{"terms": t, "text": n} for n in req]
         cands = rule.get("licence_candidates") or {}
         terms_out[t] = {"publisher": rule["publisher"], "links": rule.get("links") or [], "mandatory": must,
-                        "licences": [{"id": a, "url": LICENCE_URLS[a],
-                                      "status": "UNRESOLVED" if a in cands else "RECORDED",
-                                      "candidates": cands.get(a, [a])} for a in atoms]}
+                        "courtesy": cour, "required_notices": req, "status": trec["status"],
+                        "licences": [dict(x, status="UNRESOLVED" if x["id"] in cands else "RECORDED",
+                                          candidates=cands.get(x["id"], [x["id"]])) for x in lics]}
         for u in rule.get("unresolved") or []:
             unresolved[u["id"]] = {"id": u["id"], "text": u["text"], "terms": t}
+        for i, d in enumerate(trec.get("pending_owner_decisions") or [], 1):
+            uid = re.sub(r"[^A-Z0-9]+", "_", trec["terms_id"].upper()) + f"_OWNER_DECISION_{i}"
+            unresolved[uid] = {"id": uid, "text": d, "terms": t}
 
     # 4. per source: sidecar attributions (preserved), AHN5 guard, upstream duties
     out_sources = []
@@ -264,15 +451,14 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH) ->
         term = terms_of[key]
         rule = rules[term]
         info = terms_out[term]
-        required = bool(registry.records[term].get("attribution_required"))
+        required = bool(registry.record(term).get("attribution_required"))
         (mandatory if required else courtesy).add(s["attribution"])
         for e in [s] + list(_flatten(s["upstream"])):
             seen_text = " ".join([e.get("source_id", ""), e["version"], e["attribution"]] + e["urls"])
             if _AHN5.search(seen_text) and not rule.get("ahn5"):
                 _fail("AHN5_ATTRIBUTION", f"{s['name']}: AHN5/6 data under {term}, which does not require its credit")
             if e is not s:
-                free = not set(_atoms(e["licence_id"], s["name"])) - FREE
-                (courtesy if free else mandatory).add(e["attribution"])
+                (courtesy if all(x["free"] for x in e["licences"]) else mandatory).add(e["attribution"])
             if e["version"] == "unrecorded":
                 unresolved["VERSION_UNRECORDED"] = {"id": "VERSION_UNRECORDED", "terms": term,
                                                     "text": "At least one source has no recorded version."}
@@ -284,12 +470,13 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH) ->
         missing = [k for k in ("name", "sha256", "licence_id", "producer", "url", "version") if not g.get(k)]
         if missing:
             _fail("GRID_INCOMPLETE", f"{g.get('name')}: lacks {missing}")
-        atoms = _atoms(g["licence_id"], g["name"])
+        lics = _licences(g["licence_id"], None, g["name"], refs)
         text = f"{g['name']}: {g['producer']} ({g['licence_id']})"
-        (mandatory if set(atoms) - FREE else courtesy).add(text)
+        (courtesy if all(x["free"] for x in lics) else mandatory).add(text)
         if "Kartverket" in g["producer"]:
             mandatory.add("©Kartverket")                      # owner directive: whenever Kartverket data contributes
-        grids.append({k: g[k] for k in ("name", "sha256", "licence_id", "producer", "url", "version")})
+        grids.append(dict({k: g[k] for k in ("name", "sha256", "licence_id", "producer", "url", "version")},
+                          licences=lics))
 
     # 6. imagery measurements that live in marking values rather than in a declared input
     if "markings.json" in man["products"]:
@@ -302,10 +489,13 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH) ->
                         "whether a measured value carries an attribution duty is open."}
 
     return {"schema": "o3e.attribution_manifest", "schema_version": 1, "region": man["region"],
-            "release_manifest": chk["manifest_digest"], "terms_registry": registry.digest,
+            "release_manifest": chk["manifest_digest"], "terms_registry": now.digest,
+            "release_terms_registry": then.digest, "terms_records": pins,
             "attribution_rules": rules_digest, "distribution_status": DISTRIBUTION_STATUS,
             "distribution_reason": DISTRIBUTION_REASON, "terms_used": sorted(used_terms), "terms": terms_out,
-            "sources": out_sources, "transformation_grids": grids, "mandatory_attribution": sorted(mandatory),
+            "sources": out_sources, "assets": [dict(a, licences=terms_out[a["terms"]]["licences"]) for a in assets],
+            "transformation_grids": grids, "mandatory_attribution": sorted(mandatory),
+            "required_notices": notices,
             "courtesy_attribution": sorted(courtesy - mandatory),
             "modification_notice": "The source data has been modified: it was transformed, clipped, combined and "
                                    "meshed by the open3dearth compiler.",
@@ -313,20 +503,34 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH) ->
 
 
 def render_text(doc: dict) -> bytes:
-    lines = [f"Attribution for region {doc['region']}", f"Release manifest: {doc['release_manifest']}",
+    lines = [f"Attribution and notices for region {doc['region']}", f"Release manifest: {doc['release_manifest']}",
              f"Distribution status: {doc['distribution_status']}. {doc['distribution_reason']}", "",
              "Mandatory attribution:"]
     lines += [f"  {s}" for s in doc["mandatory_attribution"]]
-    lines += ["", "Courtesy attribution:"] + [f"  {s}" for s in doc["courtesy_attribution"]]
-    lines += ["", doc["modification_notice"], "", "Licences:"]
-    lics = {(x["id"], x["url"], x["status"]) for t in doc["terms"].values() for x in t["licences"]}
-    lines += [f"  {i} {u}" + (" (UNRESOLVED)" if s == "UNRESOLVED" else "") for i, u, s in sorted(lics)]
+    lines += ["", "Required notices (keep with every copy; anyone allowed to redistribute must be bound by them):"]
+    lines += [f"  [{n['terms']}] {n['text']}" for n in doc["required_notices"]]
+    lines += ["", "Courtesy attribution (not required):"] + [f"  {s}" for s in doc["courtesy_attribution"]]
+    lines += ["", f"What changed: {doc['modification_notice']}", "", "Licences:"]
+    lics = {(x["id"], x["name"], x["url"], x["status"]) for t in doc["terms"].values() for x in t["licences"]}
+    lics |= {(x["id"], x["name"], x["url"], "RECORDED") for g in doc["transformation_grids"] for x in g["licences"]}
+    lines += [f"  {i}: {n} {u}" + (" (UNRESOLVED)" if s == "UNRESOLVED" else "") for i, n, u, s in sorted(lics)]
+    lines += ["", "By terms record:"]
+    for t, info in sorted(doc["terms"].items()):
+        lines += [f"  {info['publisher']} [{t}]"]
+        lines += [f"    Licence: {x['name']} ({x['id']}) {x['url']}" for x in info["licences"]]
+        lines += [f"    Credit (required): {s}" for s in info["mandatory"]]
+        lines += [f"    Credit (courtesy): {s}" for s in info["courtesy"]]
+        lines += [f"    Notice: {s}" for s in info["required_notices"]]
+        lines += [f"    Link: {s}" for s in info["links"]]
+    if doc["assets"]:
+        lines += ["", "Material sets applied by the adapter:"]
+        lines += [f"  {a['set']}: {a['asset_id']} {a['url']} [{a['terms']}]" for a in doc["assets"]]
     lines += ["", "Unresolved:"] + [f"  {u['id']}: {u['text']}" for u in doc["unresolved"]]
     lines += ["", f"Sources, versions and URLs: {MANIFEST_NAME}"]
     return ("\n".join(lines) + "\n").encode()
 
 
-def write(release_dir, region_path, data_root, out_dir, rules_path: Path = RULES_PATH) -> dict:
+def write(release_dir, region_path, data_root, out_dir, rules_path: Path = RULES_PATH, build_report=None) -> dict:
     """Write ATTRIBUTION.txt then the JSON manifest (commit point, binds the text). A failed run leaves neither."""
     release_dir, out = Path(release_dir), Path(out_dir)
     if out.resolve().is_relative_to(release_dir.resolve()):
@@ -334,7 +538,8 @@ def write(release_dir, region_path, data_root, out_dir, rules_path: Path = RULES
     mkdirs(out)
     for n in (MANIFEST_NAME, TEXT_NAME):
         (out / n).unlink(missing_ok=True)
-    doc = build(release_dir, region_path, data_root, rules_path)
+    sets = texture_sets_from_report(build_report) if build_report else None
+    doc = build(release_dir, region_path, data_root, rules_path, texture_sets=sets)
     text = render_text(doc)
     doc["text_digest"] = canon.digest_bytes(text)
     atomic_write_bytes(out / TEXT_NAME, text)
