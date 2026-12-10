@@ -232,6 +232,8 @@ class OsmSceneBuilder(NorwaySceneBuilder):
         self.report["width_rungs"], self.report["height_rungs"] = {}, {}
         self.kerb_obs = kerb_osm.load_obs(I["kerb_obs"]) if "kerb_obs" in I else None     # KERB-1 (opt-in input)
         self._kerb = None
+        self._kerb_stations = (kerb_osm.load_stations(I["kerb_obs"]) if "kerb_obs" in I and
+                               self.P.get("kerb_raise_mode") == "station" else None)   # GROUND-4 escalation (opt-in)
 
     def _count(self, what, k):
         d = self.report[what]

@@ -1,0 +1,271 @@
+{
+ "name": "fellspoint_place3",
+ "profile": "generic",
+ "crs_epsg": 6347,
+ "vertical_epsg": 5703,
+ "bbox_mm": [
+  362330000,
+  4349100000,
+  362830000,
+  4349850000
+ ],
+ "survey": "MD_4County_D24",
+ "source_declarations": {
+  "dem": {
+   "sha256": "efcdd4e30bd46d321e682c847697b064bf6c2a9195c6ad49cdb80236f34234cf",
+   "survey": "MD_4County_D24",
+   "crs_epsg": 6347,
+   "vertical_epsg": 5703,
+   "geoid": "GEOID18",
+   "basis": "File states EPSG:26918 only, no vertical datum and no survey. NAD83(2011), NAVD88 (GEOID18) and survey are DEDUCED: USGS 3DEP 1 m DEM of project MD_4County_D24 (download URL in the acquisition manifest), produced from that project's lidar; DEM metadata not read. LOCAL-MEASURED: DEM minus lidar ground class median -1 mm.",
+   "file_crs_epsg": 26918,
+   "product": "USGS 1 m DEM MD_4County_D24 (tile x36y435)"
+  },
+  "laz": {
+   "sha256": "753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4",
+   "survey": "MD_4County_D24",
+   "crs_epsg": 6347,
+   "vertical_epsg": 5703,
+   "geoid": "GEOID18",
+   "basis": "LAS header states EPSG:6347 + EPSG:5703, Geoid18 (read from the file). Survey identity PUBLISHED: tile metadata title and download URL (project MD_4County_D24, acquired 2024-12-17 to 2024-12-30).",
+   "product": "USGS LPC MD_4County_D24 (flown 2024-12)",
+   "acquisition": "leaf-off December 2024 flight"
+  }
+ },
+ "inputs": {
+  "dtm": {
+   "path": "derived/fellspoint_2026-12-08/place3/dem_crop.tif",
+   "source_id": "us.usgs.3dep.dem1m",
+   "kind": "dem",
+   "declaration": {
+    "sha256": "9a7968afd4b967a16fbca11e3cef42700af5c795bd3c9630ddd244136392a642",
+    "survey": "MD_4County_D24",
+    "crs_epsg": 6347,
+    "vertical_epsg": 5703,
+    "geoid": "GEOID18",
+    "basis": "Window crop of the declared DEM tile; same CRS label, values unchanged (derive.py).",
+    "file_crs_epsg": 26918,
+    "derived_from": {
+     "dem": "efcdd4e30bd46d321e682c847697b064bf6c2a9195c6ad49cdb80236f34234cf"
+    }
+   }
+  },
+  "lidar_surface": {
+   "path": "derived/fellspoint_2026-12-08/place3/lidar_surface.tif",
+   "source_id": "us.usgs.3dep.lpc_surface",
+   "kind": "lidar_surface",
+   "sha256": "46ba8b2d65bcceaaafda71d4f701135d2389034f19a14a18e5f773155c06b4db",
+   "declaration": {
+    "sha256": "46ba8b2d65bcceaaafda71d4f701135d2389034f19a14a18e5f773155c06b4db",
+    "survey": "MD_4County_D24",
+    "crs_epsg": 6347,
+    "vertical_epsg": 5703,
+    "geoid": "GEOID18",
+    "basis": "Max-z raster of the declared lidar tile (derive.py).",
+    "derived_from": {
+     "laz": "753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4"
+    }
+   }
+  },
+  "osm": {
+   "path": "raw/osm_fellspoint_north_2026-12-08/overpass.json",
+   "source_id": "org.osm.overpass",
+   "kind": "osm"
+  },
+  "veg_obs": {
+   "path": "derived/fellspoint_2026-12-08/place3/vegetation.json",
+   "source_id": "us.usgs.3dep.canopy",
+   "kind": "veg_obs",
+   "sha256": "f4003871f8b7582f44916698cf2e3dfdd3e6388019bbd3183fac75904b74e0bb",
+   "declaration": {
+    "sha256": "f4003871f8b7582f44916698cf2e3dfdd3e6388019bbd3183fac75904b74e0bb",
+    "survey": "MD_4County_D24",
+    "crs_epsg": 6347,
+    "vertical_epsg": 5703,
+    "geoid": "GEOID18",
+    "basis": "Tree candidates from the declared lidar and DEM tiles (derive.py); relative heights.",
+    "derived_from": {
+     "dem": "efcdd4e30bd46d321e682c847697b064bf6c2a9195c6ad49cdb80236f34234cf",
+     "laz": "753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4"
+    }
+   }
+  },
+  "kerb_obs": {
+   "path": "derived/fellspoint_2026-12-08/kerb1/kerb_obs.json",
+   "source_id": "us.usgs.3dep.kerb_obs",
+   "kind": "kerb_obs",
+   "sha256": "9694d895113ccb414a94222b0111b4cb8c8f3cdf69a5cdaede6bf96c66e0ec55",
+   "declaration": {
+    "sha256": "9694d895113ccb414a94222b0111b4cb8c8f3cdf69a5cdaede6bf96c66e0ec55",
+    "survey": "MD_4County_D24",
+    "crs_epsg": 6347,
+    "vertical_epsg": 5703,
+    "geoid": "GEOID18",
+    "basis": "Curb edges detected in class-2 returns of the declared lidar tile (kerb_measure.py); offsets and steps are relative (metres), positions in the tile's CRS.",
+    "derived_from": {
+     "laz": "753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4"
+    }
+   }
+  },
+  "shore_obs": {
+   "path": "derived/pier1_2026-12-09/shore_obs/shore_obs.json",
+   "source_id": "us.usgs.3dep.shore_obs",
+   "kind": "shore_obs",
+   "sha256": "e3e98eedc2956509c8e24e53cfb465c2e9c0a6cc6e555606772105bdd7388238",
+   "declaration": {
+    "sha256": "e3e98eedc2956509c8e24e53cfb465c2e9c0a6cc6e555606772105bdd7388238",
+    "survey": "MD_4County_D24",
+    "crs_epsg": 6347,
+    "vertical_epsg": 5703,
+    "geoid": "GEOID18",
+    "basis": "Pier deck cells and quay-band ground cells measured in class 1/2 returns of the declared lidar tile (shore_measure.py), on the region DEM grid; heights in the tile's vertical datum.",
+    "derived_from": {
+     "laz": "753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4"
+    }
+   }
+  }
+ },
+ "params": {
+  "drape_cell_mm": 2000,
+  "sea_level_mm": 70,
+  "terrain_tile_mm": 100000,
+  "min_gap_mm": 300,
+  "deck_thickness_mm": 1200,
+  "deck_joint_mm": 5,
+  "deck_station_mm": 500,
+  "deck_blend_min_mm": 10000,
+  "ramp_slope_permille": 50,
+  "deck_max_landing_step_mm": 1000,
+  "deck_taper_permille": 60,
+  "deck_taper_max_mm": 5000,
+  "default_deck_width_mm": 7000,
+  "min_deck_area_mm2": 20000000,
+  "default_tunnel_width_mm": 9000,
+  "default_tunnel_height_mm": 6000,
+  "bore_pillar_mm": 2000,
+  "road_underground_mm": 3000,
+  "road_on_structure_mm": 2500,
+  "pier_top_gap_mm": 51,
+  "pier_len_mm": 1000,
+  "pier_width_permille": 500,
+  "lane_width_mm": 3000,
+  "parking_lane_width_mm": 2400,
+  "highway_widths_mm": {
+   "*": 5000,
+   "primary": 12000,
+   "secondary": 10000,
+   "tertiary": 9000,
+   "primary_link": 6000,
+   "secondary_link": 6000,
+   "tertiary_link": 6000,
+   "residential": 7500,
+   "unclassified": 7000,
+   "living_street": 6000,
+   "service": 4000,
+   "footway": 2000,
+   "path": 2000,
+   "pedestrian": 4000,
+   "steps": 2000,
+   "cycleway": 2000
+  },
+  "skip_building_types": [
+   "roof",
+   "bridge",
+   "no",
+   "ruins",
+   "construction"
+  ],
+  "storey_height_mm": 3000,
+  "roof_allowance_mm": 1000,
+  "default_heights_mm": {
+   "*": 9000,
+   "house": 9000,
+   "terrace": 10000,
+   "apartments": 15000,
+   "commercial": 10000,
+   "retail": 8000,
+   "garage": 3000,
+   "garages": 3000,
+   "shed": 3000
+  },
+  "min_roof_above_ground_mm": 2500,
+  "min_area_mm2": 500000,
+  "roof_min_rise_mm": 2500,
+  "roof_cover_permille": 500,
+  "roof_shrink_mm": 500,
+  "roof_percentile": 70,
+  "instances": true,
+  "instances_procedural_lamps": false,
+  "instances_furniture": false,
+  "footprint_min_half_width_mm": 60,
+  "kerbs_osm": true,
+  "walkable_class": true,
+  "kerb_default_mm": 150,
+  "kerb_min_mm": 60,
+  "kerb_max_mm": 250,
+  "kerb_band_mm": 2500,
+  "kerb_blend_mm": 2000,
+  "ramp_width_mm": 2000,
+  "ramp_run_mm": 1800,
+  "ramp_margin_mm": 400,
+  "kerb_wall_clear_mm": 100,
+  "shore_surface": true,
+  "shore_band_mm": 3000,
+  "kerb_raise_mode": "deficit"
+ },
+ "param_notes": {
+  "drape_cell_mm": "construction: drape grid 2 m (terrain.build_field requires an even multiple of the 1 m DEM cell; as Bergen)",
+  "sea_level_mm": "LOCAL-MEASURED: median z of lidar water-class (9) returns in the box (derive stats.json water_class9), NAVD88; one tide state of the December 2024 flight, not a mean water level",
+  "deck_*, tunnel_*, bore_*, pier_*, road_underground_mm, road_on_structure_mm": "unused: this region has no structure source (no decks, tunnels or piers are built); present because the inherited builder reads them",
+  "min_gap_mm": "compiler-guaranteed vertical gap between stacked surfaces (as Bergen); no stacked surfaces here",
+  "lane_width_mm": "ESTIMATE: US urban lane 10 ft (3.05 m) rounded down; used only where OSM gives lanes but no width",
+  "parking_lane_width_mm": "ESTIMATE: 8 ft parallel parking lane, added per side tagged parking:* = lane/parallel/yes",
+  "highway_widths_mm": "ESTIMATE: carriageway width by OSM highway class where neither width nor lanes is tagged (INFERRED); footway/path/steps/cycleway widths likewise",
+  "storey_height_mm": "ESTIMATE: storey height for OSM building:levels (fallback rung only)",
+  "default_heights_mm": "PROCEDURAL defaults by OSM building type where lidar, height and levels are all absent (INFERRED)",
+  "roof_min_rise_mm": "ESTIMATE: lidar cells at least this far above the DEM count as roof (cars, walls, fences below)",
+  "roof_cover_permille": "ESTIMATE: a footprint takes the lidar height only if roof cells cover at least this share of the shrunk footprint (bare winter trees and gaps fall through)",
+  "roof_shrink_mm": "ESTIMATE: footprint inset before sampling (walls, eaves, misregistration)",
+  "roof_percentile": "convention: 70th percentile as 3D BAG LoD1.2 (b3_h_dak_70p)",
+  "instances": "M3-V group (instances.arrow, assets.glb, materials.json) from the lidar canopy document; existence INFERRED (no classes)",
+  "footprint_min_half_width_mm": "construction: building footprints are made disjoint and opened by this half width so no part is thinner than 120 mm > 2T = 100 mm of the exact gate (scene_osm.clean_footprints); removed slivers become terrain",
+  "kerbs_osm": "KERB-1 (DESIGN_KERB1.md): raised walks (ground + curb height near the carriageway edge), kerb walls, crossing ramps; every surface INFERRED",
+  "walkable_class": "decision P (DESIGN_M3T3.md): OSM footway/path/cycleway/steps surfaces are class footway (walkable, not drivable), so a curb between them and the carriageway is a kerb joint",
+  "kerb_default_mm": "ESTIMATE: typical US curb reveal 0.15 m, used on car ways without a lidar measurement (the lidar median here is about 0.12 m)",
+  "kerb_min_mm, kerb_max_mm": "construction / ESTIMATE: measured curb heights are floored at 60 mm (> exact-gate T = 50 mm: a lower step cannot be represented between two owners) and capped at 250 mm (counted)",
+  "kerb_band_mm, kerb_blend_mm": "ESTIMATE: non-carriageway ground within 2.5 m of a kerb line is raised by the full curb height, then blends back to the DEM over 2 m",
+  "ramp_width_mm, ramp_run_mm, ramp_margin_mm": "ESTIMATE: curb ramp 2.0 m wide, 1.8 m run (0.15 m at 1:12), 0.4 m raised margin owned by the ramp feature (all tapers inside one owner)",
+  "kerb_wall_clear_mm": "construction: no kerb wall within 100 mm (> T) of a building outline (it would coincide with the facade, same facing)",
+  "shore_surface": "PIER-1 (DESIGN_PIER1.md): ground field from land DEM cells only (water cells excluded from the 2 m block mean), quay band cells from class-2 lidar returns, accepted OSM pier polygons become land with measured deck cells; every changed surface INFERRED",
+  "kerb_raise_mode": "GROUND-4 (DESIGN GROUND-3 P2): z_R = max(ground_z, z_ref + h*w) instead of ground_z + h*w; the DEM already holds the walk level beyond the smeared kerb face (M1: kerb-off walk bias -0.007 m, kerb-on +0.100 m)",
+  "shore_band_mm": "ESTIMATE: the DEM edge is a TIN across the hydro-flattening breakline over about 2 cells (LOCAL-MEASURED); land cells within 3 m of the water take the class-2 cell median (or are excluded)"
+ },
+ "viewer": {
+  "views": {
+   "top": {
+    "cam": [
+     362580,
+     4349474,
+     700
+    ],
+    "target": [
+     362580,
+     4349475,
+     0
+    ]
+   },
+   "oblique": {
+    "cam": [
+     362900,
+     4349000,
+     250
+    ],
+    "target": [
+     362580,
+     4349475,
+     3
+    ]
+   }
+  }
+ }
+}

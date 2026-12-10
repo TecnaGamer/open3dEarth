@@ -32,7 +32,8 @@ WALK_INPUTS = ("road_walk", "road_sidewalk", "road_cycle", "road_stairs", RAMP_R
 DEFAULTS = {"kerb_default_mm": 150, "kerb_min_mm": 60, "kerb_max_mm": 250, "kerb_band_mm": 2500,
             "kerb_blend_mm": 2000, "ramp_width_mm": 2000, "ramp_run_mm": 1800, "ramp_margin_mm": 400,
             "kerb_wall_clear_mm": 100, "kerb_tag_reach_mm": 3000, "lidar_width_range_mm": [2500, 25000],
-            "lidar_side_min_mm": 1000}
+            "lidar_side_min_mm": 1000, "kerb_raise_mode": "add", "kerb_station_reach_mm": 15000}
+RAISE_MODES = ("add", "deficit", "station")        # GROUND-3 P2 / GROUND-4: "add" = o = h*w (KERB-1); "deficit" = z_R = max(ground_z, z_ref + h*w)
 GATE_T_MM = 50                          # exact-gate coincidence distance (DEFAULT_POLICY.coincide_mm), read-only use
 
 
@@ -64,6 +65,27 @@ def load_obs(inp) -> dict:
     if doc.get("schema") != "o3e.kerb_obs" or doc.get("schema_version") != 1:
         raise AdapterError(f"input {inp.name}: not an o3e.kerb_obs v1 document")
     return {w["key"]: w["measured"] for w in doc["ways"] if "measured" in w}
+
+
+def load_stations(inp) -> dict:
+    """GROUND-4 escalation (DESIGN GROUND-3 P2 alternative c): per accepted station side the kerb point (station xy +- e along
+    the left normal) and the measured walk-minus-road step h there: {way key: (points (N, 2), h (N,))}."""
+    doc = json.loads(inp.path.read_bytes())
+    if doc.get("schema") != "o3e.kerb_obs" or doc.get("schema_version") != 1:
+        raise AdapterError(f"input {inp.name}: not an o3e.kerb_obs v1 document")
+    out = {}
+    for w in doc["ways"]:
+        P_, H_ = [], []
+        for r in w["rows"]:
+            nx_, ny_ = -r["t"][1], r["t"][0]
+            for side, sg in (("left", 1.0), ("right", -1.0)):
+                sd = r.get(side)
+                if sd:
+                    P_.append((r["xy"][0] + sg * nx_ * sd["e"], r["xy"][1] + sg * ny_ * sd["e"]))
+                    H_.append(sd["h"])
+        if P_:
+            out[w["key"]] = (np.array(P_, np.float64), np.array(H_, np.float64))
+    return out
 
 
 def lidar_width(m: dict | None, P: dict):
@@ -308,6 +330,15 @@ class KerbField:
         self.B = param(P, "kerb_band_mm") / 1000.0
         self.L = param(P, "kerb_blend_mm") / 1000.0
         self.run = param(P, "ramp_run_mm") / 1000.0
+        self.raise_mode = param(P, "kerb_raise_mode")
+        if self.raise_mode == "station":
+            self.stations = getattr(sb, "_kerb_stations", None)
+            if self.stations is None:
+                raise AdapterError("KERB-1: kerb_raise_mode 'station' needs the kerb_obs input")
+            self.station_reach = param(P, "kerb_station_reach_mm") / 1000.0
+            self.hmin, self.hmax = param(P, "kerb_min_mm") / 1000.0, param(P, "kerb_max_mm") / 1000.0
+        if self.raise_mode not in RAISE_MODES:
+            raise AdapterError(f"KERB-1: kerb_raise_mode {self.raise_mode!r} not in {RAISE_MODES}")
         C = [p for p in sb.L0 if p.inp == "road_car"]
         R = [p for p in sb.L0 if p.inp in WALK_INPUTS]
         cf = np.concatenate([p.faces for p in C]) if C else np.zeros(0, dtype=object)
@@ -379,6 +410,40 @@ class KerbField:
         h[idx[0]] = self.k_h[idx[1]]
         w = np.clip((self.B + self.L - d) / self.L, 0.0, 1.0)
         o = h * w
+        mode = getattr(self, "raise_mode", "add")
+        if mode in ("deficit", "station"):
+            # GROUND-4 (DESIGN GROUND-3 P2, H1): the DEM already holds the walk level beyond the smeared kerb face, so the
+            # raise is only the deficit to z_ref + h*w; z_ref = ground_z at the nearest point of the nearest kerb line
+            # (the carriageway level there; at a kerb vertex that point is the vertex, so o = h exactly: K2 kept).
+            near = np.isfinite(d) & (w > 0)
+            o = np.zeros(x.size)
+            if near.any():
+                sidx = np.zeros(x.size, np.int64)
+                sidx[idx[0]] = idx[1]
+                si = sidx[near]
+                A, Bv = self.kA[si], self.kB[si]
+                e = Bv - A
+                t = np.clip(((x.ravel()[near] - A[:, 0]) * e[:, 0] + (y.ravel()[near] - A[:, 1]) * e[:, 1])
+                            / np.maximum((e * e).sum(1), 1e-18), 0.0, 1.0)
+                q = A + t[:, None] * e
+                zref = self.sb.ground_z(q[:, 0], q[:, 1])
+                gz = self.sb.ground_z(x.ravel()[near], y.ravel()[near])
+                hh = h[near]
+                if mode == "station":                  # nearest measured station step of the same way (<= reach), else way h
+                    hh = hh.copy()
+                    own = self.k_owner[si]
+                    for key in set(own.tolist()):
+                        st = self.stations.get(key)
+                        if st is None:
+                            continue
+                        m = own == key
+                        dd = np.hypot(q[m, None, 0] - st[0][None, :, 0], q[m, None, 1] - st[0][None, :, 1])
+                        j = dd.argmin(1)
+                        ok = dd[np.arange(len(j)), j] <= self.station_reach
+                        hm = hh[m]
+                        hm[ok] = np.clip(st[1][j[ok]], self.hmin, self.hmax)
+                        hh[m] = hm
+                o[near] = np.maximum(0.0, zref + hh * w[near] - gz)
         return o.reshape(x.shape), d.reshape(x.shape)
 
     def rest_z(self, x, y):
