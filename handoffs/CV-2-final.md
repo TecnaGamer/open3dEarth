@@ -4,3 +4,6 @@
 - Stopped per rule. No cards, readers, rule scores or E2 run. Zero crops left the machine; nothing fetched.
 - Files: research/places/cv2/{PREREG,REPORT}.md; `<data>/build/tmp/cv2/{prep_walks,common,reg_check}.py, reg_result.json, walks_table*.json`.
 - Open: decision whether to re-register a lean-robust gate and whether E2 runs on its own gate. Nothing committed.
+
+## Addendum (same day)
+Both amended gates also failed; see research/places/cv2/REPORT_ADDENDUM.md. Still nothing run past the gates, no crop sent out, nothing fetched.
