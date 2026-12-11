@@ -1,0 +1,6 @@
+# CV-3 final: STOPPED at step 1 alignment gate (G2, G3, G4 failed), 2026-12-10
+- Prereg sha 52ee04cf7e0162dd02b5c46f5f4268a7a5521452673f30a1bb249a0626a314b8 (+AMEND1 cf744a4f...b619), written before the run. Report: research/places/cv3/REPORT.md.
+- TEST (n=20, scored once): median held-out residual 0.841 m (bar 0.50), p90 1.265 (bar 1.00), 35% at search edge (bar 20%). Lean model M1 no better than shift-only M0 (DEV 0.952 vs 0.902), so the roof-lean explanation of the CV-2 scatter is not supported.
+- Fixtures: F1 shift recovered (0.812,-0.641 vs 0.80,-0.64); F2 mirror gives 0.967 vs 0.841, barely discriminating (edge-ambiguity noise). Determinism: two runs byte-equal. Fit on the TEST half escaped to s=-2.95 m: unstable at n=14-20.
+- Steps 2, 3 and Part B (Rotterdam) not run by rule (4th round on alignment). No fetch, no crop sent out, no repo code edited, nothing committed. Files: research/places/cv3/{PREREG,PREREG_AMEND1,REPORT}.md; data: build/tmp/cv3/{align,runA,runB}.py, A_run1.json, A_run2.json.
+- Owner decisions: R1 change the evidence (lidar-intensity paint/kerb, BGT/OSM road edges) with a new prereg; R2 run runB.py (Rotterdam, BGT pand + 3D BAG heights, large n) as a power test; R3 limit aerial facts to region statistics (colour, cover) until alignment is shown; R4 hand-picked control points as a validation set; plus per-fact-type bars.

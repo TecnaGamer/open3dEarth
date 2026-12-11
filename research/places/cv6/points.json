@@ -1,0 +1,809 @@
+{
+ "task": "CV-6",
+ "frames": {
+  "local": "x=E-362580,y=N-4349475 (UTM18N)",
+  "crop": "x right, y down, metres from the crop top-left at (E_centre-16, N_centre+16)"
+ },
+ "prereg_sha256_original": "389b20b813c9e11068903848f261e9d760335de96c491e2a0f18810a986d9c92",
+ "note": "Geometry = compiler input OSM footprint corner (vertex). Class roof-corner only (see PREREG A1). Offsets are mean of two readers.",
+ "points": [
+  {
+   "id": "P01",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    -216.681,
+    -146.102
+   ],
+   "geometry_utm18n": [
+    362363.319,
+    4349328.898
+   ],
+   "definition": "Outer sharp ~90 degree north-west corner of the roof outline of the building described as: flat light roof of a small building; a lane runs along its west side and a parking row lies to its north. The two roof edges leave the corner toward the south and toward the east (edge lengths about 14 m and 8 m).",
+   "crop_centre_jitter_m": [
+    -0.0663,
+    -1.5855
+   ],
+   "R1_crop_xy_m": [
+    15.9,
+    14.13
+   ],
+   "R2_crop_xy_m": [
+    15.85,
+    14.05
+   ],
+   "R1_ortho_utm18n": [
+    362363.153,
+    4349329.183
+   ],
+   "R2_ortho_utm18n": [
+    362363.103,
+    4349329.263
+   ],
+   "reader_agreement_m": 0.094,
+   "offset_ortho_minus_geometry_EN_m": [
+    -0.191,
+    0.325
+   ]
+  },
+  {
+   "id": "P02",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    -147.056,
+    -143.366
+   ],
+   "geometry_utm18n": [
+    362432.944,
+    4349331.634
+   ],
+   "definition": "Outer sharp ~90 degree north-west corner of the roof outline of the building described as: grey roof of a building whose north side faces a car park with two parked cars; a paved lane runs on the west side. The two roof edges leave the corner toward the south and toward the east (edge lengths about 6 m and 12 m).",
+   "crop_centre_jitter_m": [
+    -0.8336,
+    -0.3937
+   ],
+   "R1_crop_xy_m": [
+    16.58,
+    15.45
+   ],
+   "R2_crop_xy_m": [
+    16.6,
+    15.45
+   ],
+   "R1_ortho_utm18n": [
+    362432.69,
+    4349331.79
+   ],
+   "R2_ortho_utm18n": [
+    362432.71,
+    4349331.79
+   ],
+   "reader_agreement_m": 0.02,
+   "offset_ortho_minus_geometry_EN_m": [
+    -0.244,
+    0.156
+   ]
+  },
+  {
+   "id": "P03",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    -177.63,
+    103.437
+   ],
+   "geometry_utm18n": [
+    362402.37,
+    4349578.437
+   ],
+   "definition": "Outer sharp ~90 degree north-east corner of the roof outline of the building described as: green-roofed part of a building next to a wide paved sidewalk on its east side; corner is the roof's north-east corner. The two roof edges leave the corner toward the west and toward the south (edge lengths about 8 m and 10 m).",
+   "crop_centre_jitter_m": [
+    -0.3552,
+    1.2844
+   ],
+   "R1_crop_xy_m": [
+    16.43,
+    17.05
+   ],
+   "R2_crop_xy_m": [
+    16.5,
+    16.85
+   ],
+   "R1_ortho_utm18n": [
+    362402.445,
+    4349578.671
+   ],
+   "R2_ortho_utm18n": [
+    362402.515,
+    4349578.871
+   ],
+   "reader_agreement_m": 0.212,
+   "offset_ortho_minus_geometry_EN_m": [
+    0.11,
+    0.334
+   ]
+  },
+  {
+   "id": "P04",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    -84.625,
+    -16.106
+   ],
+   "geometry_utm18n": [
+    362495.375,
+    4349458.894
+   ],
+   "definition": "Outer sharp ~90 degree south-west corner of the roof outline of the building described as: grey roof of a small building beside a lane on its west; just south of the corner is a paved sidewalk with parked cars further south. The two roof edges leave the corner toward the east and toward the north (edge lengths about 7 m and 22 m).",
+   "crop_centre_jitter_m": [
+    -1.1505,
+    0.4112
+   ],
+   "R1_crop_xy_m": [
+    17.5,
+    16.38
+   ],
+   "R2_crop_xy_m": [
+    17.55,
+    16.45
+   ],
+   "R1_ortho_utm18n": [
+    362495.725,
+    4349458.925
+   ],
+   "R2_ortho_utm18n": [
+    362495.775,
+    4349458.855
+   ],
+   "reader_agreement_m": 0.086,
+   "offset_ortho_minus_geometry_EN_m": [
+    0.374,
+    -0.004
+   ]
+  },
+  {
+   "id": "P05",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    -92.258,
+    190.614
+   ],
+   "geometry_utm18n": [
+    362487.742,
+    4349665.614
+   ],
+   "definition": "Outer sharp ~90 degree north-west corner of the roof outline of the building described as: large white flat roof; a narrow dark alley runs along its west edge. The two roof edges leave the corner toward the south and toward the east (edge lengths about 41 m and 18 m).",
+   "crop_centre_jitter_m": [
+    -1.1761,
+    -1.1388
+   ],
+   "R1_crop_xy_m": [
+    17.32,
+    14.8
+   ],
+   "R2_crop_xy_m": [
+    17.3,
+    14.75
+   ],
+   "R1_ortho_utm18n": [
+    362487.886,
+    4349665.675
+   ],
+   "R2_ortho_utm18n": [
+    362487.866,
+    4349665.725
+   ],
+   "reader_agreement_m": 0.054,
+   "offset_ortho_minus_geometry_EN_m": [
+    0.134,
+    0.086
+   ]
+  },
+  {
+   "id": "P06",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    -159.159,
+    149.85
+   ],
+   "geometry_utm18n": [
+    362420.841,
+    4349624.85
+   ],
+   "definition": "Outer sharp ~90 degree south-west corner of the roof outline of the building described as: white flat roof of a building; a street with parked cars runs along its west side; its west edge meets a sidewalk. The two roof edges leave the corner toward the east and toward the north (edge lengths about 32 m and 6 m).",
+   "crop_centre_jitter_m": [
+    0.9463,
+    -0.6496
+   ],
+   "R1_crop_xy_m": [
+    15.08,
+    15.42
+   ],
+   "R2_crop_xy_m": [
+    15.1,
+    15.4
+   ],
+   "R1_ortho_utm18n": [
+    362420.867,
+    4349624.78
+   ],
+   "R2_ortho_utm18n": [
+    362420.887,
+    4349624.8
+   ],
+   "reader_agreement_m": 0.028,
+   "offset_ortho_minus_geometry_EN_m": [
+    0.036,
+    -0.06
+   ]
+  },
+  {
+   "id": "P07",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    -67.387,
+    341.273
+   ],
+   "geometry_utm18n": [
+    362512.613,
+    4349816.273
+   ],
+   "definition": "Outer sharp ~90 degree north-west corner of the roof outline of the building described as: light grey flat roof east of a narrow dark alley that runs north-south; a gable-roofed building lies west of the alley. The two roof edges leave the corner toward the south and toward the east (edge lengths about 16 m and 11 m).",
+   "crop_centre_jitter_m": [
+    1.76,
+    -0.0218
+   ],
+   "R1_crop_xy_m": [
+    14.48,
+    16.1
+   ],
+   "R2_crop_xy_m": [
+    14.45,
+    16.1
+   ],
+   "R1_ortho_utm18n": [
+    362512.853,
+    4349816.151
+   ],
+   "R2_ortho_utm18n": [
+    362512.823,
+    4349816.151
+   ],
+   "reader_agreement_m": 0.03,
+   "offset_ortho_minus_geometry_EN_m": [
+    0.225,
+    -0.122
+   ]
+  },
+  {
+   "id": "P08",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    80.922,
+    -228.104
+   ],
+   "geometry_utm18n": [
+    362660.922,
+    4349246.896
+   ],
+   "definition": "Outer sharp ~90 degree north-west corner of the roof outline of the building described as: corner of a stepped white roof of a large building south of a parking area with two white vans; the roof outline has a small notch at this corner. The two roof edges leave the corner toward the south and toward the east (edge lengths about 5 m and 7 m).",
+   "crop_centre_jitter_m": [
+    -1.4282,
+    0.6125
+   ],
+   "R1_crop_xy_m": [
+    18.15,
+    17.18
+   ],
+   "R2_crop_xy_m": [
+    18.1,
+    17.2
+   ],
+   "R1_ortho_utm18n": [
+    362661.644,
+    4349246.328
+   ],
+   "R2_ortho_utm18n": [
+    362661.594,
+    4349246.308
+   ],
+   "reader_agreement_m": 0.054,
+   "offset_ortho_minus_geometry_EN_m": [
+    0.697,
+    -0.578
+   ]
+  },
+  {
+   "id": "P09",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    78.616,
+    -134.608
+   ],
+   "geometry_utm18n": [
+    362658.616,
+    4349340.392
+   ],
+   "definition": "Outer sharp ~90 degree north-east corner of the roof outline of the building described as: light grey flat roof; to the north a dark shaded car park with parked cars; neighbouring roofs lie to the east. The two roof edges leave the corner toward the west and toward the south (edge lengths about 10 m and 14 m).",
+   "crop_centre_jitter_m": [
+    1.4394,
+    -1.6992
+   ],
+   "R1_crop_xy_m": [
+    14.65,
+    14.38
+   ],
+   "R2_crop_xy_m": [
+    14.6,
+    14.4
+   ],
+   "R1_ortho_utm18n": [
+    362658.706,
+    4349340.313
+   ],
+   "R2_ortho_utm18n": [
+    362658.656,
+    4349340.293
+   ],
+   "reader_agreement_m": 0.054,
+   "offset_ortho_minus_geometry_EN_m": [
+    0.064,
+    -0.089
+   ]
+  },
+  {
+   "id": "P10",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    -22.201,
+    -187.476
+   ],
+   "geometry_utm18n": [
+    362557.799,
+    4349287.524
+   ],
+   "definition": "Outer sharp ~90 degree north-east corner of the roof outline of the building described as: dark roof with a visible ridge line, standing at the corner of a red brick sidewalk that has a rounded kerb; cobbled street to its east. The two roof edges leave the corner toward the west and toward the south (edge lengths about 16 m and 25 m).",
+   "crop_centre_jitter_m": [
+    -0.9443,
+    1.1491
+   ],
+   "R1_crop_xy_m": [
+    16.93,
+    17.07
+   ],
+   "R2_crop_xy_m": [
+    16.95,
+    17.1
+   ],
+   "R1_ortho_utm18n": [
+    362557.785,
+    4349287.603
+   ],
+   "R2_ortho_utm18n": [
+    362557.805,
+    4349287.573
+   ],
+   "reader_agreement_m": 0.036,
+   "offset_ortho_minus_geometry_EN_m": [
+    -0.004,
+    0.064
+   ]
+  },
+  {
+   "id": "P11",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    -80.287,
+    -128.845
+   ],
+   "geometry_utm18n": [
+    362499.713,
+    4349346.155
+   ],
+   "definition": "Outer sharp ~90 degree south-west corner of the roof outline of the building described as: grey flat roof at the south-east end of an alley with a gravel lane to its south and west. The two roof edges leave the corner toward the east and toward the north (edge lengths about 9 m and 6 m).",
+   "crop_centre_jitter_m": [
+    1.2349,
+    -1.8104
+   ],
+   "R1_crop_xy_m": [
+    14.9,
+    13.65
+   ],
+   "R2_crop_xy_m": [
+    14.8,
+    13.65
+   ],
+   "R1_ortho_utm18n": [
+    362499.848,
+    4349346.695
+   ],
+   "R2_ortho_utm18n": [
+    362499.748,
+    4349346.695
+   ],
+   "reader_agreement_m": 0.1,
+   "offset_ortho_minus_geometry_EN_m": [
+    0.085,
+    0.54
+   ]
+  },
+  {
+   "id": "P12",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    -17.225,
+    -126.392
+   ],
+   "geometry_utm18n": [
+    362562.775,
+    4349348.608
+   ],
+   "definition": "Outer sharp ~90 degree south-east corner of the roof outline of the building described as: grey flat roof whose south-east corner sits at the edge of a red brick sidewalk with a rounded kerb return; a street junction lies east. The two roof edges leave the corner toward the north and toward the west (edge lengths about 6 m and 17 m).",
+   "crop_centre_jitter_m": [
+    -0.959,
+    1.2455
+   ],
+   "R1_crop_xy_m": [
+    15.48,
+    17.38
+   ],
+   "R2_crop_xy_m": [
+    15.55,
+    17.5
+   ],
+   "R1_ortho_utm18n": [
+    362561.296,
+    4349348.473
+   ],
+   "R2_ortho_utm18n": [
+    362561.366,
+    4349348.353
+   ],
+   "reader_agreement_m": 0.139,
+   "offset_ortho_minus_geometry_EN_m": [
+    -1.444,
+    -0.195
+   ]
+  },
+  {
+   "id": "P13",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    3.76,
+    28.554
+   ],
+   "geometry_utm18n": [
+    362583.76,
+    4349503.554
+   ],
+   "definition": "Outer sharp ~90 degree south-east corner of the roof outline of the building described as: large grey flat roof of a building; a wide sidewalk and a one-way street with parked cars run along its east side. The two roof edges leave the corner toward the north and toward the west (edge lengths about 55 m and 15 m).",
+   "crop_centre_jitter_m": [
+    0.9147,
+    1.7651
+   ],
+   "R1_crop_xy_m": [
+    15.0,
+    18.43
+   ],
+   "R2_crop_xy_m": [
+    15.05,
+    18.6
+   ],
+   "R1_ortho_utm18n": [
+    362583.675,
+    4349502.89
+   ],
+   "R2_ortho_utm18n": [
+    362583.725,
+    4349502.72
+   ],
+   "reader_agreement_m": 0.177,
+   "offset_ortho_minus_geometry_EN_m": [
+    -0.06,
+    -0.75
+   ]
+  },
+  {
+   "id": "P14",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    7.24,
+    -74.677
+   ],
+   "geometry_utm18n": [
+    362587.24,
+    4349400.323
+   ],
+   "definition": "Outer sharp ~90 degree south-east corner of the roof outline of the building described as: grey ribbed roof of a building next to a red brick sidewalk on its east; south of it is a paved courtyard with tables. The two roof edges leave the corner toward the north and toward the west (edge lengths about 10 m and 16 m).",
+   "crop_centre_jitter_m": [
+    -1.4328,
+    0.5564
+   ],
+   "R1_crop_xy_m": [
+    17.93,
+    16.55
+   ],
+   "R2_crop_xy_m": [
+    17.6,
+    16.55
+   ],
+   "R1_ortho_utm18n": [
+    362587.737,
+    4349400.329
+   ],
+   "R2_ortho_utm18n": [
+    362587.407,
+    4349400.329
+   ],
+   "reader_agreement_m": 0.33,
+   "offset_ortho_minus_geometry_EN_m": [
+    0.332,
+    0.006
+   ]
+  },
+  {
+   "id": "P15",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    79.313,
+    354.432
+   ],
+   "geometry_utm18n": [
+    362659.313,
+    4349829.432
+   ],
+   "definition": "Outer sharp ~90 degree north-east corner of the roof outline of the building described as: dark flat roof with small rooftop units next to a sidewalk on its east; a street with parked cars further east. The two roof edges leave the corner toward the west and toward the south (edge lengths about 12 m and 23 m).",
+   "crop_centre_jitter_m": [
+    -1.3523,
+    -0.0479
+   ],
+   "R1_crop_xy_m": [
+    17.5,
+    15.67
+   ],
+   "R2_crop_xy_m": [
+    17.35,
+    15.7
+   ],
+   "R1_ortho_utm18n": [
+    362659.461,
+    4349829.714
+   ],
+   "R2_ortho_utm18n": [
+    362659.311,
+    4349829.684
+   ],
+   "reader_agreement_m": 0.153,
+   "offset_ortho_minus_geometry_EN_m": [
+    0.073,
+    0.267
+   ]
+  },
+  {
+   "id": "P16",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    194.958,
+    -194.351
+   ],
+   "geometry_utm18n": [
+    362774.958,
+    4349280.649
+   ],
+   "definition": "Outer sharp ~90 degree south-west corner of the roof outline of the building described as: dark roof at the west edge of a red brick paved area; cobbled street to the south. The two roof edges leave the corner toward the east and toward the north (edge lengths about 6 m and 17 m).",
+   "crop_centre_jitter_m": [
+    -0.1013,
+    0.9738
+   ],
+   "R1_crop_xy_m": [
+    16.0,
+    16.88
+   ],
+   "R2_crop_xy_m": [
+    16.0,
+    16.8
+   ],
+   "R1_ortho_utm18n": [
+    362774.856,
+    4349280.742
+   ],
+   "R2_ortho_utm18n": [
+    362774.856,
+    4349280.822
+   ],
+   "reader_agreement_m": 0.08,
+   "offset_ortho_minus_geometry_EN_m": [
+    -0.101,
+    0.134
+   ]
+  },
+  {
+   "id": "P17",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    192.672,
+    -130.531
+   ],
+   "geometry_utm18n": [
+    362772.672,
+    4349344.469
+   ],
+   "definition": "Outer sharp ~90 degree north-west corner of the roof outline of the building described as: grey roof with triangular dormer shadows; a street with road markings (crosswalk stripes) lies to the north-west. The two roof edges leave the corner toward the south and toward the east (edge lengths about 9 m and 19 m).",
+   "crop_centre_jitter_m": [
+    -0.2526,
+    1.6432
+   ],
+   "R1_crop_xy_m": [
+    16.15,
+    17.77
+   ],
+   "R2_crop_xy_m": [
+    16.2,
+    17.75
+   ],
+   "R1_ortho_utm18n": [
+    362772.569,
+    4349344.343
+   ],
+   "R2_ortho_utm18n": [
+    362772.619,
+    4349344.363
+   ],
+   "reader_agreement_m": 0.054,
+   "offset_ortho_minus_geometry_EN_m": [
+    -0.078,
+    -0.117
+   ]
+  },
+  {
+   "id": "P18",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    184.324,
+    107.12
+   ],
+   "geometry_utm18n": [
+    362764.324,
+    4349582.12
+   ],
+   "definition": "Outer sharp ~90 degree south-west corner of the roof outline of the building described as: dark grey hipped roof at a street corner with red-brown pavement to its west and south-west. The two roof edges leave the corner toward the east and toward the north (edge lengths about 11 m and 7 m).",
+   "crop_centre_jitter_m": [
+    -1.159,
+    -0.6715
+   ],
+   "R1_crop_xy_m": [
+    17.4,
+    15.2
+   ],
+   "R2_crop_xy_m": [
+    17.3,
+    15.2
+   ],
+   "R1_ortho_utm18n": [
+    362764.565,
+    4349582.249
+   ],
+   "R2_ortho_utm18n": [
+    362764.465,
+    4349582.249
+   ],
+   "reader_agreement_m": 0.1,
+   "offset_ortho_minus_geometry_EN_m": [
+    0.191,
+    0.129
+   ]
+  },
+  {
+   "id": "P19",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    235.704,
+    88.576
+   ],
+   "geometry_utm18n": [
+    362815.704,
+    4349563.576
+   ],
+   "definition": "Outer sharp ~90 degree north-west corner of the roof outline of the building described as: grey flat roof east of a sidewalk with a curved corner; an east-west road with a yellow centre line lies to the north. The two roof edges leave the corner toward the south and toward the east (edge lengths about 9 m and 8 m).",
+   "crop_centre_jitter_m": [
+    0.526,
+    0.12
+   ],
+   "R1_crop_xy_m": [
+    15.53,
+    16.25
+   ],
+   "R2_crop_xy_m": [
+    15.45,
+    16.2
+   ],
+   "R1_ortho_utm18n": [
+    362815.76,
+    4349563.446
+   ],
+   "R2_ortho_utm18n": [
+    362815.68,
+    4349563.496
+   ],
+   "reader_agreement_m": 0.094,
+   "offset_ortho_minus_geometry_EN_m": [
+    0.016,
+    -0.105
+   ]
+  },
+  {
+   "id": "P20",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    115.392,
+    167.617
+   ],
+   "geometry_utm18n": [
+    362695.392,
+    4349642.617
+   ],
+   "definition": "Outer sharp ~90 degree south-west corner of the roof outline of the building described as: white flat roof; to its west is a parking area with two parked cars; a lot with bare earth lies to its south. The two roof edges leave the corner toward the east and toward the north (edge lengths about 46 m and 8 m).",
+   "crop_centre_jitter_m": [
+    1.2153,
+    1.1207
+   ],
+   "R1_crop_xy_m": [
+    14.48,
+    17.48
+   ],
+   "R2_crop_xy_m": [
+    14.5,
+    17.5
+   ],
+   "R1_ortho_utm18n": [
+    362695.088,
+    4349642.258
+   ],
+   "R2_ortho_utm18n": [
+    362695.108,
+    4349642.238
+   ],
+   "reader_agreement_m": 0.028,
+   "offset_ortho_minus_geometry_EN_m": [
+    -0.295,
+    -0.369
+   ]
+  },
+  {
+   "id": "P21",
+   "class_": "roof-corner",
+   "geometry_local_xy_m": [
+    85.219,
+    310.597
+   ],
+   "geometry_utm18n": [
+    362665.219,
+    4349785.597
+   ],
+   "definition": "Outer sharp ~90 degree north-west corner of the roof outline of the building described as: white flat roof east of a narrow alley that runs north-south; crosswalk stripes visible far to the north-west. The two roof edges leave the corner toward the south and toward the east (edge lengths about 18 m and 5 m).",
+   "crop_centre_jitter_m": [
+    -1.048,
+    1.2076
+   ],
+   "R1_crop_xy_m": [
+    17.15,
+    17.05
+   ],
+   "R2_crop_xy_m": [
+    17.1,
+    17.1
+   ],
+   "R1_ortho_utm18n": [
+    362665.321,
+    4349785.755
+   ],
+   "R2_ortho_utm18n": [
+    362665.271,
+    4349785.705
+   ],
+   "reader_agreement_m": 0.071,
+   "offset_ortho_minus_geometry_EN_m": [
+    0.077,
+    0.133
+   ]
+  }
+ ]
+}

@@ -1,0 +1,6 @@
+CHM-covered valid blocks 162 CHM range 0.0 16.0 CHM>=3 share mean 0.10650968513584157
+naip_tree_rule r vs CHM 0.7213261021048151 med|err| vs CHM 0.06160238149592351
+naip_ndvi>=0.3 r vs CHM 0.7260982820512824 med|err| vs CHM 0.07954802465364616
+lidar tree truth r vs CHM 0.12888844984924064 med|err| 0.05970956977747793
+naip_ndvi>=0.3 r vs lidar tree (all valid truth blocks) 0.26109481667141365 tree rule r all 0.26929309707652654
+chm pts in grid 32227 of 41108 blocks with any 176 X range 362255.1097919905 362903.52171281877 Y 4349032.551297802 4349921.116414639

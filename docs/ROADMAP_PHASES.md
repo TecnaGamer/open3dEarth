@@ -23,3 +23,7 @@ Owner plan, in order. We are in phase 1.
 - Every source pinned by version and checksum so data can be fetched again.
 - Raw data may be deleted after a build, but licence, attribution and notice records stay (including the ODbL credit and database offer, and the Mapillary logo and link where API-derived facts ship). Photos are deleted; derived facts are kept.
 - The surviving file is facts plus recipe version, not meshes. Its format is still undecided (candidate, not a decision).
+
+## Later (owner request 2026-12-10, not started): community editing
+A hosted, OSM-style editable world map so people can hand-edit buildings and other features on top of the generated starting point. The generator must still be pushed to be as detailed and accurate as possible on its own; editing is not a substitute. See requirements/USER_DIRECTIVE_2026-12-09_maps_sources.md item 16 for the design constraints (override layer as a pinned input, stable object ids, licence settled first, reader unaware of edits). Needs an owner decision before any hosting or outside contributors.
+

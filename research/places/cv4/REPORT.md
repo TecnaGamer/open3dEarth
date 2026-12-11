@@ -1,0 +1,37 @@
+# RESEARCH REPORT: CV-4, registering the Maryland three-inch ortho on ground-level features: FAILED (G2-G7), STOPPED
+
+- Task: CV-4   Workstream: places / perception   Author: Claude Sonnet 5.5 (research + measurement agent)   Date: 2026-12-10
+- Evidence labels: PUBLISHED | LOCAL-MEASURED | DEDUCED | ESTIMATE | HYPOTHESIS | SPECULATION
+
+1. **Executive summary**
+   - Pre-registration `PREREG.md` sha256 67e0a578c04533cb23a2ec863497fd6d38896f4b18215190cc2c0538a642dcad, written and hashed before any ortho pixel was correlated. No amendments. One round, no repair.
+   - Owner decision tested: register on ground features (no height lean). Features: F_A lidar intensity vs ortho luminance, F_B lidar ground-z gradient vs ortho gradient (kerb/gutter steps), F_C OSM carriageway edges vs ortho gradient. Estimator: per 40 m block masked normalised cross-correlation over +-4 m (0.125 m lattice, FFT), equal-weight sum for the global shift, checkerboard DEV/TEST by block, TEST scored once.
+   - Result (LOCAL-MEASURED, TEST n=14 blocks, feature B chosen on DEV): median residual 0.960 m (bar 0.25), p90 1.315 m (bar 0.50), 64 % at the +-1 m search edge (bar 10 %). G2, G3, G4 FAILED. Mean peak NCC only 0.09.
+   - Negative controls did NOT degrade: mirrored 0.786 m, rotated 180 deg 0.998 m, rolled 5.04 m 0.917 m, all about the real 0.960 m (degradation 0.8x to 1.0x, bar 3x): G5 FAILED, the gate cannot tell the real image from garbage (DEDUCED: there is no coherent registration signal).
+   - Injected-shift fixtures: the fit moved by (4.44, 1.29) m and (2.11, 1.11) m for injected (0.80, -0.64) and (-1.52, 2.00): G6 FAILED, so with real data the pooled peak is noise-dominated. The engine itself is valid: a synthetic test (ortho feature = lidar feature moved by (0.75, -0.5) m) recovered (0.75, -0.50) at NCC 1.0.
+   - Stability: fit on DEV (-2.16, -3.89) m vs fit on TEST (1.90, -2.66) m, difference 4.2 m: G7 FAILED. Per-block peaks are scattered over the whole +-4 m window.
+   - G0 (fit not at the +-4 m boundary) and G1 (n >= 10) passed for the chosen feature. G8 determinism MET: two runs byte-equal (sha256 03a9809991b6de2a0409afaaa976240809d1d67437b37b67ce519c881b988170).
+   - Per rule (stop at first failed gate; owner: no second repair round) STOP. Rotterdam replicate not run (defined to run only if Fells passes). No registration artefact produced. Nothing fetched, nothing viewed or cropped, no repo code edited, nothing committed.
+2. **Requirements**: owner decision 2026-12-10 "Register on ground features"; AGENTS.md invariant-first method; cv3 R1.
+3. **Existing research**: cv2 (roof edges 1.81 m; ground-kerb gate inconclusive; BGT-vs-PDOK global shift 0.226 m), cv3 (0.841 m, controls near real). CV-4 confirms the CV-3 reading that the gate statistic, not only the roof geometry, was the limit: ground features at this lidar density give no better signal.
+4. **Approach**: PREREG sections 1-4. Scripts `<data>/build/tmp/cv4/{reg.py,run.py,dbg*.py}`, results `run1.json`, `run2.json` (identical), `run1.json.primary` (written before any other TEST scoring).
+5. **Comparative evaluation** (DEV leave-one-block-out median residual, 14 blocks): F_A 1.046 m (DEV global fit (0.235, 0.045) m, 86 % at edge), F_B 0.958 m (57 % at edge, fit (-2.16, -3.89)), F_C 0.000 (no data, see below; excluded as a fit at the boundary). Affine warp W1 never helped (F_B DEV 1.079 vs 0.958), so W0 was used. Information after the primary: F_A on TEST median 0.994 m, 64 % at edge, fit (0.235, 0.045): the same noise level. Whether a single global shift plus smooth warp suffices cannot be answered: no coherent shift exists in this data at the 0.25 m scale; the distribution of per-block peaks fills the +-4 m window (see `run1.json`, resid_each).
+6. **Failure modes** (DEDUCED unless stated):
+   (a) Lidar density: class 2 returns are 3.4 pts/m2 in the overlap (LOCAL-MEASURED); paint stripes are 0.10-0.15 m wide and kerb steps 0.1-0.2 m, so the splat (sigma 0.35 m) cannot resolve them; the "0.25 m rasterisation" idea is not supported by the point density.
+   (b) Ground mask is thin: requiring no obstacle (class 1 >= 2 m above ground) within 4 m, non-green, non-shadow leaves 750 k of 9.1 M grid cells (8 %) and only 28 of 72 candidate 40 m blocks (14 DEV, 14 TEST). In a row-house street grid most pavement is within 4 m of a building or tree.
+   (c) F_C (OSM edges) has zero mask support inside the used blocks (flat-zero feature, NCC 0): it is untestable under the preregistered mask, reported as a non-result, not repaired. OSM-to-NAD83 sub-metre offset (ESTIMATE ~0.9 m in compiler docs) and guessed carriageway widths would also limit it.
+   (d) Radiometry: lidar NIR intensity vs visible luminance differ in sign and scale for grass, shadows, cars; epochs differ (lidar Dec 2024, ortho 2025). The statistic pools these.
+   (e) Datum: ortho EPSG:26918 vs region 6347 differ by under 0.2 m (DEDUCED), absorbed by the shift; irrelevant at the observed noise.
+   (f) Item (c) of the brief (manhole/texture on flat pavement) is subsumed in F_A; manholes are unresolvable at 3.4 pts/m2.
+   (g) Implementation clarification made before scoring (not a bar change): the pavement mask was eroded by 3 px (0.375 m) for all features and block validity counted on the eroded mask.
+7. **Dependencies**: PAV-1 decision 7c stays open; brick inference stays OFF; no aerial-derived fact may enter any build. The 6-inch product in `raw/mdimap_more_2026-12-09` is vendor metadata only (no pixels), so it was not tested.
+8. **Experiments**: see section 1; G8 met. Privacy: blocks touching the private-zone mask (+5 m margin) dropped before pixel reads; no per-location statistics; no images viewed.
+9. **Recommendations** (owner decision, not done):
+   (R1) Stop trying to auto-register the Maryland ortho to our geometry at sub-metre level. Four rounds (CV-2 x3, CV-3, CV-4) on three feature families all failed, each with negative controls as good as the real image. By the AGENTS.md rule (repeated defects) this needs a redesign or scope cut, not another patch.
+   (R2) If registration is still wanted, change the data, not the estimator: (i) higher-density lidar (the Maryland collection may have denser tiles; needs a fetch decision) or the oblique/Mapillary photos as ground control; (ii) manually digitised control points on about 20 unambiguous ground corners (two readers) as a validation set, then judge whether a global shift is stable on them (CV-3 R4).
+   (R3) Keep aerial facts to region statistics (colour tables, cover shares, canopy) that tolerate a 1 m error; keep kerb corner radii, paint, roof outlines blocked.
+   (R4) Run Rotterdam (PDOK 8 cm, true ortho, BGT vs ortho, AHN5 lidar) as a power test of the CV-4 estimator, decided separately; it would show whether the method works when the data are dense and true-ortho, but it cannot unblock Fells.
+10. **Downstream spec**: not produced (gate failed). No shift or warp is pinned; none may be used.
+11. **Owner decisions needed**: pick among R1-R4; in particular whether to fetch denser lidar or accept region-level aerial facts only.
+12. **Unresolved**: whether the MD three-inch product registers to our lidar at 0.5 m at all (no gate so far can tell); whether denser lidar changes the answer; why DEV and TEST fits sit 4 m apart (noise peaks).
+13. **References**: local only; MD iMAP (State of Maryland acknowledgement required for derived facts); OSM (ODbL) for F_C.

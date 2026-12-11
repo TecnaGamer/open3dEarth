@@ -1,0 +1,7 @@
+# CV-4 final: STOPPED, ground-feature registration gate failed, 2026-12-10
+- Prereg sha256 67e0a578c04533cb23a2ec863497fd6d38896f4b18215190cc2c0538a642dcad (no amendments, hashed before the run). Report: research/places/cv4/REPORT.md. Data/scripts: <data>/build/tmp/cv4/{reg.py,run.py,run1.json,run2.json}.
+- TEST n=14 blocks (checkerboard 40 m), chosen feature lidar z-gradient vs ortho gradient: median 0.960 m (bar 0.25), p90 1.315 (0.50), 64 % at search edge (0.10). G2 G3 G4 FAIL. Mean peak NCC 0.09.
+- Controls not degraded: mirror 0.79, rot180 1.00, roll 5 m 0.92 vs real 0.96 (bar 3x): G5 FAIL. Injected-shift fixtures not recovered (errors 4.1 m, 3.7 m): G6 FAIL. DEV fit vs TEST fit differ 4.2 m: G7 FAIL. Engine is valid (synthetic recovery exact), G8 determinism met.
+- Cause (DEDUCED): lidar class 2 only 3.4 pts/m2 (paint/kerb unresolved); pavement mask leaves 8 % of area (28 of 72 blocks); OSM-edge feature has zero mask support. No coherent shift exists at this data quality; global shift/warp question unanswerable.
+- STOPPED per rule; Rotterdam replicate, registration artefact and downstream spec not produced. Nothing fetched/viewed/cropped, no repo code edits, nothing committed. Private zone excluded before pixel reads.
+- Owner decisions: R1 stop auto-registration of MD ortho (4 rounds failed; redesign or scope cut); R2 denser lidar or ~20 hand-digitised control points; R3 region-level aerial facts only; R4 Rotterdam power test separately.
