@@ -1,0 +1,4 @@
+# GROUND-14 final
+Design only: research/places/ground14/DESIGN.md. Root invariant: the gate owns per FEATURE; same-feature coincidence is exempt, cross-feature parallel steep faces within 50 mm / 1.79 deg are DOUBLE_OWNERSHIP. The 53 pairs are end-to-end joins (GROUND-13-1 measurement), not overlaps; any cut of a collinear wall chain across features is gate-hostile, so clipping/pull-back were symptom patches.
+Recommend D1c: keep the wedge in the per-way kerb feature (one claim, geometry identical to level 27), emit it as a separate trailing triangle block, record ints wedge_tri_from/count attrs, and swap the material for that range in build (visual only). Reject D1r (release schema), D2, D3 (paints whole ways or re-cuts chains), D4.
+Open: triangle order preserved to the build is a HYPOTHESIS (test + fail-closed check); overlap count wedge vs ordinary needs a compute window. Owner decisions in DESIGN.md section 6.
