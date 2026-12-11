@@ -28,6 +28,9 @@ for doc in sys.argv[4:]:
             if len(c) == 1:
                 n += 1; return newid[c[0]]
         if v is None or v not in newid:
+            ls = m.string.rfind("\n", 0, m.start()) + 1
+            if m.string[ls:m.start()].lstrip().startswith('"note"'):
+                return old                  # GROUND-10: historical free text ("carried from release X, f-o3e-...") is not a reference
             miss.append(old); return old
         n += 1
         return newid[v]

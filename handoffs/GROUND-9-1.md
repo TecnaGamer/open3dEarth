@@ -1,0 +1,3 @@
+# GROUND-9 checkpoint 1
+Done: read context; diagnosed (renders: ramp = rectangular slab 2.0x2.1 m cut into raised walk, vertical side returns, no flares, same material, faint; sidewalk corners = exact block-ring corners of the union of OSM way buffers => zero radius). Lidar corner measurement scripts in <data>/build/tmp/ground9/{corners_model,corners_lidar}.py (189 corners excl. 6 private; 17-46 usable by quality filters: apex-radius median 3.4-3.7 m, circle fit 2.4-2.7 m, IQR ~2-5 m). Aerial by eye (4 corners, A.jpg): ~2-2.5 m. BARS.md written+hashed (research/places/ground9/BARS.sha256).
+Next: DESIGN.md, implement opt-in (kerb_osm fillet + flared ramp), build level 24.

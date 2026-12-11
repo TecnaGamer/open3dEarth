@@ -514,6 +514,11 @@ class OsmSceneBuilder(NorwaySceneBuilder):
 
     # ---- KERB-1: raised walks, kerb walls, crossing ramps (opt-in: param kerbs_osm; DESIGN_KERB1.md) ----------------
     def level0_setup(self):
+        if kerb_osm.corners_enabled(self.P) and not getattr(self, "_corners_done", False):      # GROUND-9 (i), once
+            self._corners_done = True
+            obs = kerb_osm.load_corners(self.inputs["kerb_obs"]) if "kerb_obs" in self.inputs else []
+            self.road_cands = kerb_osm.round_corners(self.road_cands, [b.geom for b in self.osm["building"]], obs, self.P,
+                                                     shapely.box(*self.bbox), self.report)
         cands = super().level0_setup()
         if not kerb_osm.enabled(self.P):
             return cands
@@ -590,9 +595,14 @@ class OsmSceneBuilder(NorwaySceneBuilder):
         site = p.rec.data["site"]
         multi = p.rec.data.get("sites")                      # GROUND-5 ramp_merge cluster: evidence over all sites
         sel = K.piece_ramp_mask[id(p)]
-        vr, tr = meshing.drape_faces(p.faces[sel], K.ramp_z)
-        vm, tm = meshing.drape_faces(p.faces[~sel], K.rest_z)
-        v, t = meshing.merge((vr, tr), (vm, tm))
+        fsel = K.piece_flare_mask[id(p)] if K.flared else np.zeros(len(sel), bool)   # GROUND-10: flare group, own height function
+        vr, tr = meshing.drape_faces(p.faces[sel], K.ramp_z_for(p))
+        vm, tm = meshing.drape_faces(p.faces[~sel & ~fsel], K.rest_z)
+        if fsel.any():
+            vf, tf = meshing.drape_faces(p.faces[fsel], K.flare_z_for(p))
+            v, t = meshing.merge((vr, tr), (vm, tm), (vf, tf))
+        else:
+            v, t = meshing.merge((vr, tr), (vm, tm))
         kind, pm = self.z_kind(v, shore=True)
         attrs.update(material="paved", z_rule="kerb_ramp+dtm_field", z_inferred_permille=pm,
                      ramp_evidence=site[4], osm_kerb=site[5], ramp_width_mm=kerb_osm.param(self.P, "ramp_width_mm"),

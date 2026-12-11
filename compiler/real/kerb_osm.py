@@ -33,7 +33,11 @@ DEFAULTS = {"kerb_default_mm": 150, "kerb_min_mm": 60, "kerb_max_mm": 250, "kerb
             "kerb_blend_mm": 2000, "ramp_width_mm": 2000, "ramp_run_mm": 1800, "ramp_margin_mm": 400,
             "kerb_wall_clear_mm": 100, "kerb_tag_reach_mm": 3000, "lidar_width_range_mm": [2500, 25000],
             "lidar_side_min_mm": 1000, "kerb_raise_mode": "add", "kerb_station_reach_mm": 15000,
-            "ramp_merge": False, "ramp_cluster_max_m2": 12, "ramp_end_reach_mm": 0}
+            "ramp_merge": False, "ramp_cluster_max_m2": 12, "ramp_end_reach_mm": 0,
+            # GROUND-9 (all opt-in; defaults keep the older behaviour exactly)
+            "kerb_corner_radius_mm": 0, "kerb_corner_min_mm": 1200, "kerb_corner_max_mm": 8000,
+            "kerb_corner_clear_mm": 500, "kerb_corner_match_mm": 3000,
+            "ramp_shape": "rect", "ramp_run_slope_permille": 83, "ramp_flare_slope_permille": 100}
 RAISE_MODES = ("add", "deficit", "station")        # GROUND-3 P2 / GROUND-4: "add" = o = h*w (KERB-1); "deficit" = z_R = max(ground_z, z_ref + h*w)
 GATE_T_MM = 50                          # exact-gate coincidence distance (DEFAULT_POLICY.coincide_mm), read-only use
 
@@ -126,6 +130,119 @@ def kerb_height(m: dict | None, P: dict) -> tuple:
             h, rule = hmax, "lidar_median+cap"
         return h, rule, "lidar-kerb-height@1"
     return param(P, "kerb_default_mm") / 1000.0, "default", "kerb-default-height@1"
+
+
+# ---- GROUND-9 (i): rounded kerb corners (opt-in `kerb_corner_radius_mm` > 0) ---------------------------------------------
+def load_corners(inp) -> list:
+    """kerb_obs document -> [(x, y, r_m)] of lidar-measured kerb-return radii (optional key `corners`; none if absent)."""
+    doc = json.loads(inp.path.read_bytes())
+    if doc.get("schema") != "o3e.kerb_obs" or doc.get("schema_version") != 1:
+        raise AdapterError(f"input {inp.name}: not an o3e.kerb_obs v1 document")
+    return [(float(c["xy"][0]), float(c["xy"][1]), float(c["r_mm"]) / 1000.0) for c in doc.get("corners", [])]
+
+
+def corners_enabled(P: dict) -> bool:
+    return bool(P.get("kerbs_osm")) and param(P, "kerb_corner_radius_mm") > 0
+
+
+def _block_corners(ring):
+    """Convex corners of a carriageway hole (block outline): [(V, interior angle deg, leg len a, leg len b)] taken from the
+    Douglas-Peucker 0.15 m skeleton of the ring (its vertices are ring vertices), corners 50..140 deg only (round caps of
+    way ends and shallow bends are not corners)."""
+    blk = shapely.Polygon(ring)
+    r = shapely.simplify(blk.exterior, 0.15)
+    c = np.asarray(r.coords)[:-1]
+    n = len(c)
+    ccw = shapely.is_ccw(blk.exterior)
+    out = []
+    for i in range(n):
+        a, b, e = c[i - 1], c[i], c[(i + 1) % n]
+        u, v = b - a, e - b
+        lu, lv = float(np.hypot(*u)), float(np.hypot(*v))
+        if lu < 1e-6 or lv < 1e-6:
+            continue
+        turn = np.degrees(np.arctan2(u[0] * v[1] - u[1] * v[0], u @ v))
+        turn = turn if ccw else -turn
+        interior = 180.0 - turn
+        if 50.0 <= interior <= 140.0 and turn > 0:
+            out.append((b, float(interior), lu, lv))
+    return out
+
+
+def round_corners(road_cands, buildings, obs, P, box, report):
+    """ONE rule (GROUND-9): every convex block corner of the carriageway union gets a circular kerb return. Radius = the lidar
+    measurement within `kerb_corner_match_mm` of the corner if a `corners` entry exists (clamped to [min, max]), else
+    `kerb_corner_radius_mm`; shrunk by 25 % steps (min `kerb_corner_min_mm`) until the fillet is shorter than half of each
+    leg and keeps `kerb_corner_clear_mm` from every building; if even the minimum does not fit the corner stays sharp
+    (counted). Fillet piece = block - opening(block, r) near the corner, given to the car way nearest the corner (smallest key
+    on ties); it overlaps the old carriageway by 5 cm so the union has no sliver. Replaces: sharp corners of the buffer union."""
+    car = [(i, c, g) for i, (_, role, c, g) in enumerate(road_cands) if role == "road_car"]
+    if not car:
+        return road_cands
+    U = shapely.union_all([g for _, _, g in car])
+    rmin, rmax = param(P, "kerb_corner_min_mm") / 1000.0, param(P, "kerb_corner_max_mm") / 1000.0
+    rdef = param(P, "kerb_corner_radius_mm") / 1000.0
+    clear = param(P, "kerb_corner_clear_mm") / 1000.0
+    match = param(P, "kerb_corner_match_mm") / 1000.0
+    bld = shapely.buffer(shapely.union_all(buildings), clear) if buildings else shapely.Polygon()
+    shapely.prepare(bld)
+    obs_xy = np.array([(x, y) for x, y, _ in obs]) if obs else np.zeros((0, 2))
+    inner = shapely.buffer(box, -2.0)
+    stats = {"corners": 0, "rounded": 0, "measured": 0, "clamped_legs": 0, "clamped_building": 0, "sharp_no_fit": 0}
+    radii, add = [], {}
+    corners = []
+    for blk in sorted(shapely.get_parts(shapely.difference(box, U)), key=lambda g: (g.bounds, g.area)):
+        if blk.geom_type != "Polygon" or blk.area < 40.0:
+            continue
+        for V, ang, lu, lv in _block_corners(blk.exterior.coords):
+            if shapely.contains_xy(inner, V[0], V[1]):
+                corners.append((tuple(map(float, V)), ang, lu, lv, blk))
+    corners.sort(key=lambda c: c[0])
+    for V, ang, lu, lv, blk in corners:
+        stats["corners"] += 1
+        r0, src = rdef, "default"
+        if len(obs_xy):
+            dd = np.hypot(*(obs_xy - np.array(V)).T)
+            j = int(np.argmin(dd))
+            if dd[j] <= match:
+                r0, src = min(max(obs[j][2], rmin), rmax), "measured"
+        half = np.tan(np.radians(ang) / 2.0)             # tangent length t = r / tan(interior / 2)
+        r, F, why = r0, None, ""
+        while r >= rmin - 1e-9:
+            t = r / half
+            if t > 0.5 * min(lu, lv):
+                why, r = "legs", r * 0.75
+                continue
+            op = shapely.buffer(shapely.buffer(blk, -r, quad_segs=16), r, quad_segs=16)
+            d = shapely.intersection(shapely.difference(blk, op), shapely.buffer(shapely.Point(V), t * 1.05 + 0.2))
+            parts = [q for q in shapely.get_parts(d) if q.geom_type == "Polygon" and q.area > 0.05]
+            if not parts:
+                why, r = "legs", r * 0.75
+                continue
+            q = min(parts, key=lambda g: (shapely.distance(g, shapely.Point(V)), -g.area))
+            if shapely.intersects(q, bld):
+                why, r = "building", r * 0.75
+                continue
+            F = q
+            break
+        if F is None:
+            stats["sharp_no_fit"] += 1
+            continue
+        if r < r0 - 1e-9:
+            stats["clamped_" + why] += 1
+        stats["rounded"] += 1
+        stats["measured"] += src == "measured"
+        radii.append(int(round(r * 1000)))
+        Fx = F                                    # shares its legs exactly with the block ring (no overlap band: it would carry another way's area into this way)
+        k = min(car, key=lambda c: (shapely.distance(c[2], shapely.Point(V)), c[1].key))[0]
+        add.setdefault(k, []).append(Fx)
+    out = list(road_cands)
+    for k in sorted(add):
+        pr, role, c, g = out[k]
+        out[k] = (pr, role, c, shapely.set_precision(shapely.union_all([g] + add[k]), meshing.WELD_MM / 1000.0))   # the partition's own 1 mm lattice: legs merge, no hairline gap
+    stats["radius_mm_sorted"] = sorted(radii)
+    report["kerb_corners"] = stats
+    return out
 
 
 # ---- crossings and ramps (before the partition) ----------------------------------------------------------------------
@@ -266,6 +383,48 @@ def ramp_sites(sb, road_cands, walk_ways, nodes, P):
     return sites, cnt
 
 
+FLARE_FLOOR_M = (GATE_T_MM + 2) / 1000.0      # GROUND-10 I-SEAM: lowest raised join between two owners (gate distance + 2 mm)
+
+
+def flared_frame(site, P, hs):
+    """GROUND-9/10 (ii), `ramp_shape` = "flared": geometry of one lowered-kerb ramp in the site frame (u along n out of the carriageway,
+    v along t). Central width 2a (`ramp_width_mm`), running slope sr (1:12 = 83 permille): run = hs / sr; side flares of slope sf
+    (1:10 = 100 permille): flare length f = hs / sf; hs = the nominal kerb height of the site (m).
+    Three face groups, one height function each (KerbField.ramp_z_for / flare_z_for): the central group C (everything of R outside the two
+    flare triangles; flush at the carriageway, plane sr * d), the flare triangles T (P0 = (0, +-a), P1 = (0, +-(a + f)), P2 = (run, +-(a + f)); a
+    plane that starts at FLOOR above the carriageway at the kerb line, GROUND-10 seam rule I-SEAM) and the margin.
+    Returns (Z zone incl. margin, R rectangle |v| <= a + f, u in [-0.5, run], crease lines P0-P2, frame tuple, [T_left, T_right])."""
+    _, X, n, t, _, _ = site
+    a = param(P, "ramp_width_mm") / 2000.0
+    sr, sf = param(P, "ramp_run_slope_permille") / 1000.0, param(P, "ramp_flare_slope_permille") / 1000.0
+    run, f = hs / sr, hs / sf
+    m = param(P, "ramp_margin_mm") / 1000.0
+
+    def pt(u, v):
+        return X + u * n + v * t
+
+    def rect(half, u0, u1):
+        return shapely.Polygon([pt(u0, -half), pt(u0, half), pt(u1, half), pt(u1, -half)])
+    R = rect(a + f, -0.5, run)
+    Z = rect(a + f + m, -0.5 - m, run + m)
+    creases = [shapely.LineString([pt(0.0, s * a), pt(run, s * (a + f))]) for s in (-1.0, 1.0)]
+    # the flare group reaches 0.5 m behind the kerb line (like R): the carriageway edge is then inside it, never on its boundary (an edge
+    # at u = 0 differs from the lattice-noded carriageway edge by about 1 mm and would leave a steep 1 mm sliver of the central group)
+    tri = [shapely.Polygon([pt(-0.5, s * a), pt(-0.5, s * (a + f)), pt(run, s * (a + f)), pt(0.0, s * a)]) for s in (-1.0, 1.0)]
+    fr = (np.asarray(X, np.float64), np.asarray(t, np.float64), np.asarray(n, np.float64), a, sr, sf, float(hs), FLARE_FLOOR_M, f, run)
+    return Z, R, creases, fr, tri
+
+
+def flare_groups(R_all, central_polys, tris):
+    """(C, Fl): the flare group Fl = (union of the flare triangles of the cluster, inside R_all) minus the union of the central
+    parts of the cluster's sites; C = R_all minus Fl. Disjoint and exhaustive, so every face of the ramp is in exactly one group."""
+    fl = shapely.difference(shapely.intersection(shapely.union_all(tris), R_all), shapely.union_all(central_polys))
+    parts = [q for q in shapely.get_parts(fl) if q.geom_type == "Polygon" and q.area > 1e-4]
+    Fl = shapely.union_all(parts) if parts else shapely.Polygon()
+    C = shapely.difference(R_all, Fl) if not Fl.is_empty else R_all
+    return C, Fl
+
+
 def ramp_rects(site, P):
     """(Z rectangle incl. margins on all four sides, ramp rectangle reaching 0.5 m into the carriageway; the
     carriageway cuts both)."""
@@ -294,7 +453,15 @@ def _close(g):
     return c if c.geom_type == "Polygon" and not c.is_empty else g
 
 
-def _plan_ramps_merged(sites, water, edge, P, cnt):
+def _site_hs(sb, road_cands, X, P):
+    """Nominal kerb height (m) of a ramp site: the highest kerb height of the car ways within 12 m (the walk offset o never exceeds it)."""
+    kh = getattr(sb, "_kerb_h", {}) or {}
+    p = shapely.Point(X)
+    hs = [kh[c.key][0] for _, role, c, g in road_cands if role == "road_car" and c.key in kh and shapely.distance(g, p) <= 12.0]
+    return max(hs) if hs else param(P, "kerb_default_mm") / 1000.0
+
+
+def _plan_ramps_merged(sites, water, edge, P, cnt, shapes=None):
     """GROUND-5 (DESIGN GROUND-3 P3, R1), opt-in `ramp_merge`: water/box-edge sites are dropped as before; the others are
     grouped by union-find over `Z_i intersects Z_j` (key-sorted, so the result does not depend on input order); each
     cluster is ONE kerb_ramp feature (zone = union of Z, ramp = union of R, key = first key, `~<n>` suffix when n > 1
@@ -304,7 +471,7 @@ def _plan_ramps_merged(sites, water, edge, P, cnt):
     drop_we, cap_drop = 0, 0
     items = []
     for s in sorted(sites, key=lambda s: s[0]):
-        Z, R = ramp_rects(s, P)
+        Z, R = (shapes[s[0]][:2] if shapes else ramp_rects(s, P))
         if shapely.intersects(Z, water) or shapely.intersects(Z, edge):
             drop_we += 1
             continue
@@ -351,8 +518,16 @@ def _plan_ramps_merged(sites, water, edge, P, cnt):
                 merged += len(part)
             data.update(ramp=Rc, zone=Zc)
             nclust += 1
-            cands.append((RAMP_PREC, RAMP_ROLE, Cand(key, data), Zc))
             lines.append(shapely.boundary(Rc))
+            if shapes:
+                sh = [shapes[items[i][0][0]] for i in part]
+                data["frames"] = [x[3] for x in sh]
+                lines.extend(cr for x in sh for cr in x[2])
+                cen = [shapely.difference(items[i][2], shapely.union_all(shapes[items[i][0][0]][4])) for i in part]
+                data["ramp"], data["flare"] = flare_groups(Rc, cen, [q for x in sh for q in x[4]])
+                if not data["flare"].is_empty:
+                    lines.append(shapely.boundary(data["flare"]))
+            cands.append((RAMP_PREC, RAMP_ROLE, Cand(key, data), Zc))
     cnt.update(dropped_water_or_box_edge=drop_we, dropped_overlap=0, dropped_cluster_cap=cap_drop,
                merged_sites=merged, clusters=nclust, ramps=len(cands))
     return cands, lines, cnt
@@ -366,11 +541,16 @@ def plan_ramps(sb, road_cands, P):
     from .scene_no import Cand
     water = shapely.union_all([sb.sea] + [w.geom for w in sb.osm["water"]])
     edge = shapely.buffer(shapely.boundary(shapely.box(*sb.bbox)), 1.0)
+    shapes = None
+    if param(P, "ramp_shape") == "flared":                # GROUND-9 (ii)
+        shapes = {s[0]: flared_frame(s, P, _site_hs(sb, road_cands, s[1], P)) for s in sites}
+    elif param(P, "ramp_shape") != "rect":
+        raise AdapterError(f"KERB-1: ramp_shape {param(P, 'ramp_shape')!r} not in ('rect', 'flared')")
     if param(P, "ramp_merge"):
-        return _plan_ramps_merged(sites, water, edge, P, cnt)
+        return _plan_ramps_merged(sites, water, edge, P, cnt, shapes)
     cands, lines, rects, drop = [], [], [], {"water_or_box_edge": 0, "overlap": 0}
     for s in sorted(sites, key=lambda s: s[0]):
-        Z, R = ramp_rects(s, P)
+        Z, R = (shapes[s[0]][:2] if shapes else ramp_rects(s, P))
         if shapely.intersects(Z, water) or shapely.intersects(Z, edge):
             drop["water_or_box_edge"] += 1
             continue
@@ -378,8 +558,16 @@ def plan_ramps(sb, road_cands, P):
             drop["overlap"] += 1
             continue
         rects.append(Z)
-        cands.append((RAMP_PREC, RAMP_ROLE, Cand(s[0], {"site": s, "ramp": R, "zone": Z}), Z))
+        dat = {"site": s, "ramp": R, "zone": Z}
         lines.append(shapely.boundary(R))
+        if shapes:
+            dat["frames"] = [shapes[s[0]][3]]
+            lines.extend(shapes[s[0]][2])
+            cen = [shapely.difference(R, shapely.union_all(shapes[s[0]][4]))]
+            dat["ramp"], dat["flare"] = flare_groups(R, cen, shapes[s[0]][4])
+            if not dat["flare"].is_empty:
+                lines.append(shapely.boundary(dat["flare"]))
+        cands.append((RAMP_PREC, RAMP_ROLE, Cand(s[0], dat), Z))
     cnt.update({f"dropped_{k}": v for k, v in drop.items()}, ramps=len(cands))
     return cands, lines, cnt
 
@@ -436,6 +624,7 @@ class KerbField:
         self.L = param(P, "kerb_blend_mm") / 1000.0
         self.run = param(P, "ramp_run_mm") / 1000.0
         self.raise_mode = param(P, "kerb_raise_mode")
+        self.flared = param(P, "ramp_shape") == "flared"
         if self.raise_mode == "station":
             self.stations = getattr(sb, "_kerb_stations", None)
             if self.stations is None:
@@ -452,10 +641,12 @@ class KerbField:
         rf = np.concatenate(rf) if rf else np.zeros(0, dtype=object)
         # ramp faces (inside a ramp piece's ramp rectangle) and their owner
         ramp_mask = np.zeros(len(rf), bool)
+        flare_mask = np.zeros(len(rf), bool)
         rown = np.full(len(rf), -1, np.int64)
         off = 0
         self.ramps = [p for p in R if p.inp == RAMP_ROLE]
         self.piece_ramp_mask = {}
+        self.piece_flare_mask = {}
         ramp_ix = {id(p): j for j, p in enumerate(self.ramps)}     # identity, not dataclass equality
         for p in R:
             if p.inp == RAMP_ROLE:
@@ -464,9 +655,14 @@ class KerbField:
                 shapely.prepare(rr)
                 ramp_mask[off:off + len(p.faces)] = shapely.contains_xy(rr, reps[:, 0], reps[:, 1])
                 self.piece_ramp_mask[id(p)] = ramp_mask[off:off + len(p.faces)].copy()
+                fl = p.rec.data.get("flare") if self.flared else None
+                if fl is not None and not fl.is_empty:            # GROUND-10: the flare group, disjoint from the central group
+                    shapely.prepare(fl)
+                    flare_mask[off:off + len(p.faces)] = shapely.contains_xy(fl, reps[:, 0], reps[:, 1])
+                self.piece_flare_mask[id(p)] = flare_mask[off:off + len(p.faces)].copy()
                 rown[off:off + len(p.faces)] = ramp_ix[id(p)]
             off += len(p.faces)
-        self.rf, self.ramp_mask, self.rown = rf, ramp_mask, rown
+        self.rf, self.ramp_mask, self.flare_mask, self.rown = rf, ramp_mask, flare_mask, rown
         ca, cb, cA, cB, cF = _face_edges(cf)
         ra, rb, rA, rB, rF = _face_edges(rf)
         self.c_vertex_keys = np.unique(np.concatenate([ca, cb]))
@@ -479,21 +675,26 @@ class KerbField:
         self.kA, self.kB = cA[ci], cB[ci]
         self.k_owner = np.array([C[cown[cF[i]]].rec.key for i in ci], dtype=object) if len(ci) else np.zeros(0, object)
         self.k_ramp = ramp_mask[rF[ri]] if len(ri) else np.zeros(0, bool)
+        self.k_flare = flare_mask[rF[ri]] if len(ri) else np.zeros(0, bool)
         self.k_rface = rF[ri]
         hs = sb._kerb_h
         self.k_h = np.array([hs[k][0] for k in self.k_owner], np.float64) if len(ci) else np.zeros(0)
         self.tree = shapely.STRtree(shapely.linestrings(np.stack([self.kA, self.kB], 1))) if len(ci) else None
         # ramp-internal edges (ramp face | margin face of the same ramp piece) -> returned faces
-        self.ret = []
+        self.ret, self.ret_f = [], []
         m_r = ramp_mask[rF]
+        m_f = flare_mask[rF]
         if self.ramps:
             for j in range(len(self.ramps)):
                 sel_r = np.flatnonzero(m_r & (rown[rF] == j))
-                sel_m = np.flatnonzero(~m_r & (rown[rF] == j))
+                sel_m = np.flatnonzero(~m_r & ~m_f & (rown[rF] == j))
                 _, i1, i2 = _match(rkey[sel_r], rkey[sel_m])
                 self.ret.append((rA[sel_r][i1], rB[sel_r][i1]))
+                sel_f = np.flatnonzero(m_f & (rown[rF] == j))             # GROUND-10: central | flare edges (same owner), tops = flare plane
+                _, i1, i2 = _match(rkey[sel_r], rkey[sel_f])
+                self.ret_f.append((rA[sel_r][i1], rB[sel_r][i1]))
             # K2 fail-closed: a ramp face must not share an edge with a non-carriageway face of another owner
-            sel_r = np.flatnonzero(m_r)
+            sel_r = np.flatnonzero(m_r | m_f)
             sel_o = np.flatnonzero(rown[rF] < 0)
             _, i1, _ = _match(rkey[sel_r], rkey[sel_o])
             if len(i1):
@@ -502,6 +703,8 @@ class KerbField:
         L = np.hypot(*(self.kB - self.kA).T) if len(ci) else np.zeros(0)
         self.stats = {"kerb_line_mm": int(round(float(L.sum()) * 1000)),        # report: integers only (canonical)
                       "kerb_line_flush_ramp_mm": int(round(float(L[self.k_ramp].sum()) * 1000))}
+        if self.flared:
+            self.stats["kerb_line_flare_mm"] = int(round(float(L[self.k_flare].sum()) * 1000))
 
     def offset(self, x, y):
         x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
@@ -562,16 +765,77 @@ class KerbField:
         oz = np.where(on_c, 0.0, o * np.minimum(1.0, d / self.run))
         return self.sb.ground_z(x, y) + oz
 
+    def _frame_terms(self, x, y, fr):
+        """(|v| - a clipped at 0, u, d-free pieces) of one site frame for points x, y."""
+        X, t, n, a, sr, sf, hs, fl, f, run = fr
+        av = np.abs((x - X[0]) * t[0] + (y - X[1]) * t[1])
+        u = (x - X[0]) * n[0] + (y - X[1]) * n[1]
+        return av, u
+
+    def ramp_z_for(self, ramp):
+        """Height function of the CENTRAL group C of one ramp piece: the legacy depth ramp, or (flared) min(o, min over the cluster's sites of
+        max(sr * d, sf * (|v| - a)+)); vertices on the carriageway edge are exactly flush (0; GROUND-10 I-SEAM: flush join, identical 3D vertex)."""
+        frames = ramp.rec.data.get("frames") if self.flared else None
+        if not frames:
+            return self.ramp_z
+
+        def fn(x, y):
+            x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
+            o, d = self.offset(x, y)
+            kx, ky = meshing.lattice_key(x, y)
+            on_c = np.isin(kx * (1 << 32) + ky, self.c_vertex_keys)
+            best = o.copy()
+            for fr in frames:
+                av, _ = self._frame_terms(x, y, fr)
+                a, sr, sf = fr[3], fr[4], fr[5]
+                f = np.maximum(d * sr, np.maximum(av - a, 0.0) * sf)
+                best = np.minimum(best, np.where(f >= o - 1e-4, o, f))
+            return self.sb.ground_z(x, y) + np.where(on_c, 0.0, best)
+        return fn
+
+    def flare_z_for(self, ramp):
+        """Height function of the FLARE group Fl (GROUND-10 seam rule I-SEAM): inside a site's flare triangle the plane
+        FLOOR + (hs - FLOOR) * (|v| - a) / f (>= FLOOR on the whole kerb-line edge: a raised join, wall ends >= the gate distance), elsewhere the
+        original formula; min(o, ...) over the sites. Never below the central function at the same point (g_i >= f_i), so a returned wall between
+        the groups is never inverted. A flare vertex on the carriageway edge is at least min(o, FLOOR) above it."""
+        frames = ramp.rec.data.get("frames")
+        tol = 2e-3                                  # two lattice steps: kerb-line vertices are lattice-noded, about 1 mm off the frame
+
+        def fn(x, y):
+            x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
+            o, d = self.offset(x, y)
+            kx, ky = meshing.lattice_key(x, y)
+            on_c = np.isin(kx * (1 << 32) + ky, self.c_vertex_keys)
+            best = o.copy()
+            for fr in frames:
+                av, u = self._frame_terms(x, y, fr)
+                a, sr, sf, hs, fl, f, run = fr[3], fr[4], fr[5], fr[6], fr[7], fr[8], fr[9]
+                xx = av - a
+                inT = (xx >= -tol) & (xx <= f + tol) & (u >= -0.5 - tol) & (u <= run * np.maximum(xx, 0.0) / f + tol)
+                lifted = fl + (hs - fl) * np.clip(xx / f, 0.0, 1.0)
+                g = np.where(inT, lifted, np.maximum(d * sr, np.maximum(xx, 0.0) * sf))
+                best = np.minimum(best, np.where(g >= o - 1e-4, o, g))
+            best = np.where(on_c, np.maximum(best, np.minimum(o, FLARE_FLOOR_M)), best)
+            return self.sb.ground_z(x, y) + best
+        return fn
+
     def walls(self, buildings):
-        """{carriageway key: (verts, tris, length m, h p50 mm)} of kerb walls (K4) and per-ramp returned faces."""
+        """{carriageway key: (verts, tris, length m, h p50 mm)} of kerb walls (K4) and per-ramp returned faces. GROUND-10: every wall (ordinary,
+        flare wedge, returned) keeps `kerb_wall_clear_mm` from a building outline; wall end heights come from the SAME functions as the draped
+        surface vertices (ramp_z_for / flare_z_for / rest_z), so the seam rule I-SEAM holds for surface and wall alike."""
         sb = self.sb
         out = {}
         clear = param(self.P, "kerb_wall_clear_mm") / 1000.0
         bb = shapely.boundary(shapely.union_all(buildings)) if buildings else None
-        keep = ~self.k_ramp
+
+        def near_bld(a_, b_):
+            if bb is None or not len(a_):
+                return np.zeros(len(a_), bool)
+            return shapely.dwithin(shapely.linestrings(np.stack([a_, b_], 1)), bb, clear)
+        flat = self.k_ramp | self.k_flare
+        keep = ~flat
+        near = near_bld(self.kA, self.kB)
         if bb is not None and keep.any():
-            segs = shapely.linestrings(np.stack([self.kA, self.kB], 1))
-            near = shapely.dwithin(segs, bb, clear)
             self.stats["kerb_wall_skipped_near_building_mm"] = int(round(
                 float(np.hypot(*(self.kB - self.kA)[keep & near].T).sum()) * 1000))
             keep &= ~near
@@ -581,6 +845,39 @@ class KerbField:
         hmin = (GATE_T_MM + 1) / 1000.0
         if len(A) and (min((zt_a - zb_a).min(), (zt_b - zb_b).min()) < hmin):
             raise AdapterError("KERB-1: a kerb wall end is not above the gate distance (K2 violated)")
+        if self.flared and self.k_ramp.any():
+            # I-SEAM, flush side: every carriageway-edge vertex of a central ramp face is exactly at the carriageway height (identical 3D vertex)
+            for j, ramp in enumerate(self.ramps):
+                se = np.flatnonzero(self.k_ramp & (self.rown[self.k_rface] == j))
+                if len(se):
+                    fn = self.ramp_z_for(ramp)
+                    for E in (self.kA[se], self.kB[se]):
+                        if np.any(fn(E[:, 0], E[:, 1]) != sb.ground_z(E[:, 0], E[:, 1])):
+                            raise AdapterError("KERB-1: I-SEAM: a flush ramp kerb-line vertex is not at the carriageway height")
+        if self.flared and self.k_flare.any():
+            # I-SEAM, raised side: the flare's kerb-line edge is a wedge wall from the ground to the flare surface; both ends >= the gate distance
+            fa, fb, fo, fza, fzb, fta, ftb = [], [], [], [], [], [], []
+            skipped = 0.0
+            for j, ramp in enumerate(self.ramps):
+                se = np.flatnonzero(self.k_flare & (self.rown[self.k_rface] == j))
+                if not len(se):
+                    continue
+                fn = self.flare_z_for(ramp)
+                a_, b_ = self.kA[se], self.kB[se]
+                ta, tb = fn(a_[:, 0], a_[:, 1]), fn(b_[:, 0], b_[:, 1])
+                ga, gb = sb.ground_z(a_[:, 0], a_[:, 1]), sb.ground_z(b_[:, 0], b_[:, 1])
+                if min((ta - ga).min(), (tb - gb).min()) < hmin:
+                    raise AdapterError("KERB-1: I-SEAM: a flare kerb-line vertex is between 0 and the gate distance above the carriageway")
+                nb = near[se]
+                skipped += float(np.hypot(*(b_ - a_)[nb].T).sum())
+                ok = ~nb
+                fa.append(a_[ok]), fb.append(b_[ok]), fo.append(self.k_owner[se][ok])
+                fza.append(ga[ok]), fzb.append(gb[ok]), fta.append(ta[ok]), ftb.append(tb[ok])
+            self.stats["flare_wall_skipped_near_building_mm"] = int(round(skipped * 1000))
+            if fa:
+                A, Bv, own = np.concatenate([A] + fa), np.concatenate([Bv] + fb), np.concatenate([own] + fo)
+                zb_a, zb_b = np.concatenate([zb_a] + fza), np.concatenate([zb_b] + fzb)
+                zt_a, zt_b = np.concatenate([zt_a] + fta), np.concatenate([zt_b] + ftb)
         for k in sorted(set(own.tolist())):
             m = own == k
             v, t = _quads(A[m], Bv[m], zb_a[m], zb_b[m], zt_a[m], zt_b[m],
@@ -588,22 +885,40 @@ class KerbField:
             hh = np.concatenate([zt_a[m] - zb_a[m], zt_b[m] - zb_b[m]])
             out[k] = (v, t, float(np.hypot(*(Bv[m] - A[m]).T).sum()), int(round(np.median(hh) * 1000)))
         ret = {}
-        for j, (a, b) in enumerate(self.ret):
-            if not len(a):
+        ret_skipped = 0.0
+        for j in range(len(self.ret)):
+            parts = []
+            for edges, topfn in ((self.ret[j], self.rest_z), (self.ret_f[j], self.flare_z_for(self.ramps[j]) if self.flared else None)):
+                a, b = edges
+                if not len(a) or topfn is None:
+                    continue
+                keepe = ~near_bld(a, b) if self.flared else np.ones(len(a), bool)       # clearance for returned walls: flared only (default stays byte-identical)
+                ret_skipped += float(np.hypot(*(b - a)[~keepe].T).sum())
+                parts.append((a[keepe], b[keepe], topfn))
+            if not parts:
                 continue
-            za_t, zb_t = self.rest_z(a[:, 0], a[:, 1]), self.rest_z(b[:, 0], b[:, 1])
-            za_b, zb_b = self.ramp_z(a[:, 0], a[:, 1]), self.ramp_z(b[:, 0], b[:, 1])
-            if param(self.P, "ramp_merge"):
-                # GROUND-5: an end height under 1 mm is a tip, exactly 0 (a 3 um height leaves a near-degenerate sloped
-                # sliver triangle that the exact gate classes as flat and coincident with the walk faces)
-                za_t, zb_t = np.where(za_t - za_b < 1e-3, za_b, za_t), np.where(zb_t - zb_b < 1e-3, zb_b, zb_t)
-            ok = np.maximum(za_t - za_b, zb_t - zb_b) > 1e-3
-            if not ok.any():
+            rz = self.ramp_z_for(self.ramps[j])
+            aa, bb_, zat, zbt, zab, zbb = [], [], [], [], [], []
+            for a, b, topfn in parts:
+                if not len(a):
+                    continue
+                za_t, zb_t = topfn(a[:, 0], a[:, 1]), topfn(b[:, 0], b[:, 1])
+                za_b, zb_b = rz(a[:, 0], a[:, 1]), rz(b[:, 0], b[:, 1])
+                if param(self.P, "ramp_merge"):
+                    # GROUND-5: an end height under 1 mm is a tip, exactly 0 (a 3 um height leaves a near-degenerate sloped
+                    # sliver triangle that the exact gate classes as flat and coincident with the walk faces)
+                    za_t, zb_t = np.where(za_t - za_b < 1e-3, za_b, za_t), np.where(zb_t - zb_b < 1e-3, zb_b, zb_t)
+                ok = np.maximum(za_t - za_b, zb_t - zb_b) > 1e-3
+                aa.append(a[ok]), bb_.append(b[ok]), zat.append(za_t[ok]), zbt.append(zb_t[ok]), zab.append(za_b[ok]), zbb.append(zb_b[ok])
+            if not aa or not sum(len(x) for x in aa):
                 continue
+            a, b = np.concatenate(aa), np.concatenate(bb_)
             ramp = self.ramps[j]
-            v, t = _quads(a[ok], b[ok], za_b[ok], zb_b[ok], za_t[ok], zb_t[ok],
+            v, t = _quads(a, b, np.concatenate(zab), np.concatenate(zbb), np.concatenate(zat), np.concatenate(zbt),
                           lambda P0, P1, dk=self.ramp_directed[j]: _left_of(P0, P1, dk))
-            ret[ramp.rec.key] = (v, t, float(np.hypot(*(b[ok] - a[ok]).T).sum()))
+            ret[ramp.rec.key] = (v, t, float(np.hypot(*(b - a).T).sum()))
+        if self.flared:
+            self.stats["ramp_return_skipped_near_building_mm"] = int(round(ret_skipped * 1000))
         return out, ret
 
 

@@ -102,6 +102,18 @@
     {"source_id": "us.usgs.3dep.kerb_obs", "sha256": "9694d895113ccb414a94222b0111b4cb8c8f3cdf69a5cdaede6bf96c66e0ec55", "label": "PUBLISHED", "product": "kerb_obs.json (curb edges and heights) derived from LPC tile USGS_LPC_MD_4County_D24_18suj620490.laz (sha256 753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4); OSM car way centrelines used as profile axes only", "basis": "PUBLISHED: the use constraints in that tile's own metadata (tile_metadata.xml). That they carry to this derived document is DEDUCED."}],
    "evidence": [{"ref": "<data>/raw/lidar_fellspoint_2026-12-08/tile_metadata.xml use constraints (as us.usgs.3dep@3)", "label": "PUBLISHED"}]}
 ,
+  {"terms_id": "us.usgs.3dep-kerb-corners", "version": 1, "status": "IN_USE", "licence_id": "LicenseRef-USGS-3DEP-Terms", "synthetic": false,
+   "licence_url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+   "attribution_required": false,
+   "attribution": "U.S. Geological Survey, 3D Elevation Program (3DEP)",
+   "note": "GROUND-9: covers ONLY the checksummed kerb document in `products` (the KERB-1 curb-edge content plus a `corners` key of kerb-return radii measured on class-2 returns of the same LPC tile). Derived measurements only, no point data. Own record because the KERB-1 record is pinned by existing releases.",
+   "caveat": "As us.usgs.3dep@3: US public-domain status not re-verified; terms carried to a derived product are DEDUCED.",
+   "sidecar_licence_ids": [],
+   "sources": ["us.usgs.3dep.kerb_corners"], "source_prefixes": [],
+   "products": [
+    {"source_id": "us.usgs.3dep.kerb_corners", "sha256": "5e165e45478ba65ac19e57b10e4ca86de1a1988f4ba74a2014fbff9c7cd84f4d", "label": "PUBLISHED", "product": "kerb_obs.json with `corners` derived from LPC tile USGS_LPC_MD_4County_D24_18suj620490.laz (sha256 753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4); OSM car way centrelines used as profile axes only", "basis": "PUBLISHED: the use constraints in that tile's own metadata (tile_metadata.xml). That they carry to this derived document is DEDUCED."}],
+   "evidence": [{"ref": "<data>/raw/lidar_fellspoint_2026-12-08/tile_metadata.xml use constraints (as us.usgs.3dep@3)", "label": "PUBLISHED"}]}
+,
   {"terms_id": "us.usgs.3dep-shore", "version": 1, "status": "IN_USE", "licence_id": "LicenseRef-USGS-3DEP-Terms", "synthetic": false,
    "licence_url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
    "attribution_required": false,
