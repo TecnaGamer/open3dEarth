@@ -1,0 +1,198 @@
+diff --git a/compiler/real/kerb_osm.py b/compiler/real/kerb_osm.py
+index 4b2b791..4f208fc 100644
+--- a/compiler/real/kerb_osm.py
++++ b/compiler/real/kerb_osm.py
+@@ -850,6 +850,7 @@ class KerbField:
+             if bb is None or not len(a_):
+                 return np.zeros(len(a_), bool)
+             return shapely.dwithin(shapely.linestrings(np.stack([a_, b_], 1)), bb, clear)
++        wedge = {}
+         flat = self.k_ramp | self.k_flare
+         keep = ~flat
+         near = near_bld(self.kA, self.kB)
+@@ -874,7 +875,6 @@ class KerbField:
+                             raise AdapterError("KERB-1: I-SEAM: a flush ramp kerb-line vertex is not at the carriageway height")
+         if self.flared and self.k_flare.any():
+             # I-SEAM, raised side: the flare's kerb-line edge is a wedge wall from the ground to the flare surface; both ends >= the gate distance
+-            fa, fb, fo, fza, fzb, fta, ftb = [], [], [], [], [], [], []
+             skipped = 0.0
+             for j, ramp in enumerate(self.ramps):
+                 se = np.flatnonzero(self.k_flare & (self.rown[self.k_rface] == j))
+@@ -888,14 +888,19 @@ class KerbField:
+                     raise AdapterError("KERB-1: I-SEAM: a flare kerb-line vertex is between 0 and the gate distance above the carriageway")
+                 nb = near[se]
+                 skipped += float(np.hypot(*(b_ - a_)[nb].T).sum())
+-                ok = ~nb
+-                fa.append(a_[ok]), fb.append(b_[ok]), fo.append(self.k_owner[se][ok])
+-                fza.append(ga[ok]), fzb.append(gb[ok]), fta.append(ta[ok]), ftb.append(tb[ok])
++                a_, b_ = a_[~nb], b_[~nb]
++                if not len(a_):
++                    continue
++                # GROUND-13 (owner option A): drop the wedge where an ordinary wall already stands on its line, walk material for the rest
++                a_, b_, _, cov = uncovered_pieces(a_, b_, A, Bv)
++                self.stats["flare_wall_dropped_covered_mm"] = self.stats.get("flare_wall_dropped_covered_mm", 0) + int(round(cov * 1000))
++                if not len(a_):
++                    continue
++                ta, tb = fn(a_[:, 0], a_[:, 1]), fn(b_[:, 0], b_[:, 1])
++                ga, gb = sb.ground_z(a_[:, 0], a_[:, 1]), sb.ground_z(b_[:, 0], b_[:, 1])
++                v, t = _quads(a_, b_, ga, gb, ta, tb, lambda P0, P1: _left_of(P0, P1, self.c_directed))
++                wedge.setdefault(ramp.rec.key, []).append((v, t, float(np.hypot(*(b_ - a_).T).sum())))
+             self.stats["flare_wall_skipped_near_building_mm"] = int(round(skipped * 1000))
+-            if fa:
+-                A, Bv, own = np.concatenate([A] + fa), np.concatenate([Bv] + fb), np.concatenate([own] + fo)
+-                zb_a, zb_b = np.concatenate([zb_a] + fza), np.concatenate([zb_b] + fzb)
+-                zt_a, zt_b = np.concatenate([zt_a] + fta), np.concatenate([zt_b] + ftb)
+         for k in sorted(set(own.tolist())):
+             m = own == k
+             v, t = _quads(A[m], Bv[m], zb_a[m], zb_b[m], zt_a[m], zt_b[m],
+@@ -937,7 +942,7 @@ class KerbField:
+             ret[ramp.rec.key] = (v, t, float(np.hypot(*(b - a).T).sum()))
+         if self.flared:
+             # GROUND-12: flare | margin step walls (an unwalled step is an open slit), then merge them and the flare wedge walls into the ramp's feature
+-            extra = {}
++            extra = {k: list(x) for k, x in wedge.items()}
+             step_len = 0.0
+             for j, ramp in enumerate(self.ramps):
+                 a, b = self.ret_fm[j]
+@@ -980,6 +985,76 @@ def _match(a, b):
+     return common, ia, ib
+ 
+ 
++def uncovered_pieces(a, b, A, B, tol=0.002):
++    """GROUND-13: the parts of the segments a -> b (n x 2) NOT covered by a collinear segment of A -> B (m x 2): an ordinary kerb wall on the same
++    line (perpendicular distance <= tol at both ends) already stands there, and a second wall on that line is coplanar double ownership.
++    -> (pa, pb, idx of the source segment per piece, covered length m). Pieces under 1 mm are dropped."""
++    if not len(a) or not len(A):
++        return a, b, np.arange(len(a)), 0.0
++    tree = shapely.STRtree(shapely.linestrings(np.stack([A, B], 1)))
++    pa, pb, pi, cov = [], [], [], 0.0
++    for i in range(len(a)):
++        d = b[i] - a[i]
++        L = float(np.hypot(*d))
++        if L < 1e-9:
++            continue
++        u, nrm = d / L, np.array([-d[1], d[0]]) / L
++        iv = []
++        for j in tree.query(shapely.box(*np.minimum(a[i], b[i]) - tol, *np.maximum(a[i], b[i]) + tol)):
++            if abs(float((A[j] - a[i]) @ nrm)) <= tol and abs(float((B[j] - a[i]) @ nrm)) <= tol:
++                s0, s1 = sorted((float((A[j] - a[i]) @ u), float((B[j] - a[i]) @ u)))
++                s0, s1 = max(s0, 0.0), min(s1, L)
++                if s1 - s0 > 1e-6:
++                    iv.append((s0, s1))
++        iv.sort()
++        pos = 0.0
++        for s0, s1 in iv + [(L, L)]:
++            if s0 - pos > 1e-3:
++                pa.append(a[i] + u * pos), pb.append(a[i] + u * s0), pi.append(i)
++            if s1 > pos:
++                cov += max(0.0, s1 - max(s0, pos))
++                pos = s1
++    pa, pb, pi = np.array(pa).reshape(-1, 2), np.array(pb).reshape(-1, 2), np.array(pi, np.int64)
++    pa, pb, pi = _trim_touching(pa, pb, pi, A, B)
++    return pa, pb, pi, cov
++
++
++def _trim_touching(pa, pb, pi, A, B, touch=0.0015, gap=0.001, ang=0.03):
++    """GROUND-13: a piece END that touches (within `touch`) the end of a collinear segment of A -> B is pulled back by `gap`. Two collinear walls of
++    two features meeting end to end each quantise their own join vertices (a few micrometres apart); the exact gate reads the resulting sliver as
++    a coplanar double claim (the 49 mm height difference at the join is under its 50 mm coincidence distance). A real 1 mm gap cannot overlap.
++    Pieces left under 1 mm are dropped."""
++    if not len(pa) or not len(A):
++        return pa, pb, pi
++    keep = np.ones(len(pa), bool)
++    pa, pb = pa.copy(), pb.copy()
++    for i in range(len(pa)):
++        d = pb[i] - pa[i]
++        L = float(np.hypot(*d))
++        u = d / L
++        for end, sgn in ((0, -1.0), (1, 1.0)):
++            e = pa[i] if end == 0 else pb[i]
++            for P0, P1 in ((A, B), (B, A)):            # q = this end of the segment, o = its other end
++                near = np.flatnonzero(np.hypot(*(P0 - e).T) <= touch)
++                for j in near:
++                    dr = P1[j] - P0[j]
++                    lr = float(np.hypot(*dr))
++                    if lr < 1e-9 or abs(dr[0] * u[1] - dr[1] * u[0]) / lr > ang:
++                        continue
++                    if (dr @ u) * sgn > 0:             # the segment continues past the piece end: end-to-end, not overlapping
++                        if end == 0:
++                            pa[i] = pa[i] + u * gap
++                        else:
++                            pb[i] = pb[i] - u * gap
++                        break
++                else:
++                    continue
++                break
++        if float(np.hypot(*(pb[i] - pa[i]))) < 1e-3 or float((pb[i] - pa[i]) @ u) <= 0:
++            keep[i] = False
++    return pa[keep], pb[keep], pi[keep]
++
++
+ def step_wall(a, b, zfa, zfb, zma, zmb, dir_f, dir_m):
+     """GROUND-12: wall closing the height step along an edge a -> b shared by a flare face (heights zf at a, b) and a margin face (zm); the wall
+     spans [min, max] at each end and shows its face toward the LOWER side (dir_f / dir_m = directed keys of the flare / margin faces, as
+diff --git a/compiler/tests/test_ground9.py b/compiler/tests/test_ground9.py
+index b500b86..7046216 100644
+--- a/compiler/tests/test_ground9.py
++++ b/compiler/tests/test_ground9.py
+@@ -244,3 +244,60 @@ class StepWall(unittest.TestCase):
+         end0 = v[np.isclose(v[:, 1], 0.0)]
+         self.assertEqual(float(end0[:, 2].max() - end0[:, 2].min()), 0.0)
+         self.assertEqual(len(self.wall(0.10, 0.10, 0.1005, 0.1004)[1]), 0)   # under 1 mm at both ends: dropped
++
++
++class WedgeOverlap(unittest.TestCase):
++    """GROUND-13: the flare's kerb-line wedge wall must not double an ordinary kerb wall on the same line (coplanar overlap = DOUBLE_OWNERSHIP in the
++    exact gate). Fail-first: on HEAD `uncovered_pieces` does not exist (AttributeError) and the wedge is emitted over the ordinary wall. The
++    coplanar-overlap fixture is detected by `coplanar_overlap` (the invalid case) and is clean after the drop."""
++    A = np.array([[0.0, 0.0], [3.0, 0.0], [0.0, 5.0]])
++    B = np.array([[2.0, 0.0], [4.0, 0.0], [1.0, 6.0]])
++    OA, OB = np.array([[-1.0, 0.0], [0.5, 5.0]]), np.array([[1.0, 0.0], [0.5, 6.0]])      # ordinary walls: one covers x in [-1, 1] of the y = 0 line, one crosses
++
++    @staticmethod
++    def coplanar_overlap(a, b, A, B, tol=0.002):
++        n = 0.0
++        for p, q in zip(a, b):
++            d = q - p
++            L = float(np.hypot(*d))
++            u, nr = d / L, np.array([-d[1], d[0]]) / L
++            for r, s in zip(A, B):
++                if abs((r - p) @ nr) <= tol and abs((s - p) @ nr) <= tol:
++                    s0, s1 = sorted(((r - p) @ u, (s - p) @ u))
++                    n += max(0.0, min(s1, L) - max(s0, 0.0))
++        return n
++
++    def test_overlap_fixture_is_detected_then_dropped(self):
++        a, b = self.A[:1], self.B[:1]                                  # wedge (0,0)-(2,0); ordinary wall covers x in [0, 1]
++        self.assertAlmostEqual(self.coplanar_overlap(a, b, self.OA[:1], self.OB[:1]), 1.0)
++        pa, pb, idx, cov = K.uncovered_pieces(a, b, self.OA[:1], self.OB[:1])
++        self.assertAlmostEqual(cov, 1.0)
++        self.assertEqual(len(pa), 1)
++        self.assertTrue(np.allclose(pa[0], [1.001, 0]) and np.allclose(pb[0], [2, 0]))      # starts at the join with the covering wall: pulled back 1 mm
++        self.assertLess(self.coplanar_overlap(pa, pb, self.OA[:1], self.OB[:1]), 1e-6 + 0.0)
++
++    def test_fully_covered_is_dropped_and_uncovered_kept(self):
++        pa, pb, _, cov = K.uncovered_pieces(self.A[:1], self.B[:1], np.array([[-1.0, 0.0]]), np.array([[3.0, 0.0]]))
++        self.assertEqual(len(pa), 0)
++        self.assertAlmostEqual(cov, 2.0)
++        pa, pb, _, cov = K.uncovered_pieces(self.A[1:2], self.B[1:2], self.OA[:1], self.OB[:1])    # elsewhere on the line: untouched
++        self.assertEqual(len(pa), 1)
++        self.assertEqual(cov, 0.0)
++
++    def test_crossing_wall_is_not_collinear(self):
++        pa, pb, _, cov = K.uncovered_pieces(self.A[2:3], self.B[2:3], self.OA[1:], self.OB[1:])
++        self.assertEqual(len(pa), 1)
++        self.assertEqual(cov, 0.0)
++
++    def test_end_to_end_neighbour_leaves_a_gap(self):
++        """The measured failure: a collinear wall of another feature that ENDS where the wedge ends (shared join vertex) -> quantisation slivers
++        read as double ownership. The wedge ends are pulled back 1 mm; a far-away or non-collinear neighbour changes nothing."""
++        a, b = np.array([[0.0, 0.0]]), np.array([[2.0, 0.0]])
++        OA, OB = np.array([[-1.0, 0.0], [2.0, 0.0]]), np.array([[0.0, 0.0], [3.0, 0.0]])        # one meets each end, both collinear continuing
++        pa, pb, _, cov = K.uncovered_pieces(a, b, OA, OB)
++        self.assertEqual(cov, 0.0)
++        self.assertTrue(np.allclose(pa[0], [0.001, 0]) and np.allclose(pb[0], [1.999, 0]))
++        pa, pb, _, _ = K.uncovered_pieces(a, b, np.array([[0.0, 0.0]]), np.array([[0.0, 1.0]]))   # perpendicular wall at the end: untouched
++        self.assertTrue(np.allclose(pa[0], [0, 0]) and np.allclose(pb[0], [2, 0]))
++        pa, pb, _, _ = K.uncovered_pieces(a, b, np.array([[-1.0, 0.0]]), np.array([[-0.2, 0.0]]))  # collinear but 0.2 m away: untouched
++        self.assertTrue(np.allclose(pa[0], [0, 0]))
