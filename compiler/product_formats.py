@@ -36,6 +36,43 @@ class ProductFormatError(ValueError):
     """Malformed, truncated, corrupt or unknown-version product bytes."""
 
 
+# ---- wedge range attributes (GROUND-15/16, design D1c) ---------------------------------------------------------------
+WEDGE_KEYS = ("wedge_tri_from", "wedge_tri_count", "wedge_tri_sig")
+
+
+def wedge_signature(q, tris) -> int:
+    """GROUND-16: CRC32 (zlib) of the little-endian int64 bytes of the ECEF-quanta coordinates of the given triangles, in order, 9 values per
+    triangle (v0 xyz, v1 xyz, v2 xyz). It depends on the geometry and the ORDER of the block, not on vertex indices (which change when a
+    stage re-indexes). Not a security hash: it detects a reordered, shifted or substituted block."""
+    import zlib
+    q = np.asarray(q, np.int64).reshape(-1, 3)
+    t = np.asarray(tris, np.int64).reshape(-1, 3)
+    return int(zlib.crc32(np.ascontiguousarray(q[t].astype("<i8")).tobytes()) & 0xFFFFFFFF)
+
+
+def wedge_attrs(attrs, ntri=None, sig_expected=True):
+    """attrs: dict or [[k, v]] -> None (no wedge attribute at all) or (first, count, sig or None).
+    Fail-closed: a partial set, non-int values, count <= 0, first < 0 or (when ntri is given) first + count > ntri raise ValueError.
+    sig_expected=True (release/build side): from, count and sig must all be present; False (scene encoder): from and count, sig absent."""
+    a = dict(attrs or [])
+    have = [k for k in WEDGE_KEYS if k in a]
+    if not have:
+        return None
+    need = WEDGE_KEYS if sig_expected else WEDGE_KEYS[:2]
+    if sorted(have) != sorted(need):
+        raise ValueError(f"wedge attributes {sorted(have)} are not exactly {sorted(need)}")
+    for k in have:
+        if type(a[k]) is not int:
+            raise ValueError(f"wedge attribute {k} is not an int: {a[k]!r}")
+    w0, wn = a["wedge_tri_from"], a["wedge_tri_count"]
+    if wn <= 0 or w0 < 0 or (ntri is not None and w0 + wn > ntri):
+        raise ValueError(f"wedge range ({w0}, {wn}) is invalid for {ntri} triangles")
+    sig = a.get("wedge_tri_sig")
+    if sig is not None and not 0 <= sig < 2 ** 32:
+        raise ValueError(f"wedge_tri_sig {sig} is not a CRC32")
+    return w0, wn, sig
+
+
 def _pa():
     import pyarrow as pa          # imported lazily: only the binary feature product needs it
     return pa

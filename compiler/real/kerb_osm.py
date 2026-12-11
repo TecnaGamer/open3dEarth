@@ -843,6 +843,7 @@ class KerbField:
         surface vertices (ramp_z_for / flare_z_for / rest_z), so the seam rule I-SEAM holds for surface and wall alike."""
         sb = self.sb
         out = {}
+        self.wedge_range = {}                         # GROUND-15: carriageway key -> (first triangle, count) of the flare wedge block
         clear = param(self.P, "kerb_wall_clear_mm") / 1000.0
         bb = shapely.boundary(shapely.union_all(buildings)) if buildings else None
 
@@ -858,6 +859,7 @@ class KerbField:
                 float(np.hypot(*(self.kB - self.kA)[keep & near].T).sum()) * 1000))
             keep &= ~near
         A, Bv, own = self.kA[keep], self.kB[keep], self.k_owner[keep]
+        isw = np.zeros(len(A), bool)                  # GROUND-15: flare wedge walls (appended below, flared only)
         zt_a, zt_b = self.rest_z(A[:, 0], A[:, 1]), self.rest_z(Bv[:, 0], Bv[:, 1])
         zb_a, zb_b = sb.ground_z(A[:, 0], A[:, 1]), sb.ground_z(Bv[:, 0], Bv[:, 1])
         hmin = (GATE_T_MM + 1) / 1000.0
@@ -893,13 +895,16 @@ class KerbField:
                 fza.append(ga[ok]), fzb.append(gb[ok]), fta.append(ta[ok]), ftb.append(tb[ok])
             self.stats["flare_wall_skipped_near_building_mm"] = int(round(skipped * 1000))
             if fa:
+                isw = np.concatenate([isw] + [np.ones(len(x), bool) for x in fa])
                 A, Bv, own = np.concatenate([A] + fa), np.concatenate([Bv] + fb), np.concatenate([own] + fo)
                 zb_a, zb_b = np.concatenate([zb_a] + fza), np.concatenate([zb_b] + fzb)
                 zt_a, zt_b = np.concatenate([zt_a] + fta), np.concatenate([zt_b] + ftb)
         for k in sorted(set(own.tolist())):
             m = own == k
-            v, t = _quads(A[m], Bv[m], zb_a[m], zb_b[m], zt_a[m], zt_b[m],
-                          lambda P0, P1: _left_of(P0, P1, self.c_directed))
+            v, t, w0, wn = owner_blocks(A[m], Bv[m], zb_a[m], zb_b[m], zt_a[m], zt_b[m], isw[m],
+                                        lambda P0, P1: _left_of(P0, P1, self.c_directed))
+            if wn:
+                self.wedge_range[k] = (w0, wn)
             hh = np.concatenate([zt_a[m] - zb_a[m], zt_b[m] - zb_b[m]])
             out[k] = (v, t, float(np.hypot(*(Bv[m] - A[m]).T).sum()), int(round(np.median(hh) * 1000)))
         ret = {}
@@ -994,6 +999,19 @@ def step_wall(a, b, zfa, zfb, zma, zmb, dir_f, dir_m):
     v, t = _quads(a[ok], b[ok], lo_a[ok], lo_b[ok], hi_a[ok], hi_b[ok],
                   lambda P0, P1: np.where(low_f, _left_of(P0, P1, dir_f), _left_of(P0, P1, dir_m)))
     return v, t, float(np.hypot(*(b[ok] - a[ok]).T).sum())
+
+
+def owner_blocks(A, B, za_b, zb_b, za_t, zb_t, is_wedge, facing):
+    """GROUND-15 (design D1c): the kerb walls of ONE feature -> (verts, tris, wedge_from, wedge_count). The ordinary walls come first, the flare wedge
+    walls (`is_wedge`) form a separate TRAILING triangle block; the facing function and the lattice edges are the same, so the geometry equals the
+    single-`_quads` emission as a set (only the triangle order differs). Without wedge walls: exactly the single call, (0, 0)."""
+    if not np.any(is_wedge):
+        v, t = _quads(A, B, za_b, zb_b, za_t, zb_t, facing)
+        return v, t, 0, 0
+    o, w = ~is_wedge, is_wedge
+    v1, t1 = _quads(A[o], B[o], za_b[o], zb_b[o], za_t[o], zb_t[o], facing)
+    v2, t2 = _quads(A[w], B[w], za_b[w], zb_b[w], za_t[w], zb_t[w], facing)
+    return np.concatenate([v1, v2]), np.concatenate([t1, t2 + len(v1)]), len(t1), len(t2)
 
 
 def _quads(A, B, za_b, zb_b, za_t, zb_t, facing):

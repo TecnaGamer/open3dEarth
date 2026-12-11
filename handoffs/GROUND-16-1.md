@@ -1,0 +1,3 @@
+# GROUND-16 checkpoint 1
+Done: code for all four findings (product_formats.wedge_signature/wedge_attrs/WEDGE_KEYS; pipeline_real.encode_scene validates the input range, remaps, signs the final block (attr wedge_tri_sig, CRC32 of ECEF quanta of the block in order); build.wedge_ranges strict, check_wedge (glb == record, signature), paint_visual (the one dispatch, rewrite guard exact), tests compiler/tests/test_ground16.py (mutation checks verified fail-first by temporary source edits), 63 unit tests OK.
+Remaining: rebuild level 28 into out/ground16 (build/tmp/ground16 scripts copied from ground15), identity runs, SCORES.md, final handoff.

@@ -17,6 +17,7 @@ import numpy as np
 
 
 from .. import COMPILER_VERSION, canon, products
+from .. import product_formats as pf
 from .. import terms as terms_mod
 from .. import workspace
 from ..build import Builder, RELEASE_FILES, admissible_product_sets, check_stale, commit_generation, verify_release
@@ -190,6 +191,8 @@ def encode_scene(feats, rels, report, conv) -> bytes:
     meta, tri_parts, vo, dropped = [], [], 0, 0
     for f in feats:
         tris = np.asarray(f.tris, np.int64).reshape(-1, 3)
+        attrs = dict(f.attrs)
+        wr = pf.wedge_attrs(attrs, len(tris), sig_expected=False)       # GROUND-16: validate against the INPUT count before any remap (raises)
         prov = f.prov.with_step(conv.step)       # every vertex went through the region transform (record in manifest)
         if len(tris):
             # ONLY triangles that are exactly degenerate in the shipped quanta are removed (they carry no surface, so
@@ -197,12 +200,21 @@ def encode_scene(feats, rels, report, conv) -> bytes:
             keep = ~exactly_degenerate(q[vo:vo + len(f.verts)], tris)
             if not keep.all():
                 dropped += int((~keep).sum())
+                if wr is not None:   # GROUND-15: the flare wedge block is a triangle RANGE; dropping keeps the order, the range follows
+                    w0, wn, _ = wr
+                    wr = (int(keep[:w0].sum()), int(keep[w0:w0 + wn].sum()), None)
                 tris = tris[keep]
                 prov = prov.with_step("drop-degenerate-tris@1")
+        if wr is not None:
+            for k in pf.WEDGE_KEYS:
+                attrs.pop(k, None)
+            if wr[1] > 0:                        # a wedge block that vanished entirely leaves NO wedge attribute (all three or none)
+                attrs["wedge_tri_from"], attrs["wedge_tri_count"] = wr[0], wr[1]
+                attrs["wedge_tri_sig"] = pf.wedge_signature(q[vo:vo + len(f.verts)], tris[wr[0]:wr[0] + wr[1]])   # on the FINAL emitted block
         vo += len(f.verts)
         meta.append({"source": f.source_id, "key": f.key, "cls": f.cls, "kind": f.kind.value,
                      "assert": [[n, k.value] for n, k in sorted(f.assertions)],
-                     "attrs": [[k, v] for k, v in sorted(f.attrs.items())], "prov": prov.to_record(),
+                     "attrs": [[k, v] for k, v in sorted(attrs.items())], "prov": prov.to_record(),
                      "nv": int(len(f.verts)), "nt": int(len(tris))})
         tri_parts.append(tris)
     report = dict(report, degenerate_triangles_dropped=dropped)

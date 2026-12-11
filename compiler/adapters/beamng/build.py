@@ -12,6 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
+from compiler import product_formats as pf
+
 from . import check as CK
 from . import dae as D
 from . import facade as FA
@@ -99,7 +101,59 @@ def _register(col: Collector, rel: Release, tex: LV.TextureSets, o3e_id: str, up
     return name
 
 
-def _add_feature_visual(col, rel, tex, o3e_id, P, T, N, rl=None, fid=None, cls=None):
+WEDGE_MATERIAL = "o3e.mat.paving_block"     # GROUND-15: the walk material of "paved"
+
+
+def wedge_ranges(feats):
+    """GROUND-15/16 (D1c): {feature_id: (first, count, sig)} of the flare-wedge triangle block of a kerb feature. Attributes wedge_tri_from, _count,
+    _sig are all present or all absent; a partial set (or a bad value) raises, it never silently disables the swap."""
+    out = {}
+    for f in feats:
+        try:
+            r = pf.wedge_attrs(f.get("attributes", []) or [], None, sig_expected=True)
+        except ValueError as e:
+            raise ValueError(f"GROUND-16: {f['feature_id']}: {e}") from None
+        if r is not None:
+            out[f["feature_id"]] = r
+    return out
+
+
+def check_wedge(vm, feat, frame, rng):
+    """GROUND-16: fail-closed proof that the triangles the build is about to paint in the walk material ARE the compiled wedge block.
+    (1) the glb triangle indices equal the authoritative feature record's; (2) the glb vertices equal the record's quanta in the frame (float32
+    export, <= 1 mm); (3) the CRC32 of the record's block [first, first+count) in ECEF quanta (pf.wedge_signature) equals the compiled
+    wedge_tri_sig, so a shuffled/shifted/substituted block (same length, still vertical) is rejected."""
+    fid = vm["feature_id"]
+    w0, wn, sig = rng
+    q, Tf = np.asarray(feat["positions_q"], np.int64).reshape(-1, 3), np.asarray(feat["triangles"], np.int64).reshape(-1, 3)
+    if w0 < 0 or wn <= 0 or w0 + wn > len(Tf):
+        raise ValueError(f"GROUND-15: {fid}: wedge range {rng[:2]} outside the {len(Tf)} triangles")
+    if vm["T"].shape != Tf.shape or not np.array_equal(vm["T"], Tf):
+        raise ValueError(f"GROUND-16: {fid}: the visual triangles differ from the feature record")
+    if vm["P"].shape != q.shape or not np.allclose(vm["P"], frame.ecef_q_to_local(q), rtol=0, atol=2e-3):
+        raise ValueError(f"GROUND-16: {fid}: the visual vertices differ from the feature record")
+    if pf.wedge_signature(q, Tf[w0:w0 + wn]) != sig:
+        raise ValueError(f"GROUND-16: {fid}: wedge block signature mismatch (the triangle order or content changed since compile)")
+
+
+def split_wedge(P, T, rng, fid=""):
+    """-> (ordinary triangles, wedge triangles). Fail-closed: the range (first, count[, sig]) must lie inside the feature and every triangle in it must
+    be a wall (|nz| < 0.1); the signature itself is proven by check_wedge."""
+    w0, wn = rng[0], rng[1]
+    if wn <= 0 or w0 < 0 or w0 + wn > len(T):
+        raise ValueError(f"GROUND-15: {fid}: wedge range {tuple(rng[:2])} outside the {len(T)} triangles")
+    fn, _ = M.face_normals(P, T)
+    if not bool(np.all(np.abs(fn[w0:w0 + wn, 2]) < 0.1)):
+        raise ValueError(f"GROUND-15: {fid}: a wedge-range triangle is not vertical (triangle order changed between emit and build)")
+    return np.concatenate([T[:w0], T[w0 + wn:]]), T[w0:w0 + wn]
+
+
+def _add_feature_visual(col, rel, tex, o3e_id, P, T, N, rl=None, fid=None, cls=None, wedge=None):
+    if wedge is not None:
+        T, Tw = split_wedge(P, T, wedge, fid)
+        _add_feature_visual(col, rel, tex, WEDGE_MATERIAL, P, Tw, N, rl, fid, cls)     # walk material, no kerb look (visual only)
+        if not len(T):
+            return
     fn, _ = M.face_normals(P, T)
     up = fn[:, 2] >= LV.ROOF_NZ
     for flag in (False, True):
@@ -139,6 +193,20 @@ def _ribbon(run, width):
     i = np.arange(n - 1)
     T = np.concatenate([np.stack([i, n + i, i + 1], axis=1), np.stack([n + i, n + i + 1, i + 1], axis=1)])
     return P, T
+
+
+def paint_visual(col, rel, tex, vm, T, wedges, fmap, rl=None):
+    """The ONE visual dispatch of a released mesh (GROUND-16): a feature with a wedge range is verified (check_wedge) and painted with its wedge
+    block in the walk material; T must be the released triangle array unchanged (a rewrite before the swap is an error, also same-length ones)."""
+    wr = wedges.get(vm["feature_id"])
+    if wr is not None:
+        if T is not vm["T"] and not (T.shape == vm["T"].shape and np.array_equal(T, vm["T"])):
+            raise ValueError(f"GROUND-15: {vm['feature_id']}: triangles were rewritten before the wedge swap")
+        check_wedge(vm, fmap[vm["feature_id"]], rel.frame, wr)
+    if rl is None:
+        _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"], wedge=wr)
+    else:
+        _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"], rl, vm["feature_id"], vm["class"], wedge=wr)
 
 
 def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=None,
@@ -243,6 +311,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     # ---- visual ------------------------------------------------------------------------------------------------------
     skip = rel.instance_feature_ids() | set(repl)
     n_vis = 0
+    wedges = wedge_ranges(feats["features"])
+    fmap = {f["feature_id"]: f for f in feats["features"]} if wedges else {}
     for vm in rel.visual_meshes(skip):
         if pav is not None and vm["feature_id"] in pav.fids:
             continue                                # PAV-1: drawn whole by the pavilion owner (collision as released)
@@ -253,10 +323,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
             wf.add_water(col, vm["P"], T, vm["N"])  # FELLS-5: harbour water look (visual only, a swap)
             n_vis += 1
             continue
-        if rl is None:
-            _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"])
-        else:
-            _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"], rl, vm["feature_id"], vm["class"])
+        paint_visual(col, rel, tex, vm, T, wedges, fmap, rl)
         n_vis += 1
     if rl is not None:
         rl.surfaces_report()

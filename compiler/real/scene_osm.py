@@ -630,6 +630,8 @@ class OsmSceneBuilder(NorwaySceneBuilder):
             attrs = {"level": 0, "material": "kerb_stone", "collision": "physical", "z_rule": "kerb_wall",
                      "kerb_rule": kerb_osm.KERB_OSM_VERSION, "kerb_h_mm": int(round(hk[0] * 1000)),
                      "kerb_h_rule": hk[1], "kerb_h_p50_mm": h50, "kerb_length_mm": int(round(length * 1000))}
+            if key in K.wedge_range:                      # GROUND-15 (D1c): the build paints this trailing triangle block in the walk material
+                attrs["wedge_tri_from"], attrs["wedge_tri_count"] = (int(x) for x in K.wedge_range[key])
             self._add(None, key + "#kerb", "kerb", Kind.INFERRED, v, t, attrs,
                       combine_prov(self.osm_prov(), ex, ("kerb-wall@1", hk[2])), assertions=asr)
             n, L = n + 1, L + length

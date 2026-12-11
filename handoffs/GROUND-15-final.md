@@ -1,0 +1,4 @@
+# GROUND-15 final
+D1c implemented and verified at level 28 (out/ground15/build/o3e_fellspoint_28.zip); numbers in research/places/ground15/SCORES.md. Code uncommitted: kerb_osm.owner_blocks/walls, scene_osm._kerb_emit attrs, pipeline_real.encode_scene (range follows degenerate-triangle drop: needed repair, the one repair round), build.split_wedge/wedge_ranges, tests in test_ground9.Ground15Wedge.
+Gate OK, check/zip OK, 2 builds identical, Rotterdam demo35 and COMBO-1 identical, Fells default-off release differs only in manifest.json, level 28 triangle sets equal level 27 for all 2923 features, 0 wedge/ordinary overlaps (2542 wedge triangles, 84 features).
+Residual: build check cannot detect a shuffle among wall triangles (compile order is deterministic and equals level 27 as a set; the range count 2542 = 1271 quads matches GROUND-13's wedge count). The 52 unwalled steps of level 27 remain. Game look of the wedge is the owner's check. Renders: out/ground15/render.

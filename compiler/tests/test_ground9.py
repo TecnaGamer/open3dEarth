@@ -244,3 +244,154 @@ class StepWall(unittest.TestCase):
         end0 = v[np.isclose(v[:, 1], 0.0)]
         self.assertEqual(float(end0[:, 2].max() - end0[:, 2].min()), 0.0)
         self.assertEqual(len(self.wall(0.10, 0.10, 0.1005, 0.1004)[1]), 0)   # under 1 mm at both ends: dropped
+
+
+def _adapters_path():
+    import sys
+    from pathlib import Path
+    p = str(Path(__file__).resolve().parents[1] / "adapters")
+    if p not in sys.path:
+        sys.path.append(p)
+
+
+class Ground15Wedge(unittest.TestCase):
+    """GROUND-15 (D1c, research/places/ground14/DESIGN.md): the flare wedge wall stays in the per-way kerb feature (ONE ownership claim) as a
+    separate trailing triangle block; attributes wedge_tri_from/_count; the build paints that block in the walk material. Fail-first: on HEAD
+    `owner_blocks`, `split_wedge`, `wedge_ranges` and `K.wedge_range` do not exist. Deliberately invalid fixtures: the two-feature split of the
+    same chain (the real exact gate reports DOUBLE_OWNERSHIP), a shuffled triangle order (the build check raises)."""
+    FACING = staticmethod(lambda P0, P1: np.ones(len(P0)))
+
+    @classmethod
+    def chain(cls):
+        """ordinary wall x 0..2 (top 0.15 at the join) then wedge wall x 2..4 (top 0.199 at the join: a 49 mm step), collinear y = 0."""
+        A = np.array([[0.0, 0], [1.99998, 0]])          # the join is a quantisation sliver: the two walls overlap by 20 micrometres
+        B = np.array([[2.0, 0], [4.0, 0]])
+        zb = np.zeros(2)
+        zt_a, zt_b = np.array([0.15, 0.199]), np.array([0.15, 0.20])
+        return A, B, zb, zb, zt_a, zt_b, np.array([False, True])
+
+    def blocks(self):
+        return K.owner_blocks(*self.chain(), self.FACING)
+
+    @staticmethod
+    def tri_set(v, t):
+        return sorted(tuple(sorted(map(tuple, np.round(v[tr], 9)))) for tr in t)
+
+    def test_geometry_equals_the_single_emission_as_a_set(self):
+        A, B, za, zb, ta, tb, w = self.chain()
+        v0, t0 = K._quads(A, B, za, zb, ta, tb, self.FACING)
+        v, t, w0, wn = self.blocks()
+        self.assertEqual((w0, wn, len(t)), (2, 2, 4))
+        self.assertEqual(self.tri_set(v, t), self.tri_set(v0, t0))
+        wedge_only = K._quads(A[1:], B[1:], za[1:], zb[1:], ta[1:], tb[1:], self.FACING)
+        self.assertEqual(self.tri_set(v, t[w0:w0 + wn]), self.tri_set(*wedge_only))
+
+    def test_no_wedge_is_byte_identical_to_the_single_call(self):
+        A, B, za, zb, ta, tb, w = self.chain()
+        v0, t0 = K._quads(A, B, za, zb, ta, tb, self.FACING)
+        v, t, w0, wn = K.owner_blocks(A, B, za, zb, ta, tb, np.zeros(2, bool), self.FACING)
+        self.assertEqual((w0, wn), (0, 0))
+        self.assertTrue(np.array_equal(v, v0) and np.array_equal(t, t0))
+
+    def gate(self, claims):
+        from compiler.ownership_exact import validate
+        from compiler.tests import fixtures_rca as F
+        return validate(claims, [], F.FRAME)
+
+    def claims_one_feature(self):
+        from compiler.tests import fixtures_rca as F
+        v, t, _, _ = self.blocks()
+        return [F.claim_m("way/1#kerb", "kerb", v[t])]
+
+    def test_real_gate_one_feature_ok_two_features_double_ownership(self):
+        from compiler.tests import fixtures_rca as F
+        rep = self.gate(self.claims_one_feature())
+        self.assertEqual(rep["status"], "OK", rep["errors"])
+        v, t, w0, wn = self.blocks()
+        two = [F.claim_m("way/1#kerb", "kerb", v[t[:w0]]), F.claim_m("ramp/1#kerb", "kerb", v[t[w0:]])]
+        rep2 = self.gate(two)                                   # the GROUND-12/13 style split: the invalid fixture is detected
+        self.assertIn("DOUBLE_OWNERSHIP", {e["code"] for e in rep2["errors"]})
+
+    def test_emission_attrs_only_when_a_wedge_exists(self):
+        from types import SimpleNamespace as NS
+        from compiler.real import scene_osm
+        v, t, w0, wn = self.blocks()
+        added = []
+        k_ = NS(walls=lambda b: ({"way/1": (v, t, 4.0, 150), "way/2": (v, t, 4.0, 150)}, {}), wedge_range={"way/1": (w0, wn)}, flared=True, stats={})
+        prov = NS(source_id="s")
+        me = NS(_kerb=k_, L0=[], dtm_prov=None, inputs={}, _kerb_h={"way/1": (0.15, "r", "x"), "way/2": (0.15, "r", "x")},
+                osm_prov=lambda: None, report={"kerbs_osm": {}}, _add=lambda *a, **kw: added.append(a))
+        orig = scene_osm.combine_prov
+        scene_osm.combine_prov = lambda *a: prov
+        try:
+            scene_osm.OsmSceneBuilder._kerb_emit(me) if hasattr(scene_osm, "OsmSceneBuilder") else None
+        finally:
+            scene_osm.combine_prov = orig
+        by = {a[1]: a[6] for a in added}
+        self.assertEqual((by["way/1#kerb"]["wedge_tri_from"], by["way/1#kerb"]["wedge_tri_count"]), (w0, wn))
+        self.assertNotIn("wedge_tri_from", by["way/2#kerb"])
+        self.assertTrue(all(isinstance(x, int) for x in (by["way/1#kerb"]["wedge_tri_from"], by["way/1#kerb"]["wedge_tri_count"])))
+
+    def test_order_survives_glb_and_release_and_corruption_is_detected(self):
+        import tempfile
+        from pathlib import Path
+        from compiler import products
+        _adapters_path()
+        from beamng import build as B, release as R
+        from compiler.tests import fixtures_rca as F
+        v, t, w0, wn = self.blocks()
+        cl = F.claim_m("way/1#kerb", "kerb", v[t])             # the claim re-indexes vertices; its triangle order is the emitted order
+        feat = {"feature_id": "way/1#kerb", "class": "kerb", "kind": "INFERRED", "positions_q": cl.positions_q, "triangles": cl.triangles}
+        with tempfile.TemporaryDirectory() as d:
+            p = f"{d}/visual.glb"
+            Path(p).write_bytes(products.visual_glb([feat], F.FRAME))
+            rel = R.Release.__new__(R.Release)
+            rel.glb, rel.glb_bin = R.read_glb(p)
+            rel.material_of = {}
+            vm = next(rel.visual_meshes())
+        To, Tw = B.split_wedge(vm["P"], vm["T"], (w0, wn), "way/1#kerb")
+        self.assertEqual((len(To), len(Tw)), (2, 2))
+        self.assertTrue(np.allclose(vm["P"][Tw][:, :, 1], 0) and np.all(vm["P"][Tw][:, :, 0] >= 2 - 1e-4))   # the wedge half is x >= 2
+        with self.assertRaises(ValueError):
+            B.split_wedge(vm["P"], vm["T"], (0, 5), "x")    # range outside
+        flat = np.array([[0, 1, 2]])
+        with self.assertRaises(ValueError):
+            B.split_wedge(np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0]]), flat, (0, 1), "x")            # a floor triangle in the range
+
+    def test_build_swaps_only_the_wedge_range_to_the_walk_material(self):
+        from types import SimpleNamespace as NS
+        _adapters_path()
+        from beamng import build as B
+        v, t, w0, wn = self.blocks()
+        got = []
+        col = NS(add_visual=lambda name, P, T, N, UV: got.append((name, len(T))), mat_info={})
+        orig = B._register
+        B._register = lambda col, rel, tex, o3e, flag: o3e
+        try:
+            B._add_feature_visual(col, None, None, "o3e.mat.kerb_stone", v, t, None, wedge=(w0, wn))
+            got2, got[:] = list(got), []
+            B._add_feature_visual(col, None, None, "o3e.mat.kerb_stone", v, t, None)
+        finally:
+            B._register = orig
+        self.assertEqual(sorted(got2), [("o3e.mat.kerb_stone", 2), ("o3e.mat.paving_block", 2)])
+        self.assertEqual(got, [("o3e.mat.kerb_stone", 4)])           # default (no attrs): unchanged
+        self.assertEqual(B.wedge_ranges([{"feature_id": "a", "attributes": [["wedge_tri_count", 2], ["wedge_tri_from", 4], ["wedge_tri_sig", 7]]},
+                                         {"feature_id": "b", "attributes": [["x", 1]]}]), {"a": (4, 2, 7)})
+
+    def test_degenerate_drop_moves_the_wedge_range(self):
+        """The scene encoder drops exactly-degenerate triangles (order kept); the wedge range must follow. Invalid fixture: the unadjusted range."""
+        import json
+        from types import SimpleNamespace as NS
+        from compiler.real import pipeline_real as PR
+        from compiler.observations import Kind
+        v = np.array([[0., 0, 0], [1, 0, 0], [2, 0, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1]])
+        t = np.array([[0, 1, 3], [0, 1, 2], [1, 4, 3], [0, 1, 2], [3, 4, 5]])         # triangles 1 and 3 are collinear (degenerate)
+        mk = lambda: NS(with_step=lambda s: mk(), to_record=lambda: {"s": 1})      # noqa: E731
+        prov = mk()
+        f = NS(verts=v, tris=t, source_id="s", key="k", cls="kerb", kind=Kind.INFERRED, assertions=(), prov=prov,
+               attrs={"wedge_tri_from": 3, "wedge_tri_count": 2})
+        conv = NS(to_ecef_q=lambda x: (x * 1000).astype(np.int64), step="c")
+        blob = PR.encode_scene([f], [], {}, conv)
+        self.assertIn(b'["wedge_tri_count",1]', blob)                                      # 2 triangles of the range, one degenerate
+        self.assertIn(b'["wedge_tri_from",2]', blob)                                       # one degenerate triangle before it
+        self.assertIn(b'["wedge_tri_sig",', blob)                                          # GROUND-16: the integrity signature rides along
