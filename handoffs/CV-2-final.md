@@ -7,3 +7,6 @@
 
 ## Addendum (same day)
 Both amended gates also failed; see research/places/cv2/REPORT_ADDENDUM.md. Still nothing run past the gates, no crop sent out, nothing fetched.
+
+## Addendum 2 (same day)
+AMEND3 (sha bd7e7e262bd154d372067cf1545b13ffee2800364158185b13efcc2f817f6cb6): E1 gate failed again (2.08 m, 4 blocks), E1 stopped, zero crops sent out. E2 gate passed on global shift (0.226 m); E2 run: surface BA 0.538 (A) / 0.612 (B), footway-carriageway 0.581 / 0.567, vegetation IoU 0.623 / 0.526; all three bars MISSED; B not adopted; byte-equal OK. Details in research/places/cv2/REPORT_ADDENDUM.md.
