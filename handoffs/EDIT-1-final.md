@@ -1,0 +1,6 @@
+# EDIT-1 final (design only)
+Deliverable: research/places/edit1/DESIGN.md (11 sections). No code, no existing file changed, public-text check passed.
+Core: o3e.edits/1 canonical JSON layer, sha256-pinned as a region input (source_id local.edits.<layer>), merged at observation/input stage before meshing and the exact gate; edits bind to ekey (source key like way/N, #kerb, ~n) or gkey (class+parent+0.5 m anchor+fingerprint), never f-o3e-default serials (they renumber; remap_ids exists for that); layer-owned ids e:<layer>/<id>; orphan/stale/ambiguous fail closed with a deterministic edits_report.json.
+No-layer builds skip the merge entirely (byte-identity test A3). Reader sees only merged result (A9). Toy-edit acceptance tests A1-A10 in section 8.
+Caveats: gkey jitter and rebind radius are ESTIMATES needing measurement; whether the terms registry supports a LOCAL-ONLY status was not checked (HYPOTHESIS); OSM conventions not fetched (HYPOTHESIS); no independent external source consulted.
+Owner questions: DESIGN.md section 10 (licence of edits, contributor terms, LOCAL-ONLY status, edit-vs-measured-lidar precedence, orphan policy, GeoJSON vs OSM XML first, toy-layer location, measure rebind params).
