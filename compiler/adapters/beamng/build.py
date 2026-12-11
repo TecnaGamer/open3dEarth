@@ -109,7 +109,8 @@ def _add_feature_visual(col, rel, tex, o3e_id, P, T, N, rl=None, fid=None, cls=N
         # FELLS-2 (--road-look): the drawn surface of walk/cycle ways and unclassified ground (a swap, no copy)
         if rl is not None and flag:
             parts = rl.surface_parts(fid, cls, o3e_id, P, T[sel], N)
-        elif rl is not None and cls == "kerb":       # FELLS-7: released curb walls get the stepped-kerb look (swap)
+        elif rl is not None and cls == "kerb" and o3e_id != "o3e.mat.paving_block":   # GROUND-11: flared-ramp returned walls (material paved) keep the walk material
+            # FELLS-7: released curb walls get the stepped-kerb look (swap)
             parts = rl.wall_parts(fid, cls, P, T[sel], N)
         else:
             parts = [(None, P, T[sel], N, None)]

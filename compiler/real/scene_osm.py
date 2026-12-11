@@ -635,7 +635,8 @@ class OsmSceneBuilder(NorwaySceneBuilder):
             n, L = n + 1, L + length
         for key in sorted(ret):
             v, t, length = ret[key]
-            attrs = {"level": 0, "material": "kerb_stone", "collision": "physical", "z_rule": "kerb_ramp_return",
+            # GROUND-11 (owner decision: ramps use the walk's materials): the returned walls of a FLARED ramp are walk material, not kerb stone
+            attrs = {"level": 0, "material": "paved" if self._kerb.flared else "kerb_stone", "collision": "physical", "z_rule": "kerb_ramp_return",
                      "kerb_rule": kerb_osm.KERB_OSM_VERSION, "kerb_length_mm": int(round(length * 1000))}
             self._add(None, key + "#kerb", "kerb", Kind.INFERRED, v, t, attrs,
                       combine_prov(self.osm_prov(), ex, ("kerb-wall@1", "kerb-ramp@1")), assertions=asr)

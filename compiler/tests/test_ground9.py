@@ -174,5 +174,34 @@ class Ground10Seam(unittest.TestCase):
         self.assertAlmostEqual(float(z[1]), self.HS, places=9)
 
 
+class KerbTieRule(unittest.TestCase):
+    """GROUND-11: two kerb segments of different height lying on ONE line (a corner fillet leg on another way's kerb): the offset must be a
+    function of the point, i.e. the same value for any lattice-noise position on the line (corners on); fail-first: the nearest-segment
+    choice alone is not."""
+
+    def field(self, corners):
+        kf = K.KerbField.__new__(K.KerbField)
+        kf.P = dict(kerbs_osm=True, kerb_corner_radius_mm=3000 if corners else 0)
+        kf.B, kf.L, kf.raise_mode = 2.5, 2.0, "add"
+        kf.kA = np.array([[-1.0, 0.0], [0.0, 0.0004]])          # 0.4 mm apart: lattice noise decides the nearest segment
+        kf.kB = np.array([[1.0, 0.0], [2.0, 0.0004]])
+        kf.k_h = np.array([0.114, 0.064])
+        kf.tree = shapely.STRtree(shapely.linestrings(np.stack([kf.kA, kf.kB], 1)))
+        return kf
+
+    def test_height_is_one_value_on_the_shared_line(self):
+        kf = self.field(True)
+        rng = np.random.default_rng(11)
+        x = rng.uniform(0.0, 1.0, 200)
+        y = rng.uniform(-0.0006, 0.0006, 200)
+        o, _ = kf.offset(x, y)
+        self.assertTrue(np.allclose(o, 0.114, atol=1e-9), (o.min(), o.max()))
+
+    def test_default_off_keeps_nearest_segment(self):
+        kf = self.field(False)
+        o, _ = kf.offset(np.array([1.5]), np.array([0.0004]))
+        self.assertAlmostEqual(float(o[0]), 0.064, places=9)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -615,6 +615,9 @@ def _face_edges(faces):
     return np.minimum(k1, k2), np.maximum(k1, k2), A, B, F
 
 
+TIE_M = 0.003          # GROUND-11: kerb segments closer than this to a point count as the same kerb line for its height
+
+
 class KerbField:
     """K, o(x, y), ramp heights and the wall plan of one scene (built by sb._level0_ready)."""
 
@@ -716,6 +719,17 @@ class KerbField:
         d[idx[0]] = dist
         h = np.zeros(x.size)
         h[idx[0]] = self.k_h[idx[1]]
+        if getattr(self, "P", None) is not None and corners_enabled(self.P):
+            # GROUND-11: at a point within TIE_M of several kerb segments (a fillet leg lies on another way's kerb line, kerb heights may differ) the
+            # nearest segment is decided by lattice noise, so the height was not a function of the point; take the maximum over all segments in reach
+            # (deterministic, one value for wall ends and walk vertices alike). Only with corner rounding on (default and ramp-only output unchanged).
+            near_pt = np.flatnonzero(d < TIE_M)
+            if len(near_pt):
+                qi, ti = self.tree.query(pts[near_pt], predicate="dwithin", distance=TIE_M)
+                if len(qi):
+                    hm = h.copy()
+                    np.maximum.at(hm, near_pt[qi], self.k_h[ti])
+                    h = hm
         w = np.clip((self.B + self.L - d) / self.L, 0.0, 1.0)
         o = h * w
         mode = getattr(self, "raise_mode", "add")

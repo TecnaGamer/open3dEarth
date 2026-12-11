@@ -1,0 +1,7 @@
+# GROUND-11 checkpoint 2 (after resume)
+Done: edits of checkpoint 1 compiled and exercised. Ramp-only level 25 (region fellspoint_place3_ground11r.json, out/ground11/): exact gate OK, remap/pav/roof/build OK, check --obstruction pass (0 gaps/0 steps, max dz 0.0213), check --zip OK, two builds `diff -rq` identical.
+Identity vs level 24 (LOCAL-MEASURED): 2923 features, 0 geometry differences, 171 attribute differences, all kerb ramp-return walls, material kerb_stone -> paved (the amended label). Release id 5f09118b... -> 72d9dfec...
+Corners-on (fellspoint_place3_ground11.json, out/ground11c/, level 26): compile-region PASSES the exact gate (the TIE_M fix removed the conflict; release b2e98888...). Remap needed 2 more vanished trees dropped from the evidence (own derived dir derived/ground11c_2026-12-11/pre).
+Scripts: build/tmp/ground11/{run11.sh,chain.sh,chain2.sh,cams25.py}; env TAG LV REG select output dir/level/region; derived dirs are per TAG (derived/${TAG}_2026-12-11).
+Note: the ramp-only ids dir derived/ground11_2026-12-11/ids was overwritten by a failed corners remap; re-run `TAG=ground11 LV=o3e_fellspoint_25 REG=fellspoint_place3_ground11r sh run11.sh remap` to regenerate it if rebuilding.
+Remaining: corners chain finish + check + det; identity (Fells release, Rotterdam, ramp-only==24 vs ground10 identity scripts), budget, scores (score10.py adapted, CB bars), RB1/RB2 attribution, RB7 cap diagnostic, renders, camera list, SCORES.md, final handoff.
