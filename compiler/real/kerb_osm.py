@@ -33,7 +33,7 @@ DEFAULTS = {"kerb_default_mm": 150, "kerb_min_mm": 60, "kerb_max_mm": 250, "kerb
             "kerb_blend_mm": 2000, "ramp_width_mm": 2000, "ramp_run_mm": 1800, "ramp_margin_mm": 400,
             "kerb_wall_clear_mm": 100, "kerb_tag_reach_mm": 3000, "lidar_width_range_mm": [2500, 25000],
             "lidar_side_min_mm": 1000, "kerb_raise_mode": "add", "kerb_station_reach_mm": 15000,
-            "ramp_merge": False, "ramp_cluster_max_m2": 12}
+            "ramp_merge": False, "ramp_cluster_max_m2": 12, "ramp_end_reach_mm": 0}
 RAISE_MODES = ("add", "deficit", "station")        # GROUND-3 P2 / GROUND-4: "add" = o = h*w (KERB-1); "deficit" = z_R = max(ground_z, z_ref + h*w)
 GATE_T_MM = 50                          # exact-gate coincidence distance (DEFAULT_POLICY.coincide_mm), read-only use
 
@@ -145,6 +145,29 @@ def osm_nodes(path, epsg: int, bbox):
     return sorted(out)
 
 
+def _end_extensions(part, key_base, C, Cb, reach, pts, add):
+    """GROUND-6 E1 (opt-in `ramp_end_reach_mm` > 0): a crossing way whose END node lies inside the approximate carriageway C
+    (the outline is wider than the real kerb there) never crosses the outline at that end, so HEAD makes no site. The end is
+    extended along its last segment by at most `reach`; the first crossing of the outline gives the site (axis = the extended
+    line). Skipped when the way already has an outline crossing within 2 m of the end (that end has its site)."""
+    c = np.asarray(part.coords)
+    for tag, i, j in (("e0", 0, 1), ("e1", -1, -2)):
+        t = c[i] - c[j]
+        nt = np.hypot(*t)
+        if nt < 1e-6:
+            continue
+        t = t / nt
+        e = shapely.Point(c[i])
+        if not shapely.contains(C, e) or (len(pts) and np.hypot(*(pts - c[i]).T).min() < 2.0):
+            continue
+        ext = shapely.LineString([c[i], c[i] + reach * t])
+        hit = shapely.get_coordinates(shapely.intersection(ext, Cb))
+        if not len(hit):
+            continue
+        X = hit[np.argmin(np.hypot(*(hit - c[i]).T))]
+        add(f"{key_base}.{tag}", shapely.LineString([c[i] - 1.0 * t, X + 1.0 * t]), np.array([X]))
+
+
 def ramp_sites(sb, road_cands, walk_ways, nodes, P):
     """Crossing points on the approximate carriageway outline -> ramp candidates.
     road_cands: [(prec, role, Cand, geom)] (car); walk_ways: [OsmRecord] with footway=crossing; nodes: osm_nodes().
@@ -196,11 +219,14 @@ def ramp_sites(sb, road_cands, walk_ways, nodes, P):
             cnt["ramps_osm_tag" if ev == "OSM_TAG" else "ramps_inferred"] += 1
             sites.append((f"{key_base}#ramp{k}", np.asarray(X, np.float64), n, np.array([-n[1], n[0]]), ev, tag or ""))
 
+    end_reach = param(P, "ramp_end_reach_mm") / 1000.0       # GROUND-6 E1, opt-in (0 = off)
     covered = []
     for w in walk_ways:
         for pi, part in enumerate(g for g in shapely.get_parts(w.geom) if g.geom_type == "LineString"):
             inter = shapely.intersection(part, Cb)
             pts = shapely.get_coordinates(inter)
+            if end_reach > 0:
+                _end_extensions(part, w.key + (f".{pi}" if pi else ""), C, Cb, end_reach, pts, add)
             if not len(pts):
                 continue
             order = np.argsort(shapely.line_locate_point(part, shapely.points(pts)))
