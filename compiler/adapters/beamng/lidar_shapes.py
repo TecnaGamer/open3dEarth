@@ -93,6 +93,22 @@ PLANE_KEYS = {
 }
 P_PLANES = dict(P, **PLANE_KEYS)
 
+# ACC-2 (research/places/acc2/DESIGN.md): shape fallback ladder and form-aware G3. Fixed before results; ESTIMATES. Opt-in
+# (`run --ladder`): P / P_PLANES are untouched, so a default run writes the same bytes as before.
+VERSION_LADDER = "lidar-shapes@3"
+LADDER_KEYS = {
+    "ladder": True,
+    "G3F_abs_m": 0.2,            # form-aware G3: absolute gain bar for a flat box under a pitched shell (G3_abs_m: 0.5)
+    "G3F_pitched_share": 0.3,    # shell roof area on planes steeper than G3F_slope_deg that counts as pitched
+    "G3F_slope_deg": 15.0,
+    # ACC-3 (research/places/acc3/DESIGN.md): caps measured from the shells of level 28b (542 shells: median 236, p90 346,
+    # p99 612, max 1038 triangles; shapes file 36.3 bytes per shell triangle against the reader's 16 MiB spec limit)
+    "cap_tris_shell": 1100,      # a shell above this falls to the next rung, then to the box
+    "cap_tris_total": 200_000,   # about 7.3 MB = 43 % of 16 MiB; above it the largest shells revert to the box
+}
+SHAPE_VERSIONS = ("lidar-shapes@1", "lidar-shapes@2", VERSION_LADDER)    # the consumer rejects any other version
+RUNGS = ("regularised", "unregularised")                                  # rung values of a shipped (corrected) shell
+
 
 class ShapeError(ValueError):
     pass
@@ -1378,8 +1394,12 @@ def _choose_planes(rec, V, T, lv, hz, fp_l, gxl, gyl, pts_fit, base, prm, to_wor
         return V, T, lv, hz
     et = _err(_mesh_surface(to_world(V), T)(cxy)[interior], med_a[interior])
     ep = _err(_mesh_surface(to_world(Vp), Tp)(cxy)[interior], med_a[interior])
+    force = prm.get("roof_force")                                  # ACC-3: the ladder's staircase compares the SAME roof model
+    if force == "terrace":
+        rec["roof_choice"] = {"model": "terrace", "reason": "forced to the regularised fit's model"}
+        return V, T, lv, hz
     slopes = [math.degrees(math.atan(math.hypot(p_[0], p_[1]))) for p_ in pl]
-    use = bool(closed and et and ep and ep["mae_m"] <= et["mae_m"] - prm["choose_gain_m"])
+    use = bool(closed and et and ep and (force == "planes" or ep["mae_m"] <= et["mae_m"] - prm["choose_gain_m"]))
     rec["roof_choice"] = {"model": "planes" if use else "terrace",
                           "fit_half_mae_terrace": et and et["mae_m"], "fit_half_mae_planes": ep and ep["mae_m"],
                           "planes": len(pl), "sloped_planes": int(sum(s_ > 0 for s_ in slopes)),
@@ -1459,6 +1479,23 @@ def roof_detail(xyz, surf, fp, density, prm):
                           "outline_coverage": None if cov is None else round(cov, 2),
                           "median_rise_m": round(float(np.median(r[par])), 2) if par.any() else None}
     return out
+
+
+def _mae_raw(surface, ref):
+    """Unrounded MAE over the cells both have (None if none): the record values are rounded to 1 mm."""
+    m = np.isfinite(surface) & np.isfinite(ref)
+    return float(np.abs(surface[m] - ref[m]).mean()) if m.any() else None
+
+
+def _form_gain(lod, levels, prm):
+    """ACC-2 form-aware G3 precondition: the released building is a flat extrusion (LoD1) and the fitted shell is pitched:
+    more than G3F_pitched_share of its roof area lies on planes steeper than G3F_slope_deg. `levels`: (area_m2, slope_deg)
+    pairs, UNROUNDED (ACC-3: the rounded record values would admit boundary cases). Both comparisons are strict."""
+    if not str(lod).startswith("LoD1"):
+        return False
+    tot = sum(a for a, _ in levels)
+    steep = sum(a for a, sl in levels if sl > prm["G3F_slope_deg"])
+    return tot > 0 and steep > prm["G3F_pitched_share"] * tot
 
 
 def assess(b: Building, cloud: Cloud, others, prm=P, built_year=None, capture=(None, None)):
@@ -1554,7 +1591,9 @@ def assess(b: Building, cloud: Cloud, others, prm=P, built_year=None, capture=(N
         return rec, None
     S = _mesh_surface(V, T)(np.stack([cx, cy], axis=1))
     before, after = _err(R[interior], med_b[interior]), _err(S[interior], med_b[interior])
+    raw_levels = []
     if np.ndim(hz) == 2:                                          # LIDAR-1 plane levels (z range over the level)
+        raw_levels = [(float(g.area), math.degrees(math.atan(math.hypot(p_[0], p_[1])))) for p_, g in zip(hz, lv)]
         rec["levels"] = [{"slope_deg": round(math.degrees(math.atan(math.hypot(p_[0], p_[1]))), 1),
                           "z_range": _plane_range(V, T, g), "area_m2": round(float(g.area), 1)} for p_, g in zip(hz, lv)]
     else:
@@ -1563,8 +1602,21 @@ def assess(b: Building, cloud: Cloud, others, prm=P, built_year=None, capture=(N
     if before is None or after is None:
         reasons.append("no scoring cells")
     else:
-        if not (after["mae_m"] <= prm["G3_ratio"] * before["mae_m"] and
-                before["mae_m"] - after["mae_m"] >= prm["G3_abs_m"]):
+        g3_ok = (after["mae_m"] <= prm["G3_ratio"] * before["mae_m"] and
+                 before["mae_m"] - after["mae_m"] >= prm["G3_abs_m"])
+        if not g3_ok and "G3F_abs_m" in prm and _form_gain(rec.get("lod", ""), raw_levels, prm):
+            mb, ma = _mae_raw(R[interior], med_b[interior]), _mae_raw(S[interior], med_b[interior])   # ACC-3: unrounded
+            if ma <= prm["G3_ratio"] * mb and mb - ma >= prm["G3F_abs_m"]:
+                g3_ok = True                                      # ACC-2: a flat box cannot show the pitch the lidar has
+                rec["g3_form"] = True
+        if "ladder" in prm:                                       # ACC-3 A3: the shell adds no cell the box did not have > 2 m off
+            def _off(surface):
+                d = np.abs(surface[interior] - med_b[interior])
+                return int((d[np.isfinite(d)] > 2.0).sum())
+            rec["off_cells"] = {"before": _off(R), "after": _off(S)}
+            if rec["off_cells"]["after"] > rec["off_cells"]["before"]:
+                reasons.append(f"A3 off cells {rec['off_cells']['before']} -> {rec['off_cells']['after']}")
+        if not g3_ok:
             reasons.append(f"G3 gain: MAE {before['mae_m']} -> {after['mae_m']}")
         if after["p90_m"] > before["p90_m"]:
             reasons.append(f"G4 tail: P90 {before['p90_m']} -> {after['p90_m']}")
@@ -1707,8 +1759,8 @@ def visibility(buildings, lane, step_m=10.0, eye_m=1.5, ncol=720, max_r=600.0):
 # ======================================================================================================================
 # result file and the adapter wrapper
 # ======================================================================================================================
-def write_shapes(path, rel, meshes, records, meta):
-    doc = {"kind": KIND, "version": VERSION, "frame": rel.frame_digest, "release": rel.dir.name, **meta,
+def write_shapes(path, rel, meshes, records, meta, version=VERSION):
+    doc = {"kind": KIND, "version": version, "frame": rel.frame_digest, "release": rel.dir.name, **meta,
            "buildings": {}}
     for fid in sorted(records):
         r = dict(records[fid])
@@ -1753,6 +1805,8 @@ def load_shapes(path, rel, sha256=None):
         raise ShapeError(f"{path}: kind {doc.get('kind')!r} is not {KIND}")
     if doc.get("frame") != rel.frame_digest:
         raise ShapeError(f"{path}: frame differs from the release frame")
+    if doc.get("version") not in SHAPE_VERSIONS:            # ACC-3: an unknown writer version is not read (fail closed)
+        raise ShapeError(f"{path}: version {doc.get('version')!r} is not one of {SHAPE_VERSIONS}")
     blds = {f["feature_id"] for f in rel.features()["features"] if f["class"] == "building"}
     V0, T0, phys, fid = rel.collision_soup()
     out = {}
@@ -1761,6 +1815,10 @@ def load_shapes(path, rel, sha256=None):
             raise ShapeError(f"{path}: {k} is not a record")
         if r.get("status") != "corrected":
             continue
+        if "rung" in r and (doc["version"] != VERSION_LADDER or r["rung"] not in RUNGS):
+            raise ShapeError(f"{path}: {k}: rung {r['rung']!r} is not valid here (version {doc['version']})")
+        if doc["version"] == VERSION_LADDER and r.get("rung") not in RUNGS:
+            raise ShapeError(f"{path}: {k}: a {VERSION_LADDER} shell needs rung in {RUNGS}")
         if k not in blds:
             raise ShapeError(f"{path}: {k} is not a building of this release")
         try:
@@ -1863,6 +1921,46 @@ def shape_gates(rec, mesh, rec_s, mesh_s, expected=None):
     return out
 
 
+def ladder_select(rec, mesh, rec_s, mesh_s, extra=None):
+    """ACC-2/ACC-3: the ONE shape decision of a ladder run, the same acceptance for every rung in the registered order.
+    rec/mesh: the regularised rung after G-gates and A1/A2; rec_s/mesh_s: the unregularised rung of the same roof model,
+    assessed by the same gates. `extra(rec, mesh) -> [reasons]`: the checks that need the mesh (triangle cap, G7 lane
+    clearance); a rung that has a reason is refused. -> (record, mesh).
+    Rung 1 regularised (status corrected and no extra reason) -> as is. Rung 2 unregularised, only if its own G1-G8 status is
+    corrected and it has no extra reason. Rung 3: the box (rung-1 record, kept), with the rung-2 refusals appended."""
+    def extras(r, m):
+        return list(extra(r, m)) if (extra is not None and m is not None) else []
+    if rec["status"] == "corrected":
+        bad = extras(rec, mesh)
+        if not bad:
+            rec["rung"] = "regularised"
+            return rec, mesh
+        rec["status"] = "kept"
+        rec["reasons"] = rec.get("reasons", []) + bad
+    bad_s = extras(rec_s, mesh_s) if (rec_s is not None and rec_s["status"] == "corrected") else []
+    if rec_s is not None and mesh_s is not None and rec_s["status"] == "corrected" and not bad_s:
+        out = dict(rec_s)
+        out["rung"] = "unregularised"
+        out["ladder"] = {"regularised_reasons": list(rec.get("reasons", [])),
+                         "regularised_mae_m": (rec.get("error_after") or {}).get("mae_m"),
+                         "wall_planes": rec.get("wall_planes")}
+        return out, mesh_s
+    rec["rung"] = "box"
+    if rec_s is not None:
+        rec["ladder"] = {"unregularised_reasons": list(rec_s.get("reasons", [])) + bad_s}
+    return rec, None
+
+
+def _staircase_params(prm):
+    """The unregularised fit's parameters. Default runs: DEMO-14b behaviour, unchanged (P_STAIRCASE for the terrace model).
+    Ladder runs (ACC-3): the caller's thresholds are kept in both models; only grid / thin / simplify / regularise differ."""
+    if not prm.get("ladder"):
+        return P_STAIRCASE if prm.get("roof") != "planes" else dict(prm, thin_m=0.0, regularise=False)
+    if prm.get("roof") != "planes":
+        return dict(prm, **{k: P_STAIRCASE[k] for k in ("grid", "thin_m", "simplify_m", "regularise")})
+    return dict(prm, thin_m=0.0, regularise=False)
+
+
 def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, source=None, expected_walls=None):
     import shapely
     from . import check as CK
@@ -1877,6 +1975,31 @@ def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, sourc
     cap = capture_dates(cloud.t[cloud.cls == CLS_BUILDING[0]] if cloud.bmask is None else cloud.t[cloud.bmask])
     vis = visibility(allb, lane)
     recs, meshes = {}, {}
+    lane_ctx = []
+
+    def g7_hits(k, Vk, Tk):                                       # G7: one definition, built once and only when needed
+        if not lane_ctx:
+            V, T, phys, fid = rel.collision_soup()
+            keep = ~np.isin(fid, list(allb)) & (phys != "water_surface")
+            tris = V[T[keep]]
+            nz = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])[:, 2]
+            lane_ctx.append((CK.Ground(tris[nz > 0]),
+                             {"lane": lane, "s": np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(lane[:, :2], axis=0), axis=1))])}))
+        ground, route = lane_ctx[0]
+        return CK.route_obstruction(Vk[Tk], np.full(len(Tk), k, dtype=object), ground, route)
+
+    def make_extra(k):
+        def extra(r, m):                                          # ACC-3: triangle cap per shell, then G7 on this candidate
+            out = []
+            if len(m[1]) > prm["cap_tris_shell"]:
+                out.append(f"C7 shell triangles {len(m[1])} > cap {prm['cap_tris_shell']}")
+            ob = g7_hits(k, *m)
+            r["lane_clearance"] = {"candidates": ob.get("candidates", 0), "hits": len(ob["hits"])}
+            if not ob["pass"] or ob["hits"]:
+                out.append(f"G7 lane: {len(ob['hits'])} hits")
+            return out
+        return extra
+
     for fid, b in near.items():
         others = shapely.union_all([o.footprint for k, o in allb.items() if k != fid and
                                     o.footprint.distance(b.footprint) < prm["ring_hi_m"] + 1])
@@ -1884,34 +2007,52 @@ def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, sourc
         if prm.get("regularise") and mesh is not None:          # DEMO-14b A1/A2 against the staircase fit
             # A1/A2 compare like with like: the same roof model without outline regularisation (LIDAR-1: a plane
             # shell against a flat staircase counted roof steps as ribs; handoffs/LIDAR-1-final.md)
-            stair = P_STAIRCASE if prm.get("roof") != "planes" else dict(prm, thin_m=0.0, regularise=False)
+            stair = _staircase_params(prm)
             rec_s, mesh_s = assess(b, cloud, others, stair, (built_years or {}).get(fid), cap)
+            if prm.get("ladder") and prm.get("roof") == "planes" and mesh_s is not None and \
+                    (rec_s.get("roof_choice") or {}).get("model") != (rec.get("roof_choice") or {}).get("model"):
+                # ACC-3: A1/A2 only compare the same roof model; refit the staircase with the regularised fit's model
+                rec_s, mesh_s = assess(b, cloud, others, dict(stair, roof_force=rec["roof_choice"]["model"]),
+                                       (built_years or {}).get(fid), cap)
+                if (rec_s.get("roof_choice") or {}).get("model") != rec["roof_choice"]["model"]:
+                    rec_s["status"] = "kept"
+                    rec_s["reasons"] = rec_s.get("reasons", []) + ["roof model of the staircase differs from the regularised fit"]
             bad = shape_gates(rec, mesh, rec_s, mesh_s, (expected_walls or {}).get(fid))
             if bad and rec["status"] == "corrected":
                 rec["status"] = "kept"
             rec["reasons"] = rec.get("reasons", []) + bad
+            if prm.get("ladder"):
+                rec, mesh = ladder_select(rec, mesh, rec_s, mesh_s, make_extra(fid))
+        elif prm.get("ladder"):
+            if rec["status"] == "corrected":
+                rec, mesh = ladder_select(rec, mesh, None, None, make_extra(fid))
+            else:
+                rec["rung"] = "box"
         rec["visibility_sr"] = vis.get(fid, 0.0)
         rec["distance_m"] = round(float(b.footprint.distance(ls)), 1)
         recs[fid] = rec
         if mesh is not None:
             meshes[fid] = mesh
         log(f"{fid} {rec['status']:9s} vis {rec['visibility_sr']:.4f} {rec.get('error_before')} -> {rec.get('error_after')} {rec.get('reasons')}")
+    cap_dropped = []
+    if prm.get("ladder"):                                         # ACC-3 aggregate cap: the largest shells revert to the box
+        total = sum(len(meshes[k][1]) for k in meshes if recs[k]["status"] == "corrected")
+        for k in sorted((k for k in meshes if recs[k]["status"] == "corrected"), key=lambda k: (-len(meshes[k][1]), k)):
+            if total <= prm["cap_tris_total"]:
+                break
+            total -= len(meshes[k][1])
+            cap_dropped.append(k)
+            recs[k].update(status="kept", rung="box")
+            recs[k]["reasons"] = recs[k].get("reasons", []) + [f"C7 aggregate cap {prm['cap_tris_total']} triangles"]
+            del meshes[k]
     # G7 lane: corrected triangles must stay out of the lane envelope (same check as the build)
-    corr = [k for k, r in recs.items() if r["status"] == "corrected"]
-    if corr:
-        V, T, phys, fid = rel.collision_soup()
-        keep = ~np.isin(fid, list(allb)) & (phys != "water_surface")
-        tris = V[T[keep]]
-        nz = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])[:, 2]
-        ground = CK.Ground(tris[nz > 0])
-        route = {"lane": lane, "s": np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(lane[:, :2], axis=0), axis=1))])}
-        for k in corr:
-            Vk, Tk = meshes[k]
-            ob = CK.route_obstruction(Vk[Tk], np.full(len(Tk), k, dtype=object), ground, route)
-            recs[k]["lane_clearance"] = {"candidates": ob.get("candidates", 0), "hits": len(ob["hits"])}
-            if not ob["pass"] or ob["hits"]:
-                recs[k]["status"] = "kept"
-                recs[k]["reasons"].append(f"G7 lane: {len(ob['hits'])} hits")
+    for k in [k for k, r in recs.items() if r["status"] == "corrected"]:
+        Vk, Tk = meshes[k]
+        ob = g7_hits(k, Vk, Tk)
+        recs[k]["lane_clearance"] = {"candidates": ob.get("candidates", 0), "hits": len(ob["hits"])}
+        if not ob["pass"] or ob["hits"]:
+            recs[k]["status"] = "kept"
+            recs[k]["reasons"].append(f"G7 lane: {len(ob['hits'])} hits")
     rank = sorted(recs, key=lambda k: -recs[k]["visibility_sr"])
     for i, k in enumerate(rank):
         recs[k]["visibility_rank"] = i + 1
@@ -1927,8 +2068,10 @@ def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, sourc
                            "roof_detail": "measured only, not built (roof objects, parapets)"}
                           if prm.get("roof") == "planes" else {})},
             "summary": {"buildings": len(recs), "corrected": len([k for k in recs if recs[k]["status"] == "corrected"]),
-                        "kept": len([k for k in recs if recs[k]["status"] != "corrected"])}}
-    sha = write_shapes(out_dir / "building_shapes.json", rel, meshes, recs, meta)
+                        "kept": len([k for k in recs if recs[k]["status"] != "corrected"])},
+            **({"cap_dropped": cap_dropped} if prm.get("ladder") else {})}
+    sha = write_shapes(out_dir / "building_shapes.json", rel, meshes, recs, meta,
+                       VERSION_LADDER if prm.get("ladder") else VERSION)
     (out_dir / "building_shapes.json.sha256").write_text(sha + "\n")
     return recs, meshes, meta, sha
 
@@ -2135,6 +2278,9 @@ def main(argv=None):
     v.add_argument("--shapes", required=True)
     v.add_argument("--out", required=True)
     v.add_argument("fids", nargs="+")
+    r.add_argument("--ladder", action="store_true",
+                   help="ACC-2: fall back to the unregularised shell when A1/A2 refuse the regularised one; form-aware G3 "
+                        "(writes lidar-shapes@3; default off = byte-identical output)")
     for q in (r, v):                                    # LIDAR-1 options (defaults: DEMO-14b behaviour, unchanged)
         q.add_argument("--roof", choices=("terrace", "planes"), default="terrace",
                        help="planes: sloped roof faces chosen per building on the fit half (DESIGN_LIDAR1.md)")
@@ -2163,6 +2309,8 @@ def main(argv=None):
         prm = dict(prm, **{k: v for k, v in PLANE_KEYS.items() if k not in prm and k != "roof"},
                    building_classes=tuple(int(c) for c in a.building_classes.split(",")))
         print(json.dumps({"building_points": cloud.select_building(prm)}))
+    if a.cmd == "run" and a.ladder:
+        prm = dict(prm, **LADDER_KEYS)
     lane = np.asarray(json.loads(Path(a.route).read_text())["lane"], np.float64)
     if a.cmd == "render":
         render_all(rel, cloud, lane, a.shapes, a.out, a.fids)

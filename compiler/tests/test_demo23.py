@@ -59,7 +59,7 @@ class Demo23Fix(unittest.TestCase):
 
     def shapes(self, V, T, name="s.json", pad=0):
         p = self.tmp / name
-        p.write_text(json.dumps({"kind": LS.KIND, "frame": self.rel.frame_digest, "buildings": {
+        p.write_text(json.dumps({"kind": LS.KIND, "version": LS.VERSION, "frame": self.rel.frame_digest, "buildings": {
             TALL: {"status": "corrected", "mesh": {"V": V, "T": T}}}}) + " " * pad)
         return p
 

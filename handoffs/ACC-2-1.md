@@ -1,0 +1,4 @@
+# ACC-2 checkpoint 1
+Done: read audit/producer; DESIGN.md (research/places/acc2/DESIGN.md) with acceptance C1-C9 fixed before runs; code in compiler/adapters/beamng/lidar_shapes.py (LADDER_KEYS, _form_gain, G3F in assess, ladder_select, produce hook, write_shapes version, CLI `run --ladder`); tests compiler/tests/test_acc2.py (12 OK; 3 mutations each detected).
+Evidence: first baseline run used a wrong route (visibility differs; sha 67d0bc9c, not 7196a55b); PIER-1 used out/kerb1/beamng2/route.json. Rerun as base2 then ladder: <data>/build/tmp/acc2/{base2,ladder} via shapes.sh.
+Remaining: check base2 sha == 7196a55b (C1); diff ladder vs base2; remap shapes pier1->28b release; region acc2r + chain (copy build/tmp/ground16/run16.sh/chain.sh to acc2, TAG=acc2); ACC-1 scripts on new build; renders; SCORES.md; final handoff.
