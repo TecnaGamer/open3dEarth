@@ -684,7 +684,7 @@ class KerbField:
         self.k_h = np.array([hs[k][0] for k in self.k_owner], np.float64) if len(ci) else np.zeros(0)
         self.tree = shapely.STRtree(shapely.linestrings(np.stack([self.kA, self.kB], 1))) if len(ci) else None
         # ramp-internal edges (ramp face | margin face of the same ramp piece) -> returned faces
-        self.ret, self.ret_f = [], []
+        self.ret, self.ret_f, self.ret_fm = [], [], []
         m_r = ramp_mask[rF]
         m_f = flare_mask[rF]
         if self.ramps:
@@ -696,6 +696,10 @@ class KerbField:
                 sel_f = np.flatnonzero(m_f & (rown[rF] == j))             # GROUND-10: central | flare edges (same owner), tops = flare plane
                 _, i1, i2 = _match(rkey[sel_r], rkey[sel_f])
                 self.ret_f.append((rA[sel_r][i1], rB[sel_r][i1]))
+                # GROUND-12: flare | margin edges (same owner). The flare plane and the margin height can differ along the shared edge
+                # (up to 0.16 m on the level 25 ramps); without a wall that step is an open slit (dark crease). Flared only.
+                _, i1, i2 = _match(rkey[sel_f], rkey[sel_m])
+                self.ret_fm.append((rA[sel_f][i1], rB[sel_f][i1]) if self.flared else (np.zeros((0, 2)), np.zeros((0, 2))))
             # K2 fail-closed: a ramp face must not share an edge with a non-carriageway face of another owner
             sel_r = np.flatnonzero(m_r | m_f)
             sel_o = np.flatnonzero(rown[rF] < 0)
@@ -932,6 +936,34 @@ class KerbField:
                           lambda P0, P1, dk=self.ramp_directed[j]: _left_of(P0, P1, dk))
             ret[ramp.rec.key] = (v, t, float(np.hypot(*(b - a).T).sum()))
         if self.flared:
+            # GROUND-12: flare | margin step walls (an unwalled step is an open slit), then merge them and the flare wedge walls into the ramp's feature
+            extra = {}
+            step_len = 0.0
+            for j, ramp in enumerate(self.ramps):
+                a, b = self.ret_fm[j]
+                if not len(a):
+                    continue
+                keepe = ~near_bld(a, b)
+                ret_skipped += float(np.hypot(*(b - a)[~keepe].T).sum())
+                a, b = a[keepe], b[keepe]
+                if not len(a):
+                    continue
+                fz = self.flare_z_for(ramp)
+                dir_f = _directed_keys(self.rf[(self.rown == j) & self.flare_mask])
+                dir_m = _directed_keys(self.rf[(self.rown == j) & ~self.ramp_mask & ~self.flare_mask])
+                v, t, ln = step_wall(a, b, fz(a[:, 0], a[:, 1]), fz(b[:, 0], b[:, 1]), self.rest_z(a[:, 0], a[:, 1]), self.rest_z(b[:, 0], b[:, 1]),
+                                     dir_f, dir_m)
+                if not len(t):
+                    continue
+                step_len += ln
+                extra.setdefault(ramp.rec.key, []).append((v, t, ln))
+            for key, lst in extra.items():
+                parts_v = ([ret[key][0]] if key in ret else []) + [x[0] for x in lst]
+                parts_t = ([ret[key][1]] if key in ret else []) + [x[1] for x in lst]
+                off = np.cumsum([0] + [len(x) for x in parts_v[:-1]])
+                ret[key] = (np.concatenate(parts_v), np.concatenate([t + o for t, o in zip(parts_t, off)]),
+                            (ret[key][2] if key in ret else 0.0) + sum(x[2] for x in lst))
+            self.stats["ramp_step_wall_mm"] = int(round(step_len * 1000))
             self.stats["ramp_return_skipped_near_building_mm"] = int(round(ret_skipped * 1000))
         return out, ret
 
@@ -946,6 +978,22 @@ def _match(a, b):
     vb = np.ascontiguousarray(b).view([("p", b.dtype), ("q", b.dtype)]).ravel()
     common, ia, ib = np.intersect1d(va, vb, assume_unique=False, return_indices=True)
     return common, ia, ib
+
+
+def step_wall(a, b, zfa, zfb, zma, zmb, dir_f, dir_m):
+    """GROUND-12: wall closing the height step along an edge a -> b shared by a flare face (heights zf at a, b) and a margin face (zm); the wall
+    spans [min, max] at each end and shows its face toward the LOWER side (dir_f / dir_m = directed keys of the flare / margin faces, as
+    _directed_keys). A step under 1 mm at one end is a tip (exactly 0, the GROUND-5 rule of the returned walls); a wall under 1 mm at both ends
+    is dropped. -> (verts, tris, length m)."""
+    lo_a, hi_a, lo_b, hi_b = np.minimum(zfa, zma), np.maximum(zfa, zma), np.minimum(zfb, zmb), np.maximum(zfb, zmb)
+    hi_a, hi_b = np.where(hi_a - lo_a < 1e-3, lo_a, hi_a), np.where(hi_b - lo_b < 1e-3, lo_b, hi_b)
+    ok = np.maximum(hi_a - lo_a, hi_b - lo_b) > 1e-3
+    if not ok.any():
+        return np.zeros((0, 3)), np.zeros((0, 3), np.int64), 0.0
+    low_f = ((zfa - zma) + (zfb - zmb))[ok] < 0
+    v, t = _quads(a[ok], b[ok], lo_a[ok], lo_b[ok], hi_a[ok], hi_b[ok],
+                  lambda P0, P1: np.where(low_f, _left_of(P0, P1, dir_f), _left_of(P0, P1, dir_m)))
+    return v, t, float(np.hypot(*(b[ok] - a[ok]).T).sum())
 
 
 def _quads(A, B, za_b, zb_b, za_t, zb_t, facing):

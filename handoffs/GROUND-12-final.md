@@ -1,0 +1,5 @@
+# GROUND-12 final
+See research/places/ground12/SCORES.md for numbers. Root cause of the dark crease at ramp 08 (and slivers): no wall on flare|margin step edges (269 edges up to 164 mm). Fixed in kerb_osm.step_wall/ret_fm (flared only); level 27 built at out/ground12/build (o3e_fellspoint_27.zip), gate/check/zip/determinism/identity pass.
+Not fixed (needs owner decision): black strip / dark wedges = flare kerb-line wedge wall in kerb_stone inside the ordinary kerb feature; moving it to walk material fails DOUBLE_OWNERSHIP (53 pairs, pre-existing coplanar overlap with other ways' kerb walls). Options: (a) drop the wedge wall where an ordinary wall already covers the line, then switch its material; (b) keep kerb_stone; (c) switch ordinary walls beside flares to walk material too.
+Residuals: 52 unwalled steps over 1 mm remain (cause unattributed); 2 trees relocated 500 mm; game test of level 27 not done; dark colour of the crease in game is a hypothesis.
+Renders: out/ground12/render (18 PNG, ramps 08, 09, 10, 01, 05, 06; top-down + 2 street angles). Scripts: build/tmp/ground12 (data root). Code uncommitted.

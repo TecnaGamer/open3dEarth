@@ -1,0 +1,5 @@
+# GROUND-12 checkpoint 2
+- Root cause (LOCAL-MEASURED, in-process capture of level 25 compile): 269 flare|margin (F|M) edges with a height step (up to 164 mm) have NO wall (ret = C|M and C|F only), 51 C|F + 6 C|M steps also unwalled (>1 mm). Open slit => dark crease / sky-blue slivers. Ramp08 example: local (-1.26,1.91)->(-0.92,1.86), 100/76 mm step, no wall.
+- Black strip/dark wedges: flare wedge walls (kerb-line edge of the flare, 52-67 mm lip) are in the ordinary per-way kerb feature, material kerb_stone (dark). Moving them into the walk-material ramp feature FAILS the exact gate (DOUBLE_OWNERSHIP, 53 pairs): they overlap coplanar with other ways' ordinary kerb walls (pre-existing overlap hidden because same-feature). Reverted that part; reported as option.
+- Implemented: K.step_wall + ret_fm in kerb_osm.py (flared only), StepWall tests in test_ground9.py (pass; fail-first = AttributeError on HEAD). region ground12r.json copy.
+- Running: chain build/tmp/ground12/chain.sh (level 27, TAG ground12). Next: verify gate/build/check/det, identity, hole diagnostic (g2.py) on new compile, renders.

@@ -205,3 +205,42 @@ class KerbTieRule(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StepWall(unittest.TestCase):
+    """GROUND-12: a flare | margin edge with a height step needs a wall (an unwalled step is an open slit seen as a dark crease in the game).
+    Fixture: flare square x in [-1, 0] and margin square x in [0, 1] sharing the edge x = 0, y in [0, 1]. Fail-first: on HEAD `step_wall` does not
+    exist (AttributeError). The unwalled step is the deliberately invalid fixture: `open_step` detects it, and no longer after the wall."""
+    F = shapely.Polygon([(-1, 0), (0, 0), (0, 1), (-1, 1)])
+    M = shapely.Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
+    A, B = np.array([[0.0, 0.0]]), np.array([[0.0, 1.0]])
+
+    def wall(self, zfa, zfb, zma, zmb):
+        df, dm = K._directed_keys(np.array([self.F], dtype=object)), K._directed_keys(np.array([self.M], dtype=object))
+        return K.step_wall(self.A, self.B, np.array([zfa]), np.array([zfb]), np.array([zma]), np.array([zmb]), df, dm)
+
+    @staticmethod
+    def open_step(sheet_hi, sheet_lo, v):
+        """True when the step between two sheet edges (4 3D points) is not closed: some sheet vertex is not a vertex of the wall."""
+        have = {tuple(np.round(p, 9)) for p in v}
+        return any(tuple(np.round(p, 9)) not in have for p in list(sheet_hi) + list(sheet_lo))
+
+    def test_wall_closes_the_step_and_faces_the_lower_side(self):
+        v, t, ln = self.wall(0.05, 0.06, 0.15, 0.16)                 # flare lower: the visible face points to -x (toward the flare)
+        hi, lo = [(0, 0, 0.15), (0, 1, 0.16)], [(0, 0, 0.05), (0, 1, 0.06)]
+        self.assertFalse(self.open_step(hi, lo, v))
+        self.assertTrue(self.open_step(hi, lo, np.zeros((0, 3))))     # invalid fixture (no wall) is detected
+        self.assertAlmostEqual(ln, 1.0)
+        p = v[t]
+        n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+        self.assertTrue(np.all(n[:, 0] < 0))
+        v2, t2, _ = self.wall(0.25, 0.26, 0.15, 0.16)                # margin lower: faces +x
+        p2 = v2[t2]
+        self.assertTrue(np.all(np.cross(p2[:, 1] - p2[:, 0], p2[:, 2] - p2[:, 0])[:, 0] > 0))
+
+    def test_tip_and_drop_rules(self):
+        v, t, _ = self.wall(0.10, 0.10, 0.1005, 0.15)                 # 0.5 mm at one end: a tip (exactly 0), 50 mm at the other
+        self.assertEqual(len(t), 2)
+        end0 = v[np.isclose(v[:, 1], 0.0)]
+        self.assertEqual(float(end0[:, 2].max() - end0[:, 2].min()), 0.0)
+        self.assertEqual(len(self.wall(0.10, 0.10, 0.1005, 0.1004)[1]), 0)   # under 1 mm at both ends: dropped
