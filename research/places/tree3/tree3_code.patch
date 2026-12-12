@@ -1,0 +1,963 @@
+diff --git a/compiler/adapters/beamng/build.py b/compiler/adapters/beamng/build.py
+index 1e53e4b..2db4ef5 100644
+--- a/compiler/adapters/beamng/build.py
++++ b/compiler/adapters/beamng/build.py
+@@ -217,6 +217,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
+           roof_elements=None, material_library=None, facade_order=False, pavilion_order=None,
+           pavilion_facts=None, plaza_paving=None, height_facts=None,
+           height_facts_sha256=None, us_markings=None, osm_furniture=None, tree_policy=None,
++          tree_canopy_facts=None, tree_canopy_facts_sha256=None,
+           brick_tint_bounds=False, require_bound_shapes=False, us_markings_surface_gate=False) -> dict:
+     if not CK.LEVEL_ID_RE.match(level or ""):          # FELLS-8: the ONE level id names zip, folder and every path
+         raise ValueError(f"level id {level!r} is not of the form [a-z0-9][a-z0-9_]*")
+@@ -240,11 +241,17 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
+     # FELLS-1 (DESIGN_FELLS1.md): released trees left out, visual AND collision; empty set without the option
+     if tree_policy and drop_trees:                 # TREE-1 (DESIGN_TREE1.md): one admission authority per build
+         raise ValueError("--tree-policy and --drop-trees are exclusive")
++    if tree_canopy_facts is not None and tree_policy != "look-canopy":
++        raise ValueError("--tree-canopy-facts needs --tree-policy look-canopy")
++    if tree_policy == "look-canopy" and tree_canopy_facts is None:
++        raise ValueError("--tree-policy look-canopy needs --tree-canopy-facts")
+     if tree_evidence and not (drop_trees or tree_policy):
+         raise ValueError("--tree-evidence needs --drop-trees unconfirmed")
+     dropped = TE.dropped_trees(rel, drop_trees, tree_evidence) if drop_trees else None
+     if tree_policy:
+-        dropped = TP.dropped_trees(rel, tree_policy, tree_evidence, rt["lane"], CK.CLEAR_HALF_W_M)
++        dropped = TP.dropped_trees(rel, tree_policy, tree_evidence, rt["lane"], CK.CLEAR_HALF_W_M,
++                                   canopy=None if tree_canopy_facts is None else (tree_canopy_facts,
++                                                                                  tree_canopy_facts_sha256))
+     tex = LV.TextureSets(materials_root)
+     tex0 = tex                                     # base repeats (ROAD-1 gutter grain matches the road's base tile)
+     if daylight:                                   # DESIGN.md 18: macro ground sets report their enlarged repeat
+diff --git a/compiler/adapters/beamng/run.py b/compiler/adapters/beamng/run.py
+index 591ccad..4562b28 100644
+--- a/compiler/adapters/beamng/run.py
++++ b/compiler/adapters/beamng/run.py
+@@ -103,10 +103,14 @@ def main(argv=None):
+                         "confirmed by --tree-evidence (DESIGN_FELLS1.md)")
+     b.add_argument("--tree-evidence", default=None, metavar="EVIDENCE_JSON",
+                    help="with --drop-trees unconfirmed: kind o3e-tree-evidence@1 (tools/beamng/place_evidence.py)")
+-    b.add_argument("--tree-policy", choices=("admit-credible",), default=None,
++    b.add_argument("--tree-policy", choices=("admit-credible", "look-canopy"), default=None,
+                    help="opt-in (TREE-1, DESIGN_TREE1.md): keep only released trees whose existence is credible "
+                         "(street zone + OSM-confirmed via --tree-evidence; no lidar-only rule met its development bar), drawn "
+                         "as PROCEDURAL leaf-on crowns; excludes --drop-trees")
++    b.add_argument("--tree-canopy-facts", default=None, metavar="FACTS_JSON",
++                   help="with --tree-policy look-canopy (TREE-3, research/places/tree3/DESIGN.md): kind o3e-tree-canopy@1 "
++                        "(tree_canopy.py measure: lidar prominence + NAIP canopy support per released tree)")
++    b.add_argument("--tree-canopy-facts-sha256", default=None, metavar="SHA256", help="pin of --tree-canopy-facts")
+     b.add_argument("--waterfront", default=None, metavar="SPEC_JSON",
+                    help="opt-in (FELLS-5): waterfront and ground details from a data file (kind o3e-waterfront@1): "
+                         "paving overrides (needs --road-look), old rails in the carriageway, lamp posts, bollards, "
+@@ -174,6 +178,8 @@ def main(argv=None):
+                       tree_evidence=a.tree_evidence, waterfront=a.waterfront,
+                       roof_elements=a.roof_elements,
+                       **({"tree_policy": a.tree_policy} if a.tree_policy else {}),
++                      **({"tree_canopy_facts": a.tree_canopy_facts,
++                          "tree_canopy_facts_sha256": a.tree_canopy_facts_sha256} if a.tree_canopy_facts else {}),
+                       **({"material_library": a.material_library} if a.material_library else {}),
+                       **({"facade_order": True} if a.facade_order else {}),
+                       **({"brick_tint_bounds": True} if a.brick_tint_bounds else {}),
+diff --git a/compiler/adapters/beamng/tree_canopy.py b/compiler/adapters/beamng/tree_canopy.py
+new file mode 100644
+index 0000000..5f9ab50
+--- /dev/null
++++ b/compiler/adapters/beamng/tree_canopy.py
+@@ -0,0 +1,308 @@
++"""TREE-3 (research/places/tree3/DESIGN.md): look-based canopy facts for released lidar trees.
++
++Two separate halves, joined only by a hash-pinned file:
++  MEASURE (offline, `tree_canopy.py measure`): reads the release, the lidar canopy-height grid (vegetation.json,
++  public lidar) and NAIP leaf-on imagery (USDA public domain; MEASUREMENT ONLY) and writes an `o3e-tree-canopy@1`
++  fact file: per released tree, integer numbers (lidar prominence, NAIP canopy support inside the crown disc and
++  inside the centre disc). The imagery is never read by a build.
++  READ (build time, `read_facts`): fail-closed loader. The file must be pinned by sha256, be for the release frame,
++  carry the measurement parameters this code version expects, and name only released trees whose EXACT key
++  (anchor, height, crown width, detection key) matches the release. Any mismatch rejects the whole file.
++`decision()` is the one rule that turns a fact into admitted / not admitted; the constants are in DECISION and are
++recorded in the build report. Nothing from the TREE-2 canopy-height raster is used here (licence not settled).
++"""
++from __future__ import annotations
++
++import argparse
++import base64
++import hashlib
++import json
++import math
++import os
++import sys
++import zlib
++from pathlib import Path
++
++import numpy as np
++
++KIND = "o3e-tree-canopy@1"
++PRODUCER = "tree-canopy@1"
++# measurement parameters (stored in the file; the loader refuses a file with other values)
++PARAMS = dict(
++    naip_cell_mm=600,           # 2 x 2 mean of the native 0.3 m NAIP pixels (exact integer sums)
++    nv_milli=300,               # NDVI >= 0.300 <=> 7 N >= 13 R (integer test), CV-7 DEV selection (NAIP-specific)
++    y_min=25, tt_milli=4000, yt=40,   # CV-7 tree rule: brightness >= 25 and (3x3 texture >= 4 or brightness <= 40)
++    support_r_min_mm=1500, support_r_max_mm=5000,   # crown disc radius = clip(crown_diameter / 2)
++    centre_r_mm=1500,
++    ring_in_mm=500, ring_out_mm=3500, ring_min_cells=8, ring_pctl=10,
++    private_buffer_m=60,
++)
++# decision constants (applied at build time to the stored integers)
++DECISION = dict(h_min_mm=4000, prom_min_mm=3000, s_min_permille=600, c0_min_permille=750)
++FACT_KEYS = ("key", "h_mm", "prom_mm", "s_permille", "c0_permille", "cells")
++
++
++class CanopyFactError(ValueError):
++    pass
++
++
++# ---- decision (build time) ---------------------------------------------------------------------------------------
++def decision(f, h_mm, d=DECISION) -> str | None:
++    """None = admitted by the look criterion; otherwise the short reason it is not."""
++    if f is None:
++        return "no_fact"
++    if h_mm < d["h_min_mm"]:
++        return "low"
++    if f["prom_mm"] is None or f["prom_mm"] < d["prom_min_mm"]:
++        return "prominence"
++    if f["s_permille"] < d["s_min_permille"]:
++        return "support"
++    if f["c0_permille"] < d["c0_min_permille"]:
++        return "centre"
++    return None
++
++
++def tree_key(row, detect_key) -> str:
++    """Exact key of a released tree: sha256 over anchor, height, crown width and detection key (release values)."""
++    s = "|".join(str(v) for v in (*row["anchor_q"], row["height_mm"], row["crown_diameter_mm"], detect_key))
++    return hashlib.sha256(("o3e-tree-canopy:" + s).encode()).hexdigest()
++
++
++def _detect_key(feat) -> str:
++    return dict((k, v) for k, v in feat["attributes"]).get("detect_key", "")
++
++
++def _no_duplicates(pairs):
++    keys = [k for k, _ in pairs]
++    if len(keys) != len(set(keys)):
++        raise CanopyFactError(f"duplicate JSON keys: {sorted({k for k in keys if keys.count(k) > 1})[:5]}")
++    return dict(pairs)
++
++
++def _int(v):
++    return isinstance(v, int) and not isinstance(v, bool)
++
++
++def read_facts(path, sha256, rel) -> tuple:
++    """-> ({feature id: fact}, report). Whole-file rejection on: missing pin, sha mismatch, bad JSON/duplicate keys,
++    kind, frame, parameters, record schema, a feature that is not a released tree, an exact-key mismatch."""
++    if not sha256:
++        raise CanopyFactError("a tree canopy fact file needs its sha256 (--tree-canopy-facts-sha256)")
++    raw = Path(path).read_bytes()
++    if hashlib.sha256(raw).hexdigest() != sha256:
++        raise CanopyFactError(f"{Path(path).name}: sha256 mismatch")
++    try:
++        doc = json.loads(raw, object_pairs_hook=_no_duplicates)
++    except ValueError as e:
++        raise CanopyFactError(f"{Path(path).name}: not strict JSON ({e})") from None
++    if not isinstance(doc, dict) or doc.get("kind") != KIND:
++        raise CanopyFactError(f"not an {KIND} file")
++    if doc.get("frame") != rel.frame_digest:
++        raise CanopyFactError(f"canopy facts are for frame {doc.get('frame')!r}, not {rel.frame_digest!r}")
++    if doc.get("params") != PARAMS:
++        raise CanopyFactError("canopy facts were measured with other parameters than this code version")
++    trees = doc.get("trees")
++    if not isinstance(trees, dict):
++        raise CanopyFactError("'trees' must be an object keyed by feature id")
++    rows = {r["feature_id"]: r for r in rel.instances["rows"] if r["class"] == "tree"}
++    dkey = {f["feature_id"]: _detect_key(f) for f in rel.features()["features"] if f["class"] == "tree"}
++    for fid, f in sorted(trees.items()):
++        if fid not in rows:
++            raise CanopyFactError(f"{fid} is not a released tree")
++        if not isinstance(f, dict) or set(f) != set(FACT_KEYS):
++            raise CanopyFactError(f"bad fact record on {fid}")
++        if not (_int(f["h_mm"]) and (f["prom_mm"] is None or _int(f["prom_mm"])) and _int(f["cells"])
++                and _int(f["s_permille"]) and _int(f["c0_permille"])
++                and 0 <= f["s_permille"] <= 1000 and 0 <= f["c0_permille"] <= 1000 and f["cells"] > 0):
++            raise CanopyFactError(f"bad fact values on {fid}")
++        if f["key"] != tree_key(rows[fid], dkey.get(fid, "")) or f["h_mm"] != rows[fid]["height_mm"]:
++            raise CanopyFactError(f"{fid}: exact key does not match the release (stale or reused id)")
++    return trees, {"file": Path(path).name, "sha256": sha256, "facts": len(trees), "naip": doc.get("naip"),
++                   "producer": doc.get("producer"), "excluded_private": doc.get("summary", {}).get("excluded_private")}
++
++
++# ---- measurement (offline) -----------------------------------------------------------------------------------------
++def _box3(a):
++    P = np.pad(a, 1, mode="edge")
++    h, w = a.shape
++    return sum(P[i:i + h, j:j + w] for i in range(3) for j in range(3)) / 9.0
++
++
++def canopy_mask(rgbn) -> np.ndarray:
++    """rgbn: (H, W, 4) uint8 at 0.3 m (H, W even-cropped) -> bool mask at 0.6 m cells (CV-7 'tree' rule, integer tests
++    on exact 2x2 sums; the only float step is the 3x3 texture)."""
++    h, w = rgbn.shape[0] // 2 * 2, rgbn.shape[1] // 2 * 2
++    s = rgbn[:h, :w].astype(np.int64).reshape(h // 2, 2, w // 2, 2, 4).sum((1, 3))      # 4x the cell mean
++    R, G, B, N = (s[..., i] for i in range(4))
++    nn = (N + R) > 0
++    veg = nn & (7 * N >= 13 * R)
++    ysum = 299 * R + 587 * G + 114 * B                                                    # 4000 x brightness
++    veg &= ysum >= PARAMS["y_min"] * 4000
++    Y = ysum / 4000.0
++    T = np.sqrt(np.maximum(_box3(Y * Y) - _box3(Y) ** 2, 0))
++    dark = ysum <= PARAMS["yt"] * 4000
++    return veg & ((T * 1000 >= PARAMS["tt_milli"]) | dark)
++
++
++def disc_support(mask, x0, y1, cs, x, y, r_m) -> tuple:
++    """(canopy cells, cells) whose centre is within r_m of (x, y). mask row 0 is north; x0/y1 = west/north edge."""
++    ny, nx = mask.shape
++    j0, j1 = max(int((x - r_m - x0) / cs) - 1, 0), min(int((x + r_m - x0) / cs) + 2, nx)
++    i0, i1 = max(int((y1 - y - r_m) / cs) - 1, 0), min(int((y1 - y + r_m) / cs) + 2, ny)
++    if j1 <= j0 or i1 <= i0:
++        return 0, 0
++    X = x0 + (np.arange(j0, j1) + 0.5) * cs
++    Y = y1 - (np.arange(i0, i1) + 0.5) * cs
++    d2 = (X[None, :] - x) ** 2 + (Y[:, None] - y) ** 2
++    m = d2 <= r_m * r_m
++    return int(mask[i0:i1, j0:j1][m].sum()), int(m.sum())
++
++
++def chm_grid(veg):
++    g = veg["chm_grid"]
++    a = np.frombuffer(zlib.decompress(base64.b64decode(g["data"])), "<u2").reshape(g["ny"], g["nx"])
++    return a, g["x0_mm"] / 1000.0, g["y1_mm"] / 1000.0, g["res_mm"] / 1000.0
++
++
++def ring_floor_mm(chm, x0, y1, res, x, y, r_m):
++    """Lidar prominence floor: the PARAMS['ring_pctl'] percentile (integer index rule, cm values) of the lidar canopy
++    height over the ring r+0.5 .. r+3.5 m around the crown; None when fewer than ring_min_cells valid cells."""
++    ny, nx = chm.shape
++    ro = r_m + PARAMS["ring_out_mm"] / 1000.0
++    j0, j1 = max(int((x - ro - x0) / res) - 1, 0), min(int((x + ro - x0) / res) + 2, nx)
++    i0, i1 = max(int((y1 - y - ro) / res) - 1, 0), min(int((y1 - y + ro) / res) + 2, ny)
++    if j1 <= j0 or i1 <= i0:
++        return None
++    X = x0 + (np.arange(j0, j1) + 0.5) * res
++    Y = y1 - (np.arange(i0, i1) + 0.5) * res
++    d = np.hypot(X[None, :] - x, Y[:, None] - y)
++    m = (d >= r_m + PARAMS["ring_in_mm"] / 1000.0) & (d <= ro)
++    v = chm[i0:i1, j0:j1][m]
++    v = np.sort(v[v != 65535])
++    if len(v) < PARAMS["ring_min_cells"]:
++        return None
++    return int(v[(len(v) - 1) * PARAMS["ring_pctl"] // 100]) * 10
++
++
++def fit_utm(rel, veg) -> tuple:
++    """local ENU (x, y) -> region CRS (x, y): exact affine fitted on the non-relocated released trees against their
++    detection positions in vegetation.json; returns (3x2 matrix, max residual m). Refuses a residual above 2 mm."""
++    vk = {t["key"]: t for t in veg["trees"]}
++    rows = {r["feature_id"]: r for r in rel.instances["rows"] if r["class"] == "tree"}
++    L, U = [], []
++    for f in rel.features()["features"]:
++        if f["class"] != "tree" or f["feature_id"] not in rows:
++            continue
++        a = dict((k, v) for k, v in f["attributes"])
++        if a.get("relocated_mm", 0) != 0 or a.get("detect_key") not in vk:
++            continue
++        L.append(rel.frame.ecef_q_to_local(np.array(rows[f["feature_id"]]["anchor_q"]).reshape(1, 3))[0, :2])
++        t = vk[a["detect_key"]]
++        U.append([t["x_mm"] / 1000.0, t["y_mm"] / 1000.0])
++    L, U = np.array(L), np.array(U)
++    if len(L) < 50:
++        raise CanopyFactError("too few non-relocated trees to fit the local-to-UTM map")
++    A = np.c_[L, np.ones(len(L))]
++    sol = np.linalg.lstsq(A, U, rcond=None)[0]
++    res = float(np.hypot(*(A @ sol - U).T).max())
++    if res > 0.002:
++        raise CanopyFactError(f"local-to-UTM affine residual {res:.4f} m > 2 mm")
++    return sol, res
++
++
++def measure(rel, veg, naip_tif, naip_meta, exclude_wkt=None, naip_sha=None) -> dict:
++    """-> fact document (dict). Reads imagery: OFFLINE ONLY."""
++    from PIL import Image
++    Image.MAX_IMAGE_PIXELS = None
++    rgbn = np.array(Image.open(naip_tif))
++    if rgbn.ndim != 3 or rgbn.shape[2] != 4 or rgbn.dtype != np.uint8:
++        raise CanopyFactError("NAIP raster must be 4-band uint8 (R, G, B, NIR)")
++    ex = naip_meta["extent"]
++    W0, H0 = naip_meta["width"], naip_meta["height"]
++    if rgbn.shape[:2] != (H0, W0):
++        raise CanopyFactError("NAIP raster size differs from its export metadata")
++    cs = (ex["xmax"] - ex["xmin"]) / W0 * 2
++    csy = (ex["ymax"] - ex["ymin"]) / H0 * 2
++    if abs(cs - csy) > 1e-6:
++        raise CanopyFactError("non-square NAIP cells")
++    mask = canopy_mask(rgbn)
++    chm, cx0, cy1, cres = chm_grid(veg)
++    M, resid = fit_utm(rel, veg)
++    rows = {r["feature_id"]: r for r in rel.instances["rows"] if r["class"] == "tree"}
++    priv = None
++    if exclude_wkt:
++        import shapely
++        priv = shapely.buffer(shapely.from_wkt(Path(exclude_wkt).read_text()), float(PARAMS["private_buffer_m"]))
++    out, excl, nof = {}, 0, 0
++    for f in sorted(rel.features()["features"], key=lambda f: f["feature_id"]):
++        fid = f["feature_id"]
++        if f["class"] != "tree" or fid not in rows:
++            continue
++        r = rows[fid]
++        loc = rel.frame.ecef_q_to_local(np.array(r["anchor_q"]).reshape(1, 3))[0, :2]
++        x, y = (np.r_[loc, 1.0] @ M).tolist()
++        if priv is not None:
++            import shapely
++            if shapely.contains_xy(priv, x, y):
++                excl += 1
++                continue
++        h = int(r["height_mm"])
++        rc = min(max(r["crown_diameter_mm"] / 2, PARAMS["support_r_min_mm"]), PARAMS["support_r_max_mm"]) / 1000.0
++        n, tot = disc_support(mask, ex["xmin"], ex["ymax"], cs, x, y, rc)
++        n0, tot0 = disc_support(mask, ex["xmin"], ex["ymax"], cs, x, y, PARAMS["centre_r_mm"] / 1000.0)
++        if tot == 0 or tot0 == 0:
++            nof += 1
++            continue                                   # outside the imagery: no fact (never admitted)
++        fl = ring_floor_mm(chm, cx0, cy1, cres, x, y, rc)
++        out[fid] = dict(key=tree_key(r, _detect_key(f)), h_mm=h, prom_mm=None if fl is None else h - fl,
++                        s_permille=1000 * n // tot, c0_permille=1000 * n0 // tot0, cells=tot)
++    return {"kind": KIND, "producer": PRODUCER, "frame": rel.frame_digest, "release": rel.dir.name, "params": PARAMS,
++            "naip": {"sha256": naip_sha, "acquired": "2023-05-25", "source": "USGS The National Map NAIP "
++                     "(USDA-FSA-APFO); public domain imagery; MEASUREMENT ONLY", "cell_mm": PARAMS["naip_cell_mm"]},
++            "lidar": {"vegetation_obs": "canopy-height grid of the declared public lidar (leaf-off 2024-12)"},
++            "licence_note": "no input from the TREE-2 canopy-height raster (licence not settled)",
++            "fit_residual_m": round(resid, 6),
++            "summary": {"trees": len(out), "excluded_private": excl, "outside_imagery": nof},
++            "trees": out}
++
++
++def canonical(doc) -> bytes:
++    return (json.dumps(doc, sort_keys=True, separators=(",", ":")) + "\n").encode()
++
++
++def _write_atomic(path, raw: bytes):
++    path = Path(path)
++    tmp = path.with_name(path.name + ".tmp")
++    with open(tmp, "wb") as f:
++        f.write(raw)
++        f.flush()
++        os.fsync(f.fileno())
++    os.replace(tmp, path)
++
++
++def main(argv=None):
++    ap = argparse.ArgumentParser(prog="tree_canopy")
++    sub = ap.add_subparsers(dest="cmd", required=True)
++    m = sub.add_parser("measure", help="NAIP + lidar canopy facts for the released trees (offline, imagery read)")
++    m.add_argument("--release", required=True)
++    m.add_argument("--vegetation", required=True, help="vegetation.json (lidar canopy detections and height grid)")
++    m.add_argument("--naip", required=True, help="NAIP RGBN GeoTIFF window (naip_fells_utm18.tif)")
++    m.add_argument("--naip-meta", required=True, help="its export_meta.json (extent, size)")
++    m.add_argument("--exclude-wkt", default=None, help="region-CRS polygon; trees within 60 m get no fact")
++    m.add_argument("--out", required=True)
++    a = ap.parse_args(argv)
++    sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[3])]
++    from beamng.release import Release
++    rel = Release(a.release)
++    veg = json.loads(Path(a.vegetation).read_text())
++    meta = json.loads(Path(a.naip_meta).read_text())
++    sha = hashlib.sha256(Path(a.naip).read_bytes()).hexdigest()
++    doc = measure(rel, veg, a.naip, meta, a.exclude_wkt, sha)
++    raw = canonical(doc)
++    _write_atomic(a.out, raw)
++    _write_atomic(str(a.out) + ".sha256", (hashlib.sha256(raw).hexdigest() + "\n").encode())
++    print(json.dumps({"summary": doc["summary"], "sha256": hashlib.sha256(raw).hexdigest()}))
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/compiler/adapters/beamng/tree_policy.py b/compiler/adapters/beamng/tree_policy.py
+index a94c0a1..27729a6 100644
+--- a/compiler/adapters/beamng/tree_policy.py
++++ b/compiler/adapters/beamng/tree_policy.py
+@@ -18,9 +18,10 @@ import math
+ import numpy as np
+ import shapely
+ 
++from . import tree_canopy as TC
+ from . import tree_evidence as TE
+ 
+-POLICIES = ("admit-credible",)
++POLICIES = ("admit-credible", "look-canopy")
+ STYLE_VERSION = "o3e-tree1-crown@1"
+ # R0 (DESIGN_TREE1.md 2 M5): street zone and relocation limit
+ STREET_ZONE_M = 15.0
+@@ -161,10 +162,13 @@ def refusal(t, lane_d, half_w) -> str | None:
+     return None
+ 
+ 
+-def dropped_trees(rel, policy, evidence=None, lane=None, half_w=1.1, rule=RULE) -> dict:
++def dropped_trees(rel, policy, evidence=None, lane=None, half_w=1.1, rule=RULE, canopy=None) -> dict:
+     """-> {"ids": left-out ids, "report": dict, "admitted": {fid: class}, "features": {...}} (FELLS-1 shape + extras)."""
+     if policy not in POLICIES:
+         raise ValueError(f"unknown tree policy {policy!r} (one of {POLICIES})")
++    if (canopy is not None) != (policy == "look-canopy"):
++        raise ValueError("--tree-canopy-facts go with --tree-policy look-canopy, and only with it")
++    look = None if canopy is None else TC.read_facts(canopy[0], canopy[1], rel)    # TREE-3: whole-file fail closed
+     doc = None
+     if evidence is not None:              # same fail-closed loader as FELLS-1 (frame, kind, ids)
+         conf = TE.dropped_trees(rel, "unconfirmed", evidence)
+@@ -176,6 +180,12 @@ def dropped_trees(rel, policy, evidence=None, lane=None, half_w=1.1, rule=RULE)
+     admitted, refused, by = {}, {}, {}
+     for f, d in zip(ids, ld):
+         c = classify(feats[f], rule)
++        if look is not None and c == "below" and feats[f]["reloc"] <= MAX_RELOCATED_M:
++            why = TC.decision(look[0].get(f), int(round(feats[f]["h"] * 1000)))
++            if why is None:
++                c = "look"
++            else:
++                by[f"look_{why}"] = by.get(f"look_{why}", 0) + 1
+         if c == "below":
+             by["below"] = by.get("below", 0) + 1
+             continue
+@@ -195,6 +205,12 @@ def dropped_trees(rel, policy, evidence=None, lane=None, half_w=1.1, rule=RULE)
+            "rule": rule_txt + "; never inside/near a building, on a carriageway or near the driven lane",
+            "by_class": dict(sorted(by.items())), "branch": "A (lidar rule)" if rule is not None else
+            "B (OSM-confirmed only: no lidar-only rule met its development bar, DESIGN_TREE1.md 5)"}
++    if look is not None:
++        rep["branch"] = "C (look-canopy, TREE-3: OSM-confirmed, or lidar peak + NAIP leaf-on canopy support)"
++        rep["rule"] = ("OSM natural=tree within 3 m, or the look criterion %s on the pinned NAIP/lidar canopy facts %s "
++                       "(imagery is measurement only); never inside/near a building, on a carriageway or near the "
++                       "driven lane" % (sorted(TC.DECISION.items()), look[1]["sha256"][:12]))
++        rep["canopy_facts"] = look[1]
+     return {"ids": gone, "report": rep, "admitted": admitted, "features": feats}
+ 
+ 
+diff --git a/compiler/real/regions/fellspoint_place3_tree3r.json b/compiler/real/regions/fellspoint_place3_tree3r.json
+new file mode 100644
+index 0000000..e137c80
+--- /dev/null
++++ b/compiler/real/regions/fellspoint_place3_tree3r.json
+@@ -0,0 +1,256 @@
++{
++ "name": "fellspoint_place3",
++ "profile": "generic",
++ "crs_epsg": 6347,
++ "vertical_epsg": 5703,
++ "bbox_mm": [
++  362330000,
++  4349100000,
++  362830000,
++  4349850000
++ ],
++ "survey": "MD_4County_D24",
++ "source_declarations": {
++  "dem": {
++   "sha256": "efcdd4e30bd46d321e682c847697b064bf6c2a9195c6ad49cdb80236f34234cf",
++   "survey": "MD_4County_D24",
++   "crs_epsg": 6347,
++   "vertical_epsg": 5703,
++   "geoid": "GEOID18",
++   "basis": "File states EPSG:26918 only, no vertical datum and no survey. NAD83(2011), NAVD88 (GEOID18) and survey are DEDUCED: USGS 3DEP 1 m DEM of project MD_4County_D24 (download URL in the acquisition manifest), produced from that project's lidar; DEM metadata not read. LOCAL-MEASURED: DEM minus lidar ground class median -1 mm.",
++   "file_crs_epsg": 26918,
++   "product": "USGS 1 m DEM MD_4County_D24 (tile x36y435)"
++  },
++  "laz": {
++   "sha256": "753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4",
++   "survey": "MD_4County_D24",
++   "crs_epsg": 6347,
++   "vertical_epsg": 5703,
++   "geoid": "GEOID18",
++   "basis": "LAS header states EPSG:6347 + EPSG:5703, Geoid18 (read from the file). Survey identity PUBLISHED: tile metadata title and download URL (project MD_4County_D24, acquired 2024-12-17 to 2024-12-30).",
++   "product": "USGS LPC MD_4County_D24 (flown 2024-12)",
++   "acquisition": "leaf-off December 2024 flight"
++  }
++ },
++ "inputs": {
++  "dtm": {
++   "path": "derived/fellspoint_2026-12-08/place3/dem_crop.tif",
++   "source_id": "us.usgs.3dep.dem1m",
++   "kind": "dem",
++   "declaration": {
++    "sha256": "9a7968afd4b967a16fbca11e3cef42700af5c795bd3c9630ddd244136392a642",
++    "survey": "MD_4County_D24",
++    "crs_epsg": 6347,
++    "vertical_epsg": 5703,
++    "geoid": "GEOID18",
++    "basis": "Window crop of the declared DEM tile; same CRS label, values unchanged (derive.py).",
++    "file_crs_epsg": 26918,
++    "derived_from": {
++     "dem": "efcdd4e30bd46d321e682c847697b064bf6c2a9195c6ad49cdb80236f34234cf"
++    }
++   }
++  },
++  "lidar_surface": {
++   "path": "derived/fellspoint_2026-12-08/place3/lidar_surface.tif",
++   "source_id": "us.usgs.3dep.lpc_surface",
++   "kind": "lidar_surface",
++   "sha256": "46ba8b2d65bcceaaafda71d4f701135d2389034f19a14a18e5f773155c06b4db",
++   "declaration": {
++    "sha256": "46ba8b2d65bcceaaafda71d4f701135d2389034f19a14a18e5f773155c06b4db",
++    "survey": "MD_4County_D24",
++    "crs_epsg": 6347,
++    "vertical_epsg": 5703,
++    "geoid": "GEOID18",
++    "basis": "Max-z raster of the declared lidar tile (derive.py).",
++    "derived_from": {
++     "laz": "753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4"
++    }
++   }
++  },
++  "osm": {
++   "path": "raw/osm_fellspoint_north_2026-12-08/overpass.json",
++   "source_id": "org.osm.overpass",
++   "kind": "osm"
++  },
++  "veg_obs": {
++   "path": "derived/fellspoint_2026-12-08/place3/vegetation.json",
++   "source_id": "us.usgs.3dep.canopy",
++   "kind": "veg_obs",
++   "sha256": "f4003871f8b7582f44916698cf2e3dfdd3e6388019bbd3183fac75904b74e0bb",
++   "declaration": {
++    "sha256": "f4003871f8b7582f44916698cf2e3dfdd3e6388019bbd3183fac75904b74e0bb",
++    "survey": "MD_4County_D24",
++    "crs_epsg": 6347,
++    "vertical_epsg": 5703,
++    "geoid": "GEOID18",
++    "basis": "Tree candidates from the declared lidar and DEM tiles (derive.py); relative heights.",
++    "derived_from": {
++     "dem": "efcdd4e30bd46d321e682c847697b064bf6c2a9195c6ad49cdb80236f34234cf",
++     "laz": "753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4"
++    }
++   }
++  },
++  "kerb_obs": {
++   "path": "derived/ground9_2026-12-10/kerb_obs.json",
++   "source_id": "us.usgs.3dep.kerb_corners",
++   "kind": "kerb_obs",
++   "sha256": "5e165e45478ba65ac19e57b10e4ca86de1a1988f4ba74a2014fbff9c7cd84f4d",
++   "declaration": {
++    "sha256": "5e165e45478ba65ac19e57b10e4ca86de1a1988f4ba74a2014fbff9c7cd84f4d",
++    "survey": "MD_4County_D24",
++    "crs_epsg": 6347,
++    "vertical_epsg": 5703,
++    "geoid": "GEOID18",
++    "basis": "Curb edges detected in class-2 returns of the declared lidar tile (kerb_measure.py); offsets and steps are relative (metres), positions in the tile's CRS. GROUND-9: the document also carries `corners` (kerb-return radii of block corners, same returns).",
++    "derived_from": {
++     "laz": "753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4"
++    }
++   }
++  },
++  "shore_obs": {
++   "path": "derived/pier1_2026-12-09/shore_obs/shore_obs.json",
++   "source_id": "us.usgs.3dep.shore_obs",
++   "kind": "shore_obs",
++   "sha256": "e3e98eedc2956509c8e24e53cfb465c2e9c0a6cc6e555606772105bdd7388238",
++   "declaration": {
++    "sha256": "e3e98eedc2956509c8e24e53cfb465c2e9c0a6cc6e555606772105bdd7388238",
++    "survey": "MD_4County_D24",
++    "crs_epsg": 6347,
++    "vertical_epsg": 5703,
++    "geoid": "GEOID18",
++    "basis": "Pier deck cells and quay-band ground cells measured in class 1/2 returns of the declared lidar tile (shore_measure.py), on the region DEM grid; heights in the tile's vertical datum.",
++    "derived_from": {
++     "laz": "753435300008aef5375ad7536c3416b634df861d33795c8450d3e7bc931635a4"
++    }
++   }
++  }
++ },
++ "params": {
++  "drape_cell_mm": 2000,
++  "sea_level_mm": 70,
++  "terrain_tile_mm": 100000,
++  "min_gap_mm": 300,
++  "deck_thickness_mm": 1200,
++  "deck_joint_mm": 5,
++  "deck_station_mm": 500,
++  "deck_blend_min_mm": 10000,
++  "ramp_slope_permille": 50,
++  "deck_max_landing_step_mm": 1000,
++  "deck_taper_permille": 60,
++  "deck_taper_max_mm": 5000,
++  "default_deck_width_mm": 7000,
++  "min_deck_area_mm2": 20000000,
++  "default_tunnel_width_mm": 9000,
++  "default_tunnel_height_mm": 6000,
++  "bore_pillar_mm": 2000,
++  "road_underground_mm": 3000,
++  "road_on_structure_mm": 2500,
++  "pier_top_gap_mm": 51,
++  "pier_len_mm": 1000,
++  "pier_width_permille": 500,
++  "lane_width_mm": 3000,
++  "parking_lane_width_mm": 2400,
++  "highway_widths_mm": {
++   "*": 5000,
++   "primary": 12000,
++   "secondary": 10000,
++   "tertiary": 9000,
++   "primary_link": 6000,
++   "secondary_link": 6000,
++   "tertiary_link": 6000,
++   "residential": 7500,
++   "unclassified": 7000,
++   "living_street": 6000,
++   "service": 4000,
++   "footway": 2000,
++   "path": 2000,
++   "pedestrian": 4000,
++   "steps": 2000,
++   "cycleway": 2000
++  },
++  "skip_building_types": [
++   "roof",
++   "bridge",
++   "no",
++   "ruins",
++   "construction"
++  ],
++  "storey_height_mm": 3000,
++  "roof_allowance_mm": 1000,
++  "default_heights_mm": {
++   "*": 9000,
++   "house": 9000,
++   "terrace": 10000,
++   "apartments": 15000,
++   "commercial": 10000,
++   "retail": 8000,
++   "garage": 3000,
++   "garages": 3000,
++   "shed": 3000
++  },
++  "min_roof_above_ground_mm": 2500,
++  "min_area_mm2": 500000,
++  "roof_min_rise_mm": 2500,
++  "roof_cover_permille": 500,
++  "roof_shrink_mm": 500,
++  "roof_percentile": 70,
++  "instances": true,
++  "instances_procedural_lamps": false,
++  "instances_furniture": false,
++  "footprint_min_half_width_mm": 60,
++  "kerbs_osm": true,
++  "walkable_class": true,
++  "kerb_default_mm": 150,
++  "kerb_min_mm": 60,
++  "kerb_max_mm": 250,
++  "kerb_band_mm": 2500,
++  "kerb_blend_mm": 2000,
++  "ramp_width_mm": 1500,
++  "ramp_run_mm": 1800,
++  "ramp_margin_mm": 400,
++  "kerb_wall_clear_mm": 100,
++  "shore_surface": true,
++  "shore_band_mm": 3000,
++  "kerb_raise_mode": "deficit",
++  "ramp_merge": true,
++  "ramp_end_reach_mm": 2500,
++  "kerb_corner_radius_mm": 0,
++  "kerb_corner_min_mm": 1200,
++  "kerb_corner_max_mm": 6500,
++  "kerb_corner_clear_mm": 500,
++  "kerb_corner_match_mm": 3000,
++  "ramp_shape": "flared",
++  "ramp_run_slope_permille": 83,
++  "ramp_flare_slope_permille": 100,
++  "ramp_cluster_max_m2": 40
++ },
++ "param_notes": {},
++ "viewer": {
++  "views": {
++   "top": {
++    "cam": [
++     362580,
++     4349474,
++     700
++    ],
++    "target": [
++     362580,
++     4349475,
++     0
++    ]
++   },
++   "oblique": {
++    "cam": [
++     362900,
++     4349000,
++     250
++    ],
++    "target": [
++     362580,
++     4349475,
++     3
++    ]
++   }
++  }
++ }
++}
+\ No newline at end of file
+diff --git a/compiler/tests/test_tree3.py b/compiler/tests/test_tree3.py
+new file mode 100644
+index 0000000..c1bd8ac
+--- /dev/null
++++ b/compiler/tests/test_tree3.py
+@@ -0,0 +1,263 @@
++"""TREE-3 tests (research/places/tree3/DESIGN.md): opt-in `--tree-policy look-canopy` admits released trees by the
++pinned lidar-prominence + NAIP canopy-support facts, fails closed on the fact file, keeps the TREE-1 refusals.
++Synthetic fixtures only (the fixture release of test_tree1).
++
++Run: O3E_TEST_TMP=... nice -n 19 <venv python> -I -B -m unittest discover -s compiler/tests -t . -p test_tree3.py
++"""
++import hashlib
++import json
++import os
++import shutil
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++import numpy as np
++
++ROOT = Path(__file__).resolve().parents[2]
++sys.path[:0] = [str(ROOT), str(ROOT / "compiler" / "adapters")]
++
++from beamng import build as B  # noqa: E402
++from beamng import tree_canopy as TC  # noqa: E402
++from beamng import tree_policy as TP  # noqa: E402
++from beamng.release import Release  # noqa: E402
++from compiler.tests import test_fells1 as F1  # noqa: E402
++from compiler.tests import test_tree1 as T1  # noqa: E402
++
++GOOD = dict(prom_mm=8000, s_permille=900, c0_permille=900)
++BAD = dict(prom_mm=8000, s_permille=100, c0_permille=100)
++# id -> fact numbers
++FACTS = {"f-tree-good": GOOD, "f-tree-good2": GOOD, "f-tree-inbld": GOOD, "f-tree-road": GOOD, "f-tree-below": BAD,
++         "f-tree-yard": GOOD}
++
++
++def write_facts(path, rel, facts=FACTS, **over):
++    rows = {r["feature_id"]: r for r in rel.instances["rows"] if r["class"] == "tree"}
++    trees = {}
++    for fid, v in facts.items():
++        trees[fid] = dict(key=TC.tree_key(rows[fid], ""), h_mm=rows[fid]["height_mm"], cells=100, **v)
++    doc = {"kind": TC.KIND, "frame": rel.frame_digest, "params": TC.PARAMS, "producer": TC.PRODUCER,
++           "naip": {"sha256": "x"}, "trees": trees}
++    doc.update(over)
++    raw = TC.canonical(doc)
++    Path(path).write_bytes(raw)
++    return hashlib.sha256(raw).hexdigest()
++
++
++class Tree3(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        base = Path(os.environ.get("O3E_TEST_TMP", tempfile.gettempdir()))
++        base.mkdir(parents=True, exist_ok=True)
++        cls.tmp = Path(tempfile.mkdtemp(prefix="tree3_", dir=base))
++        cls.rel_dir = T1.make_release(cls.tmp / "rel")
++        cls.rel = Release(cls.rel_dir)
++        cls.f = cls.tmp / "facts.json"
++        cls.sha = write_facts(cls.f, cls.rel)
++        cls.ev = cls.tmp / "ev.json"
++        cls.ev.write_text(json.dumps({"kind": "o3e-tree-evidence@1", "frame": cls.rel.frame_digest, "rule": "t",
++                                      "unconfirmed": [], "confirmed": {f: {"osm": "node/1", "distance_m": 1.0}
++                                                                       for f, (_, _, o) in T1.TREES.items() if o}}))
++        cls.route = cls.tmp / "route.json"
++        cls.route.write_text(json.dumps(F1.ROUTE))
++
++    @classmethod
++    def tearDownClass(cls):
++        shutil.rmtree(cls.tmp, ignore_errors=True)
++
++    def _drop(self, **kw):
++        return TP.dropped_trees(self.rel, "look-canopy", canopy=(self.f, self.sha), **kw)
++
++    def _build(self, name, **kw):
++        return B.build(self.rel_dir, self.tmp / name, self.route, None, log=lambda *a: None, write_zip=False,
++                       level="o3e_test_place", **kw)
++
++    # ---- the one decision ------------------------------------------------------------------------------------
++    def test_decision_boundaries(self):
++        f = dict(prom_mm=3000, s_permille=600, c0_permille=750)
++        self.assertIsNone(TC.decision(f, 4000))                          # every threshold exactly met: admitted
++        self.assertEqual(TC.decision(f, 3999), "low")
++        self.assertEqual(TC.decision(dict(f, prom_mm=2999), 9000), "prominence")
++        self.assertEqual(TC.decision(dict(f, prom_mm=None), 9000), "prominence")
++        self.assertEqual(TC.decision(dict(f, s_permille=599), 9000), "support")
++        self.assertEqual(TC.decision(dict(f, c0_permille=749), 9000), "centre")
++        self.assertEqual(TC.decision(None, 9000), "no_fact")
++
++    def test_admission_and_refusals(self):
++        out = self._drop()                                               # no OSM evidence: look only
++        self.assertEqual(out["admitted"], {"f-tree-good": "look", "f-tree-good2": "look", "f-tree-yard": "look"})
++        by = out["report"]["by_class"]
++        self.assertEqual(by.get("refused_building"), 1)
++        self.assertEqual(by.get("refused_carriageway"), 1)
++        self.assertEqual(by.get("look_support"), 1)
++        out2 = self._drop(evidence=self.ev)                              # union with the OSM class
++        self.assertEqual(out2["admitted"]["f-tree-good"], "osm")
++        self.assertEqual(out2["admitted"]["f-tree-yard"], "look")        # no street-zone limit for the look class
++        self.assertNotIn("f-tree-below", out2["admitted"])
++
++    def test_tree_without_fact_is_not_admitted(self):
++        p = self.tmp / "partial.json"
++        sha = write_facts(p, self.rel, {"f-tree-good": GOOD})
++        out = TP.dropped_trees(self.rel, "look-canopy", canopy=(p, sha))
++        self.assertEqual(set(out["admitted"]), {"f-tree-good"})
++        self.assertEqual(out["report"]["by_class"].get("look_no_fact"), 5)
++
++    def test_relocated_tree_over_cap_is_not_admitted(self):
++        t = dict(x=0, y=0, h=9, cd=6, reloc=4.0, d_bldg=5, d_cl=3, on_road=False, row=0, osm=False)
++        self.assertEqual(TP.classify(t), "below")                        # the look branch checks reloc itself
++
++    # ---- fact file fails closed ----------------------------------------------------------------------------------
++    def _bad(self, name, **kw):
++        p = self.tmp / (name + ".json")
++        sha = write_facts(p, self.rel, **kw)
++        with self.assertRaises(TC.CanopyFactError, msg=name):
++            TC.read_facts(p, sha, self.rel)
++
++    def test_file_rejections(self):
++        self._bad("kind", kind="other")
++        self._bad("frame", frame="sha256:" + "0" * 64)
++        self._bad("params", params=dict(TC.PARAMS, nv_milli=250))
++        self._bad("trees_type", trees=[])
++        with self.assertRaises(TC.CanopyFactError):
++            TC.read_facts(self.f, "0" * 64, self.rel)                    # wrong pin
++        with self.assertRaises(TC.CanopyFactError):
++            TC.read_facts(self.f, None, self.rel)                        # no pin
++        raw = self.f.read_bytes()
++        p = self.tmp / "dup.json"
++        p.write_bytes(raw.replace(b'{"frame"', b'{"frame":"x","frame"', 1))
++        with self.assertRaises(TC.CanopyFactError):
++            TC.read_facts(p, hashlib.sha256(p.read_bytes()).hexdigest(), self.rel)
++
++    def test_stale_key_unreleased_id_and_bad_values(self):
++        doc = json.loads(self.f.read_bytes())
++
++        def rej(mut):
++            d = json.loads(json.dumps(doc))
++            mut(d["trees"])
++            raw = TC.canonical(d)
++            p = self.tmp / "m.json"
++            p.write_bytes(raw)
++            with self.assertRaises(TC.CanopyFactError):
++                TC.read_facts(p, hashlib.sha256(raw).hexdigest(), self.rel)
++        rej(lambda t: t["f-tree-good"].update(key="0" * 64))             # reused / stale id
++        rej(lambda t: t["f-tree-good"].update(h_mm=9001))                # height differs from the release
++        rej(lambda t: t.update({"f-tree-ghost": dict(t["f-tree-good"])}))  # not a released tree
++        rej(lambda t: t["f-tree-good"].update(s_permille=1001))
++        rej(lambda t: t["f-tree-good"].update(s_permille=True))
++        rej(lambda t: t["f-tree-good"].pop("cells"))
++        rej(lambda t: t["f-tree-good"].update(extra=1))
++
++    def test_flag_combinations(self):
++        with self.assertRaises(ValueError):
++            TP.dropped_trees(self.rel, "look-canopy")                    # facts missing
++        with self.assertRaises(ValueError):
++            TP.dropped_trees(self.rel, "admit-credible", canopy=(self.f, self.sha))
++        with self.assertRaises(ValueError):
++            self._build("b1", tree_policy="look-canopy")
++        with self.assertRaises(ValueError):
++            self._build("b2", tree_policy="admit-credible", tree_canopy_facts=str(self.f),
++                        tree_canopy_facts_sha256=self.sha)
++        with self.assertRaises(ValueError):
++            self._build("b3", tree_policy="look-canopy", drop_trees="all", tree_canopy_facts=str(self.f),
++                        tree_canopy_facts_sha256=self.sha)
++
++    # ---- measurement pieces ------------------------------------------------------------------------------------
++    def test_canopy_mask_fixtures(self):
++        def img(rgbn):
++            a = np.zeros((16, 16, 4), np.uint8)
++            a[:] = rgbn
++            return a
++        rng = np.random.default_rng(1)
++        green = img((60, 90, 50, 200))
++        green[..., 1] = (rng.integers(0, 200, (16, 16))).astype(np.uint8)    # texture
++        self.assertGreaterEqual(TC.canopy_mask(green)[2:-2, 2:-2].mean(), 0.95)
++        self.assertEqual(TC.canopy_mask(img((120, 120, 120, 120))).sum(), 0)     # grey roof: NDVI 0
++        self.assertEqual(TC.canopy_mask(img((0, 0, 0, 0))).sum(), 0)             # no data
++        self.assertEqual(TC.canopy_mask(img((100, 100, 100, 120))).sum(), 0)     # NDVI 0.09: below 0.30
++        smooth = img((60, 90, 50, 200))
++        self.assertEqual(TC.canopy_mask(smooth)[2:-2, 2:-2].sum(), 0)            # smooth bright lawn: no texture
++
++    def test_canopy_rule_boundaries_and_darkness(self):
++        rng = np.random.default_rng(2)
++
++        def tex(R, N, Y):
++            a = np.zeros((16, 16, 4), np.uint8)
++            a[..., 0], a[..., 3] = R, N
++            a[..., 1] = rng.integers(0, 200, (16, 16))
++            a[..., 2] = 40
++            return a
++        self.assertGreater(TC.canopy_mask(tex(100, 186, 0))[2:-2, 2:-2].mean(), 0.9)       # NDVI 0.3007 >= 0.300
++        self.assertEqual(TC.canopy_mask(tex(100, 185, 0))[2:-2, 2:-2].sum(), 0)           # NDVI 0.2982 < 0.300
++        dark = np.zeros((16, 16, 4), np.uint8)
++        dark[..., 0], dark[..., 1], dark[..., 2], dark[..., 3] = 8, 8, 8, 100              # NDVI high, Y = 8 < 25
++        self.assertEqual(TC.canopy_mask(dark).sum(), 0)
++        dark[..., :3] = 30                                                                 # Y = 30: dark enough, no texture
++        dark[..., 3] = 120
++        self.assertEqual(TC.canopy_mask(dark)[2:-2, 2:-2].mean(), 1.0)
++
++    def test_ring_percentile_and_disc_cells_exact(self):
++        chm = np.zeros((60, 60), np.uint16)
++        chm[:] = np.arange(60, dtype=np.uint16)[None, :] * 7
++        got = TC.ring_floor_mm(chm, 0.0, 60.0, 1.0, 30.0, 30.0, 2.0)
++        X = (np.arange(60) + 0.5)
++        d = np.hypot(X[None, :] - 30.0, X[:, None] - 30.0)
++        v = np.sort(chm[(d >= 2.5) & (d <= 5.5)])
++        self.assertEqual(got, int(v[(len(v) - 1) // 10]) * 10)
++        m = np.ones((40, 40), bool)
++        n, tot = TC.disc_support(m, 0.0, 40.0, 1.0, 20.0, 20.0, 3.0)
++        c = np.arange(40) + 0.5
++        self.assertEqual(tot, int((np.hypot(c[None, :] - 20.0, c[:, None] - 20.0) <= 3.0).sum()))
++
++    def test_relocated_tree_far_is_not_admitted_by_look(self):
++        orig = TP.tree_features
++
++        def far(rel, doc=None):
++            out = orig(rel, doc)
++            out["f-tree-good"]["reloc"] = 4.0
++            return out
++        TP.tree_features = far
++        try:
++            out = self._drop()
++        finally:
++            TP.tree_features = orig
++        self.assertNotIn("f-tree-good", out["admitted"])
++        self.assertIn("f-tree-good2", out["admitted"])
++
++    def test_disc_support_and_ring(self):
++        m = np.zeros((40, 40), bool)
++        m[:, :20] = True                                                 # west half canopy; cs 1, x0 0, y1 40
++        n, tot = TC.disc_support(m, 0.0, 40.0, 1.0, 10.0, 20.0, 3.0)
++        self.assertEqual((n, n == tot), (tot, True))
++        n, tot = TC.disc_support(m, 0.0, 40.0, 1.0, 20.0, 20.0, 3.0)
++        self.assertTrue(0.4 < n / tot < 0.6)
++        self.assertEqual(TC.disc_support(m, 0.0, 40.0, 1.0, 500.0, 500.0, 3.0), (0, 0))
++        chm = np.full((60, 60), 65535, np.uint16)
++        self.assertIsNone(TC.ring_floor_mm(chm, 0.0, 60.0, 1.0, 30.0, 30.0, 2.0))   # no data: no value
++        chm[:] = 500
++        self.assertEqual(TC.ring_floor_mm(chm, 0.0, 60.0, 1.0, 30.0, 30.0, 2.0), 5000)
++
++    # ---- build -------------------------------------------------------------------------------------------------
++    def test_build_budget_and_default(self):
++        plain = self._build("o_plain")
++        drop = self._build("o_drop", drop_trees="all")
++        rep = self._build("o_look", tree_policy="look-canopy", tree_canopy_facts=str(self.f),
++                          tree_canopy_facts_sha256=self.sha)
++        rt = rep["released_trees"]
++        self.assertEqual((rt["kept"], rt["left_out"]), (3, 3))
++        per = drop["collision_excluded"]["dropped_tree_tris"] // len(T1.TREES)
++        self.assertEqual(drop["tiles"]["collision_tris"] + 3 * per, rep["tiles"]["collision_tris"])   # trunks only
++        look = rep["tree_policy_look"]
++        self.assertEqual(rep["tiles"]["visual_tris"] - drop["tiles"]["visual_tris"], look["tris"])
++        self.assertLessEqual(look["max_tris"], TP.TRI_CAP)
++        self.assertTrue(rep["check"]["route"]["pass"])
++        self.assertIn("look-canopy", (self.tmp / "o_look/README.md").read_text())
++        self.assertNotIn("tree_policy_look", plain)
++        again = self._build("o_look2", tree_policy="look-canopy", tree_canopy_facts=str(self.f),
++                            tree_canopy_facts_sha256=self.sha)
++        self.assertEqual(F1._files(self.tmp / "o_look"), F1._files(self.tmp / "o_look2"))
++        self.assertEqual(rep["tiles"], again["tiles"])
++
++
++if __name__ == "__main__":
++    unittest.main()

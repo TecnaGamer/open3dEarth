@@ -1,0 +1,3 @@
+# TREE-3 checkpoint 2
+Done: pre-registration hashed (TREE-3-1); both hand-check passes done and scored (B1 MISSED: false-tree rate A 0.375 (15/40), B 0.35 (14/40), strict consensus 0.425; most are U (edge/shadow), N only 4 and 0; controls 0/10 trees; kappa 0.71). Wiring in tree_canopy.py, tree_policy.py, build.py, run.py; tests test_tree3 13 OK (fail-first on clean HEAD: import error); mutations 28 of 31 detected, 3 equivalent redundant guards. Chain script <data>/build/tmp/tree3/{run3.sh,chain3.sh}; clean repo <data>/build/tmp/tree3/cleanrepo (HEAD + my files).
+Remaining: run chain (under flock), identity builds (29d inputs, demo35), render, SCORES.md, final handoff.
