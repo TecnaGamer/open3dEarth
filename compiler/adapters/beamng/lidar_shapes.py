@@ -106,7 +106,13 @@ LADDER_KEYS = {
     "cap_tris_shell": 1100,      # a shell above this falls to the next rung, then to the box
     "cap_tris_total": 200_000,   # about 7.3 MB = 43 % of 16 MiB; above it the largest shells revert to the box
 }
-SHAPE_VERSIONS = ("lidar-shapes@1", "lidar-shapes@2", VERSION_LADDER)    # the consumer rejects any other version
+# ACC-8 (research/places/acc8/DESIGN.md): a shell is bound to the OBSERVATION of the released building it was measured on:
+# each corrected record stores the building's `external_keys` and `observations` exactly as read from the release it was
+# produced on; the loader demands exact equality with the consumed release. No geometry, no tolerance.
+VERSION_BOUND = "lidar-shapes@5"
+BIND_KEYS = {"bind": True}
+LEGACY_VERSIONS = ("lidar-shapes@1", "lidar-shapes@2", VERSION_LADDER)   # unbound writers: loadable only on their own release
+SHAPE_VERSIONS = LEGACY_VERSIONS + (VERSION_BOUND,)                      # the consumer rejects any other version
 RUNGS = ("regularised", "unregularised")                                  # rung values of a shipped (corrected) shell
 
 
@@ -1787,16 +1793,34 @@ def _mesh_arrays(m):
     return np.asarray(V, np.float64), np.asarray(T, np.int64)
 
 
-def load_shapes(path, rel, sha256=None):
-    """-> {feature_id: (V, T, physics)} of the corrected buildings. Fails closed: wrong kind, another frame, a
-    sha mismatch, a feature the release lacks or that is not a building, an oversized or malformed file or mesh, an
-    open / inverted mesh, or a shell reaching more than FOOTPRINT_MARGIN_M outside its released building."""
+def building_identity(rel):
+    """{feature_id: (external_keys, observations)} of the released buildings, as the release stores them: lists of
+    [source, key] string pairs and of observation id strings, in the release's own order (primary first)."""
+    return {f["feature_id"]: ([list(e) for e in f["external_keys"]], list(f["observations"]))
+            for f in rel.features()["features"] if f["class"] == "building"}
+
+
+def _identity_ok(keys, obs):
+    return (isinstance(keys, list) and keys and all(isinstance(e, list) and len(e) == 2 and all(type(x) is str for x in e)
+                                                    for e in keys)
+            and isinstance(obs, list) and obs and all(type(o) is str for o in obs))
+
+
+def load_shapes_doc(path, rel, sha256=None, strict=False, report=None):
+    """-> (doc, {feature_id: (V, T, physics)}): the parsed file (read ONCE, the same bytes are sha-checked, validated and
+    returned) and its corrected buildings. Fails closed (whole file): wrong kind, another frame, a sha mismatch, a feature
+    the release lacks or that is not a building, an oversized or malformed file or mesh, an open / inverted mesh, a shell
+    reaching more than FOOTPRINT_MARGIN_M outside its released building, and (ACC-8) a shell not bound to the released
+    building: lidar-shapes@5 records must carry `external_keys` and `observations` EXACTLY equal (strings, order) to the
+    release's feature of that id; a legacy @1-@3 file (no such fields) is accepted only when its header `release` equals
+    the consumed release (`rel.dir.name`). This binding is not optional. `strict` additionally refuses every
+    legacy version. `report` (dict) receives the binding summary."""
     from . import spec as S              # lazy: this file also runs as a script
     try:
         raw = S.read_bytes(path)
         if sha256 is not None and hashlib.sha256(raw).hexdigest() != sha256:
             raise ShapeError(f"{path}: sha256 mismatch")
-        doc = S.parse(raw, Path(path).name)
+        doc = S.parse(raw, Path(path).name, no_duplicates=True)     # ACC-8: a duplicate building id rejects the file
     except S.SpecError as e:
         raise ShapeError(str(e)) from None
     if not isinstance(doc, dict) or not isinstance(doc.get("buildings"), dict):
@@ -1805,9 +1829,35 @@ def load_shapes(path, rel, sha256=None):
         raise ShapeError(f"{path}: kind {doc.get('kind')!r} is not {KIND}")
     if doc.get("frame") != rel.frame_digest:
         raise ShapeError(f"{path}: frame differs from the release frame")
-    if doc.get("version") not in SHAPE_VERSIONS:            # ACC-3: an unknown writer version is not read (fail closed)
-        raise ShapeError(f"{path}: version {doc.get('version')!r} is not one of {SHAPE_VERSIONS}")
+    ver = doc.get("version")
+    if ver not in SHAPE_VERSIONS:            # ACC-3: an unknown writer version is not read (fail closed)
+        raise ShapeError(f"{path}: version {ver!r} is not one of {SHAPE_VERSIONS}")
+    bound = ver == VERSION_BOUND
+    if not bound:
+        if strict:
+            raise ShapeError(f"{path}: {ver} is not bound to building observations; {VERSION_BOUND} is required")
+        if doc.get("release") != rel.dir.name:       # ACC-8: a legacy file is valid only on the release it was produced on
+            raise ShapeError(f"{path}: {ver} file was produced on release {doc.get('release')!r}, not the consumed release "
+                             f"{rel.dir.name!r}; re-run the producer on this release (writes {VERSION_BOUND})")
     blds = {f["feature_id"] for f in rel.features()["features"] if f["class"] == "building"}
+    ident = building_identity(rel) if bound else {}
+    stale = []
+    if bound:                                # the identity pass runs over the WHOLE file first, so every stale id is listed
+        for k, r in sorted(doc["buildings"].items()):
+            if not isinstance(r, dict) or r.get("status") != "corrected":
+                continue
+            if k not in ident:
+                raise ShapeError(f"{path}: {k} is not a building of this release")
+            keys, obs = r.get("external_keys"), r.get("observations")
+            if not _identity_ok(keys, obs):
+                raise ShapeError(f"{path}: {k}: a {VERSION_BOUND} shell needs external_keys ([[source, key], ...]) and "
+                                 f"observations ([id, ...]) of strings")
+            if (keys, obs) != ident[k]:
+                stale.append(k)
+        if stale:
+            raise ShapeError(f"{path}: {len(stale)} shell(s) were measured on another observation than the released "
+                             f"building (stale file, reused id, split or merge): {', '.join(stale[:50])}"
+                             + (" ..." if len(stale) > 50 else ""))
     V0, T0, phys, fid = rel.collision_soup()
     out = {}
     for k, r in sorted(doc["buildings"].items()):
@@ -1815,9 +1865,9 @@ def load_shapes(path, rel, sha256=None):
             raise ShapeError(f"{path}: {k} is not a record")
         if r.get("status") != "corrected":
             continue
-        if "rung" in r and (doc["version"] != VERSION_LADDER or r["rung"] not in RUNGS):
-            raise ShapeError(f"{path}: {k}: rung {r['rung']!r} is not valid here (version {doc['version']})")
-        if doc["version"] == VERSION_LADDER and r.get("rung") not in RUNGS:
+        if "rung" in r and (ver not in (VERSION_LADDER, VERSION_BOUND) or r["rung"] not in RUNGS):
+            raise ShapeError(f"{path}: {k}: rung {r['rung']!r} is not valid here (version {ver})")
+        if ver == VERSION_LADDER and r.get("rung") not in RUNGS:
             raise ShapeError(f"{path}: {k}: a {VERSION_LADDER} shell needs rung in {RUNGS}")
         if k not in blds:
             raise ShapeError(f"{path}: {k} is not a building of this release")
@@ -1838,7 +1888,18 @@ def load_shapes(path, rel, sha256=None):
                              f"(limit {FOOTPRINT_MARGIN_M:g} m)")
         ph = phys[fid == k]
         out[k] = (V, T, str(ph[0]) if len(ph) else "building")
-    return out
+    if report is not None:
+        report.update({"version": ver, "bound": len(out) if bound else 0,
+                       "legacy_by_release": 0 if bound else len(out)})
+    if not bound and out:
+        print(f"WARNING lidar_shapes: {path}: {len(out)} shell(s) of {ver} carry no per-building identity (accepted only "
+              f"because the file was produced on this very release); regenerate as {VERSION_BOUND}", file=sys.stderr)
+    return doc, out
+
+
+def load_shapes(path, rel, sha256=None, strict=False, report=None):
+    """-> {feature_id: (V, T, physics)} of the corrected buildings; see `load_shapes_doc`."""
+    return load_shapes_doc(path, rel, sha256, strict, report)[1]
 
 
 class ShapedRelease:
@@ -1883,9 +1944,15 @@ class ShapedRelease:
                 np.concatenate([f.astype(object) for f in Fs]))
 
 
-def apply(rel, path, sha256=None):
-    """The one integration call for build.py: -> a ShapedRelease (or `rel` itself when path is None)."""
-    return rel if path is None else ShapedRelease(rel, load_shapes(path, rel, sha256))
+def apply(rel, path, sha256=None, strict=False):
+    """The one integration call for build.py, pavilion.py, roof_elements.py: -> a ShapedRelease (or `rel` itself when
+    path is None). The observation binding of `load_shapes_doc` is always on; `strict` also refuses legacy versions."""
+    if path is None:
+        return rel
+    rep = {}
+    sr = ShapedRelease(rel, load_shapes(path, rel, sha256, strict, rep))
+    sr.binding = rep
+    return sr
 
 
 # ======================================================================================================================
@@ -2070,8 +2137,13 @@ def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, sourc
             "summary": {"buildings": len(recs), "corrected": len([k for k in recs if recs[k]["status"] == "corrected"]),
                         "kept": len([k for k in recs if recs[k]["status"] != "corrected"])},
             **({"cap_dropped": cap_dropped} if prm.get("ladder") else {})}
+    if prm.get("bind"):                               # ACC-8: bind every shell to the observation it was measured on
+        ident = building_identity(rel)
+        for k, r in recs.items():
+            if r.get("status") == "corrected":
+                r["external_keys"], r["observations"] = ident[k]
     sha = write_shapes(out_dir / "building_shapes.json", rel, meshes, recs, meta,
-                       VERSION_LADDER if prm.get("ladder") else VERSION)
+                       VERSION_BOUND if prm.get("bind") else VERSION_LADDER if prm.get("ladder") else VERSION)
     (out_dir / "building_shapes.json.sha256").write_text(sha + "\n")
     return recs, meshes, meta, sha
 
@@ -2178,7 +2250,7 @@ def render_all(rel, cloud, lane, shapes_path, out_dir, fids, log=print):
     import shapely
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    doc = json.loads(Path(shapes_path).read_text())
+    doc, _ = load_shapes_doc(shapes_path, rel)     # ACC-8: the consumer's validation and binding, bytes read once
     allb = released_buildings(rel)
     V, T, phys, fid = rel.collision_soup()
     keep = ~np.isin(fid, list(allb)) & (phys != "water_surface")
@@ -2281,6 +2353,9 @@ def main(argv=None):
     r.add_argument("--ladder", action="store_true",
                    help="ACC-2: fall back to the unregularised shell when A1/A2 refuse the regularised one; form-aware G3 "
                         "(writes lidar-shapes@3; default off = byte-identical output)")
+    r.add_argument("--bind", action="store_true",
+                   help="ACC-8: bind every shell to the released building's external keys and observation ids "
+                        "(writes lidar-shapes@5; run it on the release that will be consumed; default off)")
     for q in (r, v):                                    # LIDAR-1 options (defaults: DEMO-14b behaviour, unchanged)
         q.add_argument("--roof", choices=("terrace", "planes"), default="terrace",
                        help="planes: sloped roof faces chosen per building on the fit half (DESIGN_LIDAR1.md)")
@@ -2311,6 +2386,8 @@ def main(argv=None):
         print(json.dumps({"building_points": cloud.select_building(prm)}))
     if a.cmd == "run" and a.ladder:
         prm = dict(prm, **LADDER_KEYS)
+    if a.cmd == "run" and a.bind:
+        prm = dict(prm, **BIND_KEYS)
     lane = np.asarray(json.loads(Path(a.route).read_text())["lane"], np.float64)
     if a.cmd == "render":
         render_all(rel, cloud, lane, a.shapes, a.out, a.fids)

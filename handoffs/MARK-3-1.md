@@ -1,0 +1,3 @@
+# MARK-3 checkpoint 1
+Done: DESIGN.md pre-registered (sha in research/places/mark3/DESIGN.sha256, written before code); gate implemented in compiler/adapters/beamng/us_markings.py (surface_gate, paver_way_set, is_paver_feature; plan(..., paver_ways=None)), build.py kw us_markings_surface_gate, run.py flag --us-markings-surface-gate (build flag, not a region param: deviation recorded in DESIGN 3). compiler/tests/test_mark3.py 11 OK, test_mark2_us 20 OK, mutation harness <data>/build/tmp/mark3/mut.py 14/14 detected.
+Next: chain for level 30 (<data>/build/tmp/mark3/chain.sh mark3 o3e_fellspoint_30 fellspoint_place3_mark3r), identity (Rotterdam demo35, Fells release), scoring vs ACC-4 sets, renders, SCORES.md, final.

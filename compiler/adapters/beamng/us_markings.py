@@ -358,8 +358,79 @@ def parse_osm(doc, project) -> tuple:
     return ways, ntags, {i: xy[k] for k, i in enumerate(ids)}
 
 
+# ---- MARK-3: material-based suppression (DESIGN in research/places/mark3/DESIGN.md) -------------------------------------
+# ONE class table: a carriageway of these surfaces is not painted (paving, no paint) unless OSM says the crossing is marked
+PAVER_LOOKS = ("sett", "brick")                                     # road look decisions (road.SURFACE_LOOKS values)
+PAVER_MATERIALS = ("o3e.mat.paving_block", "o3e.mat.paving_brick_red", "o3e.mat.open_paving")
+PAINT_MATERIALS = ("o3e.mat.asphalt", "o3e.mat.asphalt_red", "o3e.mat.concrete")     # known paint surfaces
+PAVER_TAGS = ("sett", "cobblestone", "unhewn_cobblestone", "bricks", "brick", "paving_stones")   # release `osm_surface`
+MARKED_CROSSING_TAGS = ("lines", "ladder", "ladder:skewed", "zebra", "yes")      # crossing:markings values that say marked
+
+
+def is_paver_feature(look, material, osm_surface) -> bool:
+    """One released road feature -> True when its drawn surface is a paver class (look > material > tag; unknown False)."""
+    if look is not None:
+        return look in PAVER_LOOKS
+    if material in PAVER_MATERIALS:
+        return True
+    if material in PAINT_MATERIALS:                  # a known paint surface beats a conflicting OSM paver tag
+        return False
+    return osm_surface in PAVER_TAGS
+
+
+def paver_way_set(features, material_of, look_of) -> tuple:
+    """-> (OSM way ids whose EVERY released road feature is a paver class, count of mixed ways kept). Mixed = some but
+    not all features paver: kept (whole-way granularity)."""
+    per = {}
+    for f in features:
+        if f["class"] != "road":
+            continue
+        keys = [k for s, k in f["external_keys"] if s.startswith("org.osm.") and k.startswith("way/")]
+        if not keys:
+            continue
+        wid = int(keys[0].split("/")[1].split("#")[0])
+        a = {k: v for k, v in f["attributes"]}
+        fid = f["feature_id"]
+        per.setdefault(wid, []).append(is_paver_feature(look_of(fid), material_of.get(fid), a.get("osm_surface")))
+    return {w for w, v in per.items() if v and all(v)}, sum(1 for v in per.values() if any(v) and not all(v))
+
+
+def crossing_says_marked(tags) -> bool:
+    return tags.get("crossing:markings") in MARKED_CROSSING_TAGS or tags.get("crossing") in ("marked", "zebra")
+
+
+def surface_gate(marks, paver_ways, ntags, count, undraw=None) -> list:
+    """The ONE suppression point. marks from plan; a record on a paver way is emptied (suppressed=paver_surface), except a
+    crosswalk whose crossing node is explicitly marked in OSM and the stop lines that follow such a crosswalk."""
+    keep_nodes = set()
+    for m in marks:
+        r = m["rec"]
+        if r["type"] == "crosswalk" and not r.get("rejected") and _way_of(r) in paver_ways:
+            nid = int(r["crossing_node"].split("/")[1])
+            if crossing_says_marked(ntags.get(nid, {})) or r.get("explicit_marked_node"):
+                keep_nodes.add(nid)
+    out = []
+    for m in marks:
+        r = m["rec"]
+        if _way_of(r) in paver_ways and not r.get("rejected"):
+            nid = int(r["crossing_node"].split("/")[1]) if r["type"] in ("crosswalk", "stop_line") else None
+            if nid is None or nid not in keep_nodes:
+                count("surface_gate", f"suppressed:{r['type']}")
+                if undraw is not None:
+                    undraw(r)
+                m = {"rec": dict(r, suppressed="paver_surface"), "strips": []}
+            else:
+                count("surface_gate", f"kept_marked:{r['type']}")
+        out.append(m)
+    return out
+
+
+def _way_of(rec) -> int:
+    return int(rec["source"]["osm"].split("/")[1])
+
+
 # ---- planning (pure): OSM + kerb offsets -> logical markings (2D centre polylines + widths) ---------------------------
-def plan(ways, ntags, offsets, R) -> tuple:
+def plan(ways, ntags, offsets, R, paver_ways=None) -> tuple:
     """ways from parse_osm; offsets {way id: (l, r, source)} for ways with a released surface. -> (marks, counts).
     mark = dict(rec (record), strips [(colour, width, centre (m,2))])."""
     cnt = {}
@@ -494,8 +565,11 @@ def plan(ways, ntags, offsets, R) -> tuple:
             if style is None:
                 count("crosswalk", f"none:{why}")
                 continue
-            if any(abs(s_c - q["s"]) < v("crosswalk_duplicate_m") for q in drawn_cw):
+            dup = [q for q in drawn_cw if abs(s_c - q["s"]) < v("crosswalk_duplicate_m")]
+            if dup:
                 count("crosswalk", "duplicate")
+                if paver_ways is not None and crossing_says_marked(ct) and not dup[0]["rec"].get("explicit_marked_node"):
+                    dup[0]["rec"]["explicit_marked_node"] = f"node/{nid}"      # MARK-3: the evidence survives the dedup
                 continue
             if s_c - wc / 2 < 0 and s_c + wc / 2 > g.L:
                 count("crosswalk", "way_too_short")
@@ -703,6 +777,15 @@ def plan(ways, ntags, offsets, R) -> tuple:
                 continue
             marks.append({"rec": rec, "strips": strips})
             count("stalls", f"drawn:{orient}")
+    if paver_ways is not None:
+        def undraw(r):                                  # suppressed is not drawn: move it between counters
+            k, why = {"crosswalk": ("crosswalk", f"drawn:{r.get('style')}"), "stop_line": ("stop_line", "drawn"),
+                      "centreline": ("centreline", "drawn"), "lane_line": ("lane_line", "drawn")}.get(
+                r["type"], ("stalls", f"drawn:{r.get('orientation')}"))
+            cnt[k][why] -= 1
+            if not cnt[k][why]:
+                del cnt[k][why]
+        marks = surface_gate(marks, paver_ways, ntags, count, undraw)
     return marks, {k: dict(sorted(x.items())) for k, x in sorted(cnt.items())}
 
 
@@ -802,7 +885,7 @@ class Surface:
 
 # ---- the builder ---------------------------------------------------------------------------------------------------------
 class USMarkings:
-    def __init__(self, rel, features, osm_path, log=print, rules_path=RULES_FILE):
+    def __init__(self, rel, features, osm_path, log=print, rules_path=RULES_FILE, surface_gate=False, rl=None):
         from . import furniture as FU
         self.rel, self.log = rel, log
         self.R = load_rules(rules_path)
@@ -826,6 +909,11 @@ class USMarkings:
             wid = int(keys[0].split("/")[1].split("#")[0])
             if wid in self.ways and wid not in self.offsets:
                 self.offsets[wid] = kerb_offsets(a.get("width_rule", ""), a.get("width_mm"))
+        self.paver_ways = None
+        if surface_gate:                               # MARK-3: way classes from the generator's own surface decisions
+            mat = {vm["feature_id"]: vm["material"] for vm in rel.visual_meshes() if vm["class"] == "road"}
+            self.paver_ways, self.mixed_kept = paver_way_set(
+                features, mat, (lambda fid: rl.surface_look(fid)) if rl is not None else (lambda fid: None))
         road = [vm["P"][vm["T"]] for vm in rel.visual_meshes() if vm["class"] == "road"]
         self.surface = Surface(np.concatenate(road) if road else np.zeros((0, 3, 3)))
         self.report = {"style": "us-markings@1 (DESIGN_MARK2.md)", "rules_sha256": self.R["_sha256"],
@@ -836,11 +924,17 @@ class USMarkings:
 
     def build(self, col, added_visual) -> dict:
         from . import level as LV
-        marks, counts = plan(self.ways, self.ntags, self.offsets, self.R)
+        marks, counts = plan(self.ways, self.ntags, self.offsets, self.R, self.paver_ways)
         acc = {"white": [], "yellow": []}
-        recs, tris = [], 0
+        recs, tris, sup_tris = [], 0, 0
+        ungated = {m["rec"]["id"]: m for m in plan(self.ways, self.ntags, self.offsets, self.R)[0]} \
+            if self.paver_ways is not None else {}
         for m in marks:
             rec = dict(m["rec"])
+            if rec.get("suppressed"):                  # MARK-3 audit: triangles this record would have drawn (not drawn)
+                rec["suppressed_tris"] = sum(len(T) for _, w_, C in ungated[rec["id"]]["strips"]
+                                             for P, T in drape_strip(C, w_, self.surface.z, self.R))
+                sup_tris += rec["suppressed_tris"]
             pieces = 0
             for colour, width, C in m["strips"]:
                 for P, T in drape_strip(C, width, self.surface.z, self.R):
@@ -867,16 +961,21 @@ class USMarkings:
         by = {}
         for r in recs:
             k = r["type"] + ("" if not r.get("rejected") else ":rejected") + \
-                (":not_drawn" if r.get("not_drawn") else "")
+                (":not_drawn" if r.get("not_drawn") else "") + \
+                (":suppressed" if r.get("suppressed") else "")
             by[k] = by.get(k, 0) + 1
         self.report.update(counts=counts, records_by_type=dict(sorted(by.items())), visual_tris=int(tris),
                            ways_with_surface=len(self.offsets), records=recs)
+        if self.paver_ways is not None:
+            self.report["surface_gate"] = {"paver_ways": sorted(self.paver_ways), "mixed_kept": self.mixed_kept,
+                                           "suppressed_tris": int(sup_tris)}
         self.log(f"us markings: {self.report['records_by_type']} tris {tris}")
         return self.report
 
 
 def readme_lines(r) -> list:
-    by = r.get("records_by_type", {})
+    by = {k: v for k, v in r.get("records_by_type", {}).items() if not k.endswith(":suppressed")}
+    sup = {k[:-len(":suppressed")]: v for k, v in r.get("records_by_type", {}).items() if k.endswith(":suppressed")}
     return ["", "## US road markings (MARK-2, opt-in `--us-markings`): INFERRED FROM OSM TAGS",
             "- Centre lines, lane lines, crosswalks, stop lines and parking stall marks are generated from "
             "OpenStreetMap tags (lanes, oneway, crossing:markings, traffic_signals/stop nodes, parking orientation) "
@@ -884,5 +983,10 @@ def readme_lines(r) -> list:
             "PUBLISHED ranges). Whether a marking exists is INFERRED, never observed; real paint may differ.",
             f"- Drawn: {', '.join(f'{k} {v}' for k, v in sorted(by.items())) or 'nothing'}; "
             f"{r.get('visual_tris', 0)} triangles, visual only (no collision), 0.02 m above the carriageway.",
+            *(["- MARK-3 surface gate: no marking on paver carriageways (sett, cobblestone, brick, paving stones) unless "
+               "OSM tags the crossing as marked; "
+               f"{len(r['surface_gate']['paver_ways'])} paver ways. Paint is expected on asphalt and concrete only. "
+               f"Suppressed, not drawn: {', '.join(f'{k} {v}' for k, v in sorted(sup.items())) or 'nothing'}."]
+              if "surface_gate" in r else []),
             "- Geometry is derived from OpenStreetMap (c) OpenStreetMap contributors, ODbL 1.0: distributing this "
             "package needs the ODbL decision (ODBL-1, parked)."]

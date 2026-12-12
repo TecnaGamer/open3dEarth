@@ -1,0 +1,709 @@
+diff --git a/compiler/adapters/beamng/build.py b/compiler/adapters/beamng/build.py
+index d7c149f..73c24d1 100644
+--- a/compiler/adapters/beamng/build.py
++++ b/compiler/adapters/beamng/build.py
+@@ -217,15 +217,17 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
+           roof_elements=None, material_library=None, facade_order=False, pavilion_order=None,
+           pavilion_facts=None, plaza_paving=None, height_facts=None,
+           height_facts_sha256=None, us_markings=None, osm_furniture=None, tree_policy=None,
+-          brick_tint_bounds=False) -> dict:
++          brick_tint_bounds=False, require_bound_shapes=False, us_markings_surface_gate=False) -> dict:
+     if not CK.LEVEL_ID_RE.match(level or ""):          # FELLS-8: the ONE level id names zip, folder and every path
+         raise ValueError(f"level id {level!r} is not of the form [a-z0-9][a-z0-9_]*")
++    if us_markings_surface_gate and us_markings is None:
++        raise ValueError("--us-markings-surface-gate needs --us-markings")
+     out_dir = Path(out_dir)
+     out_dir.mkdir(parents=True, exist_ok=True)
+     rel = Release(rel_dir)
+     # DESIGN.md 17: lidar-corrected building shells replace listed buildings, visual AND collision, for every reader
+     # below; without the flag `rel` is the Release itself
+-    rel = LS.apply(rel, building_shapes, building_shapes_sha256)
++    rel = LS.apply(rel, building_shapes, building_shapes_sha256, require_bound_shapes)
+     if height_facts is not None and not facades:   # HGT-1: the facade report is the fact credit path (ATTR-4)
+         raise ValueError("--height-facts needs --facades")
+     # DESIGN_HGT1.md: height facts re-extrude released boxes (visual AND collision) for every reader below
+@@ -261,6 +263,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
+         report["building_shapes"] = {"file": Path(building_shapes).name, "sha256": building_shapes_sha256,
+                                      "corrected": sorted(rel.shapes),
+                                      "label": "OBSERVED lidar heights, INFERRED terrace shape (DESIGN.md 17)"}
++        if rel.binding.get("version") == LS.VERSION_BOUND:       # ACC-5: older files keep their report bytes
++            report["building_shapes"]["binding"] = rel.binding
+     if height_facts is not None:
+         report["height_facts"] = {k: v for k, v in rel.height_report.items() if k != "facts"}
+     drape = OR.Drape(rel, ortho_root, tile_m, rt["lane"], LV.ROOF_NZ, log, ortho_ground) if ortho_root else None   # DESIGN.md 12
+@@ -440,7 +444,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
+             col.add_visual(name, P, T, np.tile([0.0, 0.0, 1.0], (len(P), 1)))
+             added_visual.append(P[T])
+     if us_markings is not None:                    # DESIGN_MARK2.md: US markings from OSM tags (visual only)
+-        report["us_markings"] = UM.USMarkings(rel, feats["features"], us_markings, log).build(col, added_visual)
++        report["us_markings"] = UM.USMarkings(rel, feats["features"], us_markings, log, surface_gate=us_markings_surface_gate,
++                                           rl=rl).build(col, added_visual)
+     log(f"visual: {n_vis} feature primitives, {n_inst} instance parts, {n_mark} marking runs")
+     if drape:
+         drape.verify(rt["s"])                       # measured alignment; raises before anything is written
+diff --git a/compiler/adapters/beamng/lidar_shapes.py b/compiler/adapters/beamng/lidar_shapes.py
+index 91e9590..adb0fa8 100644
+--- a/compiler/adapters/beamng/lidar_shapes.py
++++ b/compiler/adapters/beamng/lidar_shapes.py
+@@ -106,7 +106,14 @@ LADDER_KEYS = {
+     "cap_tris_shell": 1100,      # a shell above this falls to the next rung, then to the box
+     "cap_tris_total": 200_000,   # about 7.3 MB = 43 % of 16 MiB; above it the largest shells revert to the box
+ }
+-SHAPE_VERSIONS = ("lidar-shapes@1", "lidar-shapes@2", VERSION_LADDER)    # the consumer rejects any other version
++# ACC-5 (research/places/acc5/DESIGN.md): a shell is bound to the footprint of the released building it was made from
++VERSION_BOUND = "lidar-shapes@4"
++BIND_KEYS = {"bind_footprints": True}
++FP_QUANT_M = 0.001               # canonical outline grid (integer millimetres)
++FP_SYMDIFF_M2 = 0.01             # binding tolerance on the true drift: 4x the 0.0023 m2 measured between releases, 5x below G6
++FP_HAUSDORFF_M = 0.05            # and no spike farther than this (the area bound alone admits a thin one)
++MAX_FP_VERTS = 20_000
++SHAPE_VERSIONS = ("lidar-shapes@1", "lidar-shapes@2", VERSION_LADDER, VERSION_BOUND)   # the consumer rejects any other version
+ RUNGS = ("regularised", "unregularised")                                  # rung values of a shipped (corrected) shell
+ 
+ 
+@@ -429,6 +436,105 @@ def released_buildings(rel):
+     return out
+ 
+ 
++def released_footprints(rel):
++    """{feature_id: shapely footprint} of the released buildings: the SAME definition as Building.footprint (union of the
++    up-facing triangles of all its visual primitives), without the roof/base work."""
++    from . import mesh as M
++    acc = {}
++    for vm in rel.visual_meshes():
++        if vm["class"] != "building" or not len(vm["T"]):
++            continue
++        a = acc.setdefault(vm["feature_id"], ([], []))
++        a[1].append(vm["T"] + sum(len(p) for p in a[0]))
++        a[0].append(vm["P"])
++    out = {}
++    for fid in sorted(acc):
++        P_, T_ = np.concatenate(acc[fid][0]).astype(np.float64), np.concatenate(acc[fid][1]).astype(np.int64)
++        fn, ar = M.face_normals(P_, T_)
++        up = (fn[:, 2] > 0.01) & (ar > 1e-9)
++        out[fid] = _poly_of_tris(P_[T_[up]][:, :, :2])
++    return out
++
++
++def _to_mm(g):
++    import shapely
++    return shapely.transform(g, lambda a: a / FP_QUANT_M)
++
++
++def _polys(g):
++    return [g] if g.geom_type == "Polygon" else [x for x in getattr(g, "geoms", []) if x.geom_type == "Polygon"]
++
++
++def _canon_mm(g):
++    """Canonical form of a geometry given in MILLIMETRES: snap to the 1 mm grid, drop collinear vertices (ACC-6), normalise
++    (orientation, start vertex, polygon and hole order) -> [[exterior, hole, ...], ...] of integer [x, y] rings."""
++    import shapely
++    g = shapely.normalize(shapely.simplify(shapely.set_precision(g, 1.0), 0.0))
++    q = lambda ring: [[int(round(x)), int(round(y))] for x, y in list(ring.coords)[:-1]]
++    return [[q(p.exterior)] + [q(h) for h in p.interiors] for p in _polys(g) if not p.is_empty]
++
++
++def canonical_footprint(geom):
++    """Canonical quantised outline of a footprint in metres. Insensitive to vertex order, start vertex, ring orientation,
++    polygon/hole order and collinear (redundant) vertices."""
++    import shapely
++    return _canon_mm(_to_mm(shapely.make_valid(geom)))
++
++
++def footprint_sha256(canon):
++    return hashlib.sha256(json.dumps(canon, separators=(",", ":")).encode()).hexdigest()
++
++
++def _geom_mm(c):
++    """Shapely geometry (mm) of a canonical footprint, exactly as stored (no repair)."""
++    import shapely
++    return shapely.MultiPolygon([shapely.Polygon(poly[0], poly[1:]) for poly in c])
++
++
++def _canon_ok(c):
++    """A canonical footprint as read from a file, validated strictly (ACC-6): bounded integer rings; every ring valid (no
++    self-touch, spike or crossing), polygons not overlapping, positive area; and the stored form IS canonical (a spike,
++    collinear vertex, wrong start or orientation changes it)."""
++    if not (isinstance(c, list) and 0 < len(c) <= 1000):
++        return False
++    n = 0
++    for poly in c:
++        if not (isinstance(poly, list) and poly):
++            return False
++        for ring in poly:
++            if not (isinstance(ring, list) and len(ring) >= 3):
++                return False
++            n += len(ring)
++            if n > MAX_FP_VERTS or not all(isinstance(v, list) and len(v) == 2 and all(type(i) is int and abs(i) <= MAX_COORD_M * 1000 for i in v)
++                                           for v in ring):
++                return False
++    g = _geom_mm(c)
++    return bool(g.is_valid and g.area > 0 and _canon_mm(g) == c)
++
++
++# the tolerance of `footprint_matches` in integer-millimetre arithmetic: area in mm2, distance in mm
++_SD_MM2 = round(FP_SYMDIFF_M2 * 1e6)
++_HD_MM = round(FP_HAUSDORFF_M * 1000)
++_EPS = 1e-3                      # mm2 / mm: float noise of the overlay of integer coordinates, far below one grid unit
++
++
++def footprint_matches(canon, current):
++    """THE binding predicate (ACC-5, ACC-6): -> (ok, symmetric difference m2, Hausdorff m).
++    Both footprints are snapped to the 1 mm grid and compared snapped-vs-snapped in integer-mm units. Snapping moves an
++    edge by up to 1 mm depending on the grid phase (a 0.4 -> 0.5 mm drift changes a snapped edge by 1 mm, a 0.5 -> 1.4 mm
++    drift by 1 mm as well), so the area bound carries an explicit quantisation allowance of one grid step along the
++    boundary: symdiff <= FP_SYMDIFF_M2 + perimeter x 1 mm, Hausdorff <= FP_HAUSDORFF_M + 1 mm. Every true drift within the
++    documented tolerance binds for every grid phase; the verdict between tolerance and tolerance + allowance is not
++    phase-dependent either (it binds). Comparison is inclusive and epsilon-safe (integer mm arithmetic, 1e-3 mm2 noise)."""
++    import shapely
++    a, b = _geom_mm(canon), _geom_mm(canonical_footprint(current))
++    sd = float(shapely.symmetric_difference(a, b).area)
++    hd = float(shapely.hausdorff_distance(a, b, densify=0.1))
++    ok = sd <= _SD_MM2 + a.length + _EPS and hd <= _HD_MM + 1.0 + _EPS
++    return ok, sd / 1e6, hd / 1000
++
++
++
+ # ======================================================================================================================
+ # cells and levels
+ # ======================================================================================================================
+@@ -1787,10 +1893,13 @@ def _mesh_arrays(m):
+     return np.asarray(V, np.float64), np.asarray(T, np.int64)
+ 
+ 
+-def load_shapes(path, rel, sha256=None):
++def load_shapes(path, rel, sha256=None, require_bound=False, report=None):
+     """-> {feature_id: (V, T, physics)} of the corrected buildings. Fails closed: wrong kind, another frame, a
+     sha mismatch, a feature the release lacks or that is not a building, an oversized or malformed file or mesh, an
+-    open / inverted mesh, or a shell reaching more than FOOTPRINT_MARGIN_M outside its released building."""
++    open / inverted mesh, or a shell reaching more than FOOTPRINT_MARGIN_M outside its released building. ACC-5: a
++    lidar-shapes@4 shell must also carry the footprint it was made from and that footprint must match the released
++    building about to be replaced (`footprint_matches`); lidar-shapes@1-3 shells are unbound (warned; refused with
++    `require_bound`). `report` (dict) receives the binding summary."""
+     from . import spec as S              # lazy: this file also runs as a script
+     try:
+         raw = S.read_bytes(path)
+@@ -1810,12 +1919,19 @@ def load_shapes(path, rel, sha256=None):
+     blds = {f["feature_id"] for f in rel.features()["features"] if f["class"] == "building"}
+     V0, T0, phys, fid = rel.collision_soup()
+     out = {}
++    bound = doc["version"] == VERSION_BOUND
++    if require_bound and not bound:                      # ACC-6: strict mode refuses any unbound version, with or without shells
++        raise ShapeError(f"{path}: {doc['version']} is not bound to footprints; {VERSION_BOUND} is required")
++    cur_fp = released_footprints(rel) if bound else {}
++    bind = {"version": doc["version"], "bound": 0, "exact": 0, "drifted": 0, "unbound": 0,
++            "max_symdiff_m2": 0.0, "max_hausdorff_m": 0.0}
++    bad = []
+     for k, r in sorted(doc["buildings"].items()):
+         if not isinstance(r, dict):
+             raise ShapeError(f"{path}: {k} is not a record")
+         if r.get("status") != "corrected":
+             continue
+-        if "rung" in r and (doc["version"] != VERSION_LADDER or r["rung"] not in RUNGS):
++        if "rung" in r and (doc["version"] not in (VERSION_LADDER, VERSION_BOUND) or r["rung"] not in RUNGS):
+             raise ShapeError(f"{path}: {k}: rung {r['rung']!r} is not valid here (version {doc['version']})")
+         if doc["version"] == VERSION_LADDER and r.get("rung") not in RUNGS:
+             raise ShapeError(f"{path}: {k}: a {VERSION_LADDER} shell needs rung in {RUNGS}")
+@@ -1836,8 +1952,35 @@ def load_shapes(path, rel, sha256=None):
+         if out_by > FOOTPRINT_MARGIN_M:
+             raise ShapeError(f"{path}: {k} reaches {out_by:.1f} m outside its released building "
+                              f"(limit {FOOTPRINT_MARGIN_M:g} m)")
++        if bound:
++            c = r.get("footprint")
++            if not _canon_ok(c) or r.get("footprint_sha256") != footprint_sha256(c):
++                raise ShapeError(f"{path}: {k}: a {VERSION_BOUND} shell needs a valid footprint with its footprint_sha256")
++            if k not in cur_fp:
++                raise ShapeError(f"{path}: {k} has no released footprint to bind to")
++            ok, sd, hd = footprint_matches(c, cur_fp[k])
++            bind["max_symdiff_m2"], bind["max_hausdorff_m"] = max(bind["max_symdiff_m2"], round(sd, 5)), max(bind["max_hausdorff_m"], round(hd, 4))
++            if not ok:
++                bad.append((k, sd, hd))
++            else:
++                bind["bound"] += 1
++                bind["exact" if canonical_footprint(cur_fp[k]) == c else "drifted"] += 1
++        else:
++            bind["unbound"] += 1
+         ph = phys[fid == k]
+         out[k] = (V, T, str(ph[0]) if len(ph) else "building")
++    if bad:
++        raise ShapeError(f"{path}: {len(bad)} shell(s) were made for another footprint than the released building "
++                         f"(stale file or reused id; symdiff limit {FP_SYMDIFF_M2} m2, Hausdorff limit {FP_HAUSDORFF_M} m): "
++                         + ", ".join(f"{k} (symdiff {sd:.3f} m2, hausdorff {hd:.2f} m)" for k, sd, hd in bad[:10]))
++    if bind["unbound"]:
++        if require_bound:
++            raise ShapeError(f"{path}: {bind['unbound']} shell(s) are not bound to a footprint ({doc['version']}); "
++                             f"{VERSION_BOUND} is required")
++        print(f"WARNING lidar_shapes: {path}: {bind['unbound']} shell(s) of {doc['version']} are UNBOUND (no footprint check; "
++              f"a reused feature id would not be detected); regenerate as {VERSION_BOUND}", file=sys.stderr)
++    if report is not None:
++        report.update(bind)
+     return out
+ 
+ 
+@@ -1883,9 +2026,14 @@ class ShapedRelease:
+                 np.concatenate([f.astype(object) for f in Fs]))
+ 
+ 
+-def apply(rel, path, sha256=None):
++def apply(rel, path, sha256=None, require_bound=False):
+     """The one integration call for build.py: -> a ShapedRelease (or `rel` itself when path is None)."""
+-    return rel if path is None else ShapedRelease(rel, load_shapes(path, rel, sha256))
++    if path is None:
++        return rel
++    rep = {}
++    sr = ShapedRelease(rel, load_shapes(path, rel, sha256, require_bound, rep))
++    sr.binding = rep
++    return sr
+ 
+ 
+ # ======================================================================================================================
+@@ -2070,8 +2218,15 @@ def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, sourc
+             "summary": {"buildings": len(recs), "corrected": len([k for k in recs if recs[k]["status"] == "corrected"]),
+                         "kept": len([k for k in recs if recs[k]["status"] != "corrected"])},
+             **({"cap_dropped": cap_dropped} if prm.get("ladder") else {})}
++    if prm.get("bind_footprints"):                    # ACC-5: bind every shell to the released footprint it replaces
++        for k, r in recs.items():
++            if r.get("status") == "corrected":
++                r["footprint"] = canonical_footprint(allb[k].footprint)
++                if not _canon_ok(r["footprint"]):
++                    raise ShapeError(f"{k}: the released footprint has no valid canonical form")
++                r["footprint_sha256"] = footprint_sha256(r["footprint"])
+     sha = write_shapes(out_dir / "building_shapes.json", rel, meshes, recs, meta,
+-                       VERSION_LADDER if prm.get("ladder") else VERSION)
++                       VERSION_BOUND if prm.get("bind_footprints") else VERSION_LADDER if prm.get("ladder") else VERSION)
+     (out_dir / "building_shapes.json.sha256").write_text(sha + "\n")
+     return recs, meshes, meta, sha
+ 
+@@ -2178,6 +2333,7 @@ def render_all(rel, cloud, lane, shapes_path, out_dir, fids, log=print):
+     import shapely
+     out_dir = Path(out_dir)
+     out_dir.mkdir(parents=True, exist_ok=True)
++    load_shapes(shapes_path, rel)         # ACC-6: the same validation and footprint binding as the consumer; a stale file is not drawn
+     doc = json.loads(Path(shapes_path).read_text())
+     allb = released_buildings(rel)
+     V, T, phys, fid = rel.collision_soup()
+@@ -2281,6 +2437,8 @@ def main(argv=None):
+     r.add_argument("--ladder", action="store_true",
+                    help="ACC-2: fall back to the unregularised shell when A1/A2 refuse the regularised one; form-aware G3 "
+                         "(writes lidar-shapes@3; default off = byte-identical output)")
++    r.add_argument("--bind-footprints", action="store_true",
++                   help="ACC-5: bind every shell to the released footprint it replaces (writes lidar-shapes@4; default off)")
+     for q in (r, v):                                    # LIDAR-1 options (defaults: DEMO-14b behaviour, unchanged)
+         q.add_argument("--roof", choices=("terrace", "planes"), default="terrace",
+                        help="planes: sloped roof faces chosen per building on the fit half (DESIGN_LIDAR1.md)")
+@@ -2311,6 +2469,8 @@ def main(argv=None):
+         print(json.dumps({"building_points": cloud.select_building(prm)}))
+     if a.cmd == "run" and a.ladder:
+         prm = dict(prm, **LADDER_KEYS)
++    if a.cmd == "run" and a.bind_footprints:
++        prm = dict(prm, **BIND_KEYS)
+     lane = np.asarray(json.loads(Path(a.route).read_text())["lane"], np.float64)
+     if a.cmd == "render":
+         render_all(rel, cloud, lane, a.shapes, a.out, a.fids)
+diff --git a/compiler/adapters/beamng/run.py b/compiler/adapters/beamng/run.py
+index 6e49cbf..fba6ea1 100644
+--- a/compiler/adapters/beamng/run.py
++++ b/compiler/adapters/beamng/run.py
+@@ -83,6 +83,8 @@ def main(argv=None):
+     b.add_argument("--building-shapes", default=None, metavar="SHAPES_JSON",
+                    help="opt-in (DEMO-14): lidar-corrected building shells, kind o3e-building-shapes@1 (DESIGN.md 17)")
+     b.add_argument("--building-shapes-sha256", default=None, help="with --building-shapes: required file sha256")
++    b.add_argument("--require-bound-shapes", action="store_true",
++                   help="ACC-5: refuse a shapes file whose shells are not bound to their footprint (needs lidar-shapes@4)")
+     b.add_argument("--height-facts", default=None, metavar="HEIGHT_JSON",
+                    help="opt-in (HGT-1, DESIGN_HGT1.md), needs --facades: per-building wall-top height facts "
+                         "(height_facts.py run; o3e-facade-observations@1, fact `height`) re-extrude released boxes, "
+@@ -135,6 +137,8 @@ def main(argv=None):
+                         "observed walls are never clamped (visual only)")
+     b.add_argument("--us-markings", default=None, metavar="OSM_JSON",
+                    help="opt-in (MARK-2, DESIGN_MARK2.md): US road markings (centre and lane lines, crosswalks, stop lines, parking stalls) INFERRED from the tags of the OSM overpass file the release was built from (sha256 checked); visual only")
++    b.add_argument("--us-markings-surface-gate", action="store_true",
++                   help="opt-in (MARK-3, research/places/mark3/DESIGN.md; needs --us-markings): no US marking on a carriageway whose drawn surface is sett, cobblestone, brick or paving stones, unless OSM tags the crossing as marked; unknown surface keeps today's markings")
+     b.add_argument("--osm-furniture", default=None, metavar="SPEC_JSON",
+                    help="opt-in (FURN-1, DESIGN_FURN1.md): OSM point furniture in the route corridor (street lamps, "
+                         "benches, bins, bike stands, bollards, post boxes, hydrants, planters, picnic tables; spec kind "
+@@ -172,12 +176,14 @@ def main(argv=None):
+                       **({"material_library": a.material_library} if a.material_library else {}),
+                       **({"facade_order": True} if a.facade_order else {}),
+                       **({"brick_tint_bounds": True} if a.brick_tint_bounds else {}),
++                      **({"require_bound_shapes": True} if a.require_bound_shapes else {}),
+                       **({"pavilion_order": a.pavilion_order, "pavilion_facts": a.pavilion_facts}
+                          if a.pavilion_order or a.pavilion_facts else {}),
+                       **({"plaza_paving": a.plaza_paving} if a.plaza_paving else {}),
+                       **({"height_facts": a.height_facts, "height_facts_sha256": a.height_facts_sha256}
+                          if a.height_facts else {}),
+                       **({"us_markings": a.us_markings} if a.us_markings else {}),
++                      **({"us_markings_surface_gate": True} if a.us_markings_surface_gate else {}),
+                       **({"osm_furniture": a.osm_furniture} if a.osm_furniture else {}))
+         _write_timing(a.out, a.level, time.monotonic() - _t0, time.process_time() - _c0, not a.no_zip)
+         return exit_code(rep)
+--- test_acc5.py (untracked, appended)
+"""ACC-5 tests: shells are bound to the footprint they were made from (compiler/adapters/beamng/lidar_shapes.py,
+research/places/acc5/DESIGN.md). Synthetic fixtures only (DEMO-10 release).
+Run: O3E_TEST_TMP=... nice -n 19 <venv python> -I -B -m unittest discover -s compiler/tests -t . -p test_acc5.py"""
+import contextlib
+import copy
+import io
+import json
+import os
+import random
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+import shapely
+from shapely import affinity
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "adapters"))
+from beamng import lidar_shapes as LS  # noqa: E402
+from beamng.release import Release  # noqa: E402
+from compiler.tests import test_acc2 as A2  # noqa: E402
+from compiler.tests import test_demo10 as T10  # noqa: E402
+from compiler.tests import test_demo14 as T14  # noqa: E402
+from compiler.tests import test_lidar1 as T1  # noqa: E402
+
+TALL = T14.TALL
+
+
+def sha_of(d):
+    d["footprint_sha256"] = LS.footprint_sha256(d["footprint"])
+
+
+class Canon(unittest.TestCase):
+    def test_vertex_order_start_orientation_do_not_matter(self):
+        poly = shapely.Polygon([(0, 0), (10, 0), (10, 5), (4, 5), (4, 8), (0, 8)], [[(1, 1), (2, 1), (2, 2), (1, 2)]])
+        want = LS.canonical_footprint(poly)
+        ext = list(poly.exterior.coords)[:-1]
+        rng = random.Random(3)
+        for _ in range(20):
+            k = rng.randrange(len(ext))
+            e = ext[k:] + ext[:k]
+            if rng.random() < .5:
+                e = e[::-1]
+            h = list(poly.interiors[0].coords)[:-1]
+            h = h[2:] + h[:2]
+            self.assertEqual(LS.canonical_footprint(shapely.Polygon(e, [h[::-1]])), want)
+
+    def test_multipolygon_member_order(self):
+        a, b = shapely.box(0, 0, 3, 3), shapely.box(10, 0, 12, 2)
+        self.assertEqual(LS.canonical_footprint(shapely.MultiPolygon([a, b])), LS.canonical_footprint(shapely.MultiPolygon([b, a])))
+        self.assertEqual(len(LS.canonical_footprint(shapely.MultiPolygon([a, b]))), 2)
+
+    def test_hash_is_of_the_canonical_form_only(self):
+        c = LS.canonical_footprint(shapely.box(0, 0, 3, 3))
+        self.assertEqual(LS.footprint_sha256(c), LS.footprint_sha256(copy.deepcopy(c)))
+        self.assertNotEqual(LS.footprint_sha256(c), LS.footprint_sha256(LS.canonical_footprint(shapely.box(0, 0, 3, 3.01))))
+
+    def test_predicate_tolerance(self):
+        cur = shapely.box(0, 0, 10, 6)
+        c = LS.canonical_footprint(cur)
+        self.assertTrue(LS.footprint_matches(c, cur)[0])
+        self.assertTrue(LS.footprint_matches(c, shapely.box(0, 0, 10.0004, 6.0004))[0])     # sub-mm rounding drift (measured class: 0.0016 m2)
+        self.assertTrue(LS.footprint_matches(c, shapely.box(0, 0, 10, 6.0004))[0])
+        self.assertFalse(LS.footprint_matches(c, shapely.box(0, 0, 10, 6.05))[0])           # 0.5 m2: above the bound
+        raw = shapely.Polygon([(0.0004, 0.0004), (10.0003, 0.0004), (10.0003, 6.0004), (0.0004, 6.0004)])   # sub-mm noise only
+        self.assertTrue(LS.footprint_matches(LS.canonical_footprint(shapely.box(0, 0, 10, 6)), raw)[0])
+        self.assertFalse(LS.footprint_matches(c, shapely.box(0, 0, 10, 7))[0])
+        spike = shapely.union_all([cur, shapely.box(4, 6, 4.005, 7.5)])                      # 0.0075 m2 but 1.5 m long
+        self.assertFalse(LS.footprint_matches(c, spike)[0])
+        self.assertFalse(LS.footprint_matches(c, affinity.translate(cur, 0.5, 0))[0])
+        self.assertFalse(LS.footprint_matches(c, cur.difference(shapely.box(2, 2, 3, 3)))[0])   # a hole
+
+
+class Bound(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        base = Path(os.environ.get("O3E_TEST_TMP", tempfile.gettempdir()))
+        base.mkdir(parents=True, exist_ok=True)
+        cls.tmp = Path(tempfile.mkdtemp(prefix="acc5_", dir=base))
+        cls.rel = Release(T10.make_release(cls.tmp / "rel"))
+        cls.lane, _ = T14.lane_of(cls.rel)
+        with mock.patch.object(T1, "true_gable", A2.gentle_gable):
+            cls.cloud = T1.unclassified_cloud(cls.rel, trees=False)
+        cls.cloud.select_building(LS.P_PLANES)
+        real = LS.released_buildings
+
+        def lod1(rel):
+            out = real(rel)
+            for b in out.values():
+                b.lod = "LoD1-like extrusion of OSM footprint"
+            return out
+
+        cls.runs = {}
+        with mock.patch.object(LS, "released_buildings", lod1):
+            for name, prm in (("bind", dict(LS.P_PLANES, **LS.LADDER_KEYS, **LS.BIND_KEYS)),
+                              ("ladder", dict(LS.P_PLANES, **LS.LADDER_KEYS)),
+                              ("bindonly", dict(LS.P_PLANES, **LS.BIND_KEYS)),
+                              ("default", LS.P_PLANES)):
+                cls.runs[name] = LS.produce(cls.rel, cls.cloud, cls.lane, cls.tmp / name, log=lambda *a: None, prm=prm)
+        cls.doc = json.loads((cls.tmp / "bind" / "building_shapes.json").read_text())
+        cls.fp = LS.released_footprints(cls.rel)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def load(self, mutate, name, **kw):
+        d = copy.deepcopy(self.doc)
+        mutate(d)
+        p = self.tmp / f"{name}.json"
+        p.write_text(json.dumps(d))
+        rep = {}
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            out = LS.load_shapes(p, self.rel, report=rep, **kw)
+        return out, rep, err.getvalue()
+
+    # ---- producer -------------------------------------------------------------------------------------------------
+    def test_bound_file_carries_footprints_on_every_shell(self):
+        self.assertEqual(self.doc["version"], "lidar-shapes@4")
+        shells = [k for k, r in self.doc["buildings"].items() if r["status"] == "corrected"]
+        self.assertIn(TALL, shells)
+        for k in shells:
+            r = self.doc["buildings"][k]
+            self.assertEqual(r["footprint_sha256"], LS.footprint_sha256(r["footprint"]))
+            self.assertEqual(r["footprint"], LS.canonical_footprint(self.fp[k]))
+        self.assertTrue(all("footprint" not in r for r in self.doc["buildings"].values() if r["status"] != "corrected"))
+
+    def test_released_footprints_equal_building_footprints(self):                    # one definition of the footprint
+        for k, b in LS.released_buildings(self.rel).items():
+            self.assertEqual(LS.canonical_footprint(b.footprint), LS.canonical_footprint(self.fp[k]), k)
+
+    def test_flags_are_independent_and_default_is_untouched(self):
+        self.assertEqual(self.runs["default"][3], A2.GOLDEN_DEFAULT_SHA)
+        self.assertEqual(json.loads((self.tmp / "ladder" / "building_shapes.json").read_text())["version"], "lidar-shapes@3")
+        d = json.loads((self.tmp / "bindonly" / "building_shapes.json").read_text())
+        self.assertEqual(d["version"], "lidar-shapes@4")
+        self.assertTrue(all("rung" not in r for r in d["buildings"].values()))
+
+    def test_binding_does_not_change_geometry(self):                                    # same decisions, same meshes
+        a, b = self.runs["bind"], self.runs["ladder"]
+        self.assertEqual({k: r["status"] for k, r in a[0].items()}, {k: r["status"] for k, r in b[0].items()})
+        for k in a[1]:
+            np.testing.assert_array_equal(a[1][k][0], b[1][k][0])
+            np.testing.assert_array_equal(a[1][k][1], b[1][k][1])
+
+    # ---- loader ---------------------------------------------------------------------------------------------------
+    def test_valid_file_binds_exactly(self):
+        out, rep, err = self.load(lambda d: None, "ok")
+        self.assertIn(TALL, out)
+        self.assertEqual((rep["unbound"], rep["bound"], rep["drifted"]), (0, len(out), 0))
+        self.assertEqual(rep["exact"], len(out))
+        self.assertEqual(err, "")
+
+    def test_reused_id_with_another_footprint_is_rejected(self):
+        others = [k for k in self.fp if k != TALL]
+        self.assertTrue(others)
+        for i, k in enumerate(others):                                   # the shell of TALL, id reused by another outline
+            def mut(d, k=k):
+                r = d["buildings"][TALL]
+                r["footprint"] = LS.canonical_footprint(self.fp[k])
+                sha_of(r)
+            with self.assertRaisesRegex(LS.ShapeError, "another footprint"):
+                self.load(mut, f"reuse{i}")
+
+    def test_modified_outlines_are_rejected(self):
+        cur = self.fp[TALL]
+        variants = {
+            "shifted": affinity.translate(cur, 1.0, 0.0),
+            "enlarged": cur.buffer(0.05, join_style=2),
+            "hole": cur.difference(shapely.box(*(np.add(cur.centroid.coords[0], (-1, -1))), *(np.add(cur.centroid.coords[0], (1, 1))))),
+            "multi": shapely.MultiPolygon([cur, shapely.box(500, 500, 502, 502)]),
+            "half": cur.intersection(shapely.box(*cur.bounds[:2], cur.centroid.x, cur.bounds[3])),
+        }
+        for name, g in variants.items():
+            def mut(d, g=g):
+                r = d["buildings"][TALL]
+                r["footprint"] = LS.canonical_footprint(g)
+                sha_of(r)
+            with self.assertRaises(LS.ShapeError, msg=name):
+                self.load(mut, name)
+
+    def _with(self, geom):
+        def mut(d):
+            r = d["buildings"][TALL]
+            r["footprint"] = LS.canonical_footprint(geom)
+            sha_of(r)
+        return mut
+
+    def test_legitimate_drift_still_binds(self):
+        cur = self.fp[TALL]
+        for name, g in (("1mm_edge", affinity.translate(cur, 0.001, 0)), ("sub_mm", affinity.translate(cur, 0.0004, 0.0003))):
+            out, rep, _ = self.load(self._with(g), name)
+            self.assertIn(TALL, out, name)
+            self.assertEqual(rep["bound"], len(out))
+        for name, g in (("half_m", affinity.translate(cur, 0.5, 0)), ("2cm_strip", cur.buffer(0.02, join_style=2))):
+            with self.assertRaises(LS.ShapeError, msg=name):
+                self.load(self._with(g), name)
+
+    def test_stored_outline_must_be_canonical_and_valid(self):          # ACC-6 finding 3: strict ring validation
+        c = self.doc["buildings"][TALL]["footprint"]
+        ring = c[0][0]
+        muts = {
+            "rotated_start": lambda r: r.__setitem__(slice(None), ring[2:] + ring[:2]),
+            "reversed": lambda r: r.reverse(),
+            "collinear": lambda r: r.insert(1, [(ring[0][0] + ring[1][0]) // 2, (ring[0][1] + ring[1][1]) // 2]) if False else r.insert(1, [ring[0][0] + (ring[1][0] - ring[0][0]) // 2, ring[0][1] + (ring[1][1] - ring[0][1]) // 2]),
+            "spike": lambda r: r.__setitem__(slice(1, 1), [[ring[0][0] + 20, ring[0][1]], [ring[0][0], ring[0][1]]]) ,
+            "bowtie": lambda r: r.__setitem__(slice(None), [ring[0], ring[2], ring[1], ring[3]]),
+        }
+        for name, m in muts.items():
+            def mut(d, m=m):
+                m(d["buildings"][TALL]["footprint"][0][0])
+                sha_of(d["buildings"][TALL])
+            with self.assertRaises(LS.ShapeError, msg=name):
+                self.load(mut, "ring_" + name)
+
+    def test_spike_on_a_real_square_is_rejected(self):                   # the reviewer's case: square + 2 cm out-and-back
+        sq = LS.canonical_footprint(shapely.box(0, 0, 10, 10))[0][0]       # canonical ring (clockwise from the lowest vertex)
+        self.assertTrue(LS._canon_ok([[sq]]))
+        spiked = sq[:2] + [[5000, 10000], [5000, 10020], [5000, 10000]] + sq[2:]
+        self.assertFalse(LS._canon_ok([[spiked]]))
+        other = LS.canonical_footprint(shapely.box(5, 5, 15, 15))[0]
+        self.assertFalse(LS._canon_ok([[sq], other]))                         # overlapping members
+
+    def test_collinear_points_do_not_change_the_canonical_form(self):
+        a = shapely.Polygon([(0, 0), (10, 0), (10, 6), (0, 6)])
+        b = shapely.Polygon([(0, 0), (5, 0), (10, 0), (10, 3), (10, 6), (0, 6)])
+        self.assertEqual(LS.canonical_footprint(a), LS.canonical_footprint(b))
+        self.assertEqual(LS.footprint_sha256(LS.canonical_footprint(a)), LS.footprint_sha256(LS.canonical_footprint(b)))
+
+    def test_verdict_does_not_depend_on_the_grid_phase(self):            # ACC-6 finding 2
+        base = shapely.box(0, 0, 10, 6)
+        c = LS.canonical_footprint(base)
+        for x0 in (0.0004, 0.0005, 0.0006):                                # fixed true drift of 0.9 mm on a 10 m edge, any phase
+            self.assertTrue(LS.footprint_matches(LS.canonical_footprint(shapely.box(0, 0, 10, 6 + x0 + 0.0009)), base)[0], x0)
+            self.assertTrue(LS.footprint_matches(c, shapely.box(0, 0, 10, 6 + x0 + 0.0009))[0], x0)
+        for ph in np.linspace(0, 0.001, 11):                               # 0.0004 -> 0.0005 and 0.0005 -> 0.0014 (reviewer's pair)
+            for a, b in ((0.0004, 0.0005), (0.0005, 0.0014)):
+                s = LS.canonical_footprint(shapely.box(0, 0, 10, 6 + a + ph))
+                self.assertTrue(LS.footprint_matches(s, shapely.box(0, 0, 10, 6 + b + ph))[0], (a, b, ph))
+        for ph in np.linspace(0, 0.001, 11):                               # a true 2 cm move (0.2 m2) is rejected at every phase
+            s = LS.canonical_footprint(shapely.box(0, 0, 10, 6 + ph))
+            self.assertFalse(LS.footprint_matches(s, shapely.box(0, 0, 10, 6.02 + ph))[0], ph)
+
+    def test_inclusive_limit_is_epsilon_safe(self):                       # integer mm arithmetic: exactly at the limit binds
+        stored = LS.canonical_footprint(shapely.box(0, 0, 10, 5))           # perimeter 30000 mm -> limit 10000 + 30000 mm2
+        cur = lambda dh: shapely.box(0, 0, 10, (5000 + dh) / 1000)
+        self.assertTrue(LS.footprint_matches(stored, cur(4))[0])            # 10 m x 4 mm = 40000 mm2 exactly at the limit
+        self.assertFalse(LS.footprint_matches(stored, cur(5))[0])           # 50000 mm2
+
+    def test_hausdorff_limit_is_inclusive_with_the_grid_allowance(self):
+        stored = LS.canonical_footprint(shapely.box(0, 0, 0.1, 0.1))        # small outline: the area bound is not the binding one
+        self.assertTrue(LS.footprint_matches(stored, shapely.box(0.051, 0, 0.151, 0.1))[0])     # 51 mm = 50 mm + one grid step
+        self.assertFalse(LS.footprint_matches(stored, shapely.box(0.053, 0, 0.153, 0.1))[0])
+
+    def test_vertex_order_and_start_of_the_source_do_not_matter(self):
+        cur = self.fp[TALL]
+        ext = list(cur.exterior.coords)[:-1]
+        g = shapely.Polygon((ext[3:] + ext[:3])[::-1])
+        out, rep, _ = self.load(lambda d: None, "order_src")
+        self.assertEqual(LS.canonical_footprint(g), LS.canonical_footprint(cur))
+
+
+    def test_corrupt_or_missing_footprint_is_rejected(self):
+        muts = {
+            "missing": lambda d: d["buildings"][TALL].pop("footprint"),
+            "no_hash": lambda d: d["buildings"][TALL].pop("footprint_sha256"),
+            "bad_hash": lambda d: d["buildings"][TALL].__setitem__("footprint_sha256", "0" * 64),
+            "strings": lambda d: (d["buildings"][TALL].__setitem__("footprint", [[[["a", "b"]] * 3]]), sha_of(d["buildings"][TALL])),
+            "float": lambda d: (d["buildings"][TALL]["footprint"][0][0].__setitem__(0, [0.5, 1.5]), sha_of(d["buildings"][TALL])),
+            "two_points": lambda d: (d["buildings"][TALL].__setitem__("footprint", [[[[0, 0], [1, 1]]]]), sha_of(d["buildings"][TALL])),
+            "empty": lambda d: (d["buildings"][TALL].__setitem__("footprint", []), sha_of(d["buildings"][TALL])),
+        }
+        for name, m in muts.items():
+            with self.assertRaises(LS.ShapeError, msg=name):
+                self.load(m, name)
+
+    def test_stale_hash_after_editing_the_outline_is_rejected(self):       # edited outline, hash not recomputed
+        with self.assertRaises(LS.ShapeError):
+            self.load(lambda d: d["buildings"][TALL]["footprint"][0][0][0].__setitem__(0, 0), "stale")
+
+    def test_unbound_older_versions_load_with_warning_and_can_be_required_bound(self):
+        def old(d):
+            d["version"] = "lidar-shapes@3"
+            for r in d["buildings"].values():
+                r.pop("footprint", None), r.pop("footprint_sha256", None)
+        def empty(d):
+            old(d)
+            for r in d["buildings"].values():
+                r["status"] = "kept"
+        with self.assertRaisesRegex(LS.ShapeError, "not bound"):         # ACC-6 finding 6: also with zero corrected records
+            self.load(empty, "old3e", require_bound=True)
+        out, rep, err = self.load(old, "old3")
+        self.assertIn(TALL, out)
+        self.assertEqual(rep["unbound"], len(out))
+        self.assertIn("UNBOUND", err)
+        with self.assertRaisesRegex(LS.ShapeError, "not bound"):
+            self.load(old, "old3b", require_bound=True)
+        out, rep, _ = self.load(lambda d: None, "ok4", require_bound=True)     # a bound file passes the strict mode
+        self.assertEqual(rep["unbound"], 0)
+
+    def test_render_checks_the_binding(self):                              # ACC-6 finding 4
+        called = []
+        real = LS.load_shapes
+        with mock.patch.object(LS, "load_shapes", lambda *a, **k: (called.append(a[0]), real(*a, **k))[1]):
+            d = copy.deepcopy(self.doc)
+            d["buildings"][TALL]["footprint"] = LS.canonical_footprint(affinity.translate(self.fp[TALL], 3, 0))
+            sha_of(d["buildings"][TALL])
+            p = self.tmp / "render_stale.json"
+            p.write_text(json.dumps(d))
+            with self.assertRaises(LS.ShapeError):
+                LS.render_all(self.rel, self.cloud, self.lane, p, self.tmp / "rend", [TALL], log=lambda *a: None)
+        self.assertEqual(len(called), 1)
+
+    def test_apply_attaches_the_report(self):
+        p = self.tmp / "bind" / "building_shapes.json"
+        sr = LS.apply(self.rel, p, None, True)
+        self.assertEqual(sr.binding["version"], "lidar-shapes@4")
+        self.assertEqual(sr.binding["bound"], len(sr.shapes))
+
+
+class Forwarding(unittest.TestCase):
+    """ACC-6 finding 7: --require-bound-shapes reaches LS.apply through run.py and build.build."""
+
+    def test_cli_to_build_to_apply(self):
+        from beamng import build as B
+        from beamng import run as R
+        got = {}
+        with mock.patch.object(R.B, "build", lambda *a, **k: got.update(k) or {"pass": True, "texture_problems": []}):
+            try:
+                R.main(["build", "--release", "r", "--out", "o", "--route", "x.json", "--materials", "m",
+                        "--building-shapes", "s.json", "--building-shapes-sha256", "ab", "--require-bound-shapes", "--level", "o3e_x"])
+            except SystemExit:
+                pass
+            except Exception:
+                pass
+        self.assertTrue(got.get("require_bound_shapes"), got)
+        got.clear()
+        with mock.patch.object(R.B, "build", lambda *a, **k: got.update(k) or {}):
+            try:
+                R.main(["build", "--release", "r", "--out", "o", "--route", "x.json", "--materials", "m",
+                        "--building-shapes", "s.json", "--building-shapes-sha256", "ab", "--level", "o3e_x"])
+            except BaseException:
+                pass
+        self.assertFalse(got.get("require_bound_shapes", False), got)
+
+        seen = {}
+
+        class Stop(Exception):
+            pass
+
+        def fake_apply(rel, path, sha, require_bound=False):
+            seen["rb"] = require_bound
+            raise Stop
+
+        with mock.patch.object(B, "Release", lambda d: object()), mock.patch.object(B.LS, "apply", fake_apply):
+            with self.assertRaises(Stop):
+                B.build("rel", "out_unused", "route.json", building_shapes="s.json", building_shapes_sha256="ab",
+                        require_bound_shapes=True)
+            self.assertIs(seen["rb"], True)
+            with self.assertRaises(Stop):
+                B.build("rel", "out_unused", "route.json", building_shapes="s.json", building_shapes_sha256="ab")
+            self.assertIs(seen["rb"], False)
+
+
+if __name__ == "__main__":
+    unittest.main()

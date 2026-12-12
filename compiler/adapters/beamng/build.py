@@ -217,15 +217,17 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
           roof_elements=None, material_library=None, facade_order=False, pavilion_order=None,
           pavilion_facts=None, plaza_paving=None, height_facts=None,
           height_facts_sha256=None, us_markings=None, osm_furniture=None, tree_policy=None,
-          brick_tint_bounds=False) -> dict:
+          brick_tint_bounds=False, require_bound_shapes=False, us_markings_surface_gate=False) -> dict:
     if not CK.LEVEL_ID_RE.match(level or ""):          # FELLS-8: the ONE level id names zip, folder and every path
         raise ValueError(f"level id {level!r} is not of the form [a-z0-9][a-z0-9_]*")
+    if us_markings_surface_gate and us_markings is None:
+        raise ValueError("--us-markings-surface-gate needs --us-markings")
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     rel = Release(rel_dir)
     # DESIGN.md 17: lidar-corrected building shells replace listed buildings, visual AND collision, for every reader
     # below; without the flag `rel` is the Release itself
-    rel = LS.apply(rel, building_shapes, building_shapes_sha256)
+    rel = LS.apply(rel, building_shapes, building_shapes_sha256, require_bound_shapes)
     if height_facts is not None and not facades:   # HGT-1: the facade report is the fact credit path (ATTR-4)
         raise ValueError("--height-facts needs --facades")
     # DESIGN_HGT1.md: height facts re-extrude released boxes (visual AND collision) for every reader below
@@ -261,6 +263,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         report["building_shapes"] = {"file": Path(building_shapes).name, "sha256": building_shapes_sha256,
                                      "corrected": sorted(rel.shapes),
                                      "label": "OBSERVED lidar heights, INFERRED terrace shape (DESIGN.md 17)"}
+        if rel.binding.get("version") == LS.VERSION_BOUND:       # ACC-8: older files keep their report bytes
+            report["building_shapes"]["binding"] = rel.binding
     if height_facts is not None:
         report["height_facts"] = {k: v for k, v in rel.height_report.items() if k != "facts"}
     drape = OR.Drape(rel, ortho_root, tile_m, rt["lane"], LV.ROOF_NZ, log, ortho_ground) if ortho_root else None   # DESIGN.md 12
@@ -440,7 +444,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
             col.add_visual(name, P, T, np.tile([0.0, 0.0, 1.0], (len(P), 1)))
             added_visual.append(P[T])
     if us_markings is not None:                    # DESIGN_MARK2.md: US markings from OSM tags (visual only)
-        report["us_markings"] = UM.USMarkings(rel, feats["features"], us_markings, log).build(col, added_visual)
+        report["us_markings"] = UM.USMarkings(rel, feats["features"], us_markings, log, surface_gate=us_markings_surface_gate,
+                                           rl=rl).build(col, added_visual)
     log(f"visual: {n_vis} feature primitives, {n_inst} instance parts, {n_mark} marking runs")
     if drape:
         drape.verify(rt["s"])                       # measured alignment; raises before anything is written

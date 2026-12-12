@@ -1,0 +1,4 @@
+# ACC-8 checkpoint 1
+Done: patch saved research/places/acc5/rejected_acc5_acc6_tolerance.patch; lidar_shapes.py reset to HEAD then re-implemented (load_shapes_doc, building_identity, @5, --bind, strict); build/run/pavilion/roof_elements forwarding; compiler/tests/test_acc8.py (27 OK; replaces untracked test_acc5.py); mutation harness <data>/build/tmp/acc8/mut.py 21/21 detected; test_demo23 fixture got header release; design note research/places/acc8/DESIGN.md.
+In flight: chain <data>/build/tmp/acc8/chain8.sh (log chain.log; out/acc8; shapes -> derived/acc8_2026-12-11/ids).
+Remaining: A5 PIER-1 @5 run (producer on pier1 release, remap, load vs acc8 release, expect 23 ids), identity checks (sha 7196a55b, demo35 diff, Fells default-off), shell-by-shell compare vs out/acc6, check_public_text, SCORES.md, ACC-8-final.md.

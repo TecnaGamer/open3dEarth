@@ -1,0 +1,7 @@
+# ACC-5 final (2026-12-11)
+Stale-shell id-reuse hole closed for new files: lidar-shapes@4 (`lidar_shapes.py run --bind-footprints`) stores each shell's canonical 1 mm released footprint plus sha256; loader recomputes the released building's footprint and fails the whole file closed (ids + measured difference) unless symdiff <= 0.01 m2 and Hausdorff <= 0.05 m. @1-@3 still load as UNBOUND (warning; `build --require-bound-shapes` refuses them). Default producer sha 7196a55b reproduced; Rotterdam demo35 diff empty; Fells release differs only in manifest.json.
+Level 29c (out/acc5, o3e_fellspoint_29c): chain exit 0, second build identical, obstruction/zip pass; 685/685 shells bind (662 exact, 23 drifted, max 0.0023 m2); geometry byte-identical to 29b (only names/binding metadata differ).
+Code (uncommitted): compiler/adapters/beamng/{lidar_shapes,build,run}.py, compiler/tests/test_acc5.py (17 OK, 12 mutations detected), compiler/real/regions/fellspoint_place3_acc5r.json. Docs: research/places/acc5/{DESIGN,SCORES}.md.
+Correction during run: first predicate compared snapped vs raw outline and rejected 364 real shells (quantisation noise); fixed to compare canonical vs canonical (recorded in SCORES).
+Owner decisions: make --require-bound-shapes default / retire @1-@3; whole-file reject vs per-building box fallback; tolerance 0.01 m2 / 0.05 m.
+Scripts: <data>/build/tmp/acc5 (mut.py, bindcheck.py, run16.sh etc.).

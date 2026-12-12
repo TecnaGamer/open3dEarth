@@ -1,3 +1,4 @@
+# NOTE (ACC-8): analysis script; reads shapes records UNCHECKED (no release binding, no sha pin). Product code must use lidar_shapes.load_shapes_doc.
 """ACC-1b part A: building massing vs lidar. Pre-registered rules: research/places/acc1/PREREG.md (A1-A6)."""
 import os
 import json, sys

@@ -83,6 +83,9 @@ def main(argv=None):
     b.add_argument("--building-shapes", default=None, metavar="SHAPES_JSON",
                    help="opt-in (DEMO-14): lidar-corrected building shells, kind o3e-building-shapes@1 (DESIGN.md 17)")
     b.add_argument("--building-shapes-sha256", default=None, help="with --building-shapes: required file sha256")
+    b.add_argument("--require-bound-shapes", action="store_true",
+                   help="ACC-8: refuse every legacy shapes version (@1-@3), even one produced on this release (needs lidar-shapes@5). "
+                        "The per-building observation binding itself is always on and cannot be disabled")
     b.add_argument("--height-facts", default=None, metavar="HEIGHT_JSON",
                    help="opt-in (HGT-1, DESIGN_HGT1.md), needs --facades: per-building wall-top height facts "
                         "(height_facts.py run; o3e-facade-observations@1, fact `height`) re-extrude released boxes, "
@@ -135,6 +138,8 @@ def main(argv=None):
                         "observed walls are never clamped (visual only)")
     b.add_argument("--us-markings", default=None, metavar="OSM_JSON",
                    help="opt-in (MARK-2, DESIGN_MARK2.md): US road markings (centre and lane lines, crosswalks, stop lines, parking stalls) INFERRED from the tags of the OSM overpass file the release was built from (sha256 checked); visual only")
+    b.add_argument("--us-markings-surface-gate", action="store_true",
+                   help="opt-in (MARK-3, research/places/mark3/DESIGN.md; needs --us-markings): no US marking on a carriageway whose drawn surface is sett, cobblestone, brick or paving stones, unless OSM tags the crossing as marked; unknown surface keeps today's markings")
     b.add_argument("--osm-furniture", default=None, metavar="SPEC_JSON",
                    help="opt-in (FURN-1, DESIGN_FURN1.md): OSM point furniture in the route corridor (street lamps, "
                         "benches, bins, bike stands, bollards, post boxes, hydrants, planters, picnic tables; spec kind "
@@ -172,12 +177,14 @@ def main(argv=None):
                       **({"material_library": a.material_library} if a.material_library else {}),
                       **({"facade_order": True} if a.facade_order else {}),
                       **({"brick_tint_bounds": True} if a.brick_tint_bounds else {}),
+                      **({"require_bound_shapes": True} if a.require_bound_shapes else {}),
                       **({"pavilion_order": a.pavilion_order, "pavilion_facts": a.pavilion_facts}
                          if a.pavilion_order or a.pavilion_facts else {}),
                       **({"plaza_paving": a.plaza_paving} if a.plaza_paving else {}),
                       **({"height_facts": a.height_facts, "height_facts_sha256": a.height_facts_sha256}
                          if a.height_facts else {}),
                       **({"us_markings": a.us_markings} if a.us_markings else {}),
+                      **({"us_markings_surface_gate": True} if a.us_markings_surface_gate else {}),
                       **({"osm_furniture": a.osm_furniture} if a.osm_furniture else {}))
         _write_timing(a.out, a.level, time.monotonic() - _t0, time.process_time() - _c0, not a.no_zip)
         return exit_code(rep)

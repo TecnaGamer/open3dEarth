@@ -1,3 +1,4 @@
+# NOTE (ACC-8): analysis script; reads shapes records UNCHECKED (no release binding, no sha pin). Product code must use lidar_shapes.load_shapes_doc.
 import os
 import json, re, collections
 import numpy as np

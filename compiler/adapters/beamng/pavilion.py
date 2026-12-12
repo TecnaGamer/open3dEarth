@@ -782,13 +782,15 @@ def main(argv=None):
     ap.add_argument("--points", required=True, help="lidar_shapes frame npz in the release frame")
     ap.add_argument("--building-shapes", default=None)
     ap.add_argument("--building-shapes-sha256", default=None)
+    ap.add_argument("--require-bound-shapes", action="store_true",
+                    help="ACC-8: refuse every legacy shapes version (@1-@3); the per-building observation binding is always on")
     ap.add_argument("--building-classes", default=None, metavar="C[,C...]",
                     help="clouds without class 6: the LIDAR-1 rule (classes, last-or-only return, 2 m above ground)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     if a.building_shapes and not a.building_shapes_sha256:
         ap.error("--building-shapes needs --building-shapes-sha256")
-    rel = LS.apply(Release(a.release), a.building_shapes, a.building_shapes_sha256)
+    rel = LS.apply(Release(a.release), a.building_shapes, a.building_shapes_sha256, a.require_bound_shapes)
     cloud = LS.Cloud.load(a.points, rel.frame_digest)
     if a.building_classes:
         prm = dict(LS.P_PLANES, building_classes=tuple(int(c) for c in a.building_classes.split(",")))

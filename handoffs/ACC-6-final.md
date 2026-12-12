@@ -1,0 +1,4 @@
+# ACC-6 final (2026-12-11)
+One fix round on research/places/acc5/REVIEW.md findings 2-7 (1 rejected, kept documented). Code uncommitted: compiler/adapters/beamng/lidar_shapes.py, compiler/tests/test_acc5.py (25 OK), region compiler/real/regions/fellspoint_place3_acc6r.json. Docs: research/places/acc6/SCORES.md, erratum in research/places/acc5/SCORES.md.
+Predicate now snapped-vs-snapped in integer mm with explicit allowance (0.01 m2 + perimeter x 1 mm; Hausdorff 0.05 m + 1 mm); strict ring validation + canonical idempotence (collinear removed); render goes through load_shapes; strict mode rejects any non-@4 file; forwarding/grid/boundary tests; 12 of 13 mutations detected (epsilon removal survives: no reproducing fixture).
+Level 29c-fixed (out/acc6, o3e_fellspoint_29c_fixed): chain exit 0, second build identical, check/zip pass, 685/685 bound (max 0.0024 m2), geometry identical to 29b/29c. Identity: sha 7196a55b, demo35 empty, Fells release manifest-only.

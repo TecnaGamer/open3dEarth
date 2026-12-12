@@ -27,7 +27,7 @@ def read_bytes(path, limit=None) -> bytes:
     return raw
 
 
-def parse(raw: bytes, name: str):
+def parse(raw: bytes, name: str, no_duplicates: bool = False):
     """Strict JSON: NaN, Infinity, overflowing floats, over-long integers and over-deep nesting are refused."""
     def bad(tok):
         raise SpecError(f"{name}: non-finite or oversized number {tok[:32]!r}")
@@ -38,8 +38,16 @@ def parse(raw: bytes, name: str):
 
     def whole(tok):
         return int(tok) if len(tok) <= MAX_INT_CHARS else bad(tok)
+    def pairs(items):                    # ACC-8: a repeated key silently drops the earlier value in a plain parse
+        d = {}
+        for k, v in items:
+            if k in d:
+                raise SpecError(f"{name}: duplicate key {k!r}")
+            d[k] = v
+        return d
     try:
-        return json.loads(raw, parse_constant=bad, parse_float=num, parse_int=whole)
+        return json.loads(raw, parse_constant=bad, parse_float=num, parse_int=whole,
+                          **({"object_pairs_hook": pairs} if no_duplicates else {}))
     except RecursionError:
         raise SpecError(f"{name}: nested too deeply") from None
     except SpecError:

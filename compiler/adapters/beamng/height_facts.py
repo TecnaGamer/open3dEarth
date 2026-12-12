@@ -367,12 +367,10 @@ def produce(rel, cloud, shapes_path, shapes_sha256, lane, source, source_key=SOU
     """-> (doc, sha256). Candidates: buildings refused only by G6 in the shapes file, plus every override id."""
     import shapely
     from . import check as CK
-    raw = SP.read_bytes(shapes_path, SP.MAX_SOURCE_BYTES)
-    if hashlib.sha256(raw).hexdigest() != shapes_sha256:
-        raise HeightFactError(f"{shapes_path}: sha256 mismatch")
-    sdoc = SP.parse(raw, Path(shapes_path).name)
-    if sdoc.get("frame") != rel.frame_digest:
-        raise HeightFactError("shapes file is for another release frame")
+    try:                                   # ACC-8: the shared loader (sha pin, frame, observation binding, duplicate ids)
+        sdoc, _ = LS.load_shapes_doc(shapes_path, rel, shapes_sha256)
+    except LS.ShapeError as e:
+        raise HeightFactError(str(e)) from None
     srec = sdoc.get("buildings") or {}
     sprm = sdoc.get("params") or {}
     if sprm.get("building_classes") is not None:          # the shell gates' building points (rule L1)
