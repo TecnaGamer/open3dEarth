@@ -31,7 +31,9 @@ CLI (paths are arguments; nothing is written into the repository):
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as _dt
+from fractions import Fraction
 import hashlib
 import json
 import math
@@ -111,6 +113,15 @@ LADDER_KEYS = {
 # produced on; the loader demands exact equality with the consumed release. No geometry, no tolerance.
 VERSION_BOUND = "lidar-shapes@5"
 BIND_KEYS = {"bind": True}
+# G6-1 (research/places/g6/DESIGN.md): size-relative footprint tolerance plus an exact outline-support check, opt-in
+# (`run --ladder --bind --g6-rel`). Only re-judges a ladder candidate whose reasons are ALL G6; P / the ladder keys are untouched.
+G6REL_KEYS = {
+    "g6_rel": True,
+    "G6R_c_m": 0.001,            # area change per metre of released outline: 1 mm (mesher snap 0.71 mm + 4-decimal rounding 0.07 mm)
+    "G6R_w_m": 0.004,            # support distance for every vertex / edge / region: 4 x GRID_M
+    "G6R_eps_m2": 1e-9,          # float overlay noise floor (areas) and edge-length floor (m)
+    "G6R_dz_m": 0.002,           # a cap triangle is one whose highest vertex is within this of the released base
+}
 LEGACY_VERSIONS = ("lidar-shapes@1", "lidar-shapes@2", VERSION_LADDER)   # unbound writers: loadable only on their own release
 SHAPE_VERSIONS = LEGACY_VERSIONS + (VERSION_BOUND,)                      # the consumer rejects any other version
 RUNGS = ("regularised", "unregularised")                                  # rung values of a shipped (corrected) shell
@@ -1650,6 +1661,118 @@ def assess(b: Building, cloud: Cloud, others, prm=P, built_year=None, capture=(N
     return rec, (V, T)
 
 
+def _shipped_vertices(V):
+    """The vertices exactly as `write_shapes` stores them (4 decimals)."""
+    return np.array([[round(float(c), 4) for c in v] for v in np.asarray(V, np.float64)], np.float64).reshape(-1, 3)
+
+
+def _fx(x):
+    """A parameter or measured float as the exact rational of its shortest decimal (0.001 -> 1/1000)."""
+    return Fraction(repr(float(x)))
+
+
+def _area_nm2(g):
+    """Exact area of a (multi)polygon in integer nm2: every coordinate is rounded to an integer nm (far below float
+    resolution at building coordinates), then an integer shoelace; holes subtract. Nothing is rounded after that."""
+    import shapely
+    tot = Fraction(0)
+    for q in shapely.get_parts(g):
+        if q.geom_type != "Polygon" or q.is_empty:
+            continue
+        def ring(r):
+            c = [(int(round(x * 1e9)), int(round(y * 1e9))) for x, y in r.coords]
+            return Fraction(abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(c, c[1:]))), 2)
+        tot += ring(q.exterior) - sum((ring(i) for i in q.interiors), Fraction(0))
+    return tot
+
+
+def _g6_judge(m, prm):
+    """The G6-1 verdict from the measured quantities, compared exactly (no rounding before a compare). `m`: L (m), sd_roof /
+    sd_cap (nm2), vs/vf (m), un_s/un_f (m), reg {S_out, S_in, K_out, K_in} (nm2), D. -> list of failed rule names."""
+    c, w, eps = _fx(prm["G6R_c_m"]), _fx(prm["G6R_w_m"]), _fx(prm["G6R_eps_m2"])
+    NM2 = 10 ** 18
+    bad = []
+    allow = c * _fx(m["L"]) * NM2
+    if m["sd_roof"] > allow or m["sd_cap"] > allow:
+        bad.append("R1 area")
+    if _fx(m["vs"]) > w or _fx(m["vf"]) > w:
+        bad.append("R2 vertex")
+    if _fx(m["un_s"]) > eps or _fx(m["un_f"]) > eps:
+        bad.append("R3 edge")
+    if any(v > eps * NM2 for v in m["reg"].values()):
+        bad.append("R4 region")
+    if m["D"]:
+        bad.append("R5 underside")
+    return bad
+
+
+def footprint_support(V, T, b, prm):
+    """G6-1 (research/places/g6/DESIGN.md section 5): is the shell, as shipped, standing on the released footprint of `b`
+    within a size-relative allowance AND with every outline vertex, edge and region supported by the released outline?
+    -> (ok, evidence dict). Pure function of the rounded shell, b.footprint and b.base; fails closed (any error: not ok).
+      R1 area(S sym-diff F) <= c L and area(K sym-diff F) <= c L (S roof plan, K base-cap plan, L = outline length of F)
+      R2 every vertex of the outline of S is within w of the outline of F; every vertex of F's outline within w of S
+      R3 length of S's outline farther than w from F's outline is 0; length of F's outline farther than w from S is 0
+      R4 area(S - F+w) and area(F - S+w) <= eps, the same for K
+      R5 no down-facing triangle above base + dz"""
+    import shapely
+    c, w, dz = prm["G6R_c_m"], prm["G6R_w_m"], prm["G6R_dz_m"]
+    ev = {"c_m": c, "w_m": w}
+    try:
+        V = _shipped_vertices(V)
+        T = np.asarray(T, np.int64)
+        F = b.footprint
+        if not np.isfinite(V).all() or not len(T) or F.is_empty:
+            return False, dict(ev, error="empty or non-finite shell")
+        tri = V[T]
+        nz = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])[:, 2]
+        down = nz < -1e-9
+        cap = down & (tri[:, :, 2].max(axis=1) <= b.base + dz)
+        S = _poly_of_tris(tri[nz > 1e-9][:, :, :2])
+        K = _poly_of_tris(tri[cap][:, :, :2]) if cap.any() else shapely.Polygon()
+        if S.is_empty or K.is_empty:
+            return False, dict(ev, error="no roof plan or no base cap")
+        L = float(F.length)
+        Fb, Sb = F.boundary, S.boundary
+        wb = lambda g: g.buffer(w, quad_segs=16)
+        sdr, sdc = _area_nm2(S.symmetric_difference(F)), _area_nm2(K.symmetric_difference(F))
+        ev.update(L_m=round(L, 3), D_underside=int((down & ~cap).sum()),
+                  sd_roof_m2=round(float(sdr) / 1e18, 6), sd_cap_m2=round(float(sdc) / 1e18, 6))
+        vs = shapely.get_coordinates(Sb)
+        vf = shapely.get_coordinates(Fb)
+        m_vs = float(shapely.distance(shapely.points(vs), Fb).max())
+        m_vf = float(shapely.distance(shapely.points(vf), S).max())
+        un_s, un_f = float(Sb.difference(wb(Fb)).length), float(Fb.difference(wb(S)).length)
+        FW, SW, KW = wb(F), wb(S), wb(K)
+        reg = {"S_out": _area_nm2(S.difference(FW)), "S_in": _area_nm2(F.difference(SW)),
+               "K_out": _area_nm2(K.difference(FW)), "K_in": _area_nm2(F.difference(KW))}
+        ev.update(max_vertex_to_released_m=round(m_vs, 6), max_released_vertex_to_shell_m=round(m_vf, 6),
+                  unsupported_shell_edge_m=round(un_s, 6), unsupported_released_edge_m=round(un_f, 6),
+                  region_m2={k: round(float(v) / 1e18, 9) for k, v in reg.items()})
+        bad = _g6_judge({"L": L, "sd_roof": sdr, "sd_cap": sdc, "vs": m_vs, "vf": m_vf, "un_s": un_s, "un_f": un_f,
+                         "reg": reg, "D": ev["D_underside"]}, prm)
+        ev["failed"] = bad
+        return not bad, ev
+    except Exception as ex:                                       # fail closed: the default result stands
+        return False, dict(ev, error=f"{type(ex).__name__}: {ex}")
+
+
+def _g6_promote(rec, mesh, b, prm):
+    """A ladder candidate whose reasons are ALL G6 footprint reasons and that stands on its footprint (footprint_support)
+    -> a promoted COPY (corrected, no reasons, `g6_relative` evidence); anything else -> None. Never mutates `rec`."""
+    if rec is None or mesh is None or rec.get("status") != "kept":
+        return None
+    rs = rec.get("reasons") or []
+    if not rs or not all(str(r).startswith("G6 footprint") for r in rs):
+        return None
+    ok, ev = footprint_support(mesh[0], mesh[1], b, prm)
+    if not ok:
+        return None
+    out = copy.deepcopy(rec)
+    out["status"], out["reasons"], out["g6_relative"] = "corrected", [], ev
+    return out
+
+
 # ======================================================================================================================
 # global datum checks
 # ======================================================================================================================
@@ -2031,6 +2154,8 @@ def _staircase_params(prm):
 def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, source=None, expected_walls=None):
     import shapely
     from . import check as CK
+    if prm.get("g6_rel") and not (prm.get("ladder") and prm.get("regularise") and prm.get("bind")):
+        raise ShapeError("g6_rel (G6-1) re-judges the ladder rungs: it needs the ladder, the regularised fit and binding (bind)")
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     allb = released_buildings(rel)
@@ -2042,6 +2167,7 @@ def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, sourc
     cap = capture_dates(cloud.t[cloud.cls == CLS_BUILDING[0]] if cloud.bmask is None else cloud.t[cloud.bmask])
     vis = visibility(allb, lane)
     recs, meshes = {}, {}
+    trials = []                                                   # G6-1 promotions, decided after every default shipment
     lane_ctx = []
 
     def g7_hits(k, Vk, Tk):                                       # G7: one definition, built once and only when needed
@@ -2071,6 +2197,7 @@ def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, sourc
         others = shapely.union_all([o.footprint for k, o in allb.items() if k != fid and
                                     o.footprint.distance(b.footprint) < prm["ring_hi_m"] + 1])
         rec, mesh = assess(b, cloud, others, prm, (built_years or {}).get(fid), cap)
+        mesh_r = mesh                                           # G6-1: the regularised rung's mesh as assessed
         if prm.get("regularise") and mesh is not None:          # DEMO-14b A1/A2 against the staircase fit
             # A1/A2 compare like with like: the same roof model without outline regularisation (LIDAR-1: a plane
             # shell against a flat staircase counted roof steps as ribs; handoffs/LIDAR-1-final.md)
@@ -2084,12 +2211,26 @@ def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, sourc
                 if (rec_s.get("roof_choice") or {}).get("model") != rec["roof_choice"]["model"]:
                     rec_s["status"] = "kept"
                     rec_s["reasons"] = rec_s.get("reasons", []) + ["roof model of the staircase differs from the regularised fit"]
+            snap = (copy.deepcopy(rec), copy.deepcopy(rec_s)) if prm.get("g6_rel") else None      # G6-1: before any gate
             bad = shape_gates(rec, mesh, rec_s, mesh_s, (expected_walls or {}).get(fid))
             if bad and rec["status"] == "corrected":
                 rec["status"] = "kept"
             rec["reasons"] = rec.get("reasons", []) + bad
             if prm.get("ladder"):
                 rec, mesh = ladder_select(rec, mesh, rec_s, mesh_s, make_extra(fid))
+            if snap is not None and rec["status"] != "corrected":
+                # G6-1: the default decision was the box. Re-judge the rungs refused ONLY by G6; the same downstream gates
+                # (A1/A2, triangle cap, G7) run on the promoted copies; unless a shell results the default stands untouched.
+                p1, p2 = _g6_promote(snap[0], mesh_r, b, prm), _g6_promote(snap[1], mesh_s, b, prm)
+                if p1 is not None or p2 is not None:
+                    r1, r2 = p1 or snap[0], p2 or snap[1]
+                    bad2 = shape_gates(r1, mesh_r, r2, mesh_s, (expected_walls or {}).get(fid))
+                    if bad2 and r1["status"] == "corrected":
+                        r1["status"] = "kept"
+                    r1["reasons"] = r1.get("reasons", []) + bad2
+                    r3, m3 = ladder_select(r1, mesh_r, r2, mesh_s, make_extra(fid))
+                    if r3["status"] == "corrected":
+                        trials.append((fid, b, r3, m3))             # a TRIAL: committed after the default caps, below
         elif prm.get("ladder"):
             if rec["status"] == "corrected":
                 rec, mesh = ladder_select(rec, mesh, None, None, make_extra(fid))
@@ -2120,6 +2261,16 @@ def produce(rel, cloud, lane, out_dir, built_years=None, log=print, prm=P, sourc
         if not ob["pass"] or ob["hits"]:
             recs[k]["status"] = "kept"
             recs[k]["reasons"].append(f"G7 lane: {len(ob['hits'])} hits")
+    if trials:                                        # G6-1: only the headroom left by the default shipments; nothing default moves
+        total = sum(len(meshes[k][1]) for k in meshes if recs[k]["status"] == "corrected")
+        for fid, b, r3, m3 in sorted(trials, key=lambda t: t[0]):
+            if total + len(m3[1]) > prm["cap_tris_total"]:
+                continue                                  # the original G6 refusal record stands, exactly as without the flag
+            # G7 and the per-shell cap were already judged on this very mesh by make_extra inside ladder_select
+            r3["visibility_sr"] = vis.get(fid, 0.0)
+            r3["distance_m"] = round(float(b.footprint.distance(ls)), 1)
+            recs[fid], meshes[fid] = r3, m3
+            total += len(m3[1])
     rank = sorted(recs, key=lambda k: -recs[k]["visibility_sr"])
     for i, k in enumerate(rank):
         recs[k]["visibility_rank"] = i + 1
@@ -2356,6 +2507,9 @@ def main(argv=None):
     r.add_argument("--bind", action="store_true",
                    help="ACC-8: bind every shell to the released building's external keys and observation ids "
                         "(writes lidar-shapes@5; run it on the release that will be consumed; default off)")
+    r.add_argument("--g6-rel", action="store_true",
+                   help="G6-1: re-judge buildings refused ONLY by the footprint gate G6 with a size-relative tolerance and "
+                        "an exact outline-support check (research/places/g6/DESIGN.md); needs --ladder; default off")
     for q in (r, v):                                    # LIDAR-1 options (defaults: DEMO-14b behaviour, unchanged)
         q.add_argument("--roof", choices=("terrace", "planes"), default="terrace",
                        help="planes: sloped roof faces chosen per building on the fit half (DESIGN_LIDAR1.md)")
@@ -2364,6 +2518,8 @@ def main(argv=None):
                             "min_hag_m above the ground-class surface (rule L1)")
         q.add_argument("--corridor-m", type=float, default=None, help="buildings within this distance of the lane")
     a = ap.parse_args(argv)
+    if a.cmd == "run" and a.g6_rel and not (a.ladder and a.bind):
+        ap.error("--g6-rel needs --ladder and --bind")
     if a.cmd == "crop":
         print(json.dumps(crop(a.laz, a.bbox, a.out, a.label)))
         return
@@ -2388,6 +2544,8 @@ def main(argv=None):
         prm = dict(prm, **LADDER_KEYS)
     if a.cmd == "run" and a.bind:
         prm = dict(prm, **BIND_KEYS)
+    if a.cmd == "run" and a.g6_rel:
+        prm = dict(prm, **G6REL_KEYS)
     lane = np.asarray(json.loads(Path(a.route).read_text())["lane"], np.float64)
     if a.cmd == "render":
         render_all(rel, cloud, lane, a.shapes, a.out, a.fids)
