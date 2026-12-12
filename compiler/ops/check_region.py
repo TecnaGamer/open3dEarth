@@ -1,0 +1,53 @@
+"""`ops check --region`: bind an ops layer against the region's SOURCE records without compiling (same Ctx code path as
+the compile: merge.Ctx.apply_buildings / patch_veg)."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from . import schema as S
+from .merge import Ctx
+
+
+class _Inp:
+    def __init__(self, raw, source_id):
+        self.raw = raw
+        self.digest = "sha256:check"
+        self.source_id = source_id
+
+
+class _Stub:
+    pass
+
+
+def run(doc, raw: bytes, region: dict, data_root: Path) -> dict:
+    from ..real import sources
+    from ..real.sources_no import load_osm
+    if region.get("profile") != "generic":
+        raise S.OpsError("OPS_PROFILE_UNSUPPORTED", "ops layers need the generic profile (Milestone A)")
+    ctx = Ctx(region, _Inp(raw, doc.source_id), "ops")
+    spec = region["inputs"]
+    osm_name = next((n for n, s in sorted(spec.items()) if s.get("kind") == "osm"), None)
+    stub = _Stub()
+    inp = sources.open_input(osm_name, spec[osm_name], data_root)
+    stub.osm, _ = load_osm(inp, tuple(v / 1000.0 for v in region["bbox_mm"]), int(region["crs_epsg"]))
+    probs = []
+    try:
+        ctx.apply_buildings(stub)
+    except S.OpsError as e:
+        probs += e.problems
+    if any(o["op"].startswith("tree.") for o in ctx.doc.ops):
+        veg_name = next((n for n, s in sorted(spec.items()) if s.get("kind") == "veg_obs"), None)
+        if veg_name is None:
+            probs.append({"code": "OPS_NOT_ENABLED", "op": None, "message": "tree ops need a veg_obs input"})
+        else:
+            vinp = sources.open_input(veg_name, spec[veg_name], data_root)
+            try:
+                ctx.patch_veg(json.loads(vinp.path.read_bytes()))
+            except S.OpsError as e:
+                probs += [p for p in e.problems if p not in probs]
+    fatal = [p for p in probs if not p.get("skip")]
+    if fatal:
+        raise S.OpsError(fatal[0]["code"], fatal[0]["message"], fatal[0].get("op"), probs)
+    return {"entries": [ctx.entries[k] for k in sorted(ctx.entries)],
+            "skipped": [ctx.skipped[k] for k in sorted(ctx.skipped)]}

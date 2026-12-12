@@ -244,6 +244,8 @@ def apply(builder, feats, rels, report, data_root):
         raise ValueError("veg_obs: not an o3e.vegetation_obs v1/v2 document")
     if doc.get("region") != region["name"]:
         raise ValueError(f"veg_obs: document region {doc.get('region')} != {region['name']}")
+    if getattr(builder, "_ops", None) is not None:        # EDIT-3: ops layer merged at the detection boundary (default-off)
+        doc = builder._ops.patch_veg(doc)
     keys = [t["key"] for t in doc["trees"]]
     if len(set(keys)) != len(keys):
         raise ValueError("veg_obs: duplicate detection key")
@@ -375,6 +377,8 @@ def apply(builder, feats, rels, report, data_root):
             continue
         steps = ("instance-ground@1",) + (("instance-relocate@1",) if moved else ()) + ("trunk-proxy@1",)
         prov = inp.provenance(steps=steps)
+        if "_ops" in t:                                    # EDIT-3: tree added or edited by an ops layer
+            prov = builder._ops.tree_prov(t, prov, steps)
         form = crown_form(h, crown)
         ev = {"existence": existence.value, "position": "INFERRED" if moved else "OBSERVED", "height": "OBSERVED",
               "crown_diameter": "OBSERVED", "crown_form": "INFERRED", "trunk_diameter": "INFERRED",

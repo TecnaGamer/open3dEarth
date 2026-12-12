@@ -38,6 +38,7 @@ from .assets import instances as m3v_instances          # M3-V: region switch pa
 from .markings import release as mk_release              # INT-3: derived_products.markings (DESIGN_INT3.md)
 from .markings import blas                              # DET-1/2: BLAS thread count is part of a release
 from .bridges import release as br_release               # INT-3: derived_products.bridge_records
+from ..ops import merge as ops_merge                     # EDIT-3: input kind "ops" (default-off, DESIGN edit3)
 
 SCENE_MAGIC = b"O3ESCN\x00\x01"
 DEFAULT_DATA_ROOT = Path("/home/tecnagamer/open3dearth-data")
@@ -114,6 +115,8 @@ def step_effects(region: dict) -> dict:
         eff.update(corridor_v1.step_evidence(region))   # + TERR-3-V2 inferred-width step when opted in
     if shore_surface.enabled(region.get("params", {})):   # PIER-1: region switch params.shore_surface
         eff.update(shore_surface.STEP_EVIDENCE)
+    if ops_merge.enabled(region):                         # EDIT-3: an input of kind "ops"
+        eff.update(ops_merge.STEP_EVIDENCE)
     return eff
 
 
@@ -322,6 +325,8 @@ def dependency_identity(region, inputs, builder, namespace, frame, conv, data_ro
         cfg["refline"] = scene_refline.refline_code_digest()
     if m3v_instances.enabled(region):
         cfg["instances"] = _m3v_digest()
+    if ops_merge.enabled(region):
+        cfg["ops"] = ops_merge.code_digest()
     dsec = derived_identity(region, data_root) if derived is None else derived      # compile passes its snapshot
     if dsec:
         cfg["derived_products"] = dsec
@@ -343,6 +348,8 @@ def scene_key_inputs(region, inputs, frame, conv) -> dict:
         k["refline"] = scene_refline.refline_code_digest()
     if m3v_instances.enabled(region):
         k["instances"] = _m3v_digest()
+    if ops_merge.enabled(region):
+        k["ops"] = ops_merge.code_digest()
     return k
 
 
@@ -350,6 +357,7 @@ def scene_key_inputs(region, inputs, frame, conv) -> dict:
 def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e-default", on_commit=None) -> dict:
     out = Path(out)
     region = load_region(region_path)
+    data_root = sources.SnapshotRoot(data_root)              # EDIT-3: this compile's input snapshot (ops file + sidecar read once)
     with OutputLock(out):
         purge_tmp(out)
         b = Builder(out)
@@ -360,17 +368,26 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         inputs = declared_inputs(region, data_root)
         scene_inputs = scene_key_inputs(region, inputs, frame, conv)
 
-        def run_scene():
+        def make_builder(ops_wrap=None):
             builder = {"nl": scene.SceneBuilder, "no": scene_no.NorwaySceneBuilder,
                        "generic": scene_osm.OsmSceneBuilder}[profile(region)]
+            if ops_wrap is not None:                          # EDIT-3: innermost wrapper (patches records after load)
+                builder = ops_wrap(builder)
             if scene_refline.enabled(region):
                 builder = scene_refline.wrap(builder, data_root)
             if m3v_instances.enabled(region):
                 builder = m3v_instances.wrap(builder, data_root)
-            feats, rels, report = builder(region, data_root).run()
+            return builder(region, data_root)
+
+        def run_scene():
+            if ops_merge.enabled(region):                     # EDIT-3: plan/apply + neighbour invariant (ops/merge.py)
+                feats, rels, report = ops_merge.run_with_ops(region, make_builder, profile(region))
+            else:
+                feats, rels, report = make_builder().run()
             return encode_scene(feats, rels, report, conv)
         scene_d, _ = b.run("scene", sm.SCENE_VERSION, scene_inputs, run_scene)
         obs, rels, report = decode_scene(b.cas.get(scene_d), frame)
+        ops_full = report.pop("ops_full", None)               # EDIT-3: full ops report stays out of the manifest
 
         terms_summary = terms_mod.gate(obs, rels, sources.terms_registry(), step_effects(region))
         ledger, _ = workspace.load_ledger(out, namespace)        # fail closed on a lost ledger
@@ -427,6 +444,10 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
                              variant=gate_engine.variant())
         own = json.loads(b.cas.get(own_d))
         if own["status"] != "OK":
+            if ops_full is not None:                          # EDIT-3: attribute the verdicts to the edit ops
+                att = ops_merge.attribute_gate(own, by_fid, ops_full)
+                if att:
+                    raise ops_merge.OpsGateError(own, att)
             raise OwnershipError(own)
 
         prod = {"ownership.json": (own_d, own_k)}
@@ -505,6 +526,9 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
                          for n, (d, k) in sorted(prod.items())},
         })
         assert frozenset(manifest["products"]) in admissible_product_sets()
+        if ops_full is not None:                              # EDIT-3: side output next to the release, BEFORE CURRENT advances
+            ops_merge.S.write_atomic_under(Path(out), ("ops_reports",), scene_d.split(":")[-1] + ".json",
+                                           canon.canonical_bytes(ops_full) + b"\n")
         mhex = commit_generation(b, manifest, ledger)            # ONE commit: release + ledger snapshot
         purge_tmp(out)
         cur = workspace.read_current(out)
@@ -514,6 +538,8 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
                 "feature_counts": report["feature_counts"], "kind_counts": report["kind_counts"],
                 "ledger": cur.ledger, "created_ids": len(rec.created),
                 "degenerate_triangles_dropped": report.get("degenerate_triangles_dropped", 0)}
+        if ops_full is not None:
+            result["ops_report"] = str(Path(out) / "ops_reports" / (scene_d.split(":")[-1] + ".json"))
         if on_commit:
             on_commit(result)
         return result

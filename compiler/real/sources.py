@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -39,9 +40,12 @@ ADAPTER_VERSIONS = {"raster": "ahn-dtm@1", "bgt": "bgt-ogc@1", "nwb": "nwb-ogc@1
                     "kerb_obs": "kerb-obs-document@1",
                     # PIER-1: derived pier deck / quay band document (compiler/real/places/shore_measure.py)
                     "shore_obs": "shore-obs-document@1"}
+# EDIT-3: local op layer (compiler/ops, research/places/edit3/DESIGN.md). Deliberately NOT in ADAPTER_VERSIONS: that table is
+# written into every manifest, and a region without an ops input must keep its release hash.
+EXTRA_ADAPTERS = {"ops": "ops-document@1"}
 # Kinds whose payload digest MUST also be pinned in the region JSON (derived sidecars: the region declares exactly which
 # derived document it was validated against; a regenerated sidecar is a new input, never silently picked up).
-PINNED_KINDS = {"deck_obs", "veg_obs", "furn_obs", "lidar_surface", "kerb_obs", "shore_obs"}
+PINNED_KINDS = {"deck_obs", "veg_obs", "furn_obs", "lidar_surface", "kerb_obs", "shore_obs", "ops"}
 BGT_CURRENT_STATUS = {"bestaand"}
 BAG3D_CURRENT_STATUS = {"Pand in gebruik", "Pand in gebruik (niet ingemeten)", "Verbouwing pand",
                         "Bouw gestart", "Sloopvergunning verleend"}
@@ -65,6 +69,7 @@ class InputFile:
     size: int
     sidecar: dict
     sidecar_digest: str = ""   # sha256 of the acquisition sidecar bytes (bound into scene key and manifest, review-2 J)
+    raw: bytes | None = None   # EDIT-3: kind "ops" only: the ONE read of the file; hash and parse use these same bytes
 
     def provenance(self, vintage: str | None = None, steps: tuple = ()) -> Provenance:
         s = self.sidecar
@@ -73,7 +78,7 @@ class InputFile:
                           vintage=vintage or s.get("source_version") or "unknown",
                           retrieved=s.get("retrieval_time_utc", "unknown"),
                           licence_id=terms_registry().licence_for_source(self.source_id), attribution=s["attribution"],
-                          processing=(ADAPTER_VERSIONS[self.kind],) + tuple(steps),
+                          processing=(ADAPTER_VERSIONS.get(self.kind) or EXTRA_ADAPTERS[self.kind],) + tuple(steps),
                           terms=terms_registry().terms_for_source(self.source_id))
 
 
@@ -103,19 +108,77 @@ def check_sidecar_licence(name: str, source_id: str, sidecar_licence: str):
                            f"{cover[0]} ({rec['licence_id']}) and is not a registered sidecar label")
 
 
+class SnapshotRoot(type(Path())):
+    """EDIT-3 INPUT SNAPSHOT: the data root of ONE compile. It is a Path (every consumer keeps working) that also carries
+    the compile's snapshot: the ops file and its acquisition sidecar are read ONCE, on first use, and every later
+    open_input of the same input (scene key, builders, provenance) returns that one InputFile. The lifetime is the object
+    (one compile); there is no module-level state, so concurrent compiles cannot clear or share each other's snapshot."""
+    def __init__(self, *args, snap=None):
+        super().__init__(*args)
+        self.snap = {} if snap is None else snap
+
+    def with_segments(self, *segments):                    # derived paths are plain paths
+        return type(Path())(*segments)
+
+
+def _read_contained(root: Path, rel: str, cap: int) -> bytes:
+    """Read root/rel without ever following a symlink inside rel: every component is opened with O_NOFOLLOW relative to the
+    directory descriptor of its parent, so there is no check-then-open gap (a symlink swapped in later fails the open)."""
+    parts = Path(rel).parts
+    if not parts or Path(rel).is_absolute() or ".." in parts or "." in parts:
+        raise AdapterError(f"{rel}: must be a relative path inside the data root (no '..')")
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for k, part in enumerate(parts):
+            last = k == len(parts) - 1
+            nfd = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | (os.O_NONBLOCK if last else os.O_DIRECTORY), dir_fd=fd)
+            os.close(fd)
+            fd = nfd
+        from ..ops import safeio
+        owned, fd = fd, -1                                              # read_regular_fd owns (and closes) the descriptor
+        return safeio.read_regular_fd(owned, cap, True)                 # the ONE reader: regular file, nlink 1, size before read
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def open_input(name: str, spec: dict, data_root: Path) -> InputFile:
+    if spec.get("kind") == "ops" and isinstance(data_root, SnapshotRoot):
+        key = (name, json.dumps(spec, sort_keys=True))
+        if key not in data_root.snap:
+            data_root.snap[key] = _open_input(name, spec, data_root)
+        return data_root.snap[key]
+    return _open_input(name, spec, data_root)
+
+
+def _open_input(name: str, spec: dict, data_root: Path) -> InputFile:
     p = Path(data_root) / spec["path"]
     side = p.with_name(p.name + ".provenance.json")
     if not p.exists():
         raise AdapterError(f"input {name}: missing file {p}")
     if not side.exists():
         raise AdapterError(f"input {name}: missing provenance sidecar {side}")
-    side_bytes = side.read_bytes()
+    raw = None
+    if spec["kind"] == "ops":                    # EDIT-3: O_NOFOLLOW contained reads, size cap, ONE read per file (hash == parsed)
+        cap = 8 << 20
+        try:
+            side_bytes = _read_contained(Path(data_root), spec["path"] + ".provenance.json", cap)
+            raw = _read_contained(Path(data_root), spec["path"], cap)
+        except OSError as e:
+            raise AdapterError(f"input {name}: an ops layer and its sidecar must be regular files inside the data root "
+                               f"(no symlinks, relative path): {e.strerror or e}") from None
+        if len(raw) > cap or len(side_bytes) > cap:
+            raise AdapterError(f"input {name}: ops file or sidecar is above the {cap} byte limit")
+    else:
+        side_bytes = side.read_bytes()
     sc = json.loads(side_bytes)
     for k in ("licence_id", "attribution", "sha256"):
         if not sc.get(k):
             raise AdapterError(f"input {name}: sidecar lacks {k}")
-    d = sha256_file(p)
+    if spec["kind"] == "ops":
+        d = "sha256:" + hashlib.sha256(raw).hexdigest()
+    else:
+        d = sha256_file(p)
     if d != "sha256:" + sc["sha256"]:
         raise AdapterError(f"input {name}: sha256 {d} does not match acquisition sidecar {sc['sha256']}")
     pin = spec.get("sha256")
@@ -128,8 +191,8 @@ def open_input(name: str, spec: dict, data_root: Path) -> InputFile:
         terms_registry().check_product(spec["source_id"], d, f"input {name}")
     except ProvenanceError as e:
         raise AdapterError(str(e)) from None
-    return InputFile(name, p, spec["source_id"], spec["kind"], d, p.stat().st_size, sc,
-                     "sha256:" + hashlib.sha256(side_bytes).hexdigest())
+    return InputFile(name, p, spec["source_id"], spec["kind"], d, len(raw) if raw is not None else p.stat().st_size, sc,
+                     "sha256:" + hashlib.sha256(side_bytes).hexdigest(), raw)
 
 
 # ---- vector records ------------------------------------------------------------------------------------------------

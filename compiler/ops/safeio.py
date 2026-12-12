@@ -1,0 +1,127 @@
+"""Descriptor-based output for the ops layer (EDIT-3 fix round 5). ONE rule: a destination directory is resolved ONCE to
+an open directory descriptor, every component below the caller's chosen base is opened with O_NOFOLLOW relative to the
+descriptor of its parent (created with mkdirat when missing), and files are created relative to that descriptor with
+O_EXCL; no pathname is re-resolved after the descriptor exists, so a symlink planted at any level, or an ancestor swapped
+after a check, cannot redirect a write. The caller's own base path is resolved with realpath exactly once (an explicit
+user choice: the repository's data directories may themselves be symlinked); that real path is then opened component by
+component with O_NOFOLLOW, so a swap between the realpath and the open fails instead of redirecting."""
+import os
+import secrets
+from pathlib import Path
+
+
+class SafeIOError(OSError):
+    pass
+
+
+def _check_name(name: str):
+    if not name or "/" in name or name in (".", "..") or "\x00" in name:
+        raise SafeIOError(f"bad file name {name!r}")
+
+
+def open_dir(base, below=(), create=False) -> int:
+    """fd of base/below...; base resolved once (realpath) then opened without following symlinks; `below` parts are
+    plain names (no separators), created if `create`. The caller closes the fd."""
+    real = os.path.realpath(os.fspath(base))
+    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in [p for p in Path(real).parts if p != "/"] + list(below):
+            _check_name(part)
+            try:
+                nfd = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                os.mkdir(part, 0o755, dir_fd=fd)
+                nfd = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=fd)
+            os.close(fd)
+            fd = nfd
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def write_in_dir(dfd: int, name: str, data: bytes):
+    """create `name` in the directory dfd: unique O_EXCL temp, fsync, rename over the target (a symlink at the target is
+    replaced, never followed), fsync the directory."""
+    _check_name(name)
+    tmp = f".{name}.{secrets.token_hex(8)}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            fd = -1
+            f.write(data)
+            f.flush()
+            os.fchmod(f.fileno(), 0o644)
+            os.fsync(f.fileno())
+        os.replace(tmp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+    except BaseException:
+        if fd >= 0:
+            os.close(fd)
+        try:
+            os.unlink(tmp, dir_fd=dfd)
+        except FileNotFoundError:
+            pass
+        raise
+    os.fsync(dfd)
+
+
+def identity(path):
+    """(st_dev, st_ino) of an existing file, None if it does not exist"""
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        return None
+    return st.st_dev, st.st_ino
+
+
+def write_atomic(path, data: bytes, forbid=None):
+    """`forbid` = {label: path} of INPUT files the destination may not be or hard-link to. The check is made on the opened
+    directory descriptor: the destination name is looked up inside the descriptor (no link followed) and its
+    (st_dev, st_ino) compared with the inputs' identities, so swapping a parent for a symlink between a pathname check and
+    this open cannot make the write land on an input (the alias is seen on the fd that is then written through)."""
+    p = Path(path)
+    dfd = open_dir(os.path.abspath(p.parent))
+    try:
+        if forbid:
+            _check_name(p.name)
+            try:
+                st = os.stat(p.name, dir_fd=dfd, follow_symlinks=False)
+            except FileNotFoundError:
+                st = None
+            if st is not None:
+                for label, other in forbid.items():
+                    if identity(other) == (st.st_dev, st.st_ino):
+                        raise SafeIOError(f"output {os.fspath(path)} is the same file as input {label}")
+        write_in_dir(dfd, p.name, data)
+    finally:
+        os.close(dfd)
+
+
+def write_atomic_under(base, below, name: str, data: bytes):
+    """base/below.../name with `below` created and opened without following symlinks"""
+    dfd = open_dir(base, below, create=True)
+    try:
+        write_in_dir(dfd, name, data)
+    finally:
+        os.close(dfd)
+
+
+def read_regular_fd(fd: int, cap: int, require_single_link: bool) -> bytes:
+    """read (and close) an already O_NONBLOCK|O_NOFOLLOW opened descriptor: regular file only (a FIFO, device or directory is refused
+    before anything blocks), optionally exactly one hard link, size checked against the cap BEFORE reading"""
+    import stat
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise SafeIOError("not a regular file")
+        if require_single_link and st.st_nlink != 1:
+            raise SafeIOError(f"has {st.st_nlink} hard links (a layer file must have exactly one)")
+        if st.st_size > cap:
+            raise SafeIOError(f"file is {st.st_size} bytes, above the {cap} byte limit")
+    except BaseException:
+        os.close(fd)                                     # this function owns the descriptor on every path
+        raise
+    with os.fdopen(fd, "rb") as fh:
+        return fh.read(cap + 1)

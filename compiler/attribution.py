@@ -653,6 +653,12 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
                 (mandatory if req else courtesy).add(a)
                 if a not in info["mandatory"] + (info["courtesy"] if not req else []):
                     (info["mandatory"] if req else info["courtesy"]).append(a)
+    for t in sorted(used_terms):                          # EDIT-3: local-only terms (edit layers) never distribute
+        trec = now.records[t] if t in fact_only else registry.record(t)
+        if trec.get("local_only"):
+            blockers.append({"id": "NOT_DISTRIBUTABLE_LOCAL_EDITS", "key": "", "terms": t,
+                             "text": f"The release contains features from {t}, a local-only edit layer (contributor terms "
+                                     "open; nothing is hosted or published without the owner's approval)."})
     if distributable and blockers:
         _fail("NOT_DISTRIBUTABLE", "; ".join(b["text"].rstrip(".") for b in blockers))
 

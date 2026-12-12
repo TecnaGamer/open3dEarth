@@ -1,0 +1,5 @@
+# EDIT-3 checkpoint 2
+Done: DESIGN.md; compiler/ops/{schema,bind,merge,cli,check_region,toy}.py; hooks in pipeline_real.py, sources.py, assets/instances.py, cli.py; terms record local.ops@1 + snapshot 4101cda8...json + attribution.json rule + attribution.py local_only blocker; compiler/tests/test_ops.py (34 tests, all pass, about 35 s).
+Findings: gate is unreachable by footprint ops (adjacent/overlap builds; clean-up clips neighbour silently) so pre-flight overlap check is the guard (test_preflight_is_what_protects_neighbours); terrain tiles under changed footprints re-cut (declared consequence); manifest differs vs HEAD only in adapter table, code/registry digests, action keys (product bytes identical).
+Remaining: run existing suites (attr2, place2, real, others touching registry digest); mutation check; demo + render; GUIDE.md, SCORES.md, DESIGN update (intent/review-mark/author_class, gate finding), handoffs/EDIT-3-final.md, check_public_text, final handback.
+Run tests: cd repo; TMPDIR=<data>/build/tmp/edit3 flock -w 1800 /tmp/o3e-heavy.lock nice -n 19 <project python> -B -m unittest compiler.tests.test_ops

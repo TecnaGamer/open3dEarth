@@ -1,0 +1,9 @@
+{"authors":["tester"],"coords":"region_mm","created":"2026-12-12","layer":"toy","region":"o3e_toy_demo","schema":"o3e.ops","schema_version":1,"terms":"local.ops@1"}
+{"author":"tester","author_class":"owner","confidence":"observed","id":"b-h101","intent":"correct","op":"building.set","set":{"height_mm":15000},"target":{"key":"way/101"}}
+{"author":"tester","author_class":"owner","confidence":"observed","id":"b-lv102","intent":"enrich","op":"building.set","set":{"levels":4},"target":{"key":"way/102"}}
+{"author":"tester","author_class":"owner","confidence":"observed","id":"b-rc103","intent":"style","op":"building.set","set":{"roof_colour":"#aa5522"},"target":{"key":"way/103"}}
+{"author":"tester","author_class":"owner","confidence":"observed","id":"n-1","op":"note","text":"toy edit set"}
+{"area":{"bbox":[400030000,4400090000,400100000,4400130000]},"author":"tester","author_class":"owner","confidence":"observed","id":"r-mark","intent":"test","op":"review-mark"}
+{"at":[400100000,4400100000],"author":"tester","author_class":"owner","confidence":"observed","id":"t-add1","op":"tree.add","set":{"crown_diameter_mm":6000,"height_mm":9000}}
+{"author":"tester","author_class":"owner","confidence":"observed","id":"t-del1","op":"tree.delete","target":{"key":"r40c40"}}
+{"author":"tester","author_class":"owner","confidence":"inferred","id":"t-set1","op":"tree.set","set":{"height_mm":14000},"target":{"fp":[400080000,4400170000],"key":"r30c60"}}
