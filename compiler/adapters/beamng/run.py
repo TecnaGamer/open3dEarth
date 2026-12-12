@@ -91,6 +91,16 @@ def main(argv=None):
                         "(height_facts.py run; o3e-facade-observations@1, fact `height`) re-extrude released boxes, "
                         "visual and collision")
     b.add_argument("--height-facts-sha256", default=None, help="with --height-facts: required file sha256")
+    b.add_argument("--roof-colour-facts", default=None, metavar="FACTS_JSON",
+                   help="opt-in (CV-9, research/places/cv9/DESIGN.md), needs --facades: pinned per-building roof colour facts "
+                        "(tools/roof_colour_measure.py: o3e-roof-colour-facts@1, bound to the release by exact keys and footprint digest) give the roof of each "
+                        "building that has one a flat colour material. Owner override of the failed CV-8 bar RX. Needs "
+                        "--roof-colour-facts-sha256 and --roof-colour-denylist")
+    b.add_argument("--roof-colour-facts-sha256", default=None, help="with --roof-colour-facts: required file sha256")
+    b.add_argument("--roof-colour-denylist", default=None, metavar="DENYLIST_JSON",
+                   help="with --roof-colour-facts: the owner's private denylist (data root, never in the repo; an empty list is "
+                        "explicit; a symlink or an empty file is refused)")
+    b.add_argument("--roof-colour-denylist-sha256", default=None, help="with --roof-colour-facts: required denylist sha256")
     b.add_argument("--daylight", action="store_true",
                    help="opt-in (DEMO-22): daylight sky (place, date, ~45 deg afternoon sun, haze, stock sky "
                         "gradients) and matte ground materials with macro wear and AO (DESIGN.md 18)")
@@ -183,6 +193,11 @@ def main(argv=None):
                       **({"plaza_paving": a.plaza_paving} if a.plaza_paving else {}),
                       **({"height_facts": a.height_facts, "height_facts_sha256": a.height_facts_sha256}
                          if a.height_facts else {}),
+                      **({"roof_colour_facts": a.roof_colour_facts, "roof_colour_facts_sha256": a.roof_colour_facts_sha256,
+                          "roof_colour_denylist": a.roof_colour_denylist,
+                          "roof_colour_denylist_sha256": a.roof_colour_denylist_sha256}
+                         if a.roof_colour_facts or a.roof_colour_facts_sha256 or a.roof_colour_denylist
+                         or a.roof_colour_denylist_sha256 else {}),
                       **({"us_markings": a.us_markings} if a.us_markings else {}),
                       **({"us_markings_surface_gate": True} if a.us_markings_surface_gate else {}),
                       **({"osm_furniture": a.osm_furniture} if a.osm_furniture else {}))

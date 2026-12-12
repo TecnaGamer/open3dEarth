@@ -1660,11 +1660,12 @@ class Facades:
     generate() draws the facades; arrays() hands per-material meshes to the collector."""
 
     def __init__(self, rel, features, tex, lane=None, lane_s=None, style_set=DEFAULT_STYLE, roof_nz=0.7,
-                 log=print, observations=None, open_only=False, scale=False, matlib=None, order=False):
+                 log=print, observations=None, open_only=False, scale=False, matlib=None, order=False, roof_colour=None):
         if style_set not in STYLE_SETS:
             raise ValueError(f"unknown facade style set {style_set!r}; known: {sorted(STYLE_SETS)}")
         self.style_name, self.style = style_set, STYLE_SETS[style_set]
         self.tex, self.roof_nz, self.log = tex, roof_nz, log
+        self.roof_colour = roof_colour       # CV-9: roof_colour.RoofColour or None (the facts' flat roof colour)
         bld = {f["feature_id"]: f for f in features if f["class"] == "building"}
         self.attrs = {fid: {k: v for k, v in f.get("attributes", [])} for fid, f in bld.items()}
         # DEMO-12 (DESIGN.md 15.1): observed facts per building; None = the DEMO-10 path, untouched
@@ -2435,11 +2436,15 @@ class Facades:
             self.out.begin(fid, layout, info)
         info.update(self._build(segs, layout, supplied))
         wm = wall_mat(layout["wall_material"])
+        rc = self.roof_colour
         for mat, soup, rep in ((wm, self.rest_wall[fid], FT.ALL_WALLS[layout["wall_material"]][3]),
                                (MAT_ROOF, self.rest_roof[fid], (2.9, 2.9))):
             Cs = np.concatenate(soup) if soup else np.zeros((0, 3, 3))
             if not len(Cs):
                 continue
+            if mat == MAT_ROOF and rc is not None and rc.has(fid):   # CV-9: steep roofs of a building with a colour fact
+                mat = rc.name(fid)
+                rc.mark(fid, "steep", len(Cs))
             P = Cs.reshape(-1, 3)
             T = np.arange(len(P)).reshape(-1, 3)
             fn, _ = M.face_normals(P, T)
@@ -4924,6 +4929,8 @@ class Facades:
 
     # -- textures ---------------------------------------------------------------------------------------------------
     def material_info(self, name):
+        if self.roof_colour is not None and self.roof_colour.owns(name):   # CV-9: flat colour, no texture set
+            return self.roof_colour.info(name)
         if self.matlib is not None and self.matlib.owns(name):        # TEX-1
             return self.matlib.material_info(name)
         if name == MAT_DETAIL:
@@ -4941,6 +4948,8 @@ class Facades:
     def write_maps(self, name, out_dir, pkg_dir):
         """Write the textures of one generated material (shared files once) -> {stage field: package path}."""
         from PIL import Image
+        if self.roof_colour is not None and self.roof_colour.owns(name):   # CV-9: flat colour, nothing to write
+            return None
         if self.matlib is not None and self.matlib.owns(name):        # TEX-1
             return self.matlib.write_maps(name, out_dir, pkg_dir)
         if name == MAT_ROOF:                        # no CC0 roof tile set: flat colour

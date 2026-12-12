@@ -20,6 +20,7 @@ from . import facade as FA
 from . import furniture as FU
 from . import osm_furniture as OF
 from . import height_facts as HF
+from . import roof_colour as RC
 from . import level as LV
 from . import lidar_shapes as LS
 from . import look as LK
@@ -61,7 +62,7 @@ class Collector:
         self.collision = defaultdict(list)    # (tx, ty, mat) -> [Pc]
         self.mat_info = {}                    # mat -> dict(colour, roughness, metallic, set, repeat, kind)
 
-    def add_visual(self, mat, P, T, N=None, UV=None):
+    def add_visual(self, mat, P, T, N=None, UV=None, repeat=None):
         if not len(T):
             return
         Pc = P[T]
@@ -69,7 +70,7 @@ class Collector:
         UVc = UV[T] if UV is not None else None
         tiles = M.tile_of(P, T, self.tile_m)
         if UVc is None:
-            UVc = M.corner_uvs(P, T, self.mat_info[mat]["repeat"])
+            UVc = M.corner_uvs(P, T, repeat if repeat is not None else self.mat_info[mat]["repeat"])
         for key in np.unique(tiles, axis=0):
             sel = np.all(tiles == key, axis=1)
             self.visual[(int(key[0]), int(key[1]), mat)].append((Pc[sel], Nc[sel], UVc[sel]))
@@ -148,7 +149,7 @@ def split_wedge(P, T, rng, fid=""):
     return np.concatenate([T[:w0], T[w0 + wn:]]), T[w0:w0 + wn]
 
 
-def _add_feature_visual(col, rel, tex, o3e_id, P, T, N, rl=None, fid=None, cls=None, wedge=None):
+def _add_feature_visual(col, rel, tex, o3e_id, P, T, N, rl=None, fid=None, cls=None, wedge=None, rc=None):
     if wedge is not None:
         T, Tw = split_wedge(P, T, wedge, fid)
         _add_feature_visual(col, rel, tex, WEDGE_MATERIAL, P, Tw, N, rl, fid, cls)     # walk material, no kerb look (visual only)
@@ -169,16 +170,23 @@ def _add_feature_visual(col, rel, tex, o3e_id, P, T, N, rl=None, fid=None, cls=N
         else:
             parts = [(None, P, T[sel], N, None)]
         for d, Pp, Tp, Np, UV in parts:
+            rep_uv = None
             if d is None:
                 name = _register(col, rel, tex, o3e_id, flag)
+                orig = col.mat_info[name]                 # the UVs below are always those of the ORIGINAL material
+                if rc is not None and flag and cls == "building" and rc.has(fid):     # CV-9: the roof colour fact (flat colour swap)
+                    name, rep_uv = rc.name(fid), orig["repeat"]
+                    col.mat_info.setdefault(name, {**rc.info(name), "set": None, "wanted_set": None, "repeat": orig["repeat"],
+                                                   "o3e_id": RC.O3E_ID, "emissive": False, "double_sided": False})
+                    rc.mark(fid, "flat", len(Tp))
                 # ROAD-1 (--road-look): paving laid along its kerb; None = the world-axis UVs as before
-                UV = rl.paving_uv(fid, col.mat_info[name], Pp, Tp) if rl is not None and flag else None
+                UV = rl.paving_uv(fid, orig, Pp, Tp) if rl is not None and flag else None
             elif d[0] == "palette":
                 name = _register(col, rel, tex, d[1], flag)
             else:
                 name = rl.look_material(d[1])
                 col.mat_info[name] = rl.material_info(name)
-            col.add_visual(name, Pp, Tp, Np, UV)
+            col.add_visual(name, Pp, Tp, Np, UV, rep_uv)
 
 
 def _ribbon(run, width):
@@ -195,7 +203,7 @@ def _ribbon(run, width):
     return P, T
 
 
-def paint_visual(col, rel, tex, vm, T, wedges, fmap, rl=None):
+def paint_visual(col, rel, tex, vm, T, wedges, fmap, rl=None, rc=None):
     """The ONE visual dispatch of a released mesh (GROUND-16): a feature with a wedge range is verified (check_wedge) and painted with its wedge
     block in the walk material; T must be the released triangle array unchanged (a rewrite before the swap is an error, also same-length ones)."""
     wr = wedges.get(vm["feature_id"])
@@ -204,9 +212,10 @@ def paint_visual(col, rel, tex, vm, T, wedges, fmap, rl=None):
             raise ValueError(f"GROUND-15: {vm['feature_id']}: triangles were rewritten before the wedge swap")
         check_wedge(vm, fmap[vm["feature_id"]], rel.frame, wr)
     if rl is None:
-        _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"], wedge=wr)
+        _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"], wedge=wr,
+                            **({"fid": vm["feature_id"], "cls": vm["class"], "rc": rc} if rc is not None else {}))
     else:
-        _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"], rl, vm["feature_id"], vm["class"], wedge=wr)
+        _add_feature_visual(col, rel, tex, vm["material"], vm["P"], T, vm["N"], rl, vm["feature_id"], vm["class"], wedge=wr, rc=rc)
 
 
 def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=None,
@@ -216,7 +225,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
           road_look=None, facade_scale=False, drop_trees=None, tree_evidence=None, waterfront=None,
           roof_elements=None, material_library=None, facade_order=False, pavilion_order=None,
           pavilion_facts=None, plaza_paving=None, height_facts=None,
-          height_facts_sha256=None, us_markings=None, osm_furniture=None, tree_policy=None,
+          height_facts_sha256=None, roof_colour_facts=None, roof_colour_facts_sha256=None,
+          roof_colour_denylist=None, roof_colour_denylist_sha256=None, us_markings=None, osm_furniture=None, tree_policy=None,
           brick_tint_bounds=False, require_bound_shapes=False, us_markings_surface_gate=False) -> dict:
     if not CK.LEVEL_ID_RE.match(level or ""):          # FELLS-8: the ONE level id names zip, folder and every path
         raise ValueError(f"level id {level!r} is not of the form [a-z0-9][a-z0-9_]*")
@@ -225,6 +235,14 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     rel = Release(rel_dir)
+    rc = None
+    if roof_colour_facts is not None:               # CV-9 (DESIGN.md research/places/cv9): opt-in pinned roof colour facts
+        if not facades:
+            raise ValueError("--roof-colour-facts needs --facades (steep roofs are drawn by the facade path)")
+        # read against the compiled release itself (before any shell or height rewrite): the facts' footprint digest is of that
+        rc = RC.load(roof_colour_facts, roof_colour_facts_sha256, rel, roof_colour_denylist, roof_colour_denylist_sha256)
+    elif roof_colour_facts_sha256 is not None or roof_colour_denylist is not None or roof_colour_denylist_sha256 is not None:
+        raise ValueError("--roof-colour-facts-sha256 / --roof-colour-denylist(-sha256) need --roof-colour-facts")
     # DESIGN.md 17: lidar-corrected building shells replace listed buildings, visual AND collision, for every reader
     # below; without the flag `rel` is the Release itself
     rel = LS.apply(rel, building_shapes, building_shapes_sha256, require_bound_shapes)
@@ -284,7 +302,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
     fac = FA.Facades(rel, feats["features"], tex, rt["lane"], rt["s"], facades, LV.ROOF_NZ, log,
                      observations=facade_observations, open_only=facade_obs_open_only,
                      scale=facade_scale, **({"matlib": lib} if lib is not None else {}),
-                     **({"order": True} if facade_order else {})) \
+                     **({"order": True} if facade_order else {}), **({"roof_colour": rc} if rc is not None else {})) \
         if facades else None                                                                          # DESIGN.md 15
     fu = FU.Furniture(rel, furniture, rt["lane"], rt["s"], log) if furniture else None            # DESIGN.md 16
     ofu = OF.OsmFurniture(rel, osm_furniture, rt["lane"], rt["s"], log) if osm_furniture else None  # DESIGN_FURN1.md
@@ -327,7 +345,7 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
             wf.add_water(col, vm["P"], T, vm["N"])  # FELLS-5: harbour water look (visual only, a swap)
             n_vis += 1
             continue
-        paint_visual(col, rel, tex, vm, T, wedges, fmap, rl)
+        paint_visual(col, rel, tex, vm, T, wedges, fmap, rl, rc)
         n_vis += 1
     if rl is not None:
         rl.surfaces_report()
@@ -355,6 +373,9 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
             cnt[v] = cnt.get(v, 0) + 1
         report["facades"]["rungs"] = dict(sorted(cnt.items()))
         log(f"facades: {report['facades']['summary']} rungs {report['facades']['rungs']}")
+    if rc is not None:                             # CV-9: what the roof colour facts changed (steep roofs were counted by facade.py)
+        report["roof_colour"] = rc.finish(len(set(rc.colours) & pav.fids) if pav is not None else 0)
+        log(f"roof colour facts: {report['roof_colour']['applied']}")
     made_trees = set()
     added_visual = []                              # corner triangles of option-added geometry that has no collision
     if roof_elements is not None:                  # DESIGN_ROOF1.md: the one roof-element owner (visual only, R5)
@@ -932,6 +953,7 @@ def _readme(level, spawn, cams, rt, rep, report, place=None) -> str:
                   f"{'pass' if lc.get('pass') else 'FAILED'}."]
         lines += FA.credit_readme_lines(f.get("observations", {}).get("credits"))
     lines += HF.readme_lines(report.get("height_facts"))
+    lines += RC.readme_lines(report.get("roof_colour"))
     if "us_markings" in report:
         lines += UM.readme_lines(report["us_markings"])
     lines += ["", "## Offline package check (this machine, before any game run)",
