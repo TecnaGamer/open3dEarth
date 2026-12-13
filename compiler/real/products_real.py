@@ -48,14 +48,67 @@ def _attr(f, k, default=""):
     return default
 
 
-def visual_glb(features: list, frame: LocalFrame) -> bytes:
+PAINT_ATTRS = ("material_walls", "material_roof", "tint_walls_srgb", "tint_roof_srgb", "roof_colour")
+PAINT_VERSION = "paint-materials@1"
+
+
+def _srgb_lin(v: float) -> float:
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
+def _hex_lin(h: str) -> list:
+    return [_srgb_lin(int(h[i:i + 2], 16) / 255.0) for i in (1, 3, 5)]
+
+
+def _neutral_palette() -> dict:
+    """the engine-neutral palette (compiler/ops/palette/materials.json): {id: entry}; the ONE source the op schema also reads."""
+    from ..ops import schema as ops_schema
+    return ops_schema.palette()
+
+
+def paint_digest() -> str:
+    from .. import canon
+    return canon.digest_obj([PAINT_VERSION, sorted(_neutral_palette().items())])
+
+
+def _paint_material(wall_roof: str, base_name: str, attrs: dict, pal: dict):
+    """(material name, glTF material dict) for one part of an edited building, or None when the part is not edited.
+    material = palette factors (else the building's own class colour) x tint (linear multiplier, white = unchanged); the legacy
+    roof_colour (building.set) is a flat colour for the roof unless material/tint is set (same rule as the editor preview)."""
+    mid, tint = attrs.get("material_" + wall_roof), attrs.get("tint_" + wall_roof + "_srgb")
+    flat = attrs.get("roof_colour") if wall_roof == "roof" and not mid and not tint else None
+    if not (mid or tint or flat):
+        return None
+    if mid:
+        m = pal[mid]
+        base = [v / 1e6 for v in m["pbr"]["base_color_factor_ppm"][:3]]
+        met, rough = m["pbr"]["metallic_permille"] / 1000.0, m["pbr"]["roughness_permille"] / 1000.0
+    else:
+        base, met, rough = [_srgb_lin(v / 255.0) for v in PALETTE.get(base_name, DEFAULT_COLOR)], 0.0, 0.92
+    if flat:
+        base = _hex_lin(flat)
+    if tint:
+        base = [a * b for a, b in zip(base, _hex_lin(tint))]
+    name = "|".join(["paint", wall_roof, mid or "-", tint or "-", flat or "-", base_name if not mid else "-"])
+    return name, {"name": name, "pbrMetallicRoughness": {"baseColorFactor": [round(v, 6) for v in base] + [1.0],
+                                                         "metallicFactor": met, "roughnessFactor": rough},
+                  "doubleSided": True, "extras": {"o3e_material": mid or "", "o3e_tint_srgb": tint or "", "o3e_roof_colour": flat or ""}}
+
+
+def visual_glb(features: list, frame: LocalFrame, paint: bool = False) -> bytes:
     """One node per feature; one material per palette entry. POSITION float32 relative to the frame origin,
-    glTF (x, y, z) = ENU (e, u, -n). Line features -> LINE_STRIP primitives."""
+    glTF (x, y, z) = ENU (e, u, -n). Line features -> LINE_STRIP primitives.
+    paint=True (region switch visual.paint_materials, EDIT-10): a building that carries material_walls / material_roof /
+    tint_*_srgb / roof_colour attributes (written by the ops compile hook) is split by face normal (up-facing = roof, the same rule
+    as the editor preview) into a walls and a roof primitive with the neutral palette factors x tint. Everything else, and every
+    output with paint=False, is byte-identical to the unpainted exporter."""
     features = sorted(features, key=lambda f: f["feature_id"])
     mats = sorted({_attr(f, "material", f["class"]) for f in features})
     materials = [{"name": m, "pbrMetallicRoughness": {"baseColorFactor": [v / 255.0 for v in PALETTE.get(m, DEFAULT_COLOR)] + [1.0],
                                                       "metallicFactor": 0.0, "roughnessFactor": 0.92},
                   "doubleSided": True} for m in mats]
+    pal = _neutral_palette() if paint else {}
+    extra_idx = {}                                      # painted material name -> index (appended after the palette entries)
     bins, views, accessors, meshes, nodes = [], [], [], [], []
     offset = 0
     shaded = _crease_shading(features, frame)          # M3-T: visual-only normals for features flagged shading=crease*
@@ -100,11 +153,41 @@ def visual_glb(features: list, frame: LocalFrame) -> bytes:
             prim["attributes"]["NORMAL"] = len(accessors) - 2
         if not is_line:
             prim["indices"] = len(accessors) - 1
-        meshes.append({"name": f["feature_id"], "primitives": [prim]})
+        prims = [prim]
+        painted = None
+        if paint and not is_line and f["class"] == "building":
+            attrs = {k: _attr(f, k, "") for k in PAINT_ATTRS}
+            parts = {w: _paint_material(w, mat, attrs, pal) for w in ("walls", "roof")}
+            if any(parts.values()):
+                painted = {w: (v[0] if v else None) for w, v in parts.items()}
+                t = np.asarray(tris, dtype=np.int64).reshape(-1, 3)
+                ta, tb, tc = gl[t[:, 0]], gl[t[:, 1]], gl[t[:, 2]]
+                n = np.cross(tc - tb, ta - tb)
+                ln = np.linalg.norm(n, axis=1)
+                up = (n[:, 1] / np.where(ln > 0, ln, 1.0)) > 0.5
+                prims = []
+                for w, sel in (("walls", t[~up]), ("roof", t[up])):
+                    if not len(sel):
+                        continue
+                    raw = _pad(sel.astype("<u4").tobytes(), b"\x00")
+                    views.append({"buffer": 0, "byteOffset": offset, "byteLength": len(sel) * 12, "target": 34963})
+                    accessors.append({"bufferView": len(views) - 1, "componentType": 5125, "type": "SCALAR", "count": int(sel.size)})
+                    bins.append(raw)
+                    offset += len(raw)
+                    p2 = {"attributes": dict(prim["attributes"]), "indices": len(accessors) - 1, "mode": 4, "material": mats.index(mat)}
+                    if parts[w] is not None:
+                        nm, md = parts[w]
+                        if nm not in extra_idx:
+                            extra_idx[nm] = len(materials)
+                            materials.append(md)
+                        p2["material"] = extra_idx[nm]
+                    prims.append(p2)
+        meshes.append({"name": f["feature_id"], "primitives": prims})
         ext = f["external_keys"][0]
         nodes.append({"name": f["feature_id"], "mesh": len(meshes) - 1,
                       "extras": {"feature_id": f["feature_id"], "class": f["class"], "kind": f["kind"], "material": mat,
-                                 "source": ext[0], "key": ext[1], "z_rule": str(_attr(f, "z_rule"))}})
+                                 "source": ext[0], "key": ext[1], "z_rule": str(_attr(f, "z_rule")),
+                                 **({"paint": painted} if painted else {})}})
     binary = b"".join(bins)
     gltf = {"asset": {"version": "2.0", "generator": "open3dearth " + VISUAL_BUILDER_VERSION,
                       "extras": {"o3e_frame": frame.to_record(), "o3e_axes": "glTF(x,y,z)=ENU(e,u,-n), metres",

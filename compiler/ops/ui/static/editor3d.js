@@ -8,7 +8,7 @@ const E={};window.O3E_EDITOR=E;
 const SNAP_MM=100;            // push-pull snaps to 10 cm; Shift = 1 m
 let H=null;                    // host hooks from app.js (set in E.init)
 const P={pending:{},undo:[],redo:[],saves:[],obj:null,feat:null,base:null,handle:null,before:false,drag:null,
-  palette:{},checked:null,part:'all',lastMsg:''};
+  palette:{},checked:null,part:'all',lastMsg:'',compiled:null,compiledRoot:null,job:null};
 E.state=P;
 function clone(o){return JSON.parse(JSON.stringify(o));}
 function $(id){return document.getElementById(id);}
@@ -59,7 +59,7 @@ E.statusOf=function(key,pending,saved,ctx){ctx=ctx||{};
     return ctx.checkedSha&&ctx.checkedSha===ctx.sha?'checked':'saved';}
   return 'release';};
 E.STATUS_TEXT={pending:'PENDING (this page only, not saved)',saved:'SAVED in the op log, not compiled',
-  checked:'SAVED and ops check passed, not compiled',compiled:'COMPILED and certified',release:'as compiled in the release'};
+  checked:'SAVED and ops check passed, not compiled',compiled:'COMPILED (an ordinary compile of the edited source succeeded; not a check that nothing else changed)',release:'as compiled in the release'};
 
 // ---------- scene look (neutral profile: sun azimuth/elevation, exposure; preview only, never written)
 E.look={az:215,el:48,exposure:1.0};
@@ -164,7 +164,9 @@ function placeHandle(){
 function commit(mutator){P.undo.push(clone(P.pending));P.redo=[];mutator();renderPreview();refreshPanel();}
 E.undo=function(){if(!P.undo.length)return;P.redo.push(clone(P.pending));P.pending=P.undo.pop();touchAll();};
 E.redo=function(){if(!P.redo.length)return;P.undo.push(clone(P.pending));P.pending=P.redo.pop();touchAll();};
-function touchAll(){renderPreview();refreshPanel();}
+function showCompiled(){return !!(P.compiledRoot&&P.compiled&&P.compiled.sha===H.S.sha&&!Object.keys(P.pending).length&&!P.before);}
+function applyView(){const c=showCompiled();if(P.compiledRoot)P.compiledRoot.visible=c;P.root.visible=!c;if(c&&P.handle)P.handle.visible=false;}
+function touchAll(){renderPreview();refreshPanel();applyView();}
 function pe(){return P.pending[P.feat.key]=P.pending[P.feat.key]||{};}
 E.setHeight=function(mm){if(!P.feat)return;commit(function(){const e=pe();delete e.levels;e.height_mm=E.clampHeight(mm);});};
 E.stepLevels=function(d){if(!P.feat)return;commit(function(){const e=pe();
@@ -202,12 +204,12 @@ function buildPanel(){
   // fixed action bar: always the first block, always the same buttons in the same order
   const bar=add('div',{class:'row bar',id:'ed-bar'});const host=$('ed-top');host.innerHTML='';
   bar.appendChild(add('button',{id:'ed-save',text:'Save edits'},[],function(b){b.onclick=E.save;}));
-  bar.appendChild(add('button',{id:'ed-cert',text:'Compile and certify'},[],function(b){b.onclick=E.certify;}));
+  bar.appendChild(add('button',{id:'ed-cert',text:'Compile edits',title:'runs an ordinary compile of the saved edits in the background and loads the compiled result'},[],function(b){b.onclick=E.compile;}));
   bar.appendChild(add('button',{id:'ed-undosave',text:'Undo last save',title:'removes the ops of your last save from the op log and restores the ops that save superseded'},[],function(b){b.onclick=E.undoSave;}));
   host.appendChild(bar);host.hidden=false;
   host.appendChild(add('div',{id:'ed-badge',class:'badge'}));
   host.appendChild(add('div',{id:'ed-msg',class:'msg'}));
-  host.appendChild(add('pre',{id:'ed-result',class:'edres',text:'(Compile and certify result appears here)'}));
+  host.appendChild(add('pre',{id:'ed-result',class:'edres',text:'(Compile result appears here)'}));
   h.appendChild(add('div',{id:'ed-sel',class:'kv'}));
   const r1=add('div',{class:'row'});
   r1.appendChild(add('button',{id:'ed-hm',text:'-1 m'},[],function(b){b.onclick=function(){E.setHeight(curHeight()-1000);};}));
@@ -243,14 +245,14 @@ function buildPalette(){
     const s=m.srgb;d.appendChild(add('button',{class:'chip',id:'mat-'+id,title:id,text:m.label},[],function(b){
       b.style.borderLeft='14px solid rgb('+s[0]+','+s[1]+','+s[2]+')';b.onclick=function(){E.setMaterial(P.part,{material:id});};}));});
 }
-function ctxNow(){return {sha:H.S.sha,checkedSha:P.checked&&P.checked.ok?P.checked.sha:null,compiledSha:H.S.session&&H.S.session.compiled_sha||null};}
+function ctxNow(){return {sha:H.S.sha,checkedSha:P.checked&&P.checked.ok?P.checked.sha:null,compiledSha:P.compiled?P.compiled.sha:null};}
 function counts(){const c={pending:0,saved:0,checked:0,compiled:0},x=ctxNow();
   const keys={};Object.keys(P.saved||{}).forEach(function(k){keys[k]=1;});Object.keys(P.pending).forEach(function(k){keys[k]=1;});
   Object.keys(keys).forEach(function(k){const s=E.statusOf(k,P.pending,P.saved,x);if(c[s]!==undefined)c[s]++;});return c;}
 function refreshPanel(){
   if(!$('ed-badge'))return;const c=counts(),f=P.feat;
   const st=f?E.statusOf(f.key,P.pending,P.saved,ctxNow()):null;
-  $('ed-badge').textContent=(P.before?'BEFORE (release as compiled)':'APPROXIMATE preview, not certified')+' | pending '+c.pending+' | saved, not compiled '+(c.saved+c.checked)+' | compiled and certified '+c.compiled;
+  $('ed-badge').textContent=(P.before?'BEFORE (release as compiled)':showCompiled()?'AFTER: compiled release '+P.compiled.release.slice(0,12):'APPROXIMATE preview, not compiled')+' | pending '+c.pending+' | saved, not compiled '+(c.saved+c.checked)+' | compiled '+c.compiled;
   $('ed-badge').className='badge '+(P.before?'before':st||'release');
   const e=curEntry();
   $('ed-sel').textContent=f?('building '+f.key+' | height '+curHeight()+' mm | levels '+(e.levels!==undefined?e.levels:E.levelsFromHeight(curHeight()))+' | state: '+E.STATUS_TEXT[st]+
@@ -292,11 +294,28 @@ E.undoSave=async function(){
     P.lastMsg='Last save undone: its ops were removed from the op log.';touchAll();}
   else{P.lastMsg='Undo last save refused: nothing was changed.';H.showError(r);refreshPanel();}
 };
-E.certify=async function(){
-  $('ed-result').textContent='checking ...';const sha=H.S.sha;const r=await H.api('/api/check',{});
-  if(r.status==='OK'){P.checked={ok:true,sha:sha};H.showResult(r);
-    const b=r.binding||{},n=(b.entries||[]).length,sk=(b.skipped||[]).length;
-    $('ed-result').textContent='ops check OK | layer '+r.layer+' | '+r.ops+' op(s) | '+n+' bound, '+sk+' skipped | sha '+String(r.sha256).slice(0,12)+'\n(binding check only; a touched-area compile is not available yet, so edits stay "saved, not compiled")';}
-  else{P.checked={ok:false,sha:sha};H.showResult({});H.showError(r);$('ed-result').textContent='ops check FAILED: '+(r.code||'')+' '+(r.message||'');}
-  touchAll();};
+// Compile edits (EDIT-10): ops check first (cheap), then ONE background compile job on the server (/api/compile), polled; the compiled
+// visual GLB is loaded as the "After" look. "compiled" means an ordinary compile of the saved source succeeded for this layer hash.
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+E.compile=async function(){
+  if(P.job)return;P.job=true;$('ed-cert').disabled=true;const res=$('ed-result');const sha=H.S.sha;
+  try{
+    res.textContent='checking ...';const c=await H.api('/api/check',{});
+    if(c.status!=='OK'){P.checked={ok:false,sha:sha};H.showResult({});H.showError(c);res.textContent='ops check FAILED: '+(c.code||'')+' '+(c.message||'');return;}
+    P.checked={ok:true,sha:sha};H.showResult(c);
+    const st=await H.api('/api/compile',{});
+    if(st.status!=='OK'){H.showError(st);res.textContent='compile not started: '+(st.code||'');return;}
+    let job=st.job;const t0=Date.now();
+    while(job&&job.status==='running'){res.textContent='compiling in the background ... '+Math.round((Date.now()-t0)/1000)+' s (the editor stays usable)';await sleep(1000);
+      const r=await H.api('/api/compile');job=r.job;}
+    if(!job||job.status!=='done'){res.textContent='compile FAILED: '+((job&&job.message)||'unknown');H.showError({code:'COMPILE_FAILED',message:(job&&job.message)||''});return;}
+    const g=await fetch('/api/compiled-glb',{headers:{'X-O3E-Token':H.token()}});const buf=await g.arrayBuffer();
+    await new Promise(function(ok,bad){new THREE.GLTFLoader().parse(buf,'',function(gl){
+      if(P.compiledRoot)P.scene.remove(P.compiledRoot);P.compiledRoot=gl.scene;P.compiledRoot.visible=false;P.scene.add(P.compiledRoot);ok();},bad);});
+    P.compiled={sha:job.layer_sha,release:job.release,wall_s:job.wall_s};
+    P.lastMsg='Compiled: an ordinary compile of the saved edits succeeded (release '+job.release.slice(0,12)+').';
+    res.textContent='compiled OK | release '+job.release.slice(0,16)+' | '+job.wall_s+' s | layer sha '+String(job.layer_sha).slice(0,12)+
+      '\n(an ordinary compile of the edited source succeeded and its visual output is shown; this is NOT a check that nothing else changed)';
+  }catch(e){res.textContent='compile error: '+e;H.showError({code:'COMPILE_ERROR',message:String(e)});}
+  finally{P.job=null;$('ed-cert').disabled=false;touchAll();}};
 })();

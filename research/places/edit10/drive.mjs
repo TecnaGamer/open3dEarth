@@ -1,0 +1,31 @@
+// EDIT-10 headless driver (CDP over node's built-in WebSocket). usage: node drive.mjs <ui url> <out dir> <building key> [port]
+import {spawn} from 'node:child_process';import fs from 'node:fs';
+const [url,out,key,port='9333']=process.argv.slice(2);fs.mkdirSync(out,{recursive:true});
+const prof=fs.mkdtempSync('/tmp/o3e-chrome-');
+const ch=spawn('/usr/bin/chromium',['--headless=new','--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--window-size=1500,900','--remote-debugging-port='+port,'--user-data-dir='+prof,'about:blank'],{stdio:'ignore'});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let tabs;for(let i=0;i<50;i++){try{tabs=await (await fetch(`http://127.0.0.1:${port}/json`)).json();if(tabs.length)break;}catch(e){}await sleep(200);}
+const ws=new WebSocket(tabs.find(t=>t.type==='page').webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);
+let id=0;const pend={};ws.onmessage=m=>{const d=JSON.parse(m.data);if(d.id&&pend[d.id]){pend[d.id](d);delete pend[d.id];}};
+const send=(method,params={})=>new Promise(r=>{const i=++id;pend[i]=r;ws.send(JSON.stringify({id:i,method,params}));});
+const ev=async e=>{const r=await send('Runtime.evaluate',{expression:e,awaitPromise:true,returnByValue:true});if(r.result.exceptionDetails)throw new Error(JSON.stringify(r.result.exceptionDetails).slice(0,400));return r.result.result.value;};
+const shot=async n=>{const r=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(`${out}/${n}.png`,Buffer.from(r.result.data,'base64'));};
+const until=async(cond,ms=600000)=>{const t0=Date.now();while(Date.now()-t0<ms){if(await ev(cond))return true;await sleep(500);}throw new Error('timeout '+cond);};
+const state=()=>ev(`JSON.stringify({badge:document.getElementById('ed-badge').textContent,sel:document.getElementById('ed-sel').textContent,res:document.getElementById('ed-result').textContent,err:document.getElementById('error').textContent})`).then(JSON.parse);
+const log={};
+await send('Page.enable');await send('Page.navigate',{url:url+'&tab=3d&sel='+encodeURIComponent(key)});
+await until(`!!document.getElementById('ed-save')&&!!document.getElementById('mat-o3e.mat.masonry')`,120000);await sleep(2500);
+log.s0=await state();await shot('0_initial');
+await ev(`document.getElementById('mat-o3e.mat.masonry').click()`);
+await ev(`(function(){const i=document.getElementById('ed-tint');i.value='#ffcc99';i.dispatchEvent(new Event('change'))})()`);
+await ev(`document.getElementById('ed-hp').click()`);await sleep(800);
+log.s1=await state();await shot('1_pending_preview');
+await ev(`document.getElementById('ed-save').click()`);await sleep(1500);log.s2=await state();await shot('2_saved');
+const t0=Date.now();await ev(`document.getElementById('ed-cert').click()`);
+await sleep(1500);log.s3=await state();await shot('3_compiling');
+await until(`/compiled OK|FAILED|error/.test(document.getElementById('ed-result').textContent)`);log.compile_wall_s=(Date.now()-t0)/1000;
+await sleep(1500);log.s4=await state();await shot('4_compiled_after');
+await ev(`document.getElementById('ed-before').click()`);await sleep(800);log.s5=await state();await shot('5_before');
+await ev(`document.getElementById('ed-before').click()`);await sleep(800);log.s6=await state();await shot('6_after_again');
+fs.writeFileSync(out+'/drive.json',JSON.stringify(log,null,1));console.log(JSON.stringify(log,null,1));
+ch.kill();process.exit(0);

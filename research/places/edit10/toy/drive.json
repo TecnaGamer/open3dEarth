@@ -1,0 +1,45 @@
+{
+ "s0": {
+  "badge": "APPROXIMATE preview, not compiled | pending 0 | saved, not compiled 0 | compiled 0",
+  "sel": "building way/101 | height 9020 mm | levels 3 | state: as compiled in the release | walls release | roof release",
+  "res": "(Compile result appears here)",
+  "err": ""
+ },
+ "s1": {
+  "badge": "APPROXIMATE preview, not compiled | pending 1 | saved, not compiled 0 | compiled 0",
+  "sel": "building way/101 | height 10020 mm | levels 3 | state: PENDING (this page only, not saved) | walls o3e.mat.masonry tint #ffcc99 | roof o3e.mat.masonry tint #ffcc99",
+  "res": "(Compile result appears here)",
+  "err": ""
+ },
+ "s2": {
+  "badge": "APPROXIMATE preview, not compiled | pending 0 | saved, not compiled 1 | compiled 0",
+  "sel": "building way/101 | height 10020 mm | levels 3 | state: SAVED in the op log, not compiled | walls o3e.mat.masonry tint #ffcc99 | roof o3e.mat.masonry tint #ffcc99",
+  "res": "(Compile result appears here)",
+  "err": ""
+ },
+ "s3": {
+  "badge": "APPROXIMATE preview, not compiled | pending 0 | saved, not compiled 1 | compiled 0",
+  "sel": "building way/101 | height 10020 mm | levels 3 | state: SAVED in the op log, not compiled | walls o3e.mat.masonry tint #ffcc99 | roof o3e.mat.masonry tint #ffcc99",
+  "res": "compiling in the background ... 1 s (the editor stays usable)",
+  "err": ""
+ },
+ "compile_wall_s": 4.458,
+ "s4": {
+  "badge": "AFTER: compiled release be7e33f25eb5 | pending 0 | saved, not compiled 0 | compiled 1",
+  "sel": "building way/101 | height 10020 mm | levels 3 | state: COMPILED (an ordinary compile of the edited source succeeded; not a check that nothing else changed) | walls o3e.mat.masonry tint #ffcc99 | roof o3e.mat.masonry tint #ffcc99",
+  "res": "compiled OK | release be7e33f25eb5857c | 3.3 s | layer sha 4435e41e61b7\n(an ordinary compile of the edited source succeeded and its visual output is shown; this is NOT a check that nothing else changed)",
+  "err": ""
+ },
+ "s5": {
+  "badge": "BEFORE (release as compiled) | pending 0 | saved, not compiled 0 | compiled 1",
+  "sel": "building way/101 | height 9020 mm | levels 3 | state: COMPILED (an ordinary compile of the edited source succeeded; not a check that nothing else changed) | walls o3e.mat.masonry tint #ffcc99 | roof o3e.mat.masonry tint #ffcc99",
+  "res": "compiled OK | release be7e33f25eb5857c | 3.3 s | layer sha 4435e41e61b7\n(an ordinary compile of the edited source succeeded and its visual output is shown; this is NOT a check that nothing else changed)",
+  "err": ""
+ },
+ "s6": {
+  "badge": "AFTER: compiled release be7e33f25eb5 | pending 0 | saved, not compiled 0 | compiled 1",
+  "sel": "building way/101 | height 10020 mm | levels 3 | state: COMPILED (an ordinary compile of the edited source succeeded; not a check that nothing else changed) | walls o3e.mat.masonry tint #ffcc99 | roof o3e.mat.masonry tint #ffcc99",
+  "res": "compiled OK | release be7e33f25eb5857c | 3.3 s | layer sha 4435e41e61b7\n(an ordinary compile of the edited source succeeded and its visual output is shown; this is NOT a check that nothing else changed)",
+  "err": ""
+ }
+}

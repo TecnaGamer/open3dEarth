@@ -457,10 +457,14 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
                                        lambda: products.features_product([b.cas.get(feat_d[f]) for f in sorted(feat_d)],
                                                                          frame))
         vis_in = [[f, geo[f]["g"], geo[f]["c"], geo[f]["k"], geo[f]["m"], geo[f]["z"], geo[f]["s"]] for f in sorted(geo)]
-        prod["visual.glb"] = b.run("visual", products_real.VISUAL_BUILDER_VERSION,
+        paint = bool((region.get("visual") or {}).get("paint_materials"))     # EDIT-10: opt-in (region switch visual.paint_materials)
+        if paint:                                                  # the painted attributes are part of the action key (default key unchanged)
+            vis_in = [v + [[a for a in sorted(dict(by_fid[v[0]].attributes).items()) if a[0] in products_real.PAINT_ATTRS]]
+                      for v in vis_in]
+        prod["visual.glb"] = b.run("visual", products_real.VISUAL_BUILDER_VERSION + ("+paint" if paint else ""),
                                    {"features": vis_in, "frame": frame.digest, "palette": products_real.PALETTE,
-                                    "code": rcode},
-                                   lambda: products_real.visual_glb(load_features(), frame))
+                                    "code": rcode, **({"paint": products_real.paint_digest()} if paint else {})},
+                                   lambda: products_real.visual_glb(load_features(), frame, paint))
         col_in = [[f, geo[f]["g"], geo[f]["c"], geo[f]["k"], geo[f]["m"]] for f in sorted(geo)]
         prod["collision.o3col"] = b.run("collision", products_real.COLLISION_BUILDER_VERSION,
                                         {"features": col_in, "frame": frame.digest, "physics": products_real.PHYSICS,

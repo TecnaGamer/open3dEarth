@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 from .. import api
 from .. import schema as S
 from . import privacy
+from .compile_job import CompileJobs
 
 STATIC = Path(__file__).resolve().parent / "static"
 MAX_BODY = 64 * 1024
@@ -23,8 +24,8 @@ THREE_FILES = {"/vendor/three.min.js": "build/three.min.js",
 STATIC_ROUTES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
                  "/app.css": ("app.css", "text/css; charset=utf-8"),
                  "/editor3d.js": ("editor3d.js", "text/javascript; charset=utf-8")}
-GET_API = ("/api/session", "/api/features", "/api/ops", "/api/diff", "/api/glb", "/api/materials")
-POST_API = ("/api/validate", "/api/append", "/api/batch", "/api/remove", "/api/check")
+GET_API = ("/api/session", "/api/features", "/api/ops", "/api/diff", "/api/glb", "/api/materials", "/api/compile", "/api/compiled-glb")
+POST_API = ("/api/validate", "/api/append", "/api/batch", "/api/remove", "/api/check", "/api/compile")
 MAX_BATCH = 50
 REQ_KEYS = {"op", "id", "part", "target", "set", "at", "area", "text", "why", "source", "confidence", "on_conflict", "intent",
             "ekey", "date", "geom", "base_sha", "author", "author_class"}
@@ -106,6 +107,7 @@ class Session:
         self.token = secrets.token_urlsafe(32)
         self.write_lock = threading.Lock()
         self.check_lock = threading.Lock()
+        self.jobs = CompileJobs(out_dir, self.data_root, self.region, self.layer, self.deny, self.write_lock)    # EDIT-10 (compile_job.py)
         self.httpd = _QuietServer(("127.0.0.1", port), self._handler())
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
@@ -150,7 +152,8 @@ class Session:
                 "layer": snap["header"], "sha256": snap["sha256"], "problems": snap["problems"], "author": self.author,
                 "author_class": self.author_class, "intents": list(S.INTENT), "confidence": list(S.CONFIDENCE),
                 "building_set": S.BUILDING_SET, "tree_set": S.TREE_SET, "classes": self.features["classes"],
-                "footprint": {"enabled": False, "notice": DEFERRED}, "features": len(self.features["features"])}
+                "footprint": {"enabled": False, "notice": DEFERRED}, "features": len(self.features["features"]),
+                "compile": {"enabled": self.jobs.enabled, "job": self.jobs.json()}, "compiled_sha": self.jobs.compiled_sha()}
 
     def materials_json(self) -> dict:
         """the neutral palette (compiler/ops/palette/materials.json, the one the op schema validates against): ids, labels, colours, glTF factors"""
@@ -259,6 +262,13 @@ class Session:
                     return self._json(200, sess.materials_json())
                 if path == "/api/glb":
                     return self._send(200, sess.glb, "model/gltf-binary")
+                if path == "/api/compile":
+                    return self._json(200, {"status": "OK", "enabled": sess.jobs.enabled, "job": sess.jobs.json()})
+                if path == "/api/compiled-glb":
+                    cg = sess.jobs.compiled_glb()
+                    if not cg:
+                        return self._err(404, "NOT_FOUND", "no compiled result yet")
+                    return self._send(200, cg, "model/gltf-binary")
                 try:
                     if path == "/api/session":
                         return self._json(200, sess.session_json())
@@ -288,6 +298,10 @@ class Session:
                 if not isinstance(req, dict):
                     return self._err(400, "OPS_BAD_JSON", "request body is not one JSON object")
                 try:
+                    if path == "/api/compile":
+                        if req:
+                            raise S.OpsError("OPS_UNKNOWN_FIELD", "compile takes an empty request")
+                        return self._json(200, {"status": "OK", "job": sess.jobs.start()})
                     if path == "/api/check":
                         with sess.check_lock:
                             return self._json(200, api.check_layer(sess.layer, sess.region, sess.data_root))

@@ -228,6 +228,8 @@ from compiler.real import pipeline_real as PR, sources
 sources._TERMS["r"] = terms.TermsRegistry.load(Path(sys.argv[5]))
 PR.code_digest = lambda: "sha256:" + "0" * 64
 PR._m3v_digest = lambda: "sha256:" + "1" * 64
+from compiler.real import products_real            # EDIT-10: the product code digest also moves with ANY edit of the exporter (REV-1)
+products_real.code_digest = lambda: "sha256:" + "2" * 64
 PR.compile_region(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]))
 """
 

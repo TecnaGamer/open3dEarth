@@ -173,7 +173,13 @@ class TestApi(Base):
                 self.assertTrue(re.search(r"provenance\.json|a\.out|rp\b", m.group(1)), f"cli writes a layer? {m.group(0)}")
         for f in (ops / "ui").glob("*.py"):
             t = f.read_text()
-            self.assertNotRegex(t, r"write_atomic|write_bytes|write_text|open\([^)]*['\"][wa]b?['\"]", f.name)
+            if f.name == "compile_job.py":      # EDIT-10: the one writer of the UI package: exactly the three snapshot files under <out>/_ui_compile/<sha>/
+                self.assertEqual(re.findall(r"(\w+(?:\(str\(lay\) \+ \"[^\"]+\"\))?)\.(write_bytes|write_text)\(", t),
+                                 [("lay", "write_bytes"), ("Path(str(lay) + \".provenance.json\")", "write_text"), ("rp", "write_text")])
+                self.assertIn('d = self.out_dir / COMPILE_DIR /', t)
+                self.assertNotRegex(t, r"write_atomic|open\(")
+                continue
+            self.assertNotRegex(t, r"write_atomic|write_bytes|write_text|subprocess|open\([^)]*['\"][wa]b?['\"]", f.name)
 
 
 class TestGates(Base):
