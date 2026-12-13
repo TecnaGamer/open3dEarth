@@ -17,6 +17,7 @@ import dataclasses
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -145,6 +146,21 @@ def _scope_of(inp):
         raise S.OpsError("OPS_NOT_ENABLED", "the window scope of this compile cannot be verified") from None
 
 
+def private_hook(region: dict, data_root):
+    """the denied-zone test of a compile / `ops check --region`: `f(x0, y0, x1, y1)` (integer region mm) or None when the data root declares no
+    zones (no private/denylist.json). A denylist that exists but cannot be loaded (bad pin, wrong CRS, inside the repo) refuses everything:
+    fail closed with the generic text."""
+    p = Path(data_root) / "private" / "denylist.json"
+    if not os.path.lexists(p):
+        return None
+    from .ui import privacy
+    try:
+        deny = privacy.Denylist.load(p, int(region["crs_epsg"]))
+    except privacy.PrivacyError:
+        return lambda x0, y0, x1, y1: True
+    return lambda x0, y0, x1, y1: deny.bbox_denied((x0, y0, x1, y1))
+
+
 class Ctx:
     def __init__(self, region: dict, inp, name: str, skip: dict | None = None):
         self.region, self.inp, self.name = region, inp, name
@@ -241,12 +257,15 @@ class Ctx:
         builder.roof_edit_keys = frozenset(k for k, ops in st["touched"].items() if any("roof" in (o.get("set") or {}) for o in ops))
 
     # ---- terrain (TERRAIN-1) -----------------------------------------------------------------------------------------------
-    STRUCT_TAGS = ("bridge", "tunnel", "covered")
+    LAYER_OK_WITH_SCULPT = ("terrain.sculpt", "note", "review-mark")
 
-    def apply_terrain(self, builder):
+    def apply_terrain(self, builder, data_root=None):
         """terrain.sculpt ops -> builder.sculpt_ops (read by terrain.finish_field, the ONE place a Field becomes final). Refusals are
-        fail closed: flag off, terrain_mode != grid, corridor_v1, a stroke leaving the region or over budget, a stroke near a bridge,
-        tunnel or covered way, or (when `self.private` is set by the caller) near a denied zone. No override. warn_skip drops the op."""
+        fail closed: flag off, terrain_mode != grid, corridor_v1, a MIXED layer (a stroke next to any geometry-changing op: the baseline of the
+        released-artefact gate is the layer-free build, so the other ops could not be held fixed; split the layer), a stroke leaving the region
+        or over budget, a stroke near a bridge, tunnel, covered way or rail structure (ONE survey, unclipped, with coverage = the region box),
+        or near a denied zone (data_root/private/denylist.json, outward-rounded box + margin, generic message). No override. warn_skip drops
+        the op."""
         from ..real import terrain as T
         from . import sculpt as SC
         ops = [o for o in self.doc.ops if o["op"] == "terrain.sculpt" and o["id"] not in self.skipped]
@@ -262,20 +281,36 @@ class Ctx:
         if self.region.get("params", {}).get("corridor_v1"):
             raise S.OpsError("OPS_NOT_ENABLED", "terrain.sculpt cannot be combined with corridor_v1 zones (the corridor replaces ground_z inside zones)",
                              ops[0]["id"])
+        mixed = [o for o in self.doc.ops if o["op"] not in self.LAYER_OK_WITH_SCULPT and o["id"] not in self.skipped]
+        if mixed:
+            raise S.OpsError("OPS_TERRAIN_REFUSED", "a layer with terrain.sculpt strokes may hold only strokes, notes and review marks: "
+                             f"{mixed[0]['id']} ({mixed[0]['op']}) changes other geometry, so the layer-free baseline of the release check "
+                             "could not hold it fixed (put the sculpt strokes in their own layer)", ops[0]["id"])
         cell = int(P["drape_cell_mm"])
         probs = []
-        structs = [r.geom for r in builder.osm.get("highway", []) if any(r.tags.get(k, "no") not in ("no", "") for k in self.STRUCT_TAGS)
-                   or r.tags.get("layer", "0") not in ("0", "") or r.tags.get("location") in ("underground", "indoor")]
-        for p in SC.refusals(ops, structs, T.sculpt_clear_mm(P), getattr(self, "private", None), cell, T.sculpt_reach_mm(P)):
+        geoms, unlocated, inp = [], 0, None
+        for n, spec in sorted(self.region.get("inputs", {}).items()):
+            if spec.get("kind") == "osm":
+                inp = getattr(builder, "inputs", {}).get(n)
+        cover = tuple(int(v) for v in self.region["bbox_mm"])
+        if inp is None:
+            cover, unlocated = (0, 0, 0, 0), 1                          # no survey available: every stroke is refused (fail closed)
+        else:
+            from ..real.sources_no import structure_survey
+            geoms, unlocated = structure_survey(inp, int(self.region["crs_epsg"]))
+            if unlocated:
+                cover = (0, 0, 0, 0)
+        private = self.private if self.private is not None else (private_hook(self.region, data_root) if data_root is not None else None)
+        for p in SC.refusals(ops, geoms, T.sculpt_clear_mm(P), private, cell, T.sculpt_reach_mm(P), coverage_mm=cover):
             probs.append(bind._problem(p["code"], self.ops[p["op"]], p["message"]))
         bad = {p["op"] for p in probs}
         x0, y0, x1, y1 = self.region["bbox_mm"]
-        zeros = np.zeros((int(round((y1 - y0) / cell)) + 1, int(round((x1 - x0) / cell)) + 1))
-        for o in ops:                                   # the real node grid: outside / budget, mapped to ops codes before any build
+        nx, ny = int(round((x1 - x0) / cell)) + 1, int(round((y1 - y0) / cell)) + 1
+        for o in ops:                                   # the real node grid: outside / budget, mapped to ops codes before any build (no array is allocated)
             if o["id"] in bad:
                 continue
             try:
-                SC.evaluate([o], zeros, x0, y0, cell)
+                SC.plan_windows([o], x0, y0, cell, nx, ny)
             except ValueError as e:
                 code = "OPS_OUTSIDE_REGION" if str(e) == "OUT_OF_REGION" else "OPS_BAD_VALUE"
                 probs.append(bind._problem(code, o, "the stroke's support leaves the region's node grid" if code == "OPS_OUTSIDE_REGION" else str(e)))
@@ -285,7 +320,7 @@ class Ctx:
         self.skipped = dict(self.skipped, **{k: v for k, v in skip.items() if k not in self.skipped})
         self.sculpt = [o for o in ops if o["id"] not in skip]
         try:
-            SC.evaluate(self.sculpt, zeros, x0, y0, cell)                     # the whole set must fit the budget too
+            SC.plan_windows(self.sculpt, x0, y0, cell, nx, ny)                  # the whole set must fit the budget too (aggregate, before any evaluation)
         except ValueError as e:
             raise S.OpsError("OPS_BAD_VALUE", str(e)) from None
         builder.sculpt_ops = self.sculpt or None
@@ -497,7 +532,8 @@ class Ctx:
                                           all_xy=np.concatenate([a.verts[:, :2], b.verts[:, :2]]),
                                           artefacts=("geometry",) if same_topo else ("geometry", "topology")))
         probs = []
-        for v in SC.locality_violations(deltas, self.support, self.margin):
+        pairs = SC.wall_pairs((ck, f.verts[:, :2], f.tris) for ck, f in base.items() if ck[0] == "building" and len(f.tris))
+        for v in SC.locality_violations(deltas, self.support, self.margin, pairs=pairs):
             for o in self.sculpt:
                 probs.append(bind._problem(v["code"], o, v["message"], group=f"{v['feature'][0]}:{v['feature'][1]}"))
         return probs
@@ -567,6 +603,8 @@ class Ctx:
         rep = {"version": OPS_VERSION, "layer": self.layer, "source_id": S.SOURCE_PREFIX + self.layer,
                "input_sha256": self.digest, "region": self.region["name"], "counts": dict(sorted(counts.items())),
                "ops": out}
+        if self.sculpt:                                   # TERRAIN-3: the strokes the released-artefact gate verifies (region mm, applied only)
+            rep["sculpt_ops"] = [dict(o) for o in sorted(self.sculpt, key=lambda o: o["id"])]
         return dict(report, ops_full=json.loads(canon.canonical_bytes(rep)))
 
     @staticmethod
@@ -681,7 +719,7 @@ def wrap(base_cls, skip: dict | None = None):
                     and not (self.region["params"].get("instances") and "veg_obs" in self.inputs):
                 raise S.OpsError("OPS_NOT_ENABLED", "tree ops need params.instances and a veg_obs input in the region")
             self._ops.apply_buildings(self)
-            self._ops.apply_terrain(self)
+            self._ops.apply_terrain(self, getattr(self, "data_root", None))
 
         def build_ground(self):
             super().build_ground()

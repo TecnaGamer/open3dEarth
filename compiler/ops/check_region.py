@@ -30,13 +30,14 @@ def run(doc, raw: bytes, region: dict, data_root: Path, keep=None) -> dict:
     osm_name = next((n for n, s in sorted(spec.items()) if s.get("kind") == "osm"), None)
     stub = _Stub()
     inp = sources.open_input(osm_name, spec[osm_name], data_root)
+    stub.inputs = {osm_name: inp}                 # TERRAIN-3: the structure survey reads the OSM document itself (merge.apply_terrain)
     stub.osm, _ = load_osm(inp, tuple(v / 1000.0 for v in region["bbox_mm"]), int(region["crs_epsg"]))
     if keep is not None:                  # EDIT-19 5: source records the sealed window does not allow never take part in binding
         stub.osm = {k: [r for r in v if keep(r.key)] if isinstance(v, list) else v for k, v in stub.osm.items()}
     probs = []
     try:
         ctx.apply_buildings(stub)
-        ctx.apply_terrain(stub)                  # TERRAIN-1: flag / mode / corridor / structure / budget refusals are plan-time, same code as the compile
+        ctx.apply_terrain(stub, data_root)                  # TERRAIN-1: flag / mode / corridor / structure / budget refusals are plan-time, same code as the compile
     except S.OpsError as e:
         probs += e.problems
     if any(o["op"].startswith("tree.") for o in ctx.doc.ops):

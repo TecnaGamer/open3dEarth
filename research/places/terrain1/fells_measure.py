@@ -25,13 +25,11 @@ def verify():
     conv = PR.make_converter(region)
     ops = [dict(o, id=f"t{i:04d}", op="terrain.sculpt") for i, o in enumerate(strokes())]
     t = time.time()
-    from compiler.real import terrain as T
-    extra = T.sculpt_reach_mm(region["params"])
-    res = RD.verify(r("out_b0"), r("out_b1"), conv, ops, extra_mm=extra)
+    res = RD.verify(r("out_b0"), r("out_b1"), conv, ops, region["params"])      # TERRAIN-3: cell and reach come from the pinned params
     print("verify wall %.1f s" % (time.time() - t))
     a, b = RD.Release(r("out_b0")), RD.Release(r("out_b1"))
     deltas = RD.diff(a, b)
-    sup = RD.support_local(conv, b.frame, SC.support_polygon(ops), 0.0)
+    sup = RD.support_local(conv, b.frame, SC.support_polygon(ops), 0.0)      # (slack-shrunk by 0: only for the distance printout)
     import shapely
     rows = []
     for d in deltas:
@@ -46,7 +44,7 @@ def verify():
     ch = {(d.cls, d.key) for d in deltas}
     un = [k for k, f in b.feats.items() if k not in ch and len(f["enu"]) and shapely.intersects(sup, shapely.multipoints(f["enu"][:, :2]))]
     out["unchanged_with_a_vertex_inside_support"] = len(un)
-    out["glb_nodes_identical"] = sum(1 for k in b.glb if a.glb.get(k) == b.glb[k]); out["glb_nodes"] = len(b.glb)
+    out["glb_nodes_identical"] = sum(1 for k in b.glb if k in a.glb and not RD._glb_diff(a.glb[k], b.glb[k])[0]); out["glb_nodes"] = len(b.glb)
     print(json.dumps(out, indent=1, default=str)); print(json.dumps(sorted(rows, key=lambda x: -x[2])[:8]))
 if __name__ == "__main__":
     {"prep": prep, "verify": verify}[sys.argv[1]]()

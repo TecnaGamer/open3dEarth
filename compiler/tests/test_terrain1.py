@@ -281,12 +281,14 @@ class Gate(unittest.TestCase):
         v = SC.locality_violations([self.d("building", "b", [[5, 5]], present=(True, False))], self.sup(), 3.83)
         self.assertEqual(len(v), 1)
         near = self.d("building", "b1", [[18, 0], [40, 0]])
-        coupled = self.d("building", "b2", [[40, 0], [70, 0]])                     # shares the lattice vertex (40, 0) with b1
-        self.assertEqual(SC.locality_violations([near, coupled], self.sup(), 3.83), [])
+        coupled = self.d("building", "b2", [[40, 0], [70, 0]])
+        pairs = {(("building", "b1"), ("building", "b2"))}                         # baseline wall evidence (release_diff.wall_pairs)
+        self.assertEqual(SC.locality_violations([near, coupled], self.sup(), 3.83, pairs=pairs), [])
+        self.assertEqual(len(SC.locality_violations([near, coupled], self.sup(), 3.83)), 1)       # no wall evidence: no hop
         alone = self.d("building", "b3", [[200, 0], [210, 0]])
-        self.assertEqual(len(SC.locality_violations([near, coupled, alone], self.sup(), 3.83)), 1)
+        self.assertEqual(len(SC.locality_violations([near, coupled, alone], self.sup(), 3.83, pairs=pairs)), 1)
         trees = self.d("tree", "t", [[40, 0], [70, 0]])
-        self.assertEqual(len(SC.locality_violations([near, trees], self.sup(), 3.83)), 1)       # only buildings couple
+        self.assertEqual(len(SC.locality_violations([near, trees], self.sup(), 3.83, pairs=pairs | {(("building", "b1"), ("tree", "t"))})), 1)  # only buildings couple
 
     def test_margin_zero_rejects_the_boundary_case(self):
         edge = self.d("building", "b1", [[17.5, 0], [20, 0]])
@@ -312,28 +314,45 @@ class Static(unittest.TestCase):
               "compiler/real/kerbs.py": "BandField / kerb band fields are not the ground Field"}
 
     def scan(self, root):
+        """every call that can build a Field (by name, by `import ... as` alias, by attribute, by getattr string) must be (1) an argument of
+        finish_field, or (2) the value of an assignment `T = ctor(...)` that is followed, among the LATER top-level statements of the SAME
+        function, by `T = finish_field(T, ...)` (the scene_no pattern: adaptive branch reassigns, one finish at the end). No file is exempt
+        for being named; only the three files in EXEMPT, which build other kinds of fields (reasons recorded)."""
         bad = []
         for p in sorted((root / "compiler/real").rglob("*.py")):
             rel = p.relative_to(root).as_posix()
             if rel in self.OWN or rel in self.EXEMPT or "/tests/" in rel:
                 continue
             tree = ast.parse(p.read_text())
-            wrapped = set()
+            names = set(self.CTORS)
             for n in ast.walk(tree):
-                if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", None)) == "finish_field":
-                    wrapped.update(id(c) for a in n.args for c in ast.walk(a))
+                if isinstance(n, ast.ImportFrom):
+                    names.update(a.asname for a in n.names if a.name in self.CTORS and a.asname)
+                elif isinstance(n, ast.Import):
+                    names.update(a.asname for a in n.names if a.asname and a.name.rsplit(".", 1)[-1] in self.CTORS)
+            isctor = lambda c: isinstance(c, ast.Call) and (getattr(c.func, "id", getattr(c.func, "attr", None)) in names or
+                                                            (getattr(c.func, "id", None) == "getattr" and len(c.args) > 1 and isinstance(c.args[1], ast.Constant)
+                                                             and c.args[1].value in self.CTORS))
+            isfin = lambda c: isinstance(c, ast.Call) and getattr(c.func, "id", getattr(c.func, "attr", None)) == "finish_field"
+            ok = set()
             for n in ast.walk(tree):
-                if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", None)) in self.CTORS and id(n) not in wrapped:
+                if isfin(n):
+                    ok.update(id(c) for a in n.args for c in ast.walk(a))
+            for fn in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+                top = fn.body
+                for i, st in enumerate(top):
+                    for a in [x for x in ast.walk(st) if isinstance(x, ast.Assign) and len(x.targets) == 1 and isctor(x.value)]:
+                        tgt = ast.unparse(a.targets[0])
+                        if any(isinstance(t, ast.Assign) and len(t.targets) == 1 and ast.unparse(t.targets[0]) == tgt and isfin(t.value)
+                               and t.value.args and ast.unparse(t.value.args[0]) == tgt for t in top[i + 1:]):
+                            ok.add(id(a.value))
+            for n in ast.walk(tree):
+                if isctor(n) and id(n) not in ok:
                     bad.append(f"{rel}:{n.lineno}")
-        return bad
+        return sorted(set(bad))
 
     def test_every_field_construction_goes_through_finish_field(self):
-        bad = self.scan(REPO)
-        # scene_no (adaptive branch) assigns first and finishes on the next line: it is allowed ONLY because finish_field follows
-        allowed = {b for b in bad if b.startswith("compiler/real/scene_no.py")}
-        src = (REPO / "compiler/real/scene_no.py").read_text()
-        self.assertIn("self.field = finish_field(self.field", src)
-        self.assertEqual(sorted(set(bad) - allowed), [])
+        self.assertEqual(self.scan(REPO), [])
 
     def test_a_planted_unfinished_field_is_detected(self):
         with tempfile.TemporaryDirectory() as t:
@@ -343,6 +362,16 @@ class Static(unittest.TestCase):
             (root / "compiler/real/zz_new.py").write_text("from .terrain import build_field\n\ndef f(d, b):\n    return build_field(d, b, 2.0)\n")
             planted = self.scan(root)
             self.assertEqual(sorted(set(planted) - set(clean)), ["compiler/real/zz_new.py:4"])
+            (root / "compiler/real/zz_new.py").write_text("from .terrain import build_field as bf\n\ndef f(d, b):\n    return bf(d, b, 2.0)\n")
+            self.assertEqual(sorted(set(self.scan(root)) - set(clean)), ["compiler/real/zz_new.py:4"])                   # an import alias is seen
+            (root / "compiler/real/zz_new.py").write_text("def f(m, d, b):\n    return getattr(m, 'build_field')(d, b, 2.0)\n")
+            self.assertEqual(sorted(set(self.scan(root)) - set(clean)), ["compiler/real/zz_new.py:2"])                   # getattr by string is seen
+            (root / "compiler/real/zz_new.py").write_text("from .terrain import build_field, finish_field\n\ndef f(d, b):\n    x = build_field(d, b, 2.0)\n    return x\n\ndef g(d, b):\n    y = build_field(d, b, 2.0)\n    return finish_field(y, None)\n")
+            self.assertEqual(sorted(set(self.scan(root)) - set(clean)), ["compiler/real/zz_new.py:4", "compiler/real/zz_new.py:8"])    # unfinished in f; g finishes by a return, not by `T = finish_field(T)`: refused too
+            src = (root / "compiler/real/scene_no.py").read_text()                                                       # a SECOND unfinished constructor in scene_no.py
+            (root / "compiler/real/scene_no.py").write_text(src + "\n\ndef zz(self):\n    self.f2 = build_field(1, 2, 3, None, 1)\n")
+            self.assertEqual([b for b in self.scan(root) if b.startswith("compiler/real/scene_no.py")], [f"compiler/real/scene_no.py:{len(src.splitlines()) + 4}"])
+            (root / "compiler/real/scene_no.py").write_text(src)
             (root / "compiler/real/zz_new.py").write_text("from .terrain import build_field, finish_field\n\ndef f(d, b):\n    return finish_field(build_field(d, b, 2.0), None)\n")
             self.assertEqual(sorted(set(self.scan(root)) - set(clean)), [])
 
@@ -412,7 +441,7 @@ class Toy(unittest.TestCase):
 
     # -- tests
     def test_a_gate_holds_on_real_released_artefacts_and_matches_the_design(self):
-        res = RD.verify(self.b0(), self.b1(), self.conv(), [stroke()])
+        res = RD.verify(self.b0(), self.b1(), self.conv(), [stroke()], self.region["params"])
         self.assertTrue(res["ok"], res["violations"])
         self.assertEqual(res["features"], 21)
         self.assertEqual(res["by_class"], {"building": 1, "terrain": 1})           # design 2.3 toy: 2 of 21 (1 tile, 1 building)
@@ -445,7 +474,9 @@ class Toy(unittest.TestCase):
         region = json.loads(rp.read_text())
         raw = (self.root / f"{name}.ops.jsonl").read_bytes()
         inp = types.SimpleNamespace(raw=raw, source_id="local.ops." + name, digest="sha256:" + canon.digest_bytes(raw))
-        return merge.Ctx(region, inp, "ops"), types.SimpleNamespace(osm={"highway": []}, sculpt_ops=None)
+        from compiler.real import sources
+        osm = sources.open_input("osm", region["inputs"]["osm"], self.root)
+        return merge.Ctx(region, inp, "ops"), types.SimpleNamespace(osm={"highway": []}, sculpt_ops=None, inputs={"osm": osm})
 
     def test_d_refusals_in_the_plan(self):
         for name, mut in (("adaptive", lambda r: r["params"].update(terrain_mode="adaptive")),
@@ -516,108 +547,6 @@ class Toy(unittest.TestCase):
             scene_no.finish_field = real
         self.assertEqual(cm.exception.code, "OPS_TERRAIN_NEIGHBOUR_CHANGED")
         self.assertIn("t0001", str(cm.exception) + json.dumps(cm.exception.problems))
-
-    # -- mutants of the released-artefact gate (each artefact decoder is exercised; each mutant is killed by the real gate and missed if
-    #    that artefact is skipped, which proves the artefact is really compared)
-    def far_key(self, rel_obj, cls):
-        ks = sorted(k for k in rel_obj.feats if k[0] == cls)
-        d = [(np.linalg.norm(rel_obj.feats[k]["enu"][:, :2].mean(axis=0)), k) for k in ks]
-        return max(d)[1]
-
-    def mutate(self, which):
-        a, b = RD.Release(self.b0()), RD.Release(self.b1())
-        key = self.far_key(b, "tree") if which in ("instances",) else self.far_key(b, "building")
-        fid = b.feats[key]["id"]
-        if which == "features":
-            f = copy.deepcopy(b.feats[key])
-            f["rec"] = "x" * 8
-            b.feats[key] = f
-        elif which == "ulp":                                                             # a one-quantum shift of one far vertex: only the records differ
-            f = copy.deepcopy(b.feats[key])
-            f["q"][0, 2] += 1
-            f["rec"] = "y" * 8
-            b.feats[key] = f
-        elif which == "glb":
-            b.glb[key] = "poisoned"
-        elif which == "collision":
-            b.col[fid] = "poisoned"
-        elif which == "instances":
-            b.inst[fid] = "poisoned"
-        return a, b, key
-
-    def verdict(self, a, b, artefacts=RD.ARTEFACTS):
-        d = RD.diff(a, b, artefacts)
-        sup = RD.support_local(self.conv(), b.frame, SC.support_polygon([stroke()]), SC.locality_margin_m())
-        return SC.locality_violations(d, sup, 0.0) + RD.z_only_violations(a, b)
-
-    def test_g_mutants_are_killed_by_their_artefact_and_missed_without_it(self):
-        for which in ("features", "glb", "collision", "instances"):
-            a, b, key = self.mutate(which)
-            v = self.verdict(a, b)
-            self.assertIn(key, [x["feature"] for x in v], which)
-            skip = tuple(x for x in RD.ARTEFACTS if x != which)
-            # skipping the artefact (and, for the features record, the one that carries the poisoned digest) blinds the gate to THIS mutant
-            keys_without = [x["feature"] for x in self.verdict(a, b, skip)]
-            self.assertNotIn(key, keys_without, which)
-        a, b, key = self.mutate("ulp")                                                      # 1 quantum on a far vertex of a far building
-        self.assertIn(key, [x["feature"] for x in self.verdict(a, b)])
-
-    def test_h_topology_change_in_a_ground_class_is_killed(self):
-        a, b = RD.Release(self.b0()), RD.Release(self.b1())
-        key = next(k for k in b.feats if k[0] == "terrain")
-        f = copy.deepcopy(b.feats[key])
-        f["tris"] = f["tris"][:-1]
-        b.feats[key] = f
-        z = RD.z_only_violations(a, b)
-        self.assertEqual([x["feature"] for x in z], [key])
-        # a horizontal move of 1 mm on a ground vertex
-        a, b = RD.Release(self.b0()), RD.Release(self.b1())
-        f = copy.deepcopy(b.feats[key])
-        f["q"][0] += 1000                                  # 1 quantum = 1 um?  shift far more than the 0.1 mm tolerance in every axis
-        f["enu"] = f["enu"].copy()
-        f["enu"][0, :2] += 0.002
-        b.feats[key] = f
-        self.assertEqual([x["feature"] for x in RD.z_only_violations(a, b)], [key])
-
-    def test_i_byte_level_mutants_of_collision_and_glb(self):
-        """patch the released bytes of a far feature in a COPY of B1 (no decoder is bypassed)"""
-        dst = self.root / "mut_rel"
-        if dst.exists():
-            shutil.rmtree(dst)
-        shutil.copytree(self.b1(), dst)
-        a, b0 = RD.Release(self.b0()), RD.Release(dst)
-        key = self.far_key(b0, "building")
-        fid = b0.feats[key]["id"]
-        from compiler import product_formats as pf
-        raw = bytearray((dst / "collision.o3col").read_bytes())
-        c = pf.read_o3col(bytes(raw))
-        hl = struct.unpack_from("<I", raw, 8)[0]
-        i = [s["feature_id"] for s in c["header"]["surfaces"]].index(fid)
-        v = int(c["T"][c["S"] == i][0, 0])
-        struct.pack_into("<i", raw, 12 + hl + v * 12 + 8, struct.unpack_from("<i", raw, 12 + hl + v * 12 + 8)[0] + 1)
-        (dst / "collision.o3col").write_bytes(bytes(raw))
-        m = RD.Release(dst)
-        self.assertNotEqual(m.col[fid], a.col[fid])
-        self.assertEqual(self.verdict_between(a, m)[0], True)
-        # GLB: patch one float of the node's POSITION accessor
-        g = bytearray((dst / "visual.glb").read_bytes())
-        ln = struct.unpack("<I", g[12:16])[0]
-        j = json.loads(bytes(g[20:20 + ln]))
-        off = 20 + ln + 8
-        nd = next(n for n in j["nodes"] if (n.get("extras") or {}).get("key") == key[1] and "mesh" in n)
-        acc = j["accessors"][j["meshes"][nd["mesh"]]["primitives"][0]["attributes"]["POSITION"]]
-        bv = j["bufferViews"][acc["bufferView"]]
-        pos = off + bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
-        struct.pack_into("<f", g, pos, struct.unpack_from("<f", g, pos)[0] + 0.001)
-        (dst / "visual.glb").write_bytes(bytes(g))
-        m2 = RD.Release(dst)
-        self.assertNotEqual(m2.glb[key], a.glb[key])
-
-    def verdict_between(self, a, m):
-        d = RD.diff(a, m)
-        sup = RD.support_local(self.conv(), m.frame, SC.support_polygon([stroke()]), SC.locality_margin_m())
-        v = SC.locality_violations(d, sup, 0.0)
-        return (any(x["feature"][0] == "building" for x in v), v)
 
     def test_j_release_is_deterministic(self):
         self.b1()

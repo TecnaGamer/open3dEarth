@@ -7,6 +7,7 @@ re-runs the scene action; downstream per-feature actions re-execute only for fea
 """
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 import struct
@@ -353,10 +354,35 @@ def scene_key_inputs(region, inputs, frame, conv) -> dict:
     return k
 
 
+def _sculpt_gate(region, region_path, data_root, namespace, builder, prod, manifest, sculpt_ops, conv):
+    """TERRAIN-3 (root invariant): CURRENT may advance with a terrain.sculpt layer only if the RELEASED artefacts of this compile differ from the
+    layer-free build only inside the allowed set. The baseline is a compile of the SAME region without its ops input (the only difference is
+    the layer; a layer that holds other geometry ops is refused earlier, merge.Ctx.apply_terrain, so nothing else needs holding fixed) into a
+    private temporary output. The sculpted side is the STAGED products (bytes of the content-addressed store named by `prod`), written to a
+    private directory with the manifest's frame and product list; `release_diff.verify` decides. Any failure, including a baseline that cannot
+    be built, refuses the commit (fail closed, no override)."""
+    from ..ops import release_diff as RD
+    with tempfile.TemporaryDirectory(prefix="o3e-sculpt-gate-") as td:
+        td = Path(td)
+        base_region = copy.deepcopy(region)
+        base_region["inputs"] = {n: s for n, s in region["inputs"].items() if n != ops_merge.input_name(region)}
+        rp = td / "baseline.region.json"
+        rp.write_bytes(json.dumps(base_region, sort_keys=True).encode())
+        base = compile_region(rp, td / "baseline", data_root, namespace)
+        staged = td / "staged"
+        staged.mkdir()
+        for name, (digest, _key) in prod.items():
+            (staged / name).write_bytes(builder.cas.get(digest))
+        (staged / "manifest.json").write_bytes(canon.canonical_bytes({"frame": manifest["frame"], "products": manifest["products"]}))
+        res = RD.verify(base["release_dir"], staged, conv, sculpt_ops, region["params"])
+        RD.raise_if_violated(res)
+
+
 @blas.pinned()                                          # DET-2: scene solves (refline, pointcloud) too
 def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e-default", on_commit=None) -> dict:
     out = Path(out)
     region = load_region(region_path)
+    raw_root = data_root
     data_root = sources.SnapshotRoot(data_root)              # EDIT-3: this compile's input snapshot (ops file + sidecar read once)
     with OutputLock(out):
         purge_tmp(out)
@@ -530,6 +556,8 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
                          for n, (d, k) in sorted(prod.items())},
         })
         assert frozenset(manifest["products"]) in admissible_product_sets()
+        if ops_full is not None and ops_full.get("sculpt_ops"):    # TERRAIN-3: the released-artefact locality gate, BEFORE anything is published
+            _sculpt_gate(region, region_path, raw_root, namespace, b, prod, manifest, ops_full["sculpt_ops"], conv)
         if ops_full is not None:                              # EDIT-3: side output next to the release, BEFORE CURRENT advances
             ops_merge.S.write_atomic_under(Path(out), ("ops_reports",), scene_d.split(":")[-1] + ".json",
                                            canon.canonical_bytes(ops_full) + b"\n")

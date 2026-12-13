@@ -659,6 +659,14 @@ class Seal:
                         raise PrivacyError(GENERIC_REFUSAL)
                     if not (_in_bbox(v[:2], bb) and _in_bbox(v[2:], bb)):
                         raise OutsideWindow("a position is outside the region")
+            if op.get("op") == "terrain.sculpt":                     # TERRAIN-3: the stroke's support + margin (outward-rounded integer box) vs the zones
+                from .. import sculpt as SC
+                from ...real import terrain as T
+                if SC.check_op(op):
+                    raise PrivacyError(GENERIC_REFUSAL)
+                P = self.region.get("params") or {}
+                if self.deny.bbox_denied(SC.private_box_mm(op, int(P.get("drape_cell_mm", SC.DEFAULT_CELL_MM)), T.sculpt_reach_mm(P))):
+                    raise PrivacyError(GENERIC_REFUSAL)
         try:
             text = S.canonical_bytes(S.Document(header, ops))
         except Exception:
@@ -694,6 +702,13 @@ def _op_points(op):
         yield "pt", t["fp"]
     if "at" in op:
         yield "pt", op["at"]
+    if op.get("op") == "terrain.sculpt":
+        p = op.get("path")
+        if not isinstance(p, list):
+            yield "pt", None
+        else:
+            for q in p:
+                yield "pt", q
     a = op.get("area")
     if isinstance(a, dict) and "bbox" in a:
         yield "bb", a["bbox"]
