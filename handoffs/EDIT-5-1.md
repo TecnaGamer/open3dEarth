@@ -1,0 +1,5 @@
+# EDIT-5 checkpoint 1
+Done: read edit3 DESIGN/GUIDE/REVIEW/exact_terrain.py, edit4 DESIGN; code read of scene.partition, conform_partition, _terrain_tiles, clean_footprints.
+Evidence (LOCAL-MEASURED, toy, scratch <data>/build/tmp/edit5/{loc.py,cert.py}): footprint edits emulated by source-record change (make_toy osm_extra/osm_drop; the compile merges ops into source records, so edited build == build of edited sources). Terrain tiles changed: add 1-4 (straddling), delete 1-2, move 1, concave 1; all in 1s per compile. Exact multiset of triangles: every changed triangle within Chebyshev 1 drape cell (2 m) of footprint cells. Touching neighbour buildings and overlapped road also change (way/102,103 for touch; way/900 for road overlap).
+Code facts: clean_footprints is key-order sequential (cluster closure needed); serial feature ids shift on key-set change (compare id-free); g_ref/pull-push void fill are global (terrain-edit caveat).
+Remaining: UI survey (viewer.py, denylist convention), write DESIGN.md, check_public_text, final handoff.
