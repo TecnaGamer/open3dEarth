@@ -13,6 +13,7 @@ The unchanged exact ownership gate stays the authority. Nothing here runs unless
 from __future__ import annotations
 
 import copy
+import dataclasses
 import hashlib
 import json
 import math
@@ -509,6 +510,13 @@ def wrap(base_cls, skip: dict | None = None):
                 step = step_for(conf)
                 ops_prov = ctx.inp.provenance(steps=())
                 prov = combine_prov(prov, [ops_prov], (step,))
+                # combine_prov (compiler/real/scene.py) treats a licence it has ALREADY combined ("A AND B") as one atom, so adding
+                # the ops licence to a building that carries lidar/DTM contributions repeats a part ("A AND ODbL-1.0 AND
+                # ODbL-1.0"): terms.check_provenance compares with the DISTINCT set of the terms records and refuses it
+                # (TERMS_LICENCE_MISMATCH, EDIT-7 finding). The licence of a feature is a SET: normalise it here.
+                lic = " AND ".join(sorted({t for t in prov.licence_id.split(" AND ")}))
+                if lic != prov.licence_id:
+                    prov = dataclasses.replace(prov, licence_id=lic)
                 if key in ctx.roof_colour:
                     attrs["roof_colour"] = ctx.roof_colour[key]
                 if conf == "inferred":

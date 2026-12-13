@@ -1,0 +1,351 @@
+"""Local edit UI server (UI-1; research/places/ui1/DESIGN.md). 127.0.0.1 only, random per-session token, fixed route table,
+the only thing it can ever write is the o3e.ops/1 layer, and only through `compiler.ops.api`. No outward contact."""
+from __future__ import annotations
+
+import hmac
+import json
+import secrets
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from .. import api
+from .. import schema as S
+from . import privacy
+
+STATIC = Path(__file__).resolve().parent / "static"
+MAX_BODY = 64 * 1024
+THREE_FILES = {"/vendor/three.min.js": "build/three.min.js",
+               "/vendor/GLTFLoader.js": "examples/js/loaders/GLTFLoader.js",
+               "/vendor/OrbitControls.js": "examples/js/controls/OrbitControls.js"}
+STATIC_ROUTES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+                 "/app.css": ("app.css", "text/css; charset=utf-8"),
+                 "/editor3d.js": ("editor3d.js", "text/javascript; charset=utf-8")}
+GET_API = ("/api/session", "/api/features", "/api/ops", "/api/diff", "/api/glb", "/api/materials")
+POST_API = ("/api/validate", "/api/append", "/api/batch", "/api/remove", "/api/check")
+MAX_BATCH = 50
+REQ_KEYS = {"op", "id", "target", "set", "at", "area", "text", "why", "source", "confidence", "on_conflict", "intent",
+            "ekey", "date", "geom", "base_sha", "author", "author_class"}
+DEFERRED = ("Footprint changes (move a corner, add, replace or delete a building) are shelved (deferred) and not available: the check that "
+            "such an edit changes nothing outside the edited area did not pass review, so the feature was set aside. Height, levels, "
+            "roof colour and trees can be edited here.")
+CSP = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+
+class _QuietServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):      # a client that hangs up mid-response is not worth a traceback
+        pass
+
+
+class StartError(Exception):
+    """the server refuses to start; message contains no private data"""
+
+
+class Session:
+    """everything one server instance serves; immutable after construction except the layer file (through api)"""
+
+    def __init__(self, region_path, layer_path, out_dir, data_root, author, author_class="owner", denylist_path=None,
+                 three_dir=None, layer_name="ui", port=0):
+        from .. import schema as S2
+        from ...build import current_release, verify_release
+        self.region_path, self.layer = Path(region_path), Path(layer_path)
+        self.data_root, self.author, self.author_class = Path(data_root), author, author_class
+        if not S2.HANDLE_RE.match(author or "") or author_class not in S2.AUTHOR_CLASSES:
+            raise StartError("author must be a handle and author_class one of " + ", ".join(S2.AUTHOR_CLASSES))
+        self.region = json.loads(self.region_path.read_bytes())
+        if self.region.get("profile") != "generic":
+            raise StartError("ops layers need a generic-profile region (Milestone A)")
+        # privacy gate (fail closed): denylist first, then the window, then the release's own keys
+        dpath = Path(denylist_path) if denylist_path else self.data_root / "private" / "denylist.json"
+        try:
+            self.deny = privacy.Denylist.load(dpath, int(self.region["crs_epsg"]))
+        except privacy.PrivacyError as e:
+            raise StartError(str(e)) from None
+        if not self.deny.window_clear(self.region["bbox_mm"]):
+            raise StartError("not a public-window release: the region window reaches the private-zone buffer; compile a smaller "
+                             "window that excludes it and serve that")
+        rel = current_release(Path(out_dir))
+        if rel is None or verify_release(rel)["status"] != "OK":
+            raise StartError("no valid CURRENT release in --out")
+        self.release = rel
+        feats = api.list_features(rel, self.region, self.data_root)
+        if any(self.deny.key_denied(f["key"]) or self.deny.key_denied(f.get("veg_key", "")) for f in feats["features"]):
+            raise StartError("not a public-window release: it contains a denied feature")
+        for f in feats["features"]:                  # belt and braces: nothing positioned inside the buffered zone is served
+            g = f.get("geom")
+            if (g and self.deny.bbox_denied(g["bbox"])) or ("at" in f and self.deny.point_denied(*f["at"])):
+                raise StartError("not a public-window release: it contains a feature inside the private-zone buffer")
+        self.features = feats
+        self.glb = (rel / "visual.glb").read_bytes()
+        self.manifest_digest = rel.name
+        three = Path(three_dir) if three_dir else self.data_root / "cache" / "three-0.147.0"
+        self.vendor = {}
+        for route, rel_path in THREE_FILES.items():
+            fp = three / rel_path
+            if not fp.is_file():
+                raise StartError(f"vendored three.js file missing: {rel_path}")
+            self.vendor[route] = fp.read_bytes()
+        mj = rel / "materials.json"
+        try:
+            self.materials = json.loads(mj.read_bytes()) if mj.is_file() else {}
+        except ValueError:
+            self.materials = {}
+        self.static = {r: ((STATIC / n).read_bytes(), ct) for r, (n, ct) in STATIC_ROUTES.items()}
+        # layer: created through the library when absent; header must name this region
+        if not self.layer.exists():
+            api.new_layer(self.layer, layer_name, self.region["name"], time.strftime("%Y-%m-%d", time.gmtime()), [author])
+        try:
+            snap = api.load_layer(self.layer, self.region)
+        except S.OpsError as e:
+            raise StartError(f"layer unreadable: {e}") from None
+        if snap["header"].get("region") != self.region["name"]:
+            raise StartError("the layer was written for another region (OPS_REGION_MISMATCH)")
+        self.baseline_raw = S.read_file(self.layer)
+        self.token = secrets.token_urlsafe(32)
+        self.write_lock = threading.Lock()
+        self.check_lock = threading.Lock()
+        self.httpd = _QuietServer(("127.0.0.1", port), self._handler())
+        self.httpd.daemon_threads = True
+        self.port = self.httpd.server_address[1]
+        self.url = f"http://127.0.0.1:{self.port}/?t={self.token}"
+
+    # ---- request-independent helpers ------------------------------------------------------------------------------------
+    def guard(self, op: dict):
+        """the denylist gate on a write (generic message: never says which rule or where)"""
+        t = op.get("target") or {}
+        if not isinstance(t, dict):
+            raise S.OpsError("OPS_BAD_VALUE", "target must be an object", op.get("id") if isinstance(op.get("id"), str) else None)
+        bad = self.deny.key_denied(str(t.get("key", ""))) or self.deny.key_denied(str(op.get("ekey", "")))
+        fp = t.get("fp") or op.get("at")
+        if isinstance(fp, list) and len(fp) == 2 and all(isinstance(v, int) for v in fp):
+            bad = bad or self.deny.point_denied(*fp)
+        bb = (op.get("area") or {}).get("bbox") if isinstance(op.get("area"), dict) else None
+        if isinstance(bb, list) and len(bb) == 4 and all(isinstance(v, int) for v in bb):
+            bad = bad or self.deny.bbox_denied(bb)
+        if bad:
+            raise S.OpsError("OPS_NOT_ENABLED", "this feature or location cannot be edited here", op.get("id") if isinstance(op.get("id"), str) else None)
+
+    def build_op(self, req: dict) -> tuple:
+        """-> (op dict, base_sha). The server, not the browser, supplies author and author_class."""
+        if not isinstance(req, dict) or not set(req) <= REQ_KEYS:
+            raise S.OpsError("OPS_UNKNOWN_FIELD", "request has fields the editor does not accept")
+        for k, want in (("author", self.author), ("author_class", self.author_class)):
+            if k in req and req[k] != want:
+                raise S.OpsError("OPS_BAD_VALUE", f"{k} comes from the session ({want!r}); the page may not set it")
+        if str(req.get("op", "")).startswith("building.") and req.get("op") not in ("building.set",):
+            raise S.OpsError("OPS_FOOTPRINT_DEFERRED", DEFERRED)         # the UI offers building.set only, whatever the schema allows
+        base = req.get("base_sha")
+        if base is not None and not (isinstance(base, str) and len(base) == 64):
+            raise S.OpsError("OPS_BAD_VALUE", "base_sha must be the 64 hex digits the page last read")
+        op = {k: v for k, v in req.items() if k not in ("base_sha", "author", "author_class")}
+        op.setdefault("id", "ui-" + secrets.token_hex(5))
+        op["author"], op["author_class"] = self.author, self.author_class
+        return op, base
+
+    def session_json(self) -> dict:
+        snap = api.load_layer(self.layer, self.region)
+        return {"region": self.region["name"], "bbox_mm": self.region["bbox_mm"], "release": self.manifest_digest,
+                "layer": snap["header"], "sha256": snap["sha256"], "problems": snap["problems"], "author": self.author,
+                "author_class": self.author_class, "intents": list(S.INTENT), "confidence": list(S.CONFIDENCE),
+                "building_set": S.BUILDING_SET, "tree_set": S.TREE_SET, "classes": self.features["classes"],
+                "footprint": {"enabled": False, "notice": DEFERRED}, "features": len(self.features["features"])}
+
+    def materials_json(self) -> dict:
+        """the neutral palette (materials.json of the release) minus per-feature assignments: ids, colours, factors"""
+        m = self.materials if isinstance(self.materials, dict) else {}
+        return {k: v for k, v in m.items() if k != "assignments"}
+
+    def ops_json(self) -> dict:
+        snap = api.load_layer(self.layer, self.region)
+        return {"sha256": snap["sha256"], "ops": snap["ops"], "problems": snap["problems"]}
+
+    def diff_json(self) -> dict:
+        cur = S.read_file(self.layer)
+        da, db = S.parse(self.baseline_raw), S.parse(cur)
+        d = api.diff_docs(da, db)
+        A, B = {o["id"]: o for o in da.ops}, {o["id"]: o for o in db.ops}
+        d["added_ops"] = [B[i] for i in d["added"]]
+        d["removed_ops"] = [A[i] for i in d["removed"]]
+        d["changed_ops"] = [{"before": A[i], "after": B[i]} for i in d["changed"]]
+        d["sha256"] = api.sha256_hex(cur)
+        return d
+
+    # ---- HTTP ---------------------------------------------------------------------------------------------------------
+    def _handler(self):
+        sess = self
+
+        class H(BaseHTTPRequestHandler):
+            server_version = "o3e-ui"
+            sys_version = ""
+            timeout = 15
+
+            def log_message(self, *a):            # never log: request lines carry the token
+                pass
+
+            # -- responses
+            def _send(self, code, body: bytes, ctype="application/json", extra=None):
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("X-Frame-Options", "DENY")
+                self.send_header("Content-Security-Policy", CSP)
+                self.send_header("Connection", "close")
+                for k, v in (extra or {}).items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _json(self, code, obj):
+                self._send(code, json.dumps(obj, sort_keys=True).encode())
+
+            def _err(self, code, status_code, msg, problems=None):
+                self._json(code, {"status": "ERROR", "code": status_code,
+                                  "problems": problems or [{"code": status_code, "op": None, "message": msg}]})
+
+            def _ops_err(self, e: S.OpsError):
+                self._json(409 if e.code == "OPS_STALE" else 400,
+                           {"status": "ERROR", "code": e.code, "problems": e.problems})
+
+            # -- gates (order matters, see DESIGN section 4)
+            def _gate(self, method) -> str | None:
+                host = self.headers.get("Host", "")
+                if host not in (f"127.0.0.1:{sess.port}", f"localhost:{sess.port}"):
+                    self._err(421, "BAD_HOST", "unexpected Host header")
+                    return None
+                parts = urlsplit(self.path)
+                path = parts.path
+                if not self.path.startswith("/") or self.path.startswith("//"):        # origin-form only (no absolute URL)
+                    path = ""
+                table = GET_API + tuple(STATIC_ROUTES) + tuple(THREE_FILES) if method == "GET" else POST_API
+                if parts.fragment or path not in table:           # exact match only: no decoding, no joining, no traversal
+                    self._err(404, "NOT_FOUND", "not found")
+                    return None
+                got = self.headers.get("X-O3E-Token")
+                if got is None and method == "GET":
+                    got = (parse_qs(parts.query).get("t") or [None])[0]
+                if not isinstance(got, str) or not hmac.compare_digest(got.encode(), sess.token.encode()):
+                    self._err(403, "BAD_TOKEN", "missing or wrong session token")
+                    return None
+                if method == "POST":
+                    origin = self.headers.get("Origin")
+                    if origin is not None and origin not in (f"http://127.0.0.1:{sess.port}", f"http://localhost:{sess.port}"):
+                        self._err(403, "BAD_ORIGIN", "cross-origin request refused")
+                        return None
+                    if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
+                        self._err(403, "BAD_ORIGIN", "cross-site request refused")
+                        return None
+                    if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+                        self._err(415, "BAD_CONTENT_TYPE", "application/json required")
+                        return None
+                return path
+
+            def do_GET(self):
+                path = self._gate("GET")
+                if path is None:
+                    return
+                if path in sess.static:
+                    body, ct = sess.static[path]
+                    if path == "/":                       # the page carries the (URL-safe) token for its sub-resources
+                        body = body.replace(b"__T__", sess.token.encode())
+                    return self._send(200, body, ct)
+                if path in sess.vendor:
+                    return self._send(200, sess.vendor[path], "text/javascript; charset=utf-8")
+                if path == "/api/materials":
+                    return self._json(200, sess.materials_json())
+                if path == "/api/glb":
+                    return self._send(200, sess.glb, "model/gltf-binary")
+                try:
+                    if path == "/api/session":
+                        return self._json(200, sess.session_json())
+                    if path == "/api/features":
+                        return self._json(200, dict(sess.features, sha256=api.sha256_hex(S.read_file(sess.layer))))
+                    if path == "/api/ops":
+                        return self._json(200, sess.ops_json())
+                    if path == "/api/diff":
+                        return self._json(200, sess.diff_json())
+                except S.OpsError as e:
+                    return self._ops_err(e)
+
+            def do_POST(self):
+                path = self._gate("POST")
+                if path is None:
+                    return
+                try:
+                    n = int(self.headers.get("Content-Length", ""))
+                except ValueError:
+                    return self._err(411, "LENGTH_REQUIRED", "Content-Length required")
+                if n < 0 or n > MAX_BODY:
+                    return self._err(413, "TOO_LARGE", f"request body above {MAX_BODY} bytes")
+                try:
+                    req = json.loads(self.rfile.read(n), object_pairs_hook=_no_dup)
+                except (ValueError, RecursionError):
+                    return self._err(400, "OPS_BAD_JSON", "request body is not one JSON object")
+                if not isinstance(req, dict):
+                    return self._err(400, "OPS_BAD_JSON", "request body is not one JSON object")
+                try:
+                    if path == "/api/check":
+                        with sess.check_lock:
+                            return self._json(200, api.check_layer(sess.layer, sess.region, sess.data_root))
+                    if path == "/api/remove":
+                        if set(req) - {"id", "base_sha"} or not isinstance(req.get("id"), str):
+                            raise S.OpsError("OPS_BAD_VALUE", "remove needs {id, base_sha?}")
+                        with sess.write_lock:
+                            return self._json(200, dict(api.remove_op(sess.layer, req["id"], req.get("base_sha")), status="OK"))
+                    if path == "/api/batch":
+                        # one gesture = one batch: every op is built and validated by the same gates as /api/append, then the
+                        # whole list is written under one lock with one stale check, or nothing is written
+                        items = req.get("ops")
+                        if set(req) - {"ops", "base_sha"} or not isinstance(items, list) or not 1 <= len(items) <= MAX_BATCH:
+                            raise S.OpsError("OPS_BAD_VALUE", f"batch needs {{ops: [1..{MAX_BATCH} ops], base_sha?}}")
+                        built = []
+                        for it in items:
+                            o, b = sess.build_op(dict(it, base_sha=req.get("base_sha")) if isinstance(it, dict) else it)
+                            built.append(o)
+                        with sess.write_lock:
+                            r = api.append_ops(sess.layer, built, req.get("base_sha"), sess.guard, sess.region)
+                        return self._json(200, dict(r, status="OK", ids=[o["id"] for o in built]))
+                    op, base = sess.build_op(req)
+                    if path == "/api/validate":
+                        sess.guard(op)
+                        snap = api.load_layer(sess.layer, sess.region)
+                        probs = api.validate_op(op, snap["header"], snap["ops"], sess.region)
+                        return self._json(200, {"status": "OK" if not probs else "ERROR", "problems": probs, "op": op})
+                    with sess.write_lock:
+                        r = api.append_op(sess.layer, op, base, sess.guard, sess.region)
+                    return self._json(200, dict(r, status="OK", id=op["id"]))
+                except S.OpsError as e:
+                    return self._ops_err(e)
+                except Exception as e:                   # never a traceback to the browser; the type only
+                    return self._err(500, "INTERNAL", f"internal error ({type(e).__name__})")
+
+            def do_PUT(self):
+                self._err(405, "METHOD", "method not allowed")
+
+            do_DELETE = do_PATCH = do_OPTIONS = do_HEAD = do_PUT
+
+        return H
+
+
+def _no_dup(pairs):
+    d = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError("duplicate member")
+        d[k] = v
+    return d
+
+
+def serve(session: Session):
+    print(f"open3dearth edit UI (local only): {session.url}", flush=True)
+    print("Ctrl-C stops it. It writes only the layer file " + str(session.layer), flush=True)
+    try:
+        session.httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        session.httpd.server_close()

@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from .. import canon
+from . import api
 from . import schema as S
 
 DEFAULT_ROOT = str(Path.home() / "open3dearth-data")
@@ -42,43 +43,29 @@ def _fail(e: S.OpsError):
     return _out({"status": "ERROR", "code": e.code, "problems": e.problems}, 2)
 
 
-def _doc(path, region=None, canonical=False):
-    raw = S.read_file(path)
-    doc = S.parse(raw)
-    bbox = region["bbox_mm"] if region else None
-    probs = S.check_static(doc, bbox if doc.header.get("coords") == "region_mm" else None,
-                           region["name"] if region else None)
-    if canonical and not probs and S.canonical_bytes(doc) != raw:
-        probs.append({"code": "OPS_NOT_CANONICAL", "op": None, "message": "run `ops fmt`"})
-    return raw, doc, probs
+_doc = api.read_doc                                  # the one reader lives in api.py
+
+
+def _invalid(e: S.OpsError):
+    """validation problems print without a top-level code (as before); anything else is a coded failure"""
+    return _out({"status": "ERROR", "problems": e.problems}, 2) if isinstance(e, api.InvalidOps) else _fail(e)
 
 
 def cmd_new(a):
-    h = {"schema": S.OPS_SCHEMA, "schema_version": S.OPS_SCHEMA_VERSION, "layer": a.layer, "region": a.region_name,
-         "coords": a.coords, "created": a.created, "terms": S.TERMS_REF, "authors": sorted(set(a.author))}
-    doc = S.Document(h, [])
-    probs = S.check_static(doc)
-    if probs:
-        return _out({"status": "ERROR", "problems": probs}, 2)
-    if Path(a.file).exists():
-        return _out({"status": "ERROR", "problems": [{"code": "OPS_BAD_VALUE", "message": "file exists"}]}, 2)
-    S.write_atomic(a.file, S.canonical_bytes(doc))
-    return _out({"status": "OK", "sha256": canon.digest_bytes(S.canonical_bytes(doc))})
+    try:
+        sha = api.new_layer(a.file, a.layer, a.region_name, a.created, a.author, a.coords)
+    except S.OpsError as e:
+        return _invalid(e)
+    return _out({"status": "OK", "sha256": sha})
 
 
 def cmd_fmt(a):
     try:
-        raw, doc, probs = _doc(a.file)
+        r = api.fmt_layer(a.file, a.check)
     except S.OpsError as e:
-        return _fail(e)
-    if probs:
-        return _out({"status": "ERROR", "problems": probs}, 2)
-    new = S.canonical_bytes(doc)
-    changed = new != raw
-    if changed and not a.check:
-        S.write_atomic(a.file, new)
-    return _out({"status": "OK" if not (changed and a.check) else "NOT_CANONICAL", "changed": changed,
-                 "sha256": canon.digest_bytes(new)}, 0 if not (changed and a.check) else 2)
+        return _invalid(e)
+    return _out({"status": "OK" if r["canonical"] else "NOT_CANONICAL", "changed": r["changed"], "sha256": r["sha256"]},
+                0 if r["canonical"] else 2)
 
 
 def _load_region(a):
@@ -88,33 +75,16 @@ def _load_region(a):
 def cmd_check(a):
     region = _load_region(a)
     try:
-        raw, doc, probs = _doc(a.file, region, canonical=True)
+        return _out(api.check_layer(a.file, region, a.data_root))
     except S.OpsError as e:
-        return _fail(e)
-    if probs:
-        return _out({"status": "ERROR", "problems": probs}, 2)
-    res = {"status": "OK", "layer": doc.layer, "ops": len(doc.ops), "sha256": canon.digest_bytes(raw)}
-    if region is None:
-        return _out(res)
-    from . import check_region
-    try:
-        rep = check_region.run(doc, raw, region, Path(a.data_root))
-    except S.OpsError as e:
-        return _fail(e)
-    return _out(dict(res, binding=rep))
+        return _invalid(e)
 
 
 def cmd_diff(a):
     try:
-        _, da, pa = _doc(a.a)
-        _, db, pb = _doc(a.b)
+        return _out(api.diff_files(a.a, a.b), 0)
     except S.OpsError as e:
         return _fail(e)
-    A, B = {o["id"]: o for o in da.ops}, {o["id"]: o for o in db.ops}
-    out = {"status": "OK", "added": sorted(set(B) - set(A)), "removed": sorted(set(A) - set(B)),
-           "changed": sorted(i for i in set(A) & set(B) if A[i] != B[i]),
-           "header_changed": da.header != db.header}
-    return _out(out, 0)
 
 
 def sidecar_for(path: Path, doc: S.Document, raw: bytes) -> dict:
@@ -191,19 +161,22 @@ def cmd_apply(a):
 
 def cmd_review_mark(a):
     try:
-        raw, doc, probs = _doc(a.file)
+        r = api.review_mark(a.file, a.id, a.bbox, a.author, a.author_class, a.intent)
     except S.OpsError as e:
-        return _fail(e)
-    op = {"id": a.id, "op": "review-mark", "area": {"bbox": [int(v) for v in a.bbox]}, "author": a.author,
-          "author_class": a.author_class}
-    if a.intent:
-        op["intent"] = a.intent
-    doc.ops.append(op)
-    probs = S.check_static(S.Document(doc.header, doc.ops, S.parse(raw).problems))
-    if probs:
-        return _out({"status": "ERROR", "problems": probs}, 2)
-    S.write_atomic(a.file, S.canonical_bytes(S.Document(doc.header, doc.ops)))
-    return _out({"status": "OK", "ops": len(doc.ops)})
+        return _invalid(e)
+    return _out({"status": "OK", "ops": r["ops"]})
+
+
+def cmd_serve(a):
+    """local edit UI (UI-1): 127.0.0.1 only, token per launch, writes only the layer through api.py"""
+    from .ui import server
+    try:
+        sess = server.Session(a.region, a.layer, a.out, a.data_root, a.author, a.author_class, a.denylist, a.three_dir,
+                              a.layer_name, a.port)
+    except server.StartError as e:
+        return _out({"status": "ERROR", "problems": [{"code": "UI_REFUSED", "op": None, "message": str(e)}]}, 2)
+    server.serve(sess)
+    return 0
 
 
 def main(argv=None) -> int:
@@ -251,6 +224,18 @@ def main(argv=None) -> int:
     p.add_argument("--author-class", required=True, choices=S.AUTHOR_CLASSES)
     p.add_argument("--intent", choices=S.INTENT)
     p.set_defaults(fn=cmd_review_mark)
+    p = sub.add_parser("serve", help="local edit UI on 127.0.0.1 (token printed at start; public-window releases only)")
+    p.add_argument("--region", required=True)
+    p.add_argument("--layer", required=True, help="the layer file the UI edits (created empty if absent)")
+    p.add_argument("--out", required=True, help="build dir holding the CURRENT release to show (as compile-region --out)")
+    p.add_argument("--data-root", default=DEFAULT_ROOT)
+    p.add_argument("--author", required=True)
+    p.add_argument("--author-class", default="owner", choices=S.AUTHOR_CLASSES)
+    p.add_argument("--denylist", default=None, help="default <data-root>/private/denylist.json")
+    p.add_argument("--three-dir", default=None, help="default <data-root>/cache/three-0.147.0")
+    p.add_argument("--layer-name", default="ui")
+    p.add_argument("--port", type=int, default=0)
+    p.set_defaults(fn=cmd_serve)
     a = ap.parse_args(argv)
     return a.fn(a)
 

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>open3dearth edit UI</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="o3e-token" content="__T__">
+<link rel="stylesheet" href="/app.css?t=__T__">
+</head><body>
+<header><b>open3dearth edit UI</b> <span id="hdr"></span> <span class="local">local only, writes the op log only</span></header>
+<main>
+<section id="left">
+  <nav><button id="tab-plan" class="on">Plan</button><button id="tab-3d">3D preview</button>
+  <span class="sep"></span><button id="mode-select" class="on">Select</button><button id="mode-box">Draw review box</button><button id="mode-tree">Add tree</button>
+  <button id="fp-deferred" disabled title="not available yet">Footprint edit (not available yet)</button></nav>
+  <div id="stage"><canvas id="plan"></canvas><div id="three" hidden></div></div>
+  <div id="hint"></div>
+</section>
+<aside id="right">
+  <h3>Selected</h3><div id="sel">nothing selected</div>
+  <div id="editor" hidden></div>
+  <div id="forms"></div>
+  <h3>Op log <span id="sha"></span></h3><div id="ops"></div>
+  <div class="row"><button id="btn-check">Check (ops check --region)</button><button id="btn-diff">Diff vs session start</button><button id="btn-reload">Reload</button></div>
+  <h3>Result</h3><pre id="result"></pre>
+  <h3>Last error (verbatim)</h3><pre id="error"></pre>
+  <div class="note" id="deferred"></div>
+</aside>
+</main>
+<script src="/vendor/three.min.js?t=__T__"></script><script src="/vendor/GLTFLoader.js?t=__T__"></script><script src="/vendor/OrbitControls.js?t=__T__"></script>
+<script src="/editor3d.js?t=__T__"></script><script src="/app.js?t=__T__"></script>
+</body></html>

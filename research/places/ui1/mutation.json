@@ -1,0 +1,168 @@
+[
+ {
+  "mutant": "token compare removed",
+  "file": "compiler/ops/ui/server.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_index_and_assets_need_token (compiler.tests.test_ui1.TestGates.test_index_and_assets_need_token)"
+  ]
+ },
+ {
+  "mutant": "token accepted in POST query",
+  "file": "compiler/ops/ui/server.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_post_token_only_in_header (compiler.tests.test_ui1.TestGates.test_post_token_only_in_header)"
+  ]
+ },
+ {
+  "mutant": "Host check removed",
+  "file": "compiler/ops/ui/server.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_bad_host (compiler.tests.test_ui1.TestGates.test_bad_host)"
+  ]
+ },
+ {
+  "mutant": "Origin check removed",
+  "file": "compiler/ops/ui/server.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_origin_csrf (compiler.tests.test_ui1.TestGates.test_origin_csrf)"
+  ]
+ },
+ {
+  "mutant": "Sec-Fetch-Site check removed",
+  "file": "compiler/ops/ui/server.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_origin_csrf (compiler.tests.test_ui1.TestGates.test_origin_csrf)"
+  ]
+ },
+ {
+  "mutant": "content type check removed",
+  "file": "compiler/ops/ui/server.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_content_type_size_methods (compiler.tests.test_ui1.TestGates.test_content_type_size_methods)"
+  ]
+ },
+ {
+  "mutant": "body cap removed",
+  "file": "compiler/ops/ui/server.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_content_type_size_methods (compiler.tests.test_ui1.TestGates.test_content_type_size_methods)"
+  ]
+ },
+ {
+  "mutant": "route table normalises paths",
+  "file": "compiler/ops/ui/server.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_path_traversal (compiler.tests.test_ui1.TestGates.test_path_traversal)"
+  ]
+ },
+ {
+  "mutant": "author from browser accepted",
+  "file": "compiler/ops/ui/server.py",
+  "killed": true,
+  "first_failure": [
+   "ERROR: test_author_comes_from_session (compiler.tests.test_ui1.TestGates.test_author_comes_from_session)"
+  ]
+ },
+ {
+  "mutant": "base_sha compare removed",
+  "file": "compiler/ops/api.py",
+  "killed": true,
+  "first_failure": [
+   "ERROR: test_stale_snapshot_and_concurrency (compiler.tests.test_ui1.TestWrites.test_stale_snapshot_and_concurrency)"
+  ]
+ },
+ {
+  "mutant": "layer flock removed",
+  "file": "compiler/ops/api.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_cli_writer_and_server_interleave (compiler.tests.test_ui1.TestWrites.test_cli_writer_and_server_interleave)"
+  ]
+ },
+ {
+  "mutant": "start: window check removed",
+  "file": "compiler/ops/ui/server.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_polygon_zone_and_key_zone (compiler.tests.test_ui1.TestPrivacy.test_polygon_zone_and_key_zone)"
+  ]
+ },
+ {
+  "mutant": "start: denied-key check removed",
+  "file": "compiler/ops/ui/server.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_feature_level_check_stands_alone (compiler.tests.test_ui1.TestPrivacy.test_feature_level_check_stands_alone)"
+  ]
+ },
+ {
+  "mutant": "start: in-buffer feature check removed",
+  "file": "compiler/ops/ui/server.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_feature_level_check_stands_alone (compiler.tests.test_ui1.TestPrivacy.test_feature_level_check_stands_alone)"
+  ]
+ },
+ {
+  "mutant": "write guard removed",
+  "file": "compiler/ops/ui/server.py",
+  "killed": true,
+  "first_failure": [
+   "ERROR: test_write_guard_refuses_denied_targets_without_saying_why (compiler.tests.test_ui1.TestPrivacy.test_write_guard_refuses_denied_targets_without_saying_why)"
+  ]
+ },
+ {
+  "mutant": "denylist pin not compared",
+  "file": "compiler/ops/ui/privacy.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_denylist_must_be_present_pinned_regular (compiler.tests.test_ui1.TestPrivacy.test_denylist_must_be_present_pinned_regular)"
+  ]
+ },
+ {
+  "mutant": "denylist symlink allowed (both layers: is_symlink and O_NOFOLLOW)",
+  "file": "compiler/ops/ui/privacy.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_denylist_must_be_present_pinned_regular (compiler.tests.test_ui1.TestPrivacy.test_denylist_must_be_present_pinned_regular)"
+  ]
+ },
+ {
+  "mutant": "denylist symlink allowed (is_symlink only: expected to SURVIVE, O_NOFOLLOW is the second layer)",
+  "file": "compiler/ops/ui/privacy.py",
+  "killed": false,
+  "first_failure": []
+ },
+ {
+  "mutant": "denylist crs not compared",
+  "file": "compiler/ops/ui/privacy.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_polygon_zone_and_key_zone (compiler.tests.test_ui1.TestPrivacy.test_polygon_zone_and_key_zone)"
+  ]
+ },
+ {
+  "mutant": "zone buffer made open (< instead of <=)",
+  "file": "compiler/ops/ui/privacy.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_geometry_exact_distance (compiler.tests.test_ui1.TestPrivacy.test_geometry_exact_distance)"
+  ]
+ },
+ {
+  "mutant": "point buffer ignored",
+  "file": "compiler/ops/ui/privacy.py",
+  "killed": true,
+  "first_failure": [
+   "FAIL: test_geometry_exact_distance (compiler.tests.test_ui1.TestPrivacy.test_geometry_exact_distance)"
+  ]
+ }
+]

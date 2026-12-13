@@ -1,0 +1,857 @@
+diff --git a/compiler/ops/bind.py b/compiler/ops/bind.py
+index 658fe2d..e2877a8 100644
+--- a/compiler/ops/bind.py
++++ b/compiler/ops/bind.py
+@@ -52,12 +52,26 @@ def _problem(code, op, msg, **extra):
+                 **extra)
+ 
+ 
+-def bind_buildings(ops: list, geoms: dict) -> tuple:
++def ring_polygon(geom: dict):
++    """{ring, holes?} (region mm integers) -> shapely Polygon in metres (integer mm / 1000)"""
++    f = lambda r: [(x / 1000.0, y / 1000.0) for x, y in r]
++    return shapely.Polygon(f(geom["ring"]), [f(h) for h in geom.get("holes", [])])
++
++
++def bind_buildings(ops: list, geoms: dict, key_of=None) -> tuple:
+     """ops: building.* ops (region mm). geoms: {key: shapely geometry in METRES}. -> (entries, problems).
+     entry = {op, status, key}. A fingerprint more than FP_TOL_MM from the footprint is a warning for set (the only building op in Milestone A) (EDIT-1 6.2); a missing key is ORPHAN (buildings never rebind by distance)."""
+     entries, probs = [], []
+     for op in ops:
+         kind = op["op"]
++        if kind == "building.add":                  # EDIT-6: a created building has no target; its key is a content hash
++            k = key_of(op)
++            if k in geoms:
++                probs.append(_problem("OPS_CONFLICT", op, f"created building key {k} already exists in the source records"))
++                entries.append({"op": op["id"], "status": "CONFLICT", "key": k})
++            else:
++                entries.append({"op": op["id"], "status": "APPLIED", "key": k, "created": True})
++            continue
+         t = op["target"]
+         g = geoms.get(t["key"])
+         if g is None:
+diff --git a/compiler/ops/cli.py b/compiler/ops/cli.py
+index 5b7d2de..c1cb3e5 100644
+--- a/compiler/ops/cli.py
++++ b/compiler/ops/cli.py
+@@ -12,6 +12,7 @@ import sys
+ from pathlib import Path
+ 
+ from .. import canon
++from . import api
+ from . import schema as S
+ 
+ DEFAULT_ROOT = str(Path.home() / "open3dearth-data")
+@@ -42,43 +43,29 @@ def _fail(e: S.OpsError):
+     return _out({"status": "ERROR", "code": e.code, "problems": e.problems}, 2)
+ 
+ 
+-def _doc(path, region=None, canonical=False):
+-    raw = S.read_file(path)
+-    doc = S.parse(raw)
+-    bbox = region["bbox_mm"] if region else None
+-    probs = S.check_static(doc, bbox if doc.header.get("coords") == "region_mm" else None,
+-                           region["name"] if region else None)
+-    if canonical and not probs and S.canonical_bytes(doc) != raw:
+-        probs.append({"code": "OPS_NOT_CANONICAL", "op": None, "message": "run `ops fmt`"})
+-    return raw, doc, probs
++_doc = api.read_doc                                  # the one reader lives in api.py
++
++
++def _invalid(e: S.OpsError):
++    """validation problems print without a top-level code (as before); anything else is a coded failure"""
++    return _out({"status": "ERROR", "problems": e.problems}, 2) if isinstance(e, api.InvalidOps) else _fail(e)
+ 
+ 
+ def cmd_new(a):
+-    h = {"schema": S.OPS_SCHEMA, "schema_version": S.OPS_SCHEMA_VERSION, "layer": a.layer, "region": a.region_name,
+-         "coords": a.coords, "created": a.created, "terms": S.TERMS_REF, "authors": sorted(set(a.author))}
+-    doc = S.Document(h, [])
+-    probs = S.check_static(doc)
+-    if probs:
+-        return _out({"status": "ERROR", "problems": probs}, 2)
+-    if Path(a.file).exists():
+-        return _out({"status": "ERROR", "problems": [{"code": "OPS_BAD_VALUE", "message": "file exists"}]}, 2)
+-    S.write_atomic(a.file, S.canonical_bytes(doc))
+-    return _out({"status": "OK", "sha256": canon.digest_bytes(S.canonical_bytes(doc))})
++    try:
++        sha = api.new_layer(a.file, a.layer, a.region_name, a.created, a.author, a.coords)
++    except S.OpsError as e:
++        return _invalid(e)
++    return _out({"status": "OK", "sha256": sha})
+ 
+ 
+ def cmd_fmt(a):
+     try:
+-        raw, doc, probs = _doc(a.file)
++        r = api.fmt_layer(a.file, a.check)
+     except S.OpsError as e:
+-        return _fail(e)
+-    if probs:
+-        return _out({"status": "ERROR", "problems": probs}, 2)
+-    new = S.canonical_bytes(doc)
+-    changed = new != raw
+-    if changed and not a.check:
+-        S.write_atomic(a.file, new)
+-    return _out({"status": "OK" if not (changed and a.check) else "NOT_CANONICAL", "changed": changed,
+-                 "sha256": canon.digest_bytes(new)}, 0 if not (changed and a.check) else 2)
++        return _invalid(e)
++    return _out({"status": "OK" if r["canonical"] else "NOT_CANONICAL", "changed": r["changed"], "sha256": r["sha256"]},
++                0 if r["canonical"] else 2)
+ 
+ 
+ def _load_region(a):
+@@ -88,33 +75,16 @@ def _load_region(a):
+ def cmd_check(a):
+     region = _load_region(a)
+     try:
+-        raw, doc, probs = _doc(a.file, region, canonical=True)
+-    except S.OpsError as e:
+-        return _fail(e)
+-    if probs:
+-        return _out({"status": "ERROR", "problems": probs}, 2)
+-    res = {"status": "OK", "layer": doc.layer, "ops": len(doc.ops), "sha256": canon.digest_bytes(raw)}
+-    if region is None:
+-        return _out(res)
+-    from . import check_region
+-    try:
+-        rep = check_region.run(doc, raw, region, Path(a.data_root))
++        return _out(api.check_layer(a.file, region, a.data_root))
+     except S.OpsError as e:
+-        return _fail(e)
+-    return _out(dict(res, binding=rep))
++        return _invalid(e)
+ 
+ 
+ def cmd_diff(a):
+     try:
+-        _, da, pa = _doc(a.a)
+-        _, db, pb = _doc(a.b)
++        return _out(api.diff_files(a.a, a.b), 0)
+     except S.OpsError as e:
+         return _fail(e)
+-    A, B = {o["id"]: o for o in da.ops}, {o["id"]: o for o in db.ops}
+-    out = {"status": "OK", "added": sorted(set(B) - set(A)), "removed": sorted(set(A) - set(B)),
+-           "changed": sorted(i for i in set(A) & set(B) if A[i] != B[i]),
+-           "header_changed": da.header != db.header}
+-    return _out(out, 0)
+ 
+ 
+ def sidecar_for(path: Path, doc: S.Document, raw: bytes) -> dict:
+@@ -191,19 +161,22 @@ def cmd_apply(a):
+ 
+ def cmd_review_mark(a):
+     try:
+-        raw, doc, probs = _doc(a.file)
++        r = api.review_mark(a.file, a.id, a.bbox, a.author, a.author_class, a.intent)
+     except S.OpsError as e:
+-        return _fail(e)
+-    op = {"id": a.id, "op": "review-mark", "area": {"bbox": [int(v) for v in a.bbox]}, "author": a.author,
+-          "author_class": a.author_class}
+-    if a.intent:
+-        op["intent"] = a.intent
+-    doc.ops.append(op)
+-    probs = S.check_static(S.Document(doc.header, doc.ops, S.parse(raw).problems))
+-    if probs:
+-        return _out({"status": "ERROR", "problems": probs}, 2)
+-    S.write_atomic(a.file, S.canonical_bytes(S.Document(doc.header, doc.ops)))
+-    return _out({"status": "OK", "ops": len(doc.ops)})
++        return _invalid(e)
++    return _out({"status": "OK", "ops": r["ops"]})
++
++
++def cmd_serve(a):
++    """local edit UI (UI-1): 127.0.0.1 only, token per launch, writes only the layer through api.py"""
++    from .ui import server
++    try:
++        sess = server.Session(a.region, a.layer, a.out, a.data_root, a.author, a.author_class, a.denylist, a.three_dir,
++                              a.layer_name, a.port)
++    except server.StartError as e:
++        return _out({"status": "ERROR", "problems": [{"code": "UI_REFUSED", "op": None, "message": str(e)}]}, 2)
++    server.serve(sess)
++    return 0
+ 
+ 
+ def main(argv=None) -> int:
+@@ -251,6 +224,18 @@ def main(argv=None) -> int:
+     p.add_argument("--author-class", required=True, choices=S.AUTHOR_CLASSES)
+     p.add_argument("--intent", choices=S.INTENT)
+     p.set_defaults(fn=cmd_review_mark)
++    p = sub.add_parser("serve", help="local edit UI on 127.0.0.1 (token printed at start; public-window releases only)")
++    p.add_argument("--region", required=True)
++    p.add_argument("--layer", required=True, help="the layer file the UI edits (created empty if absent)")
++    p.add_argument("--out", required=True, help="build dir holding the CURRENT release to show (as compile-region --out)")
++    p.add_argument("--data-root", default=DEFAULT_ROOT)
++    p.add_argument("--author", required=True)
++    p.add_argument("--author-class", default="owner", choices=S.AUTHOR_CLASSES)
++    p.add_argument("--denylist", default=None, help="default <data-root>/private/denylist.json")
++    p.add_argument("--three-dir", default=None, help="default <data-root>/cache/three-0.147.0")
++    p.add_argument("--layer-name", default="ui")
++    p.add_argument("--port", type=int, default=0)
++    p.set_defaults(fn=cmd_serve)
+     a = ap.parse_args(argv)
+     return a.fn(a)
+ 
+diff --git a/compiler/ops/merge.py b/compiler/ops/merge.py
+index 86bff2f..cb65660 100644
+--- a/compiler/ops/merge.py
++++ b/compiler/ops/merge.py
+@@ -13,6 +13,7 @@ The unchanged exact ownership gate stays the authority. Nothing here runs unless
+ from __future__ import annotations
+ 
+ import copy
++import dataclasses
+ import hashlib
+ import json
+ import math
+@@ -23,7 +24,8 @@ import numpy as np
+ from .. import canon
+ from ..observations import Kind
+ from ..ownership_exact import OwnershipError
+-from . import OPS_VERSION, bind
++from . import OPS_VERSION, bind, certify, exact
++from .exact import XPoly
+ from . import schema as S
+ 
+ STEP_EVIDENCE = {"ops-document": "PRESERVES", "ops-edit-observed": "PRESERVES", "ops-edit-inferred": "INFERS"}
+@@ -58,6 +60,8 @@ def new_key(layer: str, op: dict) -> str:
+     """Key of a created tree: a content hash of the author-supplied stable key (`ekey`) or, without one, of its position.
+     NEVER the op id: op ids must not reach any shipped product (A9)."""
+     payload = {"layer": layer, "k": op["ekey"]} if "ekey" in op else {"layer": layer, "g": op.get("at")}
++    if op.get("op") == "building.add":                  # EDIT-6: own namespace, an ekey is required (stable ids wait for item 16b)
++        payload["c"] = "building"
+     return f"e:{layer}/" + hashlib.sha256(canon.canonical_bytes(payload)).hexdigest()[:16]
+ 
+ 
+@@ -70,18 +74,7 @@ class OpsGateError(OwnershipError):
+         self.args = (self.args[0] + " | edits involved: " + (", ".join(a["op"] for a in attribution) or "none"),)
+ 
+ 
+-def _attrs_key(f):
+-    return canon.canonical_bytes({"a": json.loads(json.dumps(f.attrs, sort_keys=True, default=str)), "k": str(f.kind),
+-                                  "c": f.cls, "as": [[n, str(k)] for n, k in f.assertions], "l": bool(f.lines)})
+-
+-
+-def same_feature(a, b) -> bool:
+-    """EXACT equality of a feature with its layer-free baseline: attributes, kind, assertions and the full geometry (every
+-    vertex with its height, every triangle), bit for bit. No tolerance, no exemption: Milestone A edits (building height,
+-    levels and roof colour, tree edits, review marks) cannot change a footprint, so they cannot change any terrain tile
+-    either (LOCAL-MEASURED: 0 of 9 toy tiles change); a terrain tile that differs at all is a refusal."""
+-    return (_attrs_key(a) == _attrs_key(b) and a.verts.shape == b.verts.shape and a.tris.shape == b.tris.shape
+-            and np.array_equal(a.verts, b.verts) and np.array_equal(a.tris, b.tris))
++same_feature = certify.same_feature          # EXACT equality of every field the release encodes (certify.FIELDS) and the geometry
+ 
+ 
+ class Ctx:
+@@ -109,8 +102,17 @@ class Ctx:
+         self.height_result = {}
+         self.roof_colour = {}
+         self.tree_ops = {}
++        self.tree_new = set()                       # keys of trees the ops layer CREATES (their source is the ops input)
+         self.target_keys = set()                    # feature keys an op targets (exempt from the neighbour invariant)
+         self.tree_geom_ops = []
++        self.fp_ops = []                            # footprint ops that survived the plan (EDIT-6)
++        self.fp_polys = []                          # [((op id, role), polygon metres)] = E
++        self.geoms0, self.geoms1 = {}, {}           # S0 / S1 building polygons (source records before / after the merge)
++        self.bsrc = ""                              # source_id of the building input (set by apply_buildings)
++        self.vsrc = ""                              # source_id of the veg_obs input (set by the builder wrapper)
++        self.cands = []                             # [(input kind, key, polygon)] captured from the builder
++        self.cert = None                            # certificate report (finalize)
++        self.rels, self.base_rels = [], []          # relations of the edited / baseline scene (set by run_with_ops)
+ 
+     # ---- plan helpers ------------------------------------------------------------------------------------------------
+     @staticmethod
+@@ -125,8 +127,8 @@ class Ctx:
+     def _dup_keys(self, active):
+         seen, probs = {}, []
+         for o in active:
+-            if o["op"] == "tree.add":
+-                k = new_key(self.layer, o)
++            if o["op"] in ("tree.add", "building.add"):
++                k = (o["op"].split(".")[0], new_key(self.layer, o))
+                 if k in seen:
+                     probs.append(bind._problem("OPS_CONFLICT", o, f"{o['id']} and {seen[k]} produce the same feature key "
+                                                                   "(same geometry or same ekey)"))
+@@ -139,9 +141,12 @@ class Ctx:
+         geoms = {r.key: r.geom for r in recs}
+         bops = [o for o in self.doc.ops if o["op"].startswith("building.")]
+         skipped = dict(self.skipped)
++        P = self.region["params"]
+         for _ in range(len(bops) + 2):
+             active = [o for o in bops if o["id"] not in skipped]
+-            entries, probs = bind.bind_buildings(active, geoms)
++            entries, probs = bind.bind_buildings(active, geoms, key_of=lambda o: new_key(self.layer, o))
++            probs += self._dup_keys([o for o in active if o["op"] == "building.add"])
++            probs += self._footprint_problems(active, entries, recs, P)
+             new, fatal = self._split(probs)
+             if not fatal and not new:
+                 st = self._simulate(recs, active, entries)
+@@ -154,8 +159,77 @@ class Ctx:
+         self.skipped = skipped
+         for k in ("touched", "orig_tags", "height_edit", "roof_colour", "target_keys", "entries"):
+             setattr(self, k, st[k])
++        self.fp_ops = [o for o in active if o["op"] in S.FOOTPRINT_OPS]
++        osm_in = (getattr(builder, "inputs", None) or {}).get("osm")      # plan-only callers (check_region) pass a stub without inputs
++        self.bsrc = osm_in.source_id if osm_in is not None else ""       # release identity of a building = (this source_id, key)
++        self.geoms0 = geoms
++        self.geoms1 = {r.key: r.geom for r in st["final"].values()}
++        self.fp_polys = self._edit_polys(self.fp_ops, geoms)
+         builder.osm["building"] = [st["final"][k] for k in sorted(st["final"])]
+ 
++    @staticmethod
++    def _edit_polys(ops, geoms) -> list:
++        """E: the old polygon (replace, delete) and the new polygon (add, replace) of every footprint op, source metres"""
++        out = []
++        for o in ops:
++            if o["op"] in ("building.replace", "building.delete"):
++                out.append(((o["id"], "old"), geoms[o["target"]["key"]]))
++            if o["op"] in ("building.add", "building.replace"):
++                out.append(((o["id"], "new"), XPoly.from_op(o["geom"])))
++        return out
++
++    def _footprint_problems(self, active, entries, recs, P) -> list:
++        """Plan-time checks of the footprint ops on the SOURCE records (pure): two ops whose edit polygons come within the
++        contact distance (OPS_CONFLICT: order never resolves it), a new polygon below the minimum area (OPS_BAD_GEOMETRY),
++        and the overlap of a new polygon with another building's interior (OPS_FOOTPRINT_OVERLAP unless neighbours: allow)."""
++        e_by_op = {e["op"]: e for e in entries}
++        fp = [o for o in active if o["op"] in S.FOOTPRINT_OPS and e_by_op[o["id"]]["status"] == "APPLIED"]
++        if not fp:
++            return []
++        import shapely
++        geoms = {r.key: r.geom for r in recs}
++        d_c = certify.contact_distance_mm(P)
++        try:
++            polys = {o["id"]: [xp for _, g in self._edit_polys([o], geoms) for xp in certify.as_x(g)] for o in fp}
++            for r in recs:
++                certify.as_x(r.geom)
++        except exact.DomainError as e:
++            return [bind._problem("OPS_BAD_GEOMETRY", o, f"a polygon outside the numeric domain (finite, at most {exact.DOMAIN_M:g} m): {e}") for o in fp]
++        probs = []
++        ids = sorted(polys)
++        for i, a in enumerate(ids):
++            for b in ids[i + 1:]:
++                if any(exact.within(p, q, d_c) for p in polys[a] for q in polys[b]):
++                    for x, y in ((a, b), (b, a)):
++                        probs.append(bind._problem("OPS_CONFLICT", self.ops[x], f"footprint ops {a} and {b} come within the contact "
++                                                   f"distance ({d_c} mm) of each other; split them into separate layers or merge them"))
++        min_area = int(P.get("min_area_mm2", 0))
++        deleted = {o["target"]["key"] for o in fp if o["op"] == "building.delete"}
++        replaced = {o["target"]["key"] for o in fp if o["op"] == "building.replace"}
++        tree = shapely.STRtree([r.geom for r in recs]) if recs else None
++        for o in fp:
++            if o["op"] == "building.delete":
++                continue
++            xp = XPoly.from_op(o["geom"])
++            if xp.area2_mm2() < 2 * min_area:                           # exact integer mm2, no float area
++                probs.append(bind._problem("OPS_BAD_GEOMETRY", o, f"footprint area {float(xp.area2_mm2() / 2) / 1e6:.3f} m2 is below the region "
++                                           f"minimum {min_area / 1e6:.3f} m2 (min_area_mm2)"))
++                continue
++            if o.get("neighbours", "report") == "allow":
++                continue
++            own = e_by_op[o["id"]]["key"]
++            # EXACT policy: any positive-area overlap of another building's interior is refused, however small (touching is
++            # allowed and reported); the float geometry only pre-selects the buildings near the polygon (a superset)
++            for i in sorted(int(j) for j in (certify._query_box(tree, xp, 0.01) if tree is not None else [])):
++                r = recs[i]
++                if r.key == own or r.key in deleted or r.key in replaced:
++                    continue
++                if any(exact.overlap(xp, q) for q in certify.as_x(r.geom)):
++                    probs.append(bind._problem("OPS_FOOTPRINT_OVERLAP", o, f"the footprint overlaps the interior of building {r.key}; "
++                                               "give the op neighbours: allow to accept the overlap (the neighbour is then listed)"))
++                    break
++        return probs
++
+     def _simulate(self, recs, active, entries) -> dict:
+         """PURE: the merged building records and the bookkeeping, computed on copies. Nothing of `self` or `recs` changes."""
+         from ..real.sources_no import OsmRecord
+@@ -166,9 +240,12 @@ class Ctx:
+             kind, oid = o["op"], o["id"]
+             e = st["entries"][oid]
+             key = e["key"]
+-            old = by_key[key]
+-            st["orig_tags"].setdefault(key, dict(old.tags))
+-            by_key[key] = OsmRecord(key, old.geom, dict(old.tags))
++            if kind == "building.add":
++                by_key[key] = OsmRecord(key, bind.ring_polygon(o["geom"]), {"building": "yes"})
++            else:
++                old = by_key[key]
++                st["orig_tags"].setdefault(key, dict(old.tags))
++                by_key[key] = OsmRecord(key, bind.ring_polygon(o["geom"]) if kind == "building.replace" else old.geom, dict(old.tags))
+             st["target_keys"].add(key)
+             st["touched"].setdefault(key, []).append(o)
+             s = o.get("set") or {}
+@@ -183,6 +260,11 @@ class Ctx:
+             if "roof_colour" in s:
+                 st["roof_colour"][key] = s["roof_colour"]
+             e["edited"] = {k: v for k, v in sorted(s.items())}
++            if kind in ("building.add", "building.replace"):
++                e["edited"]["footprint_area_mm2"] = int(round(by_key[key].geom.area * 1e6))
++            if kind == "building.delete":
++                e["edited"] = {"deleted": True}
++                del by_key[key]
+             e["feature_key"] = key
+         st["final"] = dict(by_key)
+         return st
+@@ -228,6 +310,7 @@ class Ctx:
+                                  "edited": {"x_mm": x, "y_mm": y, "height_mm": h, "crown_diameter_mm": c}}
+             self.tree_ops.setdefault("tree:" + k, []).append(o)
+             self.target_keys.add("tree:" + k)
++            self.tree_new.add("tree:" + k)
+         for o in mods:
+             oid = o["id"]
+             if oid in skipped:
+@@ -274,6 +357,8 @@ class Ctx:
+                 probs.append(bind._problem("OPS_NOT_REALISED", ops[0], f"tree {k} is not in the scene (the site rules dropped "
+                                            "it: see report.instances.dropped)"))
+         base = {(f.cls, f.key): f for f in base_feats}
++        if self.fp_ops:
++            return probs + self._collect_footprint(fmap, base, feats, base_feats)
+         geom_ops = sorted({o["id"] for o in self.doc.ops if o["op"].startswith(("tree.", "building.")) and o["id"] not in self.skipped})
+         for ck in sorted(set(base) | set(fmap)):
+             if ck[1] in self.target_keys:
+@@ -293,6 +378,73 @@ class Ctx:
+                 probs.append(bind._problem("OPS_NEIGHBOUR_CHANGED", self.ops[i], msg, group=f"{ck[0]}:{ck[1]}"))
+         return probs
+ 
++    def _target_ids(self) -> set:
++        """FULL release identities (source_id, key) of the features the ops own, EXPLICIT: a building target is a building of
++        the building input's source (self.bsrc); a tree target is a tree of the veg_obs input's source (self.vsrc). Both
++        come from the builder's inputs, never from the scenes; an unknown source id fails closed."""
++        out = set()
++        for k in self.target_keys:
++            if k in self.tree_new:
++                out.add((self.inp.source_id, k))                 # created by the layer: provenance is the ops input (tree_prov)
++            elif k.startswith("tree:"):
++                if not self.vsrc:
++                    raise S.OpsError("OPS_NOT_ENABLED", "a tree target needs the veg_obs input's source_id (builder.inputs['veg_obs'])")
++                out.add((self.vsrc, k))
++            else:
++                out.add((self.bsrc, k))
++        return out
++
++    def _collect_footprint(self, fmap, base, feats, base_feats) -> list:
++        """Footprint ops (EDIT-6, recompute and certify): the edited scene IS the ordinary build of the edited records; what is
++        checked is locality (certify.py), plus what only the built scene shows: the created or moved building exists, a deleted
++        one is gone, and the new polygon crosses no road or water candidate unless the op says neighbours: allow."""
++        import shapely
++        probs = []
++        for o in self.fp_ops:
++            e = self.entries[o["id"]]
++            has = any(f.cls == "building" and f.source_id == self.bsrc and f.key == e["key"] for f in feats)
++            if o["op"] != "building.delete" and not has:
++                probs.append(bind._problem("OPS_NOT_REALISED", o, f"building {e['key']} is not in the scene (the footprint clean-up or "
++                                           "the building rules dropped it: see report.dropped)"))
++            if o["op"] == "building.delete" and has:
++                probs.append(bind._problem("OPS_NOT_REALISED", o, f"building {e['key']} is still in the scene after its delete"))
++            if o["op"] != "building.delete" and o.get("neighbours", "report") != "allow":
++                xp = XPoly.from_op(o["geom"])
++                for inp, key, cg in self.cands:
++                    if not ((inp.startswith("road") or inp in ("water", "pier")) and cg is not None and not cg.is_empty):
++                        continue
++                    try:
++                        hit = any(exact.overlap(xp, q) for q in certify.as_x(cg))
++                    except exact.DomainError as e:
++                        probs.append(bind._problem("OPS_BAD_GEOMETRY", o, f"the {inp} candidate {key} is outside the numeric domain: {e}"))
++                        break
++                    if hit:
++                        probs.append(bind._problem("OPS_OVERLAPS_ROAD", o, f"the footprint overlaps the {inp} candidate {key}; give the "
++                                                   "op neighbours: allow to accept it (the road, water or pier is then re-cut and listed)"))
++                        break
++        if probs:
++            return probs
++        if not self.bsrc:
++            raise S.OpsError("OPS_NOT_ENABLED", "the footprint gate needs the building input's source_id (builder.inputs['osm'])")
++        try:
++            infl = certify.influence(self.fp_polys, self.geoms0, self.geoms1, self.region["bbox_mm"], self.region["params"], self.cands,
++                                     building_source=self.bsrc)
++        except exact.DomainError as e:
++            return [bind._problem("OPS_BAD_GEOMETRY", o, f"a polygon outside the numeric domain (finite, at most {exact.DOMAIN_M:g} m): {e}")
++                    for o in self.fp_ops]
++        tids = self._target_ids()
++        viol = certify.certify(base_feats, feats, infl, tids, None, self.base_rels, self.rels)
++        ids = sorted(o["id"] for o in self.fp_ops)
++        for v in viol:
++            msg = (f"{v['why']} (check {v['check']}; nearest footprint op {v['op']}, {v['cells']} cells away; "
++                   f"influence: {infl.summary()})")
++            for i in ids:
++                probs.append(bind._problem("OPS_LOCALITY_VIOLATION", self.ops[i], msg, group=f"{v['cls']}:{v['key']}"))
++        self.cert = {"status": "FAILED" if viol else "CERTIFIED", "influence": infl.summary(),
++                     "neighbours": certify.neighbours(base_feats, feats, infl, tids),
++                     "violations": viol}
++        return probs
++
+     def finalize(self, feats, report):
+         """The side-output report (per op: status, generated vs edited, requested vs realised height, author, class, intent)."""
+         from ..real.assets import instances as I
+@@ -353,6 +505,8 @@ class Ctx:
+         rep = {"version": OPS_VERSION, "layer": self.layer, "source_id": S.SOURCE_PREFIX + self.layer,
+                "input_sha256": self.digest, "region": self.region["name"], "counts": dict(sorted(counts.items())),
+                "ops": out}
++        if self.cert is not None:
++            rep["certificate"] = self.cert
+         return dict(report, ops_full=json.loads(canon.canonical_bytes(rep)))
+ 
+     @staticmethod
+@@ -393,12 +547,13 @@ def run_with_ops(region: dict, make, profile_name: str):
+     builds the usual wrapper chain around it). -> (feats, rels, report) with report["ops_full"] attached."""
+     if profile_name != "generic":
+         raise S.OpsError("OPS_PROFILE_UNSUPPORTED", "ops layers need the generic profile (Milestone A)")
+-    base_feats = make(None).run()[0]
++    base_feats, base_rels = make(None).run()[:2]
+     skip = {}
+     for _ in range(64):
+         bld = make(lambda b, skip=dict(skip): wrap(b, skip))
+         feats, rels, report = bld.run()
+         ctx = bld._ops
++        ctx.rels, ctx.base_rels = list(rels), list(base_rels)
+         probs = ctx.collect(feats, base_feats)
+         if not probs:
+             return feats, rels, ctx.finalize(feats, report)
+@@ -450,8 +605,15 @@ def wrap(base_cls, skip: dict | None = None):
+             if any(o["op"].startswith("tree.") for o in self._ops.doc.ops) \
+                     and not (self.region["params"].get("instances") and "veg_obs" in self.inputs):
+                 raise S.OpsError("OPS_NOT_ENABLED", "tree ops need params.instances and a veg_obs input in the region")
++            veg = self.inputs.get("veg_obs")
++            self._ops.vsrc = veg.source_id if veg is not None else ""
+             self._ops.apply_buildings(self)
+ 
++        def level0_setup(self):
++            cands = super().level0_setup()
++            self._ops.cands = [(c[1], c[2].key, c[3]) for c in cands]       # inputs only (EDIT-6: roads/water the footprint may meet)
++            return cands
++
+         def _plan_building_no(self, p):
+             ctx = self._ops
+             key = p.rec.key
+@@ -509,6 +671,13 @@ def wrap(base_cls, skip: dict | None = None):
+                 step = step_for(conf)
+                 ops_prov = ctx.inp.provenance(steps=())
+                 prov = combine_prov(prov, [ops_prov], (step,))
++                # combine_prov (compiler/real/scene.py) treats a licence it has ALREADY combined ("A AND B") as one atom, so adding
++                # the ops licence to a building that carries lidar/DTM contributions repeats a part ("A AND ODbL-1.0 AND
++                # ODbL-1.0"): terms.check_provenance compares with the DISTINCT set of the terms records and refuses it
++                # (TERMS_LICENCE_MISMATCH, EDIT-7 finding). The licence of a feature is a SET: normalise it here.
++                lic = " AND ".join(sorted({t for t in prov.licence_id.split(" AND ")}))
++                if lic != prov.licence_id:
++                    prov = dataclasses.replace(prov, licence_id=lic)
+                 if key in ctx.roof_colour:
+                     attrs["roof_colour"] = ctx.roof_colour[key]
+                 if conf == "inferred":
+diff --git a/compiler/ops/schema.py b/compiler/ops/schema.py
+index edcf021..8e749f0 100644
+--- a/compiler/ops/schema.py
++++ b/compiler/ops/schema.py
+@@ -26,7 +26,8 @@ CODES = ("OPS_BAD_JSON", "OPS_BAD_HEADER", "OPS_REGION_MISMATCH", "OPS_UNKNOWN_O
+          "OPS_BAD_ID", "OPS_DUPLICATE_ID", "OPS_BAD_VALUE", "OPS_BAD_GEOMETRY", "OPS_OUTSIDE_REGION",
+          "OPS_NOT_CANONICAL", "OPS_CONFLICT", "OPS_ORPHAN", "OPS_AMBIGUOUS", "OPS_STALE",
+          "OPS_NOT_REALISED", "OPS_PROFILE_UNSUPPORTED", "OPS_NOT_ENABLED",
+-         "OPS_GATE_ATTRIBUTED", "OPS_MULTIPLE_LAYERS", "OPS_NEIGHBOUR_CHANGED", "OPS_UNSUPPORTED_TERRAIN", "OPS_FOOTPRINT_DEFERRED")
++         "OPS_GATE_ATTRIBUTED", "OPS_MULTIPLE_LAYERS", "OPS_NEIGHBOUR_CHANGED", "OPS_UNSUPPORTED_TERRAIN", "OPS_FOOTPRINT_DEFERRED",
++         "OPS_FOOTPRINT_OVERLAP", "OPS_OVERLAPS_ROAD", "OPS_LOCALITY_VIOLATION")
+ 
+ 
+ class OpsError(ValueError):
+@@ -55,12 +56,19 @@ COMMON = {"id", "op", "why", "source", "author", "author_class", "date", "confid
+ # `ekey` (tree.add): optional author-supplied stable key; the feature key is a content hash of it (or of the
+ # geometry), never of the op id, so op ids cannot reach a shipped product (merge.new_key)
+ OPS = {"building.set": ({"target", "set"}, {"target", "set"}),
++       "building.add": ({"geom", "set", "neighbours"}, {"geom", "ekey"}),          # EDIT-6: footprint ops (explicit key only)
++       "building.replace": ({"target", "geom", "set", "neighbours"}, {"target", "geom"}),
++       "building.delete": ({"target", "neighbours"}, {"target"}),
+        "tree.add": ({"at", "set"}, {"at", "set"}),
+        "tree.delete": ({"target"}, {"target"}),
+        "tree.set": ({"target", "set"}, {"target", "set"}),
+        "review-mark": ({"area"}, {"area"}),
+        "note": ({"text"}, {"text"})}
+-FOOTPRINT_OPS = ("building.add", "building.replace", "building.delete")      # deferred (OPS_FOOTPRINT_DEFERRED)
++FOOTPRINT_OPS = ("building.add", "building.replace", "building.delete")
++# EDIT-6: footprint ops are accepted only while this is True. It is set from the outcome of the certify gate (research/places/
++# edit6/SCORES.md); when False the schema answers OPS_FOOTPRINT_DEFERRED exactly as Milestone A did.
++FOOTPRINT_ENABLED = True
++NEIGHBOURS = ("report", "allow")
+ BUILDING_SET = {"height_mm": (500, 500000), "levels": (1, 200), "roof_colour": None}
+ TREE_SET = {"height_mm": (1000, 60000), "crown_diameter_mm": (500, 40000)}
+ MAX_BYTES = 8 << 20                            # an ops file larger than this is refused before it is parsed
+@@ -103,6 +111,135 @@ def _norm_ring(r):
+     return r
+ 
+ 
++# ---- footprint geometry (EDIT-6): EXACT integer predicates, no floats, no shapely ---------------------------------------
++MAX_RING, MAX_HOLES = 1000, 64
++
++
++def _orient(a, b, c) -> int:
++    """sign of the cross product (b-a) x (c-a) in exact integers: +1 left turn, -1 right, 0 collinear"""
++    v = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
++    return (v > 0) - (v < 0)
++
++
++def _on_seg(a, b, c) -> bool:
++    """c (collinear with a-b) lies on the closed segment a-b"""
++    return min(a[0], b[0]) <= c[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= c[1] <= max(a[1], b[1])
++
++
++def seg_intersect(a, b, c, d) -> bool:
++    """closed segments a-b and c-d share at least one point (exact)"""
++    o1, o2, o3, o4 = _orient(a, b, c), _orient(a, b, d), _orient(c, d, a), _orient(c, d, b)
++    if o1 != o2 and o3 != o4:
++        return True
++    return ((o1 == 0 and _on_seg(a, b, c)) or (o2 == 0 and _on_seg(a, b, d)) or (o3 == 0 and _on_seg(c, d, a))
++            or (o4 == 0 and _on_seg(c, d, b)))
++
++
++def area2(ring) -> int:
++    """twice the signed area (shoelace), exact; positive = counter-clockwise"""
++    return sum(ring[i][0] * ring[(i + 1) % len(ring)][1] - ring[(i + 1) % len(ring)][0] * ring[i][1] for i in range(len(ring)))
++
++
++def point_in_ring(p, ring) -> bool:
++    """p strictly inside the ring (crossing number, exact); the caller guarantees p is not on the boundary"""
++    inside = False
++    n = len(ring)
++    for i in range(n):
++        a, b = ring[i], ring[(i + 1) % n]
++        if (a[1] > p[1]) != (b[1] > p[1]):
++            # x of the edge at y = p.y compared with p.x without division: sign of (b.x-a.x)*(p.y-a.y) - (p.x-a.x)*(b.y-a.y)
++            lhs = (b[0] - a[0]) * (p[1] - a[1]) - (p[0] - a[0]) * (b[1] - a[1])
++            if (lhs > 0) == (b[1] > a[1]):
++                inside = not inside
++    return inside
++
++
++def ring_problem(ring) -> str | None:
++    """None when `ring` (an OPEN ring of integer points) is a simple polygon: >= 3 vertices, no repeated vertex, no
++    self-intersection or touching, no spike, non-zero area. Exact integer arithmetic."""
++    n = len(ring)
++    if n < 3:
++        return "a ring needs at least 3 vertices"
++    if n > MAX_RING:
++        return f"a ring has at most {MAX_RING} vertices"
++    if len({tuple(p) for p in ring}) != n:
++        return "a ring may not repeat a vertex"
++    for i in range(n):
++        j = (i + 1) % n
++        for k in range(i + 1, n):
++            l = (k + 1) % n
++            if k == j:                                       # adjacent edges: only the shared vertex, no spike back along the edge
++                c = ring[l]
++                if _orient(ring[i], ring[j], c) == 0 and ((ring[j][0] - ring[i][0]) * (c[0] - ring[j][0])
++                                                          + (ring[j][1] - ring[i][1]) * (c[1] - ring[j][1])) < 0:
++                    return "a ring may not fold back on itself (spike)"
++            elif l == i:
++                c = ring[k]
++                if _orient(ring[k], ring[i], ring[j]) == 0 and ((ring[i][0] - ring[k][0]) * (ring[j][0] - ring[i][0])
++                                                                + (ring[i][1] - ring[k][1]) * (ring[j][1] - ring[i][1])) < 0:
++                    return "a ring may not fold back on itself (spike)"
++            elif seg_intersect(ring[i], ring[j], ring[k], ring[l]):
++                return "a ring may not intersect or touch itself"
++    if area2(ring) == 0:
++        return "a ring needs a non-zero area"
++    return None
++
++
++def geom_problem(geom) -> str | None:
++    """None when {ring, holes?} is a valid polygon with holes (exact): simple rings, every hole strictly inside the shell,
++    holes neither touching the shell, nor each other, nor nested"""
++    if not isinstance(geom.get("ring"), list) or not isinstance(geom.get("holes", []), list) \
++            or not all(isinstance(h, list) for h in geom.get("holes", [])):
++        return "geom must be {ring, holes?} with lists of points"
++    ring = _norm_ring(geom["ring"])
++    holes = [_norm_ring(h) for h in geom.get("holes", [])]
++    if len(holes) > MAX_HOLES:
++        return f"at most {MAX_HOLES} holes"
++    for r in [ring] + holes:
++        if not (isinstance(r, list) and all(_pt(p) for p in r)):
++            return "ring points must be [x_mm, y_mm] integers"
++        m = ring_problem(r)
++        if m:
++            return m
++    rings = [ring] + holes
++    for i in range(len(rings)):
++        for j in range(i + 1, len(rings)):
++            for a in range(len(rings[i])):
++                for b in range(len(rings[j])):
++                    if seg_intersect(rings[i][a], rings[i][(a + 1) % len(rings[i])], rings[j][b], rings[j][(b + 1) % len(rings[j])]):
++                        return "a hole may not touch the shell or another hole"
++    for k, h in enumerate(holes):
++        if not point_in_ring(h[0], ring):
++            return "a hole must lie inside the shell"
++        for k2, h2 in enumerate(holes):
++            if k2 != k and point_in_ring(h[0], h2):
++                return "holes may not be nested"
++    return None
++
++
++def canon_ring(ring, ccw: bool):
++    """open ring -> counter-clockwise (shell) or clockwise (hole), starting at the lexicographically smallest vertex"""
++    ring = [list(p) for p in _norm_ring(ring)]
++    if (area2(ring) > 0) != ccw:
++        ring = ring[::-1]
++    i = min(range(len(ring)), key=lambda i: tuple(ring[i]))
++    return ring[i:] + ring[:i]
++
++
++def _check_geom(op, problems):
++    oid = op.get("id")
++    g = op.get("geom")
++    if not (isinstance(g, dict) and set(g) <= {"ring", "holes"} and isinstance(g.get("ring"), list)
++            and isinstance(g.get("holes", []), list) and all(isinstance(h, list) for h in g.get("holes", []))):
++        _p(problems, "OPS_BAD_GEOMETRY", "geom must be {ring:[[x_mm,y_mm],...], holes?:[ring,...]} (open rings of integers)", oid)
++        return
++    if op["op"] == "building.delete":
++        return
++    m = geom_problem(g)
++    if m:
++        _p(problems, "OPS_BAD_GEOMETRY", m, oid)
++
++
+ def parse(raw: bytes) -> Document:
+     """bytes -> Document with the parse-level problems collected (shape of lines, header, op names, fields, ids,
+     values). Geometry and cross-op checks are `check_static`. Raises OpsError(OPS_BAD_JSON) only if a line is not JSON."""
+@@ -238,7 +375,7 @@ def _check_op(op, problems):
+         _p(problems, "OPS_BAD_ID", f"id {oid!r} must match [a-z0-9][a-z0-9._-]{{0,63}}", oid if isinstance(oid, str) else None)
+         oid = None
+     name = op.get("op")
+-    if name in FOOTPRINT_OPS:
++    if name in FOOTPRINT_OPS and not FOOTPRINT_ENABLED:
+         _p(problems, "OPS_FOOTPRINT_DEFERRED", f"{name} changes a building footprint, which changes the terrain tiles under it; "
+            "footprint edits are deferred to a later milestone with a redesigned terrain gate (Milestone A: building.set, "
+            "tree ops, review-mark, note)", oid)
+@@ -277,8 +414,8 @@ def _check_op(op, problems):
+                 and all(_is_int(c) and abs(c) < COORD_LIMIT for c in bb) and bb[0] < bb[2] and bb[1] < bb[3]):
+             _p(problems, "OPS_BAD_VALUE", "area must be {bbox:[x0,y0,x1,y1]} integers with x0<x1, y0<y1", oid)
+     if "ekey" in op:
+-        if name != "tree.add":
+-            _p(problems, "OPS_UNKNOWN_FIELD", "ekey applies to tree.add only", oid)
++        if name not in ("tree.add", "building.add"):
++            _p(problems, "OPS_UNKNOWN_FIELD", "ekey applies to tree.add and building.add only", oid)
+         elif not (isinstance(op["ekey"], str) and KEY_RE.match(op["ekey"])):
+             _p(problems, "OPS_BAD_VALUE", "ekey must be a key of 1..80 characters [A-Za-z0-9:/._#~-]", oid)
+     if "date" in op and not (isinstance(op["date"], str) and DATE_RE.match(op["date"])):
+@@ -287,6 +424,11 @@ def _check_op(op, problems):
+         _check_target(op, problems)
+     if name.startswith("building") and "set" in op:
+         _check_set(op, BUILDING_SET, problems)
++    if "neighbours" in op and op["neighbours"] not in NEIGHBOURS:
++        _p(problems, "OPS_BAD_VALUE", f"neighbours must be one of {NEIGHBOURS} (report: touching neighbours are listed, an overlap of a "
++           "building interior, road or water is refused; allow: the overlap is allowed and listed)", oid)
++    if "geom" in op:
++        _check_geom(op, problems)
+     if name.startswith("tree") and "set" in op:
+         _check_set(op, TREE_SET, problems, required=("height_mm", "crown_diameter_mm") if name == "tree.add" else ())
+     if name == "tree.add" and not _pt(op.get("at")):
+@@ -300,9 +442,16 @@ def canonicalise(doc: Document) -> Document:
+         o = dict(o)
+         if isinstance(o.get("geom"), dict) and isinstance(o["geom"].get("ring"), list):
+             g = dict(o["geom"])
+-            g["ring"] = _norm_ring(g["ring"])
+-            if isinstance(g.get("holes"), list):
+-                g["holes"] = [_norm_ring(h) for h in g["holes"]]
++            if geom_problem(g) is None:                      # a valid polygon gets THE canonical form (CCW shell, CW holes,
++                g["ring"] = canon_ring(g["ring"], True)      # smallest vertex first, holes sorted); an invalid one is left as is
++                if g.get("holes"):
++                    g["holes"] = sorted((canon_ring(h, False) for h in g["holes"]), key=lambda h: tuple(h[0]))
++                else:
++                    g.pop("holes", None)
++            else:
++                g["ring"] = _norm_ring(g["ring"])
++                if isinstance(g.get("holes"), list):
++                    g["holes"] = [_norm_ring(h) for h in g["holes"]]
+             o["geom"] = g
+         ops.append(o)
+     return Document(doc.header, sorted(ops, key=SORT), doc.problems)
+@@ -328,6 +477,10 @@ def check_static(doc: Document, bbox_mm=None, region_name: str | None = None) ->
+             a = op["area"]["bbox"]
+             if a[0] < bbox_mm[0] or a[1] < bbox_mm[1] or a[2] > bbox_mm[2] or a[3] > bbox_mm[3]:
+                 _p(problems, "OPS_OUTSIDE_REGION", "reviewed area leaves the region bbox", oid)
++        if op.get("op") in ("building.add", "building.replace") and bbox_mm is not None and mm and isinstance(op.get("geom"), dict) \
++                and isinstance(op["geom"].get("ring"), list) and all(_pt(p) for p in op["geom"]["ring"]):
++            if any(not (bbox_mm[0] <= x <= bbox_mm[2] and bbox_mm[1] <= y <= bbox_mm[3]) for x, y in op["geom"]["ring"]):
++                _p(problems, "OPS_OUTSIDE_REGION", "footprint leaves the region bbox (never clipped silently)", oid)
+         if op.get("op") == "tree.add" and bbox_mm is not None and mm and _pt(op.get("at")):
+             x, y = op["at"]
+             if not (bbox_mm[0] <= x <= bbox_mm[2] and bbox_mm[1] <= y <= bbox_mm[3]):
+@@ -354,6 +507,12 @@ def check_static(doc: Document, bbox_mm=None, region_name: str | None = None) ->
+         else:
+             _p(problems, "OPS_CONFLICT", f"{kind} {key}: ops {[o['id'] for o in ops]} ({names}) cannot be combined on one target",
+                ops[0]["id"])
++    ek = {}
++    for op in doc.ops:                                       # two created buildings with one ekey are one key twice
++        if op.get("op") == "building.add" and isinstance(op.get("ekey"), str):
++            if op["ekey"] in ek:
++                _p(problems, "OPS_CONFLICT", f"building.add ops {ek[op['ekey']]} and {op.get('id')} use the same ekey", op.get("id"))
++            ek.setdefault(op["ekey"], op.get("id"))
+     return problems
+ 
+ 
+diff --git a/compiler/tests/test_ops.py b/compiler/tests/test_ops.py
+index 1b9bb76..3f2f421 100644
+--- a/compiler/tests/test_ops.py
++++ b/compiler/tests/test_ops.py
+@@ -123,7 +123,9 @@ class TestA1Invalid(unittest.TestCase):
+             "OPS_BAD_HEADER": _bytes(good, layer="Bad Layer"),
+             "OPS_REGION_MISMATCH": _bytes(good, region="other"),
+             "OPS_UNKNOWN_OP": _bytes([dict(A, id="a", op="building.explode", target={"key": "way/1"})]),
+-            "OPS_FOOTPRINT_DEFERRED": _bytes([dict(A, id="a", op="building.add", geom=_rect(10000, 10000, 20000, 20000))]),
++            # EDIT-6: footprint ops are accepted now (S.FOOTPRINT_ENABLED); the deferred answer is tested with the switch off
++            # below and in test_footprint.py. This slot now covers the new geometry code instead.
++            "OPS_BAD_GEOMETRY": _bytes([dict(A, id="a", op="building.add", ekey="e", geom={"ring": [[X0 + 1000, Y0 + 1000], [X0 + 5000, Y0 + 5000], [X0 + 5000, Y0 + 1000], [X0 + 1000, Y0 + 5000]]})]),
+             "OPS_UNKNOWN_FIELD": _bytes([dict(good[0], colour="red")]),
+             "OPS_BAD_ID": _bytes([dict(good[0], id="A B")]),
+             "OPS_DUPLICATE_ID": (lines[0] + "\n" + lines[1] + "\n" + lines[1] + "\n").encode(),
+@@ -148,21 +150,27 @@ class TestA1Invalid(unittest.TestCase):
+         self.assertEqual(cm.exception.code, "OPS_NOT_CANONICAL")
+ 
+     def test_every_footprint_changing_op_is_rejected_as_deferred(self):
+-        """building.add / building.replace / building.delete change a footprint and so the terrain under it: Milestone A
+-        rejects them at the schema with one clear code, whatever else is wrong with them or how they are marked"""
++        """Milestone A contract, kept as a switch (EDIT-6 lifted it: S.FOOTPRINT_ENABLED is True after the certify gate passed):
++        with the switch off building.add / replace / delete are rejected at the schema with one clear code, whatever else is
++        wrong with them or how they are marked"""
+         ring = _rect(10000, 10000, 20000, 20000)
+-        for op in (dict(A, id="a", op="building.add", geom=ring),
+-                   dict(A, id="a", op="building.replace", target={"key": "way/1"}, geom=ring),
+-                   dict(A, id="a", op="building.delete", target={"key": "way/1"}),
+-                   dict(A, id="a", op="building.delete", target={"key": "way/1"}, on_conflict="warn_skip"),
+-                   dict(A, id="a", op="building.add", geom=ring, set={"levels": 3}, ekey="hall")):
+-            got = _codes(_bytes([op]))
+-            self.assertEqual(got, ["OPS_FOOTPRINT_DEFERRED"], (op["op"], got))
+-        with self.assertRaises(S.OpsError) as cm:
+-            S.load_bytes(_bytes([dict(A, id="a", op="building.delete", target={"key": "way/1"})]), None, "o3e_toy")
+-        self.assertIn("deferred", str(cm.exception))
++        S.FOOTPRINT_ENABLED = False
++        try:
++            for op in (dict(A, id="a", op="building.add", geom=ring),
++                       dict(A, id="a", op="building.replace", target={"key": "way/1"}, geom=ring),
++                       dict(A, id="a", op="building.delete", target={"key": "way/1"}),
++                       dict(A, id="a", op="building.delete", target={"key": "way/1"}, on_conflict="warn_skip"),
++                       dict(A, id="a", op="building.add", geom=ring, set={"levels": 3}, ekey="hall")):
++                got = _codes(_bytes([op]))
++                self.assertEqual(got, ["OPS_FOOTPRINT_DEFERRED"], (op["op"], got))
++            with self.assertRaises(S.OpsError) as cm:
++                S.load_bytes(_bytes([dict(A, id="a", op="building.delete", target={"key": "way/1"})]), None, "o3e_toy")
++            self.assertIn("deferred", str(cm.exception))
++        finally:
++            S.FOOTPRINT_ENABLED = True
+         self.assertEqual(S.FOOTPRINT_OPS, ("building.add", "building.replace", "building.delete"))
+-        self.assertEqual(sorted(S.OPS), ["building.set", "note", "review-mark", "tree.add", "tree.delete", "tree.set"])
++        self.assertEqual(sorted(S.OPS), ["building.add", "building.delete", "building.replace", "building.set", "note", "review-mark",
++                                         "tree.add", "tree.delete", "tree.set"])
+ 
+     def test_floats_refused(self):
+         raw = toy.toy_ops().replace(b"15000", b"15000.5")
+@@ -447,6 +455,14 @@ class TestA8Gate(Base):
+         self.assertEqual(a, b)
+ 
+     def test_footprint_ops_cannot_reach_the_build_so_no_release_is_produced(self):
++        """with the EDIT-6 switch off (Milestone A behaviour); with it on the same ops go through the certify gate"""
++        S.FOOTPRINT_ENABLED = False
++        try:
++            self._footprint_ops_deferred()
++        finally:
++            S.FOOTPRINT_ENABLED = True
++
++    def _footprint_ops_deferred(self):
+         for name, op in (("fa", dict(A, id="ov", op="building.add", geom=_rect(75000, 100000, 90000, 114000))),
+                          ("fd", dict(A, id="ov", op="building.delete", target={"key": "way/105"})),
+                          ("fr", dict(A, id="ov", op="building.replace", target={"key": "way/104"}, geom=_rect(150000, 160000, 172000, 176000)))):

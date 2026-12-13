@@ -1,0 +1,5 @@
+{"authors":["owner1"],"coords":"region_mm","created":"2026-12-12","layer":"ui","region":"o3e_toy","schema":"o3e.ops","schema_version":1,"terms":"local.ops@1"}
+{"author":"owner1","author_class":"owner","confidence":"observed","id":"b-h101","intent":"correct","op":"building.set","set":{"height_mm":15000},"target":{"fp":[400046000,4400107000],"key":"way/101"},"why":"survey"}
+{"author":"owner1","author_class":"owner","id":"b-rc103","intent":"style","op":"building.set","set":{"roof_colour":"#aa5522"},"target":{"key":"way/103"}}
+{"area":{"bbox":[400030000,4400090000,400100000,4400130000]},"author":"owner1","author_class":"owner","id":"r-mark","intent":"test","op":"review-mark"}
+{"at":[400100000,4400100000],"author":"owner1","author_class":"owner","id":"t-add","op":"tree.add","set":{"crown_diameter_mm":6000,"height_mm":9000}}
