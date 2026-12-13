@@ -7,6 +7,8 @@ compiled release is served only after the SAME sealed-window check as the startu
 EDIT-19 3: after the job directory exists, nothing is resolved by pathname through `<out>` again: the child is started INSIDE the job
 directory (fchdir on the opened descriptor, relative arguments), the release is opened below the same descriptor without following links
 and read through /proc/self/fd, the clone links the inodes it inspected, and a refused or failed job's directory is deleted.
+EDIT-25: the denied-key scope file (and the layer snapshot and sidecar the child reads) lives in a private 0700 directory under the
+data root, OUTSIDE `<out>`, removed (and its absence verified) before any terminal status; the output tree never holds a denied key.
 "done" means the compile succeeded for the layer bytes of that hash: it is NOT a certificate that nothing else changed."""
 from __future__ import annotations
 
@@ -41,7 +43,9 @@ class CompileJobs:
         self.last_dir = None
         try:                                           # the pinned snapshot must live under the data root (the compiler reads inputs there)
             self.out_dir.relative_to(self.data_root.resolve())
-            self.enabled = True
+            # EDIT-25 (EDIT-23 finding 2): the private scratch directory (denied-key scope file) is created in the data root, so it must
+            # be OUTSIDE the output tree: --out equal to the data root itself would put it inside the shareable tree
+            self.enabled = self.out_dir != self.data_root.resolve()
         except ValueError:
             self.enabled = False
 
@@ -111,6 +115,18 @@ class CompileJobs:
         finally:
             os.close(cfd)
 
+    @staticmethod
+    def _drop_scratch(ddfd, name):
+        """remove the private scratch directory (relative to the verified data-root descriptor) and VERIFY it is gone"""
+        if ddfd is None or not name:
+            return
+        shutil.rmtree(name, dir_fd=ddfd, ignore_errors=True)
+        try:
+            os.stat(name, dir_fd=ddfd, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        raise RuntimeError("compile scratch could not be removed")
+
     def _drop_job_dir(self, cfd, jid):
         """delete a job directory (ours) relative to the verified descriptor of <out>/_ui_compile"""
         if cfd is not None and jid:
@@ -121,6 +137,7 @@ class CompileJobs:
     def _run(self, job: dict):
         from .. import cli as ops_cli
         cfd = jfd = rfd = None
+        sfd = sname = ddfd = None                    # EDIT-25: the private scratch directory (outside the output tree)
         jid = None
         ok = False
         try:
@@ -136,17 +153,32 @@ class CompileJobs:
             else:
                 raise RuntimeError("job directory")
             self.last_dir = jid
-            jp = safeio.fd_path(jfd)                 # names the OPEN job directory; no ancestor is walked again
-            safeio.write_in_dir(jfd, "snapshot.ops.jsonl", job["raw"])
-            region, side, _ = ops_cli.pin_region(self.region, Path(jp) / "snapshot.ops.jsonl", self.data_root)
+            jp = safeio.fd_path(jfd)                 # names the OPEN job directory; no ancestor is walked again (the layer files live elsewhere, below)
+            # EDIT-25 (EDIT-23 finding 2): the denied-key scope file may never exist inside the output tree (an archive of the tree, a
+            # crash, a 0644 file in a 0755 directory). The layer snapshot, its sidecar and the scope file live in ONE private directory
+            # (mode 0700, random name, created exclusively) directly under the data root and OUTSIDE <out>; it is removed, and its absence
+            # verified, as soon as the child has exited, i.e. before any terminal status is recorded.
+            ddfd = safeio.open_dir(self.data_root)
+            for _ in range(5):
+                sname = ".o3e-scope-" + secrets.token_hex(8)
+                try:
+                    sfd = safeio.mkdir_private(ddfd, sname)
+                    break
+                except FileExistsError:
+                    sname = None
+            else:
+                raise RuntimeError("compile scratch directory")
+            sp = safeio.fd_path(sfd)
+            safeio.write_in_dir(sfd, "snapshot.ops.jsonl", job["raw"])
+            region, side, _ = ops_cli.pin_region(self.region, Path(sp) / "snapshot.ops.jsonl", self.data_root)
             # EDIT-21 1: the SOURCE WINDOW of this job. The child binds only against records inside the region bbox whose key is not
             # denied (merge._Scope). The key list lives in a file next to the snapshot; its sha256 and the bbox are in the layer's
             # acquisition sidecar, whose digest is part of the scene key and of the manifest (the seal compares it on the way back).
             scope_raw = json.dumps({"keys": sorted(self.seal.deny.keys)}, sort_keys=True).encode()
-            safeio.write_in_dir(jfd, "snapshot.ops.jsonl.scope.json", scope_raw)
+            safeio.write_in_dir(sfd, "snapshot.ops.jsonl.scope.json", scope_raw)
             side = dict(side, window_scope={"bbox_mm": list(self.region["bbox_mm"]), "keys_sha256": hashlib.sha256(scope_raw).hexdigest()})
             side_raw = json.dumps(side, sort_keys=True).encode()
-            safeio.write_in_dir(jfd, "snapshot.ops.jsonl.provenance.json", side_raw)
+            safeio.write_in_dir(sfd, "snapshot.ops.jsonl.provenance.json", side_raw)
             side_digest = "sha256:" + hashlib.sha256(side_raw).hexdigest()
             region = json.loads(json.dumps(region))
             region["visual"] = dict(region.get("visual") or {}, paint_materials=True)       # opt-in painting of the edited materials
@@ -167,8 +199,12 @@ class CompileJobs:
             def child_setup():                       # runs in the child before exec: its working directory IS the opened job directory
                 os.fchdir(jfd)
                 os.nice(10)
-            proc = subprocess.run(cmd, cwd=None, capture_output=True, text=True, timeout=3600, preexec_fn=child_setup,
-                                  env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=str(repo)))
+            try:
+                proc = subprocess.run(cmd, cwd=None, capture_output=True, text=True, timeout=3600, preexec_fn=child_setup,
+                                      env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=str(repo)))
+            finally:
+                self._drop_scratch(ddfd, sname)      # the scope file is gone (verified) before the result is examined or any status set
+                sname = None
             lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("{")]
             try:
                 res = json.loads(lines[-1]) if lines else {}
@@ -203,8 +239,15 @@ class CompileJobs:
             with self.lock:
                 job.update(status="failed", message=msg[:300], wall_s=round(time.monotonic() - job["t0"], 1))
         finally:
+            if sname is not None:                    # a failure before the child ran: the scratch directory must not outlive the job either
+                try:
+                    self._drop_scratch(ddfd, sname)
+                except RuntimeError:
+                    with self.lock:
+                        if job.get("status") == "done":
+                            job.update(status="failed", message="compile scratch could not be removed")
             self._drop_job_dir(cfd, jid)             # EDIT-19 3 / EDIT-21 1: a job (refused, failed OR accepted) leaves nothing behind on disk
-            for fd in (rfd, jfd, cfd):
+            for fd in (sfd, ddfd, rfd, jfd, cfd):
                 if fd is not None:
                     os.close(fd)
             job.pop("raw", None)

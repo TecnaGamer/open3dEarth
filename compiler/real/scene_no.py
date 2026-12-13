@@ -28,7 +28,7 @@ from .scene import STEP_EVIDENCE as NL_STEP_EVIDENCE
 from .scene import SceneBuilder, SceneFeature, _footprint, combine_prov  # noqa: F401
 from ..ownership_exact import DEFAULT_POLICY
 from .sources import load_dtm, open_input
-from .sources_no import load_nvdb_objects, load_nvdb_segments, load_osm, refs_overlap, sea_polygon
+from .sources_no import load_nvdb_objects, load_nvdb_segments, load_osm, refs_overlap, sea_polygon_ways
 from .terrain import TERRAIN_VERSION, build_field, finish_field
 from . import terrain_adaptive
 from . import corridor_v1
@@ -131,7 +131,7 @@ class NorwaySceneBuilder(SceneBuilder):
     def build_ground(self):
         self.field = build_field(self.dtm, self.bbox, self.P["drape_cell_mm"] / 1000.0, None, 1)
         self.wl = self.P["sea_level_mm"] / 1000.0
-        self.sea, votes = sea_polygon(self.osm["coastline"], self.bbox)
+        self.sea, votes, self.sea_ways = sea_polygon_ways(self.osm["coastline"], self.bbox)      # EDIT-25: provenance from the same set as the geometry
         self.report["sea"] = {"area_m2": int(round(self.sea.area)), **votes}
         self._terrain_lines = []
         if self.P.get("terrain_mode", "grid") == "adaptive":     # M3-T (DESIGN_M3T.md): source-resolution field
@@ -995,7 +995,7 @@ class NorwaySceneBuilder(SceneBuilder):
             wl, rule = self.wl, "sea_level_config"
             base = self.osm_prov(("coastline-sea@1",) + steps)
             key = p.rec.key
-            attrs["coastline_ways"] = ",".join(c.key for c in self.osm["coastline"])
+            attrs["coastline_ways"] = ",".join(self.sea_ways)
         else:
             ring = np.concatenate(meshing.rings_of(p.geom))
             # pond level on the 2T lattice and more than T below every ring ground vertex (no fading shore step)

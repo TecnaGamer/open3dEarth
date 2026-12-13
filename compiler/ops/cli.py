@@ -167,6 +167,19 @@ def cmd_review_mark(a):
     return _out({"status": "OK", "ops": r["ops"]})
 
 
+def cmd_export(a):
+    """EDIT-25: build the closed shareable package (manifest projection, canonical features.arrow, verified visual.glb) of the CURRENT release"""
+    from . import export_package as EP
+    from .ui import privacy
+    try:
+        r = EP.export(a.region, a.out, a.package, a.data_root, a.denylist)
+    except privacy.PrivacyError as e:                    # fixed texts only: never a key, path or value
+        return _out({"status": "ERROR", "problems": [{"code": "EXPORT_REFUSED", "op": None, "message": str(e)}]}, 2)
+    except (OSError, ValueError, KeyError) as e:
+        return _out({"status": "ERROR", "problems": [{"code": "EXPORT_FAILED", "op": None, "message": type(e).__name__}]}, 2)
+    return _out({"status": "OK", **r})
+
+
 def cmd_serve(a):
     """local edit UI (UI-1): 127.0.0.1 only, token per launch, writes only the layer through api.py"""
     from .ui import server
@@ -236,6 +249,13 @@ def main(argv=None) -> int:
     p.add_argument("--layer-name", default="ui")
     p.add_argument("--port", type=int, default=0)
     p.set_defaults(fn=cmd_serve)
+    p = sub.add_parser("export", help="EDIT-25: build the closed shareable package (3 files) of the CURRENT release; only the package is scanned")
+    p.add_argument("--region", required=True)
+    p.add_argument("--out", required=True, help="build dir holding the CURRENT release to export (as compile-region --out)")
+    p.add_argument("--package", required=True, help="NEW directory for the package (must not exist)")
+    p.add_argument("--data-root", default=DEFAULT_ROOT)
+    p.add_argument("--denylist", default=None, help="default <data-root>/private/denylist.json")
+    p.set_defaults(fn=cmd_export)
     a = ap.parse_args(argv)
     return a.fn(a)
 

@@ -274,14 +274,73 @@ def load_osm(inp, bbox, epsg: int) -> tuple:
     return {c: [d[k] for k in sorted(d)] for c, d in out.items()}, rep
 
 
+_NO = ("no", "")
+
+
+def _structural(tags: dict) -> bool:
+    """a way that can carry a bridge, tunnel or covered section, in any OSM family (road, rail, waterway, man_made, ...), buildings excluded:
+    bridge / tunnel / covered with a yes-like value, a non-zero layer, location underground / indoor, man_made bridge / tunnel"""
+    if "building" in tags:
+        return False
+    return (any(tags.get(k, "no") not in _NO for k in ("bridge", "tunnel", "covered"))
+            or tags.get("layer", "0") not in ("0", "") or tags.get("location") in ("underground", "indoor")
+            or tags.get("man_made") in ("bridge", "tunnel") or "bridge:structure" in tags or "tunnel:name" in tags)
+
+
+def structure_survey(inp, epsg: int) -> tuple:
+    """TERRAIN-3: the ONE structure query (bridges, tunnels, covered ways, rail structures, man_made=bridge) of a region's OSM document, shared by the
+    compile and `ops check --region`. UNCLIPPED geometry (a structure that crosses the region edge keeps its outside part) in region metres.
+    -> ([shapely geometry], unlocated: int). `unlocated` counts structural elements that have no usable geometry: their position is unknown, so
+    the caller must refuse. Coverage of the document is the caller's concern (nothing beyond the region box is known)."""
+    doc = json.loads(inp.path.read_bytes())
+    conv = LonLatToRegion(epsg)
+    geoms, unlocated = [], 0
+    for e in doc["elements"]:
+        tags = {k: _str(v) for k, v in (e.get("tags") or {}).items()}
+        if not _structural(tags):
+            continue
+        if e["type"] == "way":
+            parts = [e.get("geometry") or []]
+        elif e["type"] == "relation":
+            parts = [m.get("geometry") or [] for m in e.get("members") or [] if m.get("type") == "way"]
+        elif e["type"] == "node" and "lat" in e and "lon" in e:
+            geoms.append(shapely.Point(conv([{"lat": e["lat"], "lon": e["lon"]}])[0]))
+            continue
+        else:
+            unlocated += 1
+            continue
+        got = False
+        for pts in parts:
+            if len(pts) >= 2:
+                xy = conv(pts)
+                g = shapely.linestrings(xy)
+                if len(xy) >= 4 and tuple(xy[0]) == tuple(xy[-1]):
+                    g = shapely.union(g, shapely.make_valid(shapely.polygons(xy)))
+                geoms.append(g)
+                got = True
+        if not got:
+            unlocated += 1
+    return geoms, unlocated
+
+
 def sea_polygon(coast: list, bbox):
     """OSM coastline convention: land on the LEFT, water on the RIGHT of the way direction. Faces of the bbox split by
     the coastline are voted by points 0.3 m right (water) / left (land) of every coastline segment inside the bbox.
     Returns (sea geometry, votes record)."""
+    sea, votes, _ = sea_polygon_ways(coast, bbox)
+    return sea, votes
+
+
+def sea_polygon_ways(coast: list, bbox):
+    """EDIT-25 (finding 1 of the EDIT-23 review): ONE contributing set for geometry and provenance. Coastline records are exempt from
+    loader clipping, so the list holds ways that lie wholly outside the window. Returns (sea geometry, votes record, keys of the ways whose
+    clipped line has positive length inside the bbox, sorted by the input order): exactly the ways that enter the noding below, so the sea
+    feature's `coastline_ways` can name nothing that did not shape the sea."""
     box = shapely.box(*bbox)
     if not coast:
-        return shapely.Polygon(), {"faces": 0}
+        return shapely.Polygon(), {"faces": 0}, []
     lines = shapely.intersection(np.array([c.geom for c in coast], dtype=object), box)
+    ways = [c.key for c, ln in zip(coast, lines) if any(p.geom_type == "LineString" and p.length > 0 for p in shapely.get_parts(ln))]
     segs = []
     for ln in lines:
         for part in shapely.get_parts(ln):
@@ -289,7 +348,7 @@ def sea_polygon(coast: list, bbox):
                 c = shapely.get_coordinates(part)
                 segs.append(np.stack([c[:-1], c[1:]], axis=1))
     if not segs:
-        return shapely.Polygon(), {"faces": 0}
+        return shapely.Polygon(), {"faces": 0}, ways
     s = np.concatenate(segs)
     d = s[:, 1] - s[:, 0]
     ln = np.hypot(d[:, 0], d[:, 1])
@@ -307,4 +366,4 @@ def sea_polygon(coast: list, bbox):
         votes.append([int(round(f.area)), w, lnd])
         if w > lnd:
             sea.append(f)
-    return (shapely.union_all(sea) if sea else shapely.Polygon()), {"faces": len(faces), "area_water_land_votes": votes}
+    return (shapely.union_all(sea) if sea else shapely.Polygon()), {"faces": len(faces), "area_water_land_votes": votes}, ways

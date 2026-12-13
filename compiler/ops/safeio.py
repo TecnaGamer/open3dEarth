@@ -83,6 +83,15 @@ def mkdir_excl(parent_fd: int, name: str) -> int:
     return os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=parent_fd)
 
 
+def mkdir_private(parent_fd: int, name: str) -> int:
+    """EDIT-25: like mkdir_excl but mode 0700 (and fchmod'd, so the umask cannot widen it): a directory only its owner can enter"""
+    _check_name(name)
+    os.mkdir(name, 0o700, dir_fd=parent_fd)
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=parent_fd)
+    os.fchmod(fd, 0o700)
+    return fd
+
+
 def open_below(fd: int, parts) -> int:
     """descriptor of fd/parts... : every component opened without following links, each must be a directory"""
     cur = os.dup(fd)
