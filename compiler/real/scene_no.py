@@ -893,7 +893,7 @@ class NorwaySceneBuilder(SceneBuilder):
         self._wall_levels = {k: sorted(v) for k, v in self._wall_levels.items()}
         # M3-B: OSM roof:shape templates for eligible building blocks (region param building_detail; buildings_detail.py)
         self._detail = buildings_detail.plan_scene_no(self, self.L0, plans) \
-            if self.P.get("building_detail") == "osm_roof_shape" else {}
+            if (self.P.get("building_detail") == "osm_roof_shape" or self.P.get("roof_shapes") in ("tags", "ops")) else {}
         for p in self.L0:
             attrs = {"level": 0, "trimmed_mm2": int(round(p.trimmed_m2 * 1e6))}
             if p.inp == "tunnel_cut":

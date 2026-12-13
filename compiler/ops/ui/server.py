@@ -25,7 +25,7 @@ STATIC_ROUTES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("a
                  "/app.css": ("app.css", "text/css; charset=utf-8"),
                  "/editor3d.js": ("editor3d.js", "text/javascript; charset=utf-8")}
 GET_API = ("/api/session", "/api/features", "/api/ops", "/api/diff", "/api/glb", "/api/materials", "/api/compile", "/api/compiled-glb")
-POST_API = ("/api/validate", "/api/append", "/api/batch", "/api/remove", "/api/check", "/api/compile")
+POST_API = ("/api/validate", "/api/append", "/api/batch", "/api/remove", "/api/check", "/api/compile", "/api/roof-preview")
 MAX_BATCH = 50
 REQ_KEYS = {"op", "id", "part", "kind", "target", "set", "at", "area", "text", "why", "source", "confidence", "on_conflict", "intent",
             "ekey", "date", "geom", "base_sha", "author", "author_class"}
@@ -154,8 +154,23 @@ class Session:
                 "author_class": self.author_class, "intents": list(S.INTENT), "confidence": list(S.CONFIDENCE),
                 "building_set": S.BUILDING_SET, "tree_set": S.TREE_SET, "surface_materials": {k: list(v) for k, v in sorted(S.SURFACE_MATERIALS.items())},
                 "not_editable": dict(sorted(S.NOT_EDITABLE.items())), "classes": self.features["classes"],
-                "footprint": {"enabled": False, "notice": DEFERRED}, "features": len(self.features["features"]),
+                "footprint": {"enabled": False, "notice": DEFERRED},
+                "roof": {"enabled": self.region["params"].get("roof_shapes") in ("tags", "ops"), "shapes": list(S.ROOF_SHAPES),
+                         "pitch_deg": list(S.ROOF_FIELDS["pitch_deg"]), "height_mm": list(S.ROOF_FIELDS["height_mm"])}, "features": len(self.features["features"]),
                 "compile": {"enabled": self.jobs.enabled, "job": self.jobs.json()}, "compiled_sha": self.jobs.compiled_sha()}
+
+    def roof_preview_json(self, req: dict) -> dict:
+        """EDIT-12: the compile's own roof functions on ONE building (compiler/ops/roof_preview.py); read-only, nothing is written"""
+        from .. import roof_preview
+        if set(req) - {"key", "roof", "height_mm", "levels"} or not isinstance(req.get("key"), str):
+            raise S.OpsError("OPS_BAD_VALUE", "roof-preview needs {key, roof, height_mm?, levels?}")
+        for k, lo, hi in (("height_mm", *S.BUILDING_SET["height_mm"]), ("levels", *S.BUILDING_SET["levels"])):
+            if k in req and not (isinstance(req[k], int) and not isinstance(req[k], bool) and lo <= req[k] <= hi):
+                raise S.OpsError("OPS_BAD_VALUE", f"{k} must be an integer in {lo}..{hi}")
+        f = next((x for x in self.features["features"] if x["class"] == "building" and x["key"] == req["key"]), None)
+        if f is None or self.deny.key_denied(req["key"]):
+            raise S.OpsError("OPS_ORPHAN", "no such building in this release")
+        return roof_preview.preview(f, req.get("roof"), req.get("height_mm"), req.get("levels"), self.region["params"])
 
     def materials_json(self) -> dict:
         """the neutral palette (compiler/ops/palette/materials.json, the one the op schema validates against): ids, labels, colours, glTF factors"""
@@ -304,6 +319,8 @@ class Session:
                         if req:
                             raise S.OpsError("OPS_UNKNOWN_FIELD", "compile takes an empty request")
                         return self._json(200, {"status": "OK", "job": sess.jobs.start()})
+                    if path == "/api/roof-preview":
+                        return self._json(200, sess.roof_preview_json(req))
                     if path == "/api/check":
                         with sess.check_lock:
                             return self._json(200, api.check_layer(sess.layer, sess.region, sess.data_root))

@@ -1,0 +1,15 @@
+{
+ "key": "way/336304712",
+ "enabled": "true",
+ "1_gable": "{\"s\":\"roof\",\"e\":3250,\"rg\":5817,\"t\":\"gabled\"}",
+ "2_gable_turned": "{\"s\":\"roof\",\"e\":2227,\"rg\":5817,\"t\":\"gabled\"}",
+ "3_hip": "{\"s\":\"roof\",\"e\":3067,\"rg\":5817,\"t\":\"hipped\"}",
+ "4_hip_steep": "{\"s\":\"roof\",\"e\":2000,\"rg\":5817,\"t\":\"hipped\"}",
+ "5_shed": "{\"s\":\"roof\",\"e\":2000,\"rg\":5817,\"t\":\"skillion\"}",
+ "6_pyramidal": "{\"s\":\"roof\",\"e\":2000,\"rg\":5817,\"t\":\"pyramidal\"}",
+ "7_gable_again": "{\"s\":\"roof\",\"e\":2000,\"rg\":5817,\"t\":\"gabled\"}",
+ "pending": "{\"way/336304712\":{\"roofshape\":{\"shape\":\"gable\",\"pitch_deg\":45}}}",
+ "msg": "Saved 1 op(s) to the op log (state: saved, not compiled).",
+ "badge": "AFTER: compiled release f9275489fa91 | pending 0 | saved, not compiled 0 | compiled 1",
+ "result": "compiled OK | release f9275489fa91b119 | 40.2 s | layer sha 49127f05a00d\n(an ordinary compile of the edited source succeeded and its visual output is shown; this is NOT a check that nothing else changed)"
+}

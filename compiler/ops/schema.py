@@ -87,7 +87,12 @@ NOT_EDITABLE = {"road": "road geometry (centre line, width, kerb, markings) come
                 "terrain": "terrain shape is not editable yet (terrain is the last milestone)"}
 NOT_EDITABLE_OPS = tuple(k + "." for k in sorted(NOT_EDITABLE))
 FOOTPRINT_OPS = ("building.add", "building.replace", "building.delete")      # deferred (OPS_FOOTPRINT_DEFERRED)
-BUILDING_SET = {"height_mm": (500, 500000), "levels": (1, 200), "roof_colour": None}
+BUILDING_SET = {"height_mm": (500, 500000), "levels": (1, 200), "roof_colour": None, "roof": None}
+# EDIT-12 (o3e.ops/2): set.roof = {shape, pitch_deg | height_mm, orientation_deg}. The compile writes OSM-style roof tags the ONE roof
+# generator (compiler/real/buildings_detail.py) reads; pitch is capped at 60 deg so every roof face is a roof face for the painter.
+ROOF_SHAPES = ("flat", "shed", "gable", "hip", "pyramidal")
+ROOF_FIELDS = {"shape": None, "pitch_deg": (5, 60), "height_mm": (300, 30000), "orientation_deg": (0, 359)}
+ROOF_TAG_SHAPE = {"flat": "flat", "shed": "skillion", "gable": "gabled", "hip": "hipped", "pyramidal": "pyramidal"}
 TREE_SET = {"height_mm": (1000, 60000), "crown_diameter_mm": (500, 40000)}
 MAX_BYTES = 8 << 20                            # an ops file larger than this is refused before it is parsed
 SORT = lambda o: str(o.get("id", "")).encode("utf-8", "surrogatepass")
@@ -221,7 +226,29 @@ def _check_header(h, problems):
         _p(problems, "OPS_BAD_HEADER", "authors must be a sorted list of unique handles (no real names, no contacts)")
 
 
-def _check_set(op, table, problems, required=()):
+def _check_roof(v, problems, oid):
+    if not (isinstance(v, dict) and v):
+        _p(problems, "OPS_BAD_VALUE", "roof must be an object {shape, pitch_deg|height_mm, orientation_deg}", oid)
+        return
+    for k, x in sorted(v.items()):
+        if k not in ROOF_FIELDS:
+            _p(problems, "OPS_UNKNOWN_FIELD", f"roof field {k!r} is not defined (allowed: {sorted(ROOF_FIELDS)})", oid)
+        elif k == "shape":
+            if x not in ROOF_SHAPES:
+                _p(problems, "OPS_BAD_VALUE", f"roof.shape must be one of {ROOF_SHAPES}", oid)
+        elif not (_is_int(x) and ROOF_FIELDS[k][0] <= x <= ROOF_FIELDS[k][1]):
+            _p(problems, "OPS_BAD_VALUE", f"roof.{k} must be an integer in {ROOF_FIELDS[k]}", oid)
+    if "shape" not in v:
+        _p(problems, "OPS_BAD_VALUE", "roof.shape is required", oid)
+    if "pitch_deg" in v and "height_mm" in v:
+        _p(problems, "OPS_BAD_VALUE", "give roof.pitch_deg or roof.height_mm, not both", oid)
+    if v.get("shape") == "flat" and set(v) - {"shape"}:
+        _p(problems, "OPS_BAD_VALUE", "a flat roof takes no pitch, height or orientation", oid)
+    if v.get("shape") == "pyramidal" and "orientation_deg" in v:
+        _p(problems, "OPS_BAD_VALUE", "a pyramidal roof has no orientation", oid)
+
+
+def _check_set(op, table, problems, required=(), version=1):
     s = op.get("set")
     oid = op.get("id")
     if not isinstance(s, dict) or not s:
@@ -230,6 +257,11 @@ def _check_set(op, table, problems, required=()):
     for k, v in sorted(s.items()):
         if k not in table:
             _p(problems, "OPS_UNKNOWN_FIELD", f"set field {k!r} is not realised by {op['op']} (allowed: {sorted(table)})", oid)
+        elif k == "roof":
+            if version < 2:
+                _p(problems, "OPS_UNKNOWN_FIELD", "set.roof needs an o3e.ops/2 header (this file says version 1)", oid)
+            else:
+                _check_roof(v, problems, oid)
         elif k == "roof_colour":
             if not (isinstance(v, str) and COLOUR_RE.match(v)):
                 _p(problems, "OPS_BAD_VALUE", "roof_colour must be #rrggbb (lower case)", oid)
@@ -359,7 +391,7 @@ def _check_op(op, problems, version=1):
     if "target" in op:
         _check_target(op, problems)
     if name.startswith("building") and "set" in op:
-        _check_set(op, BUILDING_SET, problems)
+        _check_set(op, BUILDING_SET, problems, version=version)
     if name == "material.set":
         _check_material(op, problems)
     if name.startswith("tree") and "set" in op:

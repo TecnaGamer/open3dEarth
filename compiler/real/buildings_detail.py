@@ -172,23 +172,74 @@ OSM_SHAPES = {"gabled": "gabled", "gambrel": "gabled", "hipped": "hipped", "half
 RECT_MIN = 0.80                          # footprint area / oriented box area for a template roof (else flat)
 
 
-def osm_roof_model(geom, tags: dict, eave: float, ridge: float):
+def _num_deg(s):
+    try:
+        return float(str(s).strip().replace(",", ".")) % 360.0
+    except ValueError:
+        return None
+
+
+def _frame_override(geom, tags: dict, shape: str):
+    """EDIT-12 (ext only): oriented box frame (o, u, v, Lu, Lv) for an explicit roof:direction / roof:orientation, else None
+    (the minimum-box long-axis default). gabled/hipped: u = ridge direction; skillion: v = DOWNSLOPE direction (eave side at
+    v = Lv). roof:direction is the OSM slope direction, so a ridge runs 90 deg off it; roof:orientation=across turns the ridge
+    across the long side. Pure function of (geom, tags)."""
+    d = _num_deg(tags.get("roof:direction", ""))
+    across = str(tags.get("roof:orientation", "")).strip() == "across"
+    if d is None and not across:
+        return None
+    if d is not None:
+        a = math.radians(d if shape == "skillion" else d + 90.0)
+        if shape == "skillion":
+            v = np.array([math.sin(a), math.cos(a)])
+            u = np.array([v[1], -v[0]])
+        else:
+            u = np.array([math.sin(a), math.cos(a)])
+            v = np.array([-u[1], u[0]])
+    else:
+        box = shapely.minimum_rotated_rectangle(geom)
+        c = np.asarray(box.exterior.coords)[:4]
+        e0, e1 = c[1] - c[0], c[2] - c[1]
+        if np.hypot(*e0) < np.hypot(*e1):
+            e0, e1 = e1, e0
+        long_ax = e0 / np.hypot(*e0)
+        u, v = np.array([-long_ax[1], long_ax[0]]), long_ax          # ridge across the long side
+        if shape == "skillion":
+            u, v = v, u
+    xy = np.asarray(geom.exterior.coords)[:, :2] if geom.geom_type == "Polygon" else np.concatenate(meshing.rings_of(geom))
+    pu, pv = xy @ u, xy @ v
+    u0, v0 = float(pu.min()), float(pv.min())
+    Lu, Lv = float(pu.max() - u0), float(pv.max() - v0)
+    if Lu <= 0 or Lv <= 0:
+        return None
+    if shape == "hipped" and Lu < Lv:                # a hip ridge runs along the long side of its box: the direction only turns the box
+        u, v, Lu, Lv = v, u, Lv, Lu
+    return u * u0 + v * v0, u, v, Lu, Lv
+
+
+def osm_roof_model(geom, tags: dict, eave: float, ridge: float, ext: bool = False):
     """RoofModel from an OSM roof:shape on the oriented minimum box, or None (not tagged / not supported / not
-    rectangular enough). eave/ridge are absolute heights (m)."""
+    rectangular enough). eave/ridge are absolute heights (m). ext (EDIT-12, region param roof_shapes): honour
+    roof:direction / roof:orientation; without it the legacy minimum-box frame (Bergen outputs unchanged)."""
     shape = OSM_SHAPES.get(str(tags.get("roof:shape", "")).strip())
     if shape is None or shape == "flat" or ridge - eave < 0.3:
         return None
-    box = shapely.minimum_rotated_rectangle(geom)
-    if box.area <= 0 or geom.area / box.area < RECT_MIN:
+    fr = _frame_override(geom, tags, shape) if ext else None
+    box = shapely.minimum_rotated_rectangle(geom) if fr is None else None
+    area = box.area if fr is None else fr[3] * fr[4]
+    if area <= 0 or geom.area / area < RECT_MIN:
         return None
-    c = np.asarray(box.exterior.coords)[:4]
-    e0, e1 = c[1] - c[0], c[2] - c[1]
-    if np.hypot(*e0) < np.hypot(*e1):             # u = long axis
-        c = np.roll(c, -1, axis=0)
+    if fr is not None:
+        o, u, v, Lu, Lv = fr
+    else:
+        c = np.asarray(box.exterior.coords)[:4]
         e0, e1 = c[1] - c[0], c[2] - c[1]
-    Lu, Lv = float(np.hypot(*e0)), float(np.hypot(*e1))
-    u, v = e0 / Lu, e1 / Lv
-    o = c[0]
+        if np.hypot(*e0) < np.hypot(*e1):             # u = long axis
+            c = np.roll(c, -1, axis=0)
+            e0, e1 = c[1] - c[0], c[2] - c[1]
+        Lu, Lv = float(np.hypot(*e0)), float(np.hypot(*e1))
+        u, v = e0 / Lu, e1 / Lv
+        o = c[0]
     big = 2.0                                      # template overshoot beyond the box (the ring clips it)
 
     def P(su, sv):                                 # box-local (0..Lu, 0..Lv) -> plan
@@ -213,7 +264,9 @@ def osm_roof_model(geom, tags: dict, eave: float, ridge: float):
                  RoofFace(poly((lo, h), (hi, h), (hi, Lv + big), (lo, Lv + big)), pb, "gable_b")]
         lines = [shapely.LineString([P(lo, h), P(hi, h)])]
     else:                                          # hipped / pyramidal: ridge from (h, h) to (Lu - h, h)
-        r0, r1 = (min(h, m), max(Lu - h, m)) if shape == "hipped" else (m, m)
+        # a hip whose ridge would be shorter than 0.5 m is a pyramid: the near-zero ridge makes needle triangles that flip
+        # in the shipped quanta (LOCAL-MEASURED EDIT-12: 177 of 368 Fells hips failed the shell check before this rule)
+        r0, r1 = (min(h, m), max(Lu - h, m)) if shape == "hipped" and Lu - Lv >= 0.5 else (m, m)
         pa = plane_through(P(0, 0), eave, P(Lu, 0), eave, P(r0, h), ridge)
         pb = plane_through(P(0, Lv), eave, P(Lu, Lv), eave, P(r0, h), ridge)
         pc = plane_through(P(0, 0), eave, P(0, Lv), eave, P(r0, h), ridge)
@@ -228,7 +281,8 @@ def osm_roof_model(geom, tags: dict, eave: float, ridge: float):
             segs.append([P(r0, h), P(r1, h)])
         lines = [shapely.LineString(s) for s in segs]
     return RoofModel(faces, lines, "osm_roof_shape", (min(eave, ridge), max(eave, ridge)),
-                     {"roof_template": shape, "roof_rect_permille": int(round(1000 * geom.area / box.area))})
+                     dict({"roof_template": shape, "roof_rect_permille": int(round(1000 * geom.area / area))},
+                          **({"roof_eave_mm": int(round(eave * 1000))} if ext else {})))
 
 
 # ---- block mesher ------------------------------------------------------------------------------------------------------
@@ -1903,6 +1957,7 @@ def emit_nl(scene, p, attrs, dtm_prov, plan, detail):
 
 
 # ---- Bergen (OSM) -------------------------------------------------------------------------------------------------------
+ROOF_EDIT_TAG = "o3e:roof_edit"           # EDIT-12: marker tag written by the ops merge (never exported as an attribute)
 ROOF_PITCH_DEG = 30.0                    # ESTIMATE: default pitch when OSM gives no roof:height / roof:levels
 
 
@@ -1912,18 +1967,26 @@ def _osm_num(s):
     return float(m.group(1).replace(",", ".")) if m else None
 
 
-def osm_eave_ridge(tags, base, geom, plan, P):
+def osm_eave_ridge(tags, base, geom, plan, P, ext: bool = False):
     """(eave, ridge, rule) for a roof:shape template. height = top (ridge); building:levels = walls (eave);
-    roof:height, roof:levels x storey or the default pitch over the half width give the roof rise (INFERRED)."""
+    roof:height, roof:levels x storey or the default pitch over the half width give the roof rise (INFERRED).
+    ext (EDIT-12, param roof_shapes): roof:angle (pitch) is read after roof:levels, the run follows an explicit roof:direction frame,
+    and a lidar-derived LoD1 top is the RIDGE (the cloud already contains the roof), never the eave."""
     box = shapely.minimum_rotated_rectangle(geom)
     c = np.asarray(box.exterior.coords)[:4]
     half = 0.5 * float(min(np.hypot(*(c[1] - c[0])), np.hypot(*(c[2] - c[1]))))
     shape = OSM_SHAPES.get(str(tags.get("roof:shape", "")).strip(), "flat")
     run = half if shape in ("gabled", "hipped", "pyramidal") else 2 * half
+    fr = _frame_override(geom, tags, shape) if ext else None
+    if fr is not None and shape in ("gabled", "hipped", "skillion"):
+        run = fr[4] / 2.0 if shape != "skillion" else fr[4]
     storey = P["storey_height_mm"] / 1000.0
     rh, rrule = _osm_num(tags.get("roof:height")), "roof_height_tag"
     if rh is None and _osm_num(tags.get("roof:levels")) is not None:
         rh, rrule = _osm_num(tags.get("roof:levels")) * storey, "roof_levels_x_storey"
+    if ext and (rh is None or rh <= 0) and _osm_num(tags.get("roof:angle")) is not None:
+        ang = min(max(_osm_num(tags.get("roof:angle")), 1.0), 60.0)
+        rh, rrule = run * math.tan(math.radians(ang)), "roof_angle_tag"
     if rh is None or rh <= 0:
         rh, rrule = run * math.tan(math.radians(ROOF_PITCH_DEG)), "default_pitch_30deg"
     h, lv = _osm_num(tags.get("height")), _osm_num(tags.get("building:levels"))
@@ -1935,6 +1998,10 @@ def osm_eave_ridge(tags, base, geom, plan, P):
         eave = base + lv * storey
         ridge = eave + rh
         rule = "osm_levels_eave"
+    elif ext and str(plan.get("rule", "")).startswith("lidar_roof"):
+        ridge = plan["roof"]
+        eave = max(base + 2.0, ridge - rh)
+        rule = "lidar_top_ridge"
     else:
         eave = plan["roof"]
         ridge = eave + rh
@@ -1959,6 +2026,8 @@ def plan_scene_no(scene, L0, plans) -> dict:
     rep = {"version": BD_VERSION, "blocks": 0, "buildings": 0, "template": 0, "flat_in_block": 0,
            "excluded_blocks_touching_protected": len(excluded), "failed_blocks": [], "no_template_reason": {}}
     min_above = scene.P["min_roof_above_ground_mm"] / 1000.0
+    mode = scene.P.get("roof_shapes")              # EDIT-12: "tags" (every roof:shape tag) | "ops" (only roofs set by an op) | absent
+    ext = mode in ("tags", "ops")
     for g in blocks:
         items, mods = [], []
         for j in g:
@@ -1966,15 +2035,21 @@ def plan_scene_no(scene, L0, plans) -> dict:
             pl = plans[id(p)]
             tg = p.rec.data.tags
             m, why = None, None
-            if "roof:shape" in tg:
-                eave, ridge, rule = osm_eave_ridge(tg, pl["base"], p.geom, pl, scene.P)
+            if "roof:shape" in tg and (mode != "ops" or tg.get(ROOF_EDIT_TAG)):
+                eave, ridge, rule = osm_eave_ridge(tg, pl["base"], p.geom, pl, scene.P, ext)
                 gmax = scene.ring_ground_max(p.geom)
                 lift = max(0.0, gmax + min_above - eave)
-                m = osm_roof_model(p.geom, tg, eave + lift, ridge + lift)
+                m = osm_roof_model(p.geom, tg, eave + lift, ridge + lift, ext)
                 if m is not None:
                     m.attrs.update(roof_height_rule=rule, roof_slope_raise_mm=int(round(lift * 1000)))
                 else:
                     why = "flat_or_not_rectangular"
+                    if ext and OSM_SHAPES.get(str(tg.get("roof:shape", "")).strip()) not in (None, "flat"):
+                        scene._roof_fallback = getattr(scene, "_roof_fallback", {})
+                        scene._roof_fallback[p.rec.key] = why if ridge + lift - eave - lift >= 0.3 else "rise_below_0.3m"
+                    elif ext and OSM_SHAPES.get(str(tg.get("roof:shape", "")).strip()) is None:
+                        scene._roof_fallback = getattr(scene, "_roof_fallback", {})
+                        scene._roof_fallback[p.rec.key] = "shape_unsupported"
             if why:
                 rep["no_template_reason"][why] = rep["no_template_reason"].get(why, 0) + 1
             mods.append(m)
@@ -2020,6 +2095,12 @@ def emit_no(scene, p, attrs, plan, detail):
     attrs.update({f"osm_{k.replace(':', '_')}": val for k, val in sorted(tg.items())
                   if k in ("building", "height", "building:levels", "name", "ref:bygningsnr", "roof:shape",
                            "roof:height", "roof:levels", "roof:material", "building:material")})
+    if scene.P.get("roof_shapes") in ("tags", "ops"):          # EDIT-12 (flag off: attributes byte-identical to M3-B)
+        attrs.update({f"osm_{k.replace(':', '_')}": val for k, val in sorted(tg.items())
+                      if k in ("roof:angle", "roof:direction", "roof:orientation")})
+        fb = getattr(scene, "_roof_fallback", {}).get(b.key)
+        if fb and model is None:
+            attrs["roof_fallback"] = fb
     attrs.update(material="building", base_mm=int(round(plan["base"] * 1000)), roof_mm=roof_mm,
                  z_rule=(plan["rule"] + "+osm_roof_shape_template") if model is not None else plan["rule"] + "+detail_block_flat",
                  lod="LoD2-like OSM roof:shape template on the oriented box" if model is not None else

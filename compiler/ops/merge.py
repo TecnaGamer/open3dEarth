@@ -31,6 +31,27 @@ STEP_EVIDENCE = {"ops-document": "PRESERVES", "ops-edit-observed": "PRESERVES", 
 KIND_INPUT = "ops"
 
 
+ROOF_EDIT_TAG = "o3e:roof_edit"                   # == buildings_detail.ROOF_EDIT_TAG (marker: this roof was set by an op)
+
+
+def roof_tags(r: dict) -> dict:
+    """set.roof -> the OSM-style tags compiler/real/buildings_detail.py reads. orientation_deg is the RIDGE azimuth (compass, region
+    grid north) for gable/hip, the DOWNSLOPE azimuth for shed; roof:direction is the OSM slope direction, 90 deg off a ridge."""
+    t = {"roof:shape": S.ROOF_TAG_SHAPE[r["shape"]], ROOF_EDIT_TAG: "1"}
+    if "height_mm" in r:
+        t["roof:height"] = f"{r['height_mm'] / 1000.0:.3f}"
+    if "pitch_deg" in r:
+        t["roof:angle"] = str(r["pitch_deg"])
+    if "orientation_deg" in r:
+        o = r["orientation_deg"]
+        t["roof:direction"] = str(o if r["shape"] == "shed" else (o - 90) % 360)
+    return t
+
+
+def tags_new(r: dict) -> set:
+    return set(roof_tags(r))
+
+
 def code_digest() -> str:
     d = Path(__file__).resolve().parent
     return canon.digest_obj([[p.name, canon.digest_bytes(p.read_bytes())] for p in sorted(d.glob("*.py"))])
@@ -161,6 +182,9 @@ class Ctx:
         else:
             raise S.OpsError("OPS_CONFLICT", "building plan did not settle")
         self.skipped = skipped
+        if any("roof" in (o.get("set") or {}) for o in bops if o["id"] not in skipped) \
+                and self.region.get("params", {}).get("roof_shapes") not in ("tags", "ops"):
+            raise S.OpsError("OPS_NOT_ENABLED", "roof ops need params.roof_shapes ('ops' or 'tags') in the region")
         for k in ("touched", "orig_tags", "height_edit", "roof_colour", "materials", "target_keys", "entries", "surfaces", "surface_ops"):
             setattr(self, k, st[k])
         builder.osm["building"] = [st["final"][k] for k in sorted(st["final"])]
@@ -209,6 +233,10 @@ class Ctx:
                 st["height_edit"][key] = {"op": oid, "conf": o.get("confidence", "inferred")}
             if "roof_colour" in s:
                 st["roof_colour"][key] = s["roof_colour"]
+            if "roof" in s:                         # EDIT-12: the roof op is OSM-style tags for the ONE roof generator (buildings_detail)
+                tags.update(roof_tags(s["roof"]))
+                for k in [k for k in tags if k.startswith("roof:") and k not in tags_new(s["roof"])]:
+                    del tags[k]
             if kind == "material.set":
                 parts = ("walls", "roof") if o["part"] == "all" else (o["part"],)
                 for part in parts:

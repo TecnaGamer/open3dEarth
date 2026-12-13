@@ -102,7 +102,8 @@ def _finalize(header, ops, region=None) -> bytes:
     agent) cannot reach the file unvalidated. Raises InvalidOps."""
     # o3e.ops/2 is a strict superset of /1: a file is written as version 2 only when it uses a /2 op (so old readers still read
     # every file that does not), and as version 1 otherwise (EDIT-9, edit7 DESIGN 2.3)
-    header = dict(header, schema_version=2 if any(isinstance(o, dict) and o.get("op") in S.V2_OPS for o in ops) else 1)
+    header = dict(header, schema_version=2 if any(isinstance(o, dict) and (o.get("op") in S.V2_OPS or (
+        isinstance(o.get("set"), dict) and "roof" in o["set"])) for o in ops) else 1)
     try:
         out = S.canonical_bytes(S.Document(header, ops))
         doc = S.parse(out)

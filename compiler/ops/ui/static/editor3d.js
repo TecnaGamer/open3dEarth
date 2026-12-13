@@ -63,7 +63,7 @@ E.entriesFromOps=function(ops,author){
   const m={};(ops||[]).forEach(function(o){if(!o.target||!o.target.key)return;if(author&&o.author!==author)return;
     if(o.op==='building.set'){const e=m[o.target.key]=m[o.target.key]||{};const s=o.set||{};
       if(s.height_mm!==undefined){e.height_mm=s.height_mm;delete e.levels;}if(s.levels!==undefined){e.levels=s.levels;delete e.height_mm;}
-      if(s.roof_colour!==undefined)e.roof_colour=s.roof_colour;}
+      if(s.roof_colour!==undefined)e.roof_colour=s.roof_colour;if(s.roof!==undefined)e.roofshape=s.roof;}
     else if(o.op==='material.set'){const e=m[o.target.key]=m[o.target.key]||{};
       (o.part==='all'?['walls','roof']:[o.part]).forEach(function(p){e[p]=Object.assign({},e[p],o.set);});}
     else if(o.op==='tree.move'){(m[o.target.key]=m[o.target.key]||{}).at=o.at;}
@@ -73,7 +73,7 @@ E.entriesFromOps=function(ops,author){
 // saved entry + pending entry -> effective entry (pending wins per field; height and levels stay exclusive)
 E.mergeEntry=function(saved,pend){const e=clone(saved||{});const p=pend||{};
   if(p.height_mm!==undefined){e.height_mm=p.height_mm;delete e.levels;}if(p.levels!==undefined){e.levels=p.levels;delete e.height_mm;}
-  if(p.roof_colour!==undefined)e.roof_colour=p.roof_colour;
+  if(p.roof_colour!==undefined)e.roof_colour=p.roof_colour;if(p.roofshape!==undefined)e.roofshape=p.roofshape;
   if(p.crown_diameter_mm!==undefined)e.crown_diameter_mm=p.crown_diameter_mm;if(p.at!==undefined)e.at=p.at;if(p.del!==undefined)e.del=p.del;
   ['walls','roof'].forEach(function(k){if(p[k]){e[k]=Object.assign({},e[k],p[k]);if(!Object.keys(e[k]).length)delete e[k];}});return e;};
 // one entry -> ops. walls and roof with the same material and tint become ONE part:'all' op. Deterministic order.
@@ -81,7 +81,7 @@ E.opsFromEntry=function(key,e,meta,fp,cls){const ops=[],set={};
   if(cls==='tree')return E.treeOpsFromEntry(key,e,meta,fp);
   if(E.isSurface(cls)){const p=e.walls&&Object.keys(e.walls).length?e.walls:e.roof;return p&&Object.keys(p).length?[E.matOpFor(key,undefined,'all',clone(p),meta,cls)]:[];}
   if(e.height_mm!==undefined)set.height_mm=e.height_mm;else if(e.levels!==undefined)set.levels=e.levels;
-  if(e.roof_colour!==undefined)set.roof_colour=e.roof_colour;
+  if(e.roof_colour!==undefined)set.roof_colour=e.roof_colour;if(e.roofshape!==undefined)set.roof=e.roofshape;
   if(Object.keys(set).length)ops.push(E.opFor(key,fp,set,meta));
   const w=e.walls&&Object.keys(e.walls).length?e.walls:null,r=e.roof&&Object.keys(e.roof).length?e.roof:null;
   if(w&&r&&JSON.stringify(w,Object.keys(w).sort())===JSON.stringify(r,Object.keys(r).sort()))ops.push(E.matOpFor(key,fp,'all',clone(w),meta));
@@ -187,10 +187,37 @@ function partMaterial(base,part){   // base material + the part's {material,tint
     if(P.env&&m.metalness>0){m.envMap=P.env;m.envMapIntensity=0.7;}}
   else if(e.tint_srgb&&m.color){const t=E.hexRgb(e.tint_srgb).map(E.srgbToLinear);m.color.setRGB(m.color.r*t[0],m.color.g*t[1],m.color.b*t[2]);}
   return m;}
+// ---------- EDIT-12 roofs. The preview is the SERVER's (/api/roof-preview calls the compile's own roof functions), never a JS re-implementation.
+E.ROOF_SHAPES=['flat','shed','gable','hip','pyramidal'];
+E.ROOF_LABEL={flat:'flat',shed:'shed (one slope)',gable:'gable',hip:'hip',pyramidal:'pyramidal'};
+function roofCfg(){return (H.S.session&&H.S.session.roof)||{enabled:false};}
+P.roofCache={};P.roofPend={};P.roofInfo={};
+E.roofClean=function(r){const o={shape:r.shape};
+  if(r.shape==='flat')return o;
+  if(r.pitch_deg!==undefined)o.pitch_deg=Math.max(5,Math.min(60,Math.round(r.pitch_deg)));else if(r.height_mm!==undefined)o.height_mm=Math.max(300,Math.min(30000,Math.round(r.height_mm)));
+  if(r.orientation_deg!==undefined&&r.shape!=='pyramidal')o.orientation_deg=((Math.round(r.orientation_deg)%360)+360)%360;return o;};
+function roofKey(f,e){return f.key+'|'+JSON.stringify(e.roofshape)+'|'+(e.height_mm!==undefined?e.height_mm:'')+'|'+(e.levels!==undefined?e.levels:'');}
+function roofFetch(f,e){const k=roofKey(f,e);if(P.roofCache[k]||P.roofPend[k])return P.roofCache[k]||null;P.roofPend[k]=1;
+  const body={key:f.key,roof:e.roofshape};if(e.height_mm!==undefined)body.height_mm=e.height_mm;if(e.levels!==undefined)body.levels=e.levels;
+  H.api('/api/roof-preview',body).then(function(j){delete P.roofPend[k];P.roofCache[k]=j;renderPreview();refreshPanel();}).catch(function(){delete P.roofPend[k];});return null;}
+function showRoof(f,o,orig,e,bb){const j=roofFetch(f,e);P.roofInfo[f.key]=j;if(!j||j.status!=='roof'||!P.frame||!f.geom)return;
+  const b=f.geom.bbox,cx=(b[0]+b[2])/2,cy=(b[1]+b[3])/2,cw=[(bb.min.x+bb.max.x)/2,(bb.min.z+bb.max.z)/2],pos=new Float32Array(j.V.length*3);
+  j.V.forEach(function(v,i){const d=E.regionToWorldDelta(P.frame,v[0]-cx,v[1]-cy);pos[3*i]=cw[0]+d[0];pos[3*i+1]=bb.min.y+v[2]/1000;pos[3*i+2]=cw[1]+d[1];});
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setIndex(j.T.reduce(function(a,t){return a.concat(t);},[]));g.computeVertexNormals();
+  orig.forEach(function(r,i){if(i>0){r.m.visible=false;return;}r.m.visible=true;r.m.scale.set(1,1,1);r.m.position.set(0,0,0);r.m.geometry=splitGeometry(g);
+    const base=r.mat&&r.mat.isMeshStandardMaterial?r.mat:null;if(base){const roofPart=Object.assign({},e.roof);if(e.roof_colour&&!roofPart.material&&!roofPart.tint_srgb)roofPart.colour=e.roof_colour;
+      let rm=Object.keys(roofPart).length?partMaterial(base,roofPart):base;if(roofPart.colour&&!roofPart.material){const c=E.hexRgb(roofPart.colour).map(E.srgbToLinear);rm=base.clone();rm.color.setRGB(c[0],c[1],c[2]);}
+      r.m.material=[e.walls&&Object.keys(e.walls).length?partMaterial(base,e.walls):base,rm];}});}
+E.setRoofShape=function(shape){if(!P.feat||P.feat.class!=='building'||!roofCfg().enabled)return;commit(function(){const cur=curEntry().roofshape||{};pe().roofshape=E.roofClean(Object.assign({},cur,{shape:shape}));});};
+E.setRoofField=function(field,v){if(!P.feat||P.feat.class!=='building'||!roofCfg().enabled)return;commit(function(){const cur=Object.assign({shape:'gable'},curEntry().roofshape||{});
+  if(field==='pitch_deg'){delete cur.height_mm;cur.pitch_deg=v;}else if(field==='height_mm'){delete cur.pitch_deg;cur.height_mm=v;}else cur[field]=v;pe().roofshape=E.roofClean(cur);});};
+E.rotateRoof=function(d){const cur=curEntry().roofshape||{shape:'gable'};E.setRoofField('orientation_deg',(cur.orientation_deg||0)+d);};
+function roofText(e){const r=e.roofshape;if(!r)return 'release';const j=P.roofInfo[P.feat&&P.feat.key];return r.shape+(r.pitch_deg!==undefined?' '+r.pitch_deg+' deg':'')+(r.height_mm!==undefined?' rise '+r.height_mm+' mm':'')+(r.orientation_deg!==undefined?' dir '+r.orientation_deg+' deg':'')+
+  (j&&j.status==='flat'?' -> FLAT: '+j.reason:'')+(j&&j.status==='error'?' -> '+j.reason:'');}
 // apply the EFFECTIVE edit (saved + pending) of ONE building to its display copy (never touches the release or the op log)
 function showBuilding(f){
   const o=featObject(f);if(!o)return;const orig=ensureOrig(o),e=effective(f.key);
-  orig.forEach(function(r){r.m.scale.y=r.sy;r.m.position.y=r.py;r.m.geometry=r.geom;r.m.material=r.mat;});
+  orig.forEach(function(r){r.m.scale.set(r.sx,r.sy,r.sz);r.m.position.set(r.px,r.py,r.pz);r.m.visible=true;r.m.geometry=r.geom;r.m.material=r.mat;});
   const bb=new THREE.Box3().setFromObject(o),minY=bb.min.y,maxY=bb.max.y;
   let k=1;if(e.height_mm!==undefined||e.levels!==undefined){const h0=(f.attributes&&f.attributes.roof_mm!==undefined)?f.attributes.roof_mm-f.attributes.base_mm:(maxY-minY)*1000;
     const h1=e.height_mm!==undefined?e.height_mm:e.levels*3000;k=Math.max(0.01,h1/Math.max(1,h0));}
@@ -203,6 +230,7 @@ function showBuilding(f){
     const wm=wallsEdit?partMaterial(base,e.walls):base;let rm=roofEdit?partMaterial(base,roofPart):base;
     if(roofPart.colour&&!roofPart.material){const c=E.hexRgb(roofPart.colour).map(E.srgbToLinear);rm=base.clone();rm.color.setRGB(c[0],c[1],c[2]);}
     r.m.material=[wm,rm];});
+  if(e.roofshape&&roofCfg().enabled)showRoof(f,o,orig,e,bb);
   o.updateMatrixWorld(true);
 }
 // a road / footway / water / ground tile: ONE surface; only its material and tint can change (never its shape)
@@ -364,6 +392,13 @@ function buildPanel(){
   r1.appendChild(add('button',{id:'ed-lm',text:'- storey'},[],function(b){b.onclick=function(){E.stepLevels(-1);};}));
   r1.appendChild(add('button',{id:'ed-lp',text:'+ storey'},[],function(b){b.onclick=function(){E.stepLevels(1);};}));s1.appendChild(r1);
   s1.appendChild(add('label',{text:'roof colour'},[add('input',{type:'color',id:'ed-rc',value:'#aa5522'},[],function(i){i.onchange=function(){E.setRoof(i.value);};})]));
+  const rr=add('div',{class:'row',id:'ed-roofrow'});
+  rr.appendChild(add('label',{text:'roof shape '},[add('select',{id:'ed-rshape'},E.ROOF_SHAPES.map(function(x){return add('option',{value:x,text:E.ROOF_LABEL[x]});}),function(sel){sel.onchange=function(){E.setRoofShape(sel.value);};})]));
+  rr.appendChild(add('label',{text:' pitch deg '},[add('input',{type:'number',id:'ed-rpitch',min:'5',max:'60',value:'30',style:'width:4em'},[],function(i){i.onchange=function(){E.setRoofField('pitch_deg',parseInt(i.value,10));};})]));
+  rr.appendChild(add('label',{text:' rise mm '},[add('input',{type:'number',id:'ed-rrise',min:'300',max:'30000',step:'100',style:'width:5em'},[],function(i){i.onchange=function(){E.setRoofField('height_mm',parseInt(i.value,10));};})]));
+  rr.appendChild(add('button',{id:'ed-rrm',text:'turn -15'},[],function(b){b.onclick=function(){E.rotateRoof(-15);};}));
+  rr.appendChild(add('button',{id:'ed-rrp',text:'turn +15'},[],function(b){b.onclick=function(){E.rotateRoof(15);};}));
+  s1.appendChild(rr);s1.appendChild(add('div',{class:'note',id:'ed-roofnote',text:''}));
   s1.appendChild(add('div',{class:'note',text:'Drag the orange cone above a selected building to push or pull its height (Shift = 1 m steps, otherwise 10 cm).'}));
   h.appendChild(s1);
   // Move tree
@@ -414,16 +449,20 @@ function counts(){const c={pending:0,saved:0,checked:0,compiled:0},x=ctxNow();
   Object.keys(keys).forEach(function(k){const s=E.statusOf(k,P.pending,P.saved,x);if(c[s]!==undefined)c[s]++;});return c;}
 function selText(f,e,st){
   if(f.class==='building')return 'building '+f.key+' | height '+curHeight()+' mm | levels '+(e.levels!==undefined?e.levels:E.levelsFromHeight(curHeight()))+' | state: '+E.STATUS_TEXT[st]+
-    ' | walls '+matText(e.walls)+' | roof '+matText(e.roof)+(e.roof_colour?' | roof colour '+e.roof_colour:'');
+    ' | walls '+matText(e.walls)+' | roof '+matText(e.roof)+(e.roof_colour?' | roof colour '+e.roof_colour:'')+(e.roofshape?' | roof shape '+roofText(e):'');
   if(f.class==='tree'){const t=f.tree||{};return 'tree '+f.veg_key+' | height '+(e.height_mm!==undefined?e.height_mm:t.height_mm)+' mm | crown '+(e.crown_diameter_mm!==undefined?e.crown_diameter_mm:t.crown_diameter_mm)+
     ' mm | position '+JSON.stringify(e.at||f.at)+(e.at?' (moved)':'')+(e.del?' | DELETED':'')+' | state: '+E.STATUS_TEXT[st];}
   return f.class+' '+f.key+' | surface material '+matText(e.walls)+' | shape not editable | state: '+E.STATUS_TEXT[st];}
 function headerText(f,st){if(!f)return 'Nothing selected. Click a building, tree, road, footway, water body or ground tile in the 3D view.';
   return 'SELECTED: '+f.class.toUpperCase()+' '+fk(f)+'  -  '+({pending:'edited, not saved',saved:'edited, saved, not compiled',checked:'edited, saved and checked',compiled:'edited and compiled',release:'unedited'}[st]);}
+function isB0(f){return !!f&&f.class==='building';}
 function refreshPanel(){
   if(!$('ed-badge'))return;const c=counts(),f=P.feat;
   const st=f?E.statusOf(fk(f),P.pending,P.saved,ctxNow()):null;
   $('ed-badge').textContent=(P.before?'BEFORE (release as compiled)':showCompiled()?'AFTER: compiled release '+P.compiled.release.slice(0,12):'APPROXIMATE preview, not compiled')+' | pending '+c.pending+' | saved, not compiled '+(c.saved+c.checked)+' | compiled '+c.compiled;
+  if($('ed-rshape')){const rc=roofCfg(),en=isB0(f)&&rc.enabled;['ed-rshape','ed-rpitch','ed-rrise','ed-rrm','ed-rrp'].forEach(function(i){$(i).disabled=!en;});
+    const rs=curEntry().roofshape;if(rs){$('ed-rshape').value=rs.shape;if(rs.pitch_deg!==undefined)$('ed-rpitch').value=rs.pitch_deg;if(rs.height_mm!==undefined)$('ed-rrise').value=rs.height_mm;}
+    $('ed-roofnote').textContent=!rc.enabled?'Roofs are off in this region (set params.roof_shapes to ops or tags to edit roofs).':'Roof preview comes from the compile\'s own roof code (server). A roof the generator cannot build (not rectangular enough, too low) stays flat and says why. Turn = ridge direction (compass, shed: downslope).';}
   $('ed-badge').className='badge '+(P.before?'before':st||'release');
   const e=curEntry();
   $('ed-sel').textContent=f?selText(f,e,st):'select a feature in the 3D view';
