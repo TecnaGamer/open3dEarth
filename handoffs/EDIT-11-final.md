@@ -1,0 +1,5 @@
+# EDIT-11 final (implementer, nothing committed)
+Done: tree.move (o3e.ops/2 strict superset, /1 parses), material.set kind=road|footway|water|terrain, bind_surfaces, merge/compile hook, painting under visual.paint_materials (PAINT_VERSION @2, paint-on key only), OPS_NOT_EDITABLE refusals (road/water/kerb/bank_wall geometry, terrain.*/ground.* keep OPS_UNSUPPORTED_TERRAIN), 3D editor tools (Select/Height/Move tree/Material), hover, status line, selected header, Esc/Del/Ctrl+Z/v h t m.
+Evidence: research/places/edit11/SCORES.md, DESIGN_NOTES.md, toy/ and fells/ screenshots, drive.mjs, run_toy.sh, identity.sh.
+Not done: rotate/scale gizmos, yaw, street objects, species, ground-cover polygons (only terrain tiles), BeamNG mapping of painted surfaces, roofs, terrain, performance milestone, preview of site-rule drops, mutant check. Water/terrain/derived footway keys verified only at compile time. DESIGN_NOTES I4 wording about neighbours not softened.
+Continuation: review, then commit files listed in git status (compiler/ops/*, products_real.py, tests, research/places/edit11, regions/fellspoint_place3_ground13r.json was pre-existing untracked).

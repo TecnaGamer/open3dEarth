@@ -27,7 +27,8 @@ CODES = ("OPS_BAD_JSON", "OPS_BAD_HEADER", "OPS_REGION_MISMATCH", "OPS_UNKNOWN_O
          "OPS_BAD_ID", "OPS_DUPLICATE_ID", "OPS_BAD_VALUE", "OPS_BAD_GEOMETRY", "OPS_OUTSIDE_REGION",
          "OPS_NOT_CANONICAL", "OPS_CONFLICT", "OPS_ORPHAN", "OPS_AMBIGUOUS", "OPS_STALE",
          "OPS_NOT_REALISED", "OPS_PROFILE_UNSUPPORTED", "OPS_NOT_ENABLED",
-         "OPS_GATE_ATTRIBUTED", "OPS_MULTIPLE_LAYERS", "OPS_NEIGHBOUR_CHANGED", "OPS_UNSUPPORTED_TERRAIN", "OPS_FOOTPRINT_DEFERRED")
+         "OPS_GATE_ATTRIBUTED", "OPS_MULTIPLE_LAYERS", "OPS_NEIGHBOUR_CHANGED", "OPS_UNSUPPORTED_TERRAIN", "OPS_FOOTPRINT_DEFERRED",
+         "OPS_NOT_EDITABLE")
 
 
 class OpsError(ValueError):
@@ -61,9 +62,30 @@ OPS = {"building.set": ({"target", "set"}, {"target", "set"}),
        "tree.set": ({"target", "set"}, {"target", "set"}),
        "review-mark": ({"area"}, {"area"}),
        "note": ({"text"}, {"text"})}
-V2_OPS = {"material.set": ({"target", "part", "set"}, {"target", "part", "set"})}      # ops that exist from o3e.ops/2 on
+V2_OPS = {"material.set": ({"target", "part", "set", "kind"}, {"target", "part", "set"}),      # ops that exist from o3e.ops/2 on
+          "tree.move": ({"target", "at"}, {"target", "at"})}                                   # EDIT-11: `at` is the NEW position, target.fp the old one
 MATERIAL_PARTS = ("walls", "roof", "all")
 MATERIAL_SET = {"material", "tint_srgb"}
+# EDIT-11: material.set `kind` (default "building"): the class of the compiled feature the op paints. Surface kinds take part "all" only and
+# a neutral-palette material from their own list (a road is not painted with foliage); the TINT is free. Geometry is never touched.
+SURFACE_MATERIALS = {
+    "road": ("o3e.mat.asphalt", "o3e.mat.asphalt_red", "o3e.mat.concrete", "o3e.mat.paving_block", "o3e.mat.open_paving",
+             "o3e.mat.ballast_gravel", "o3e.mat.sand", "o3e.mat.soil"),
+    "footway": ("o3e.mat.concrete", "o3e.mat.paving_block", "o3e.mat.open_paving", "o3e.mat.asphalt", "o3e.mat.asphalt_red",
+                "o3e.mat.ballast_gravel", "o3e.mat.sand", "o3e.mat.masonry"),
+    "water": ("o3e.mat.water",),
+    "terrain": ("o3e.mat.grass", "o3e.mat.soil", "o3e.mat.sand", "o3e.mat.shrub_ground", "o3e.mat.ballast_gravel", "o3e.mat.open_paving",
+                "o3e.mat.concrete", "o3e.mat.asphalt")}
+MATERIAL_KINDS = ("building",) + tuple(sorted(SURFACE_MATERIALS))
+# what the op model will NOT edit, and why (shown by the editor, returned as OPS_NOT_EDITABLE): geometry of source-driven features
+NOT_EDITABLE = {"road": "road geometry (centre line, width, kerb, markings) comes from the source data and the road rules",
+                "road_centerline": "road centre lines come from the source data",
+                "footway": "footway geometry comes from the source data and the kerb rules",
+                "kerb": "kerbs are derived from the road and footway edges",
+                "water": "water boundaries come from the coastline and water source data",
+                "bank_wall": "bank walls are derived from the water boundary",
+                "terrain": "terrain shape is not editable yet (terrain is the last milestone)"}
+NOT_EDITABLE_OPS = tuple(k + "." for k in sorted(NOT_EDITABLE))
 FOOTPRINT_OPS = ("building.add", "building.replace", "building.delete")      # deferred (OPS_FOOTPRINT_DEFERRED)
 BUILDING_SET = {"height_mm": (500, 500000), "levels": (1, 200), "roof_colour": None}
 TREE_SET = {"height_mm": (1000, 60000), "crown_diameter_mm": (500, 40000)}
@@ -234,8 +256,14 @@ def palette() -> dict:
 
 def _check_material(op, problems):
     oid = op.get("id")
+    kind = op.get("kind", "building")
+    if kind not in MATERIAL_KINDS:
+        _p(problems, "OPS_BAD_VALUE", f"kind must be one of {MATERIAL_KINDS}", oid)
+        kind = "building"
     if op.get("part") not in MATERIAL_PARTS:
         _p(problems, "OPS_BAD_VALUE", f"part must be one of {MATERIAL_PARTS}", oid)
+    elif kind != "building" and op["part"] != "all":
+        _p(problems, "OPS_BAD_VALUE", f"a {kind} has one surface: part must be 'all'", oid)
     s = op.get("set")
     if not isinstance(s, dict) or not s:
         _p(problems, "OPS_BAD_VALUE", "set must be a non-empty object", oid)
@@ -245,7 +273,10 @@ def _check_material(op, problems):
             _p(problems, "OPS_UNKNOWN_FIELD", f"set field {k!r} is not realised by material.set (allowed: {sorted(MATERIAL_SET)})", oid)
         elif k == "material":
             m = palette().get(v) if isinstance(v, str) else None
-            if m is None or not m.get("building_surface"):
+            if kind != "building":
+                if m is None or v not in SURFACE_MATERIALS[kind]:
+                    _p(problems, "OPS_BAD_VALUE", f"material for a {kind} must be one of {list(SURFACE_MATERIALS[kind])}", oid)
+            elif m is None or not m.get("building_surface"):
                 _p(problems, "OPS_BAD_VALUE", "material must be a building-surface id of the neutral palette (o3e.mat.*)", oid)
         elif not (isinstance(v, str) and COLOUR_RE.match(v)):
             _p(problems, "OPS_BAD_VALUE", "tint_srgb must be #rrggbb (lower case)", oid)
@@ -281,6 +312,10 @@ def _check_op(op, problems, version=1):
     if isinstance(name, str) and name not in OPS and (name.startswith("terrain") or name.startswith("ground")):
         _p(problems, "OPS_UNSUPPORTED_TERRAIN", "terrain editing is not part of Milestone A (buildings, trees and notes only); "
            "terrain changes only as the build's own footprint cut", oid)
+        return
+    if isinstance(name, str) and name not in OPS and name not in V2_OPS and name.startswith(NOT_EDITABLE_OPS):
+        _p(problems, "OPS_NOT_EDITABLE", f"{name}: {NOT_EDITABLE[name.split('.')[0]]}; only the appearance of a "
+           "road, footway, water body or ground tile can be edited (material.set with kind), never its geometry", oid)
         return
     if isinstance(name, str) and name in V2_OPS and version < 2:
         _p(problems, "OPS_UNKNOWN_OP", f"op {name!r} needs an o3e.ops/2 header (this file says version {version})", oid)
@@ -329,7 +364,7 @@ def _check_op(op, problems, version=1):
         _check_material(op, problems)
     if name.startswith("tree") and "set" in op:
         _check_set(op, TREE_SET, problems, required=("height_mm", "crown_diameter_mm") if name == "tree.add" else ())
-    if name == "tree.add" and not _pt(op.get("at")):
+    if name in ("tree.add", "tree.move") and not _pt(op.get("at")):
         _p(problems, "OPS_BAD_VALUE", "at must be [x_mm, y_mm]", oid)
 
 
@@ -368,7 +403,7 @@ def check_static(doc: Document, bbox_mm=None, region_name: str | None = None) ->
             a = op["area"]["bbox"]
             if a[0] < bbox_mm[0] or a[1] < bbox_mm[1] or a[2] > bbox_mm[2] or a[3] > bbox_mm[3]:
                 _p(problems, "OPS_OUTSIDE_REGION", "reviewed area leaves the region bbox", oid)
-        if op.get("op") == "tree.add" and bbox_mm is not None and mm and _pt(op.get("at")):
+        if op.get("op") in ("tree.add", "tree.move") and bbox_mm is not None and mm and _pt(op.get("at")):
             x, y = op["at"]
             if not (bbox_mm[0] <= x <= bbox_mm[2] and bbox_mm[1] <= y <= bbox_mm[3]):
                 _p(problems, "OPS_OUTSIDE_REGION", "tree leaves the region bbox", oid)
@@ -383,10 +418,11 @@ def check_static(doc: Document, bbox_mm=None, region_name: str | None = None) ->
         if len(ops) < 2:
             continue
         names = sorted(o["op"] for o in ops)
-        if all(o["op"] == f"{kind}.set" for o in ops):
+        composable = {f"{kind}.set"} | ({"tree.move"} if kind == "tree" else set())     # a move is a "position" field of a tree
+        if all(o["op"] in composable for o in ops):
             seen = {}
             for o in ops:
-                for f in (o.get("set") or {}):
+                for f in (o.get("set") or {}) if o["op"] != "tree.move" else ("position",):
                     f = "height" if f in ("height_mm", "levels") else f      # levels and height_mm set the same property
                     # material.set: a field is set per part; "all" is both parts
                     for g in ([f"{q}.{f}" for q in (("walls", "roof") if o.get("part") == "all" else (o.get("part"),))]

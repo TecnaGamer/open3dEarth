@@ -218,7 +218,7 @@ def diff_files(a, b) -> dict:
 
 # ---- features of a release (read only) ----------------------------------------------------------------------------------
 def list_features(release_dir, region: dict, data_root) -> dict:
-    """Editable features (buildings and trees) of a release joined to the SOURCE records the ops bind against, in region
+    """Editable features (buildings, trees, and the surface classes of S.SURFACE_MATERIALS: appearance only) of a release joined to the SOURCE records the ops bind against, in region
     millimetres. Only keys the release contains are listed. -> {"release", "features": [...], "classes": {class: n}}.
     feature = {id, class, key, attributes{k: v}, geom: {ring, fp, bbox} (building) | at (tree), tags / source fields}."""
     from .. import product_formats as pf
@@ -244,7 +244,7 @@ def list_features(release_dir, region: dict, data_root) -> dict:
     out, classes = [], {}
     for r in recs:
         classes[r["class"]] = classes.get(r["class"], 0) + 1
-        if r["class"] not in ("building", "tree") or not r["external_keys"]:
+        if r["class"] not in ("building", "tree") + tuple(S.SURFACE_MATERIALS) or not r["external_keys"]:
             continue
         src, key = r["external_keys"][0]
         f = {"id": r["feature_id"], "class": r["class"], "kind": r["kind"], "source": src, "key": key,
@@ -258,6 +258,8 @@ def list_features(release_dir, region: dict, data_root) -> dict:
                              "fp": [int(round(fp.x * 1000)), int(round(fp.y * 1000))],
                              "bbox": [int(round(v * 1000)) for v in poly.bounds]}
             f["tags"] = {k: v for k, v in sorted(tags.get(key, {}).items())}
+        elif r["class"] in S.SURFACE_MATERIALS:          # EDIT-11: road, footway, water, terrain tile: appearance only, listed by key
+            f["surface"] = True
         else:
             vk = key[5:] if key.startswith("tree:") else key
             t = trees.get(vk)

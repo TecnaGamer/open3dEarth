@@ -48,6 +48,7 @@ function draw(){
   });
   S.ops.forEach(function(o){
     if(o.op==='review-mark'){const a=o.area.bbox;g.setLineDash([5,3]);g.strokeStyle='#2f6f9f';g.lineWidth=2;g.strokeRect(tx(a[0]),ty(a[3]),(a[2]-a[0])*S.view.sc,(a[3]-a[1])*S.view.sc);g.setLineDash([]);}
+    if(o.op==='tree.move'){g.beginPath();g.arc(tx(o.at[0]),ty(o.at[1]),5,0,6.3);g.strokeStyle='#d35400';g.lineWidth=2;g.stroke();}
     if(o.op==='tree.add'){g.beginPath();g.arc(tx(o.at[0]),ty(o.at[1]),Math.max(4,o.set.crown_diameter_mm/2*S.view.sc),0,6.3);g.strokeStyle='#d35400';g.lineWidth=2;g.stroke();}
   });
   if(S.box){const a=S.box;g.setLineDash([3,3]);g.strokeStyle='#c00';g.strokeRect(tx(Math.min(a[0],a[2])),ty(Math.max(a[1],a[3])),Math.abs(a[2]-a[0])*S.view.sc,Math.abs(a[3]-a[1])*S.view.sc);g.setLineDash([]);}
@@ -87,7 +88,7 @@ function select(f){S.sel=f;if(window.O3E_EDITOR&&S.three&&S.three.ready)window.O
   const key=f.class==='tree'?f.veg_key:f.key;
   const mine=S.ops.filter(function(o){return o.target&&o.target.key===key;});
   d.appendChild(el('div',{text:'ops on this feature: '+(mine.length?mine.map(function(o){return o.id;}).join(', '):'none'),class:'kv'}));
-  if(f.class==='building')buildingForm(f);else treeForm(f);
+  if(f.class==='building')buildingForm(f);else if(f.class==='tree')treeForm(f);else surfaceNote(f);
   draw();}
 function common(){
   const intent=el('select',{id:'f-intent'});intent.appendChild(el('option',{value:'',text:'(no intent)'}));S.session.intents.forEach(function(i){intent.appendChild(el('option',{value:i,text:i}));});
@@ -113,7 +114,12 @@ function treeForm(f){const F=$('forms');const key=f.veg_key;
   const tgt=function(){const t={key:key};if(f.at)t.fp=f.at;return t;};
   F.appendChild(el('button',{text:'Add tree.set op',onclick:async function(){const set={};const h=$('f-h').value,c=$('f-cd').value;if(h!=='')set.height_mm=Number(h);if(c!=='')set.crown_diameter_mm=Number(c);
     await submit(Object.assign({op:'tree.set',target:tgt(),set:set},cval()));}}));
+  F.appendChild(row('move to x_mm',el('input',{type:'number',id:'f-mx',value:f.at?f.at[0]:''})));F.appendChild(row('move to y_mm',el('input',{type:'number',id:'f-my',value:f.at?f.at[1]:''})));
+  F.appendChild(el('button',{text:'Add tree.move op',onclick:async function(){const x=$('f-mx').value,y=$('f-my').value;if(x===''||y==='')return;
+    await submit(Object.assign({op:'tree.move',target:tgt(),at:[Number(x),Number(y)]},cval()));}}));
   F.appendChild(el('button',{text:'Add tree.delete op',onclick:async function(){await submit(Object.assign({op:'tree.delete',target:tgt()},cval()));}}));}
+function surfaceNote(f){const F=$('forms');F.appendChild(el('h3',{text:'Edit '+f.class}));
+  F.appendChild(el('div',{class:'note',text:'Only the appearance of a '+f.class+' (material.set) can be edited, with the Material tool in the 3D view. Its shape is not editable: '+((S.session.not_editable||{})[f.class]||'it comes from the source data')+'.'}));}
 function boxForm(bb){select(null);const F=$('forms');F.textContent='';
   F.appendChild(el('h3',{text:'Review mark (looked here, nothing to fix)'}));F.appendChild(el('div',{class:'kv',text:'area '+JSON.stringify(bb)}));
   common().forEach(function(x){F.appendChild(x);});
@@ -158,13 +164,13 @@ async function init3d(){
   S.three={renderer:renderer,scene:scene,cam:cam,ready:false};
   const r=await fetch('/api/glb',{headers:{'X-O3E-Token':TOKEN}});const buf=await r.arrayBuffer();
   new THREE.GLTFLoader().parse(buf,'',function(g){scene.add(g.scene);const bb=new THREE.Box3().setFromObject(g.scene),c=bb.getCenter(new THREE.Vector3()),s=bb.getSize(new THREE.Vector3());
-    const R=Math.max(s.x,s.z);cam.position.set(c.x-R*0.5,R*0.55,c.z+R*0.75);ctl.target.copy(c);ctl.update();cam.near=R/2000;cam.far=R*20;cam.updateProjectionMatrix();S.three.ready=true;$('editor').hidden=false;window.O3E_EDITOR.init({renderer:renderer,scene:scene,cam:cam,ctl:ctl,root:g.scene,sun:sun,S:S,api:api,showError:showError,token:function(){return TOKEN;},showResult:showResult,reloadOps:reloadOps,cval:function(){return $('f-conf')?cval():{confidence:'observed'};},byKey:function(){const m={};S.feats.forEach(function(x){m[x.class==='tree'?x.veg_key:x.key]=x;});return m;}});if(S.sel)window.O3E_EDITOR.onSelect(S.sel);if(Q.get('demo')==='push'&&S.sel){window.O3E_EDITOR.setHeight(26000);window.O3E_EDITOR.setRoof('#aa3322');}window.O3E_3D_READY=true;},
+    const R=Math.max(s.x,s.z);cam.position.set(c.x-R*0.5,R*0.55,c.z+R*0.75);ctl.target.copy(c);ctl.update();cam.near=R/2000;cam.far=R*20;cam.updateProjectionMatrix();S.three.ready=true;$('editor').hidden=false;window.O3E_EDITOR.init({renderer:renderer,scene:scene,cam:cam,ctl:ctl,root:g.scene,sun:sun,S:S,api:api,showError:showError,token:function(){return TOKEN;},showResult:showResult,reloadOps:reloadOps,select:select,cval:function(){return $('f-conf')?cval():{confidence:'observed'};},byKey:function(){const m={};S.feats.forEach(function(x){m[x.class==='tree'?x.veg_key:x.key]=x;});return m;}});if(S.sel)window.O3E_EDITOR.onSelect(S.sel);if(Q.get('demo')==='push'&&S.sel){window.O3E_EDITOR.setHeight(26000);window.O3E_EDITOR.setRoof('#aa3322');}window.O3E_3D_READY=true;},
     function(e){$('hint').textContent='glb load error';});
   const ray=new THREE.Raycaster();
   renderer.domElement.addEventListener('click',function(ev){const rc=renderer.domElement.getBoundingClientRect();
     const p=new THREE.Vector2((ev.clientX-rc.left)/rc.width*2-1,-((ev.clientY-rc.top)/rc.height)*2+1);ray.setFromCamera(p,cam);
     if(window.O3E_EDITOR.state.dragMoved){window.O3E_EDITOR.state.dragMoved=false;return;}const hit=ray.intersectObjects(scene.children,true).filter(function(x){return !x.object.userData.isHandle;})[0];if(!hit)return;let o=hit.object;while(o&&!(o.userData&&o.userData.feature_id))o=o.parent;
-    if(o&&S.byId[o.userData.feature_id])select(S.byId[o.userData.feature_id]);else $('hint').textContent='not an editable feature';});
+    if(o&&S.byId[o.userData.feature_id])select(S.byId[o.userData.feature_id]);else{const u=(o&&o.userData)||{};$('hint').textContent=(u.class||'this')+' is not editable here: '+window.O3E_EDITOR.notEditableReason(u.class);}});
   (function loop(){requestAnimationFrame(loop);if(S.tab==='3d')renderer.render(scene,cam);})();
 }
 // ---------- start

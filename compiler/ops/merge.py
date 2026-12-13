@@ -110,6 +110,8 @@ class Ctx:
         self.height_result = {}
         self.roof_colour = {}
         self.materials = {}                         # building feature key -> {attribute name: value} from material.set (opt-in: empty unless an op uses it)
+        self.surfaces = {}                          # (class, source key) -> {attribute: value} from material.set with a surface kind (EDIT-11)
+        self.surface_ops = {}                       # (class, source key) -> [ops]
         self.tree_ops = {}
         self.target_keys = set()                    # feature keys an op targets (exempt from the neighbour invariant)
         self.tree_geom_ops = []
@@ -139,14 +141,19 @@ class Ctx:
     def apply_buildings(self, builder):
         recs = builder.osm["building"]
         geoms = {r.key: r.geom for r in recs}
-        bops = [o for o in self.doc.ops if o["op"].startswith(("building.", "material."))]
+        is_surf = lambda o: o["op"] == "material.set" and o.get("kind", "building") != "building"
+        bops = [o for o in self.doc.ops if o["op"].startswith(("building.", "material.")) and not is_surf(o)]
+        sops = [o for o in self.doc.ops if is_surf(o)]
         skipped = dict(self.skipped)
-        for _ in range(len(bops) + 2):
+        for _ in range(len(bops) + len(sops) + 2):
             active = [o for o in bops if o["id"] not in skipped]
             entries, probs = bind.bind_buildings(active, geoms)
-            new, fatal = self._split(probs)
+            sact = [o for o in sops if o["id"] not in skipped]
+            sentries, sprobs = bind.bind_surfaces(sact, builder.osm)
+            new, fatal = self._split(probs + sprobs)
             if not fatal and not new:
                 st = self._simulate(recs, active, entries)
+                self._simulate_surfaces(sact, sentries, st)
                 break
             if fatal:
                 self._raise(fatal + list(new.values()))
@@ -154,16 +161,34 @@ class Ctx:
         else:
             raise S.OpsError("OPS_CONFLICT", "building plan did not settle")
         self.skipped = skipped
-        for k in ("touched", "orig_tags", "height_edit", "roof_colour", "materials", "target_keys", "entries"):
+        for k in ("touched", "orig_tags", "height_edit", "roof_colour", "materials", "target_keys", "entries", "surfaces", "surface_ops"):
             setattr(self, k, st[k])
         builder.osm["building"] = [st["final"][k] for k in sorted(st["final"])]
+
+    def _simulate_surfaces(self, active, entries, st):
+        """surface material.set ops (EDIT-11): attributes per (class, key); the geometry is never touched. Mutates `st` and self.surfaces."""
+        ent = {e["op"]: dict(e) for e in entries}
+        surf, sops = {}, {}
+        for o in active:
+            e = ent[o["id"]]
+            ck = (o["kind"], e["key"])
+            s = o.get("set") or {}
+            for fld, attr in (("material", "material_surface"), ("tint_srgb", "tint_surface_srgb")):
+                if fld in s:
+                    surf.setdefault(ck, {})[attr] = s[fld]
+            sops.setdefault(ck, []).append(o)
+            st["target_keys"].add(e["key"])
+            e["edited"] = dict({k: v for k, v in sorted(s.items())}, part="all", kind=o["kind"])
+            e["feature_key"] = e["key"]
+            st["entries"][o["id"]] = e
+        st["surfaces"], st["surface_ops"] = surf, sops
 
     def _simulate(self, recs, active, entries) -> dict:
         """PURE: the merged building records and the bookkeeping, computed on copies. Nothing of `self` or `recs` changes."""
         from ..real.sources_no import OsmRecord
         by_key = {r.key: r for r in recs}
         st = {"touched": {}, "orig_tags": {}, "height_edit": {}, "roof_colour": {}, "materials": {}, "target_keys": set(),
-              "entries": {e["op"]: dict(e) for e in entries}}
+              "surfaces": {}, "surface_ops": {}, "entries": {e["op"]: dict(e) for e in entries}}
         for o in active:
             kind, oid = o["op"], o["id"]
             e = st["entries"][oid]
@@ -255,6 +280,13 @@ class Ctx:
             if o["op"] == "tree.delete":
                 removed.add(k)
                 continue
+            if o["op"] == "tree.move":                     # EDIT-11: the key (and so the seed: yaw, asset choice) stays; only the position moves
+                e["generated"] = {"x_mm": t["x_mm"], "y_mm": t["y_mm"]}
+                x, y = o["at"]
+                by_key[k] = dict(t, _ops=oid, x_mm=x, y_mm=y, centroid_mm=[x, y])
+                e["edited"] = {"x_mm": x, "y_mm": y}
+                self.tree_ops.setdefault("tree:" + k, []).append(o)
+                continue
             t = dict(t, _ops=oid)
             for f, v in sorted(o["set"].items()):
                 t[f] = v
@@ -284,6 +316,10 @@ class Ctx:
             if ("tree", k) not in fmap:
                 probs.append(bind._problem("OPS_NOT_REALISED", ops[0], f"tree {k} is not in the scene (the site rules dropped "
                                            "it: see report.instances.dropped)"))
+        for ck, ops in sorted(self.surface_ops.items()):
+            if ck not in fmap:
+                probs.append(bind._problem("OPS_NOT_REALISED", ops[0], f"{ck[0]} {ck[1]} is not a feature of the built scene "
+                                           "(wrong key or kind, or the source no longer has it)"))
         base = {(f.cls, f.key): f for f in base_feats}
         geom_ops = sorted({o["id"] for o in self.doc.ops if o["op"].startswith(("tree.", "building.")) and o["id"] not in self.skipped})
         for ck in sorted(set(base) | set(fmap)):
@@ -315,7 +351,10 @@ class Ctx:
                                  for n, kk in f.assertions)
             ev = I.parse_evidence(f.attrs.get("evidence", ""))
             new = "OBSERVED" if conf == "observed" else "INFERRED"
-            for fld in ("height", "crown_diameter") + (("existence", "position") if ops[0]["op"] == "tree.add" else ()):
+            moved = any(o["op"] == "tree.move" for o in ops)
+            sized = any(o["op"] in ("tree.set", "tree.add") for o in ops)
+            for fld in (("height", "crown_diameter") if (sized or not moved) else ()) + (("existence", "position") if ops[0]["op"] == "tree.add" else ()) \
+                    + (("position",) if moved and ops[0]["op"] != "tree.add" else ()):
                 if fld == "position" and int(f.attrs.get("relocated_mm", 0)):
                     continue
                 if fld in ev:
@@ -450,6 +489,22 @@ def attribute_gate(report: dict, by_fid: dict, ops_report: dict) -> list:
     return sorted(uniq, key=lambda a: (a["op"], a["feature"], a["verdict"]))
 
 
+def _ops_prov(ctx, combine_prov, prov, ops):
+    """provenance of a feature an ops layer edited: the feature's own provenance combined with the ops source and the step of the ops'
+    confidence."""
+    step = step_for(_conf(ops))
+    ops_prov = ctx.inp.provenance(steps=())
+    prov = combine_prov(prov, [ops_prov], (step,))
+    # combine_prov (compiler/real/scene.py) treats a licence it has ALREADY combined ("A AND B") as one atom, so adding
+    # the ops licence to a building that carries lidar/DTM contributions repeats a part ("A AND ODbL-1.0 AND
+    # ODbL-1.0"): terms.check_provenance compares with the DISTINCT set of the terms records and refuses it
+    # (TERMS_LICENCE_MISMATCH, EDIT-7 finding). The licence of a feature is a SET: normalise it here.
+    lic = " AND ".join(sorted({t for t in prov.licence_id.split(" AND ")}))
+    if lic != prov.licence_id:
+        prov = dataclasses.replace(prov, licence_id=lic)
+    return prov
+
+
 def wrap(base_cls, skip: dict | None = None):
     class OpsBuilder(base_cls):
         _ops_skip = dict(skip or {})
@@ -513,20 +568,15 @@ def wrap(base_cls, skip: dict | None = None):
 
         def _add(self, source, key, cls, kind, v, t, attrs, prov, lines=False, fp=None, assertions=()):
             ctx = self._ops
+            if (cls, key) in ctx.surfaces:                    # EDIT-11: surface material.set (appearance attributes only; geometry untouched)
+                from ..real.scene import combine_prov
+                prov = _ops_prov(ctx, combine_prov, prov, ctx.surface_ops[(cls, key)])
+                attrs.update(ctx.surfaces[(cls, key)])
             if cls == "building" and key in ctx.touched:
                 from ..real.scene import combine_prov
                 ops = ctx.touched[key]
                 conf = _conf(ops)
-                step = step_for(conf)
-                ops_prov = ctx.inp.provenance(steps=())
-                prov = combine_prov(prov, [ops_prov], (step,))
-                # combine_prov (compiler/real/scene.py) treats a licence it has ALREADY combined ("A AND B") as one atom, so adding
-                # the ops licence to a building that carries lidar/DTM contributions repeats a part ("A AND ODbL-1.0 AND
-                # ODbL-1.0"): terms.check_provenance compares with the DISTINCT set of the terms records and refuses it
-                # (TERMS_LICENCE_MISMATCH, EDIT-7 finding). The licence of a feature is a SET: normalise it here.
-                lic = " AND ".join(sorted({t for t in prov.licence_id.split(" AND ")}))
-                if lic != prov.licence_id:
-                    prov = dataclasses.replace(prov, licence_id=lic)
+                prov = _ops_prov(ctx, combine_prov, prov, ops)
                 if key in ctx.roof_colour:
                     attrs["roof_colour"] = ctx.roof_colour[key]
                 if key in ctx.materials:                     # material.set: carried as feature attributes (the neutral appearance record)

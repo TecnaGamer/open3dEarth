@@ -1,0 +1,223 @@
+{
+ "keys": {
+  "tree": "r476c62",
+  "tree2": "r477c136",
+  "road": "way/1087560671",
+  "terrain": "terrain-tile:E362330N4349100",
+  "building": "way/336305553",
+  "water": "coastline-sea:fellspoint_place3"
+ },
+ "frame": "{\"ar\":0.9996823728799322,\"ai\":-0.0176372805633475,\"rms_m\":0.06313702360294401,\"used\":660,\"of\":700}",
+ "s0": {
+  "hdr": "Nothing selected. Click a building, tree, road, footway, water body or ground tile in the 3D view.",
+  "sel": "select a feature in the 3D view",
+  "status": "Tool: Select (V)  |  click a building, tree, road, footway, water or ground tile  |  Esc deselect, Del delete tree, Ctrl+Z undo",
+  "badge": "APPROXIMATE preview, not compiled | pending 0 | saved, not compiled 0 | compiled 0",
+  "msg": "",
+  "tool": "select",
+  "pending": {},
+  "err": "",
+  "hint": "click a building or tree; drag to pan; wheel to zoom"
+ },
+ "hover": {
+  "hdr": "Nothing selected. Click a building, tree, road, footway, water body or ground tile in the 3D view.",
+  "sel": "select a feature in the 3D view",
+  "status": "Tool: Select (V)  |  tree r476c62 - click to select  |  Esc deselect, Del delete tree, Ctrl+Z undo",
+  "badge": "APPROXIMATE preview, not compiled | pending 0 | saved, not compiled 0 | compiled 0",
+  "msg": "",
+  "tool": "select",
+  "pending": {},
+  "err": "",
+  "hint": "click a building or tree; drag to pan; wheel to zoom"
+ },
+ "sel_tree": {
+  "hdr": "SELECTED: TREE r476c62  -  unedited",
+  "sel": "tree r476c62 | height 12160 mm | crown 6482 mm | position [362392500,4349373500] | state: as compiled in the release",
+  "status": "Tool: Select (V)  |  tree r476c62 - click to select  |  Esc deselect, Del delete tree, Ctrl+Z undo",
+  "badge": "APPROXIMATE preview, not compiled | pending 0 | saved, not compiled 0 | compiled 0",
+  "msg": "",
+  "tool": "select",
+  "pending": {},
+  "err": "",
+  "hint": "click a building or tree; drag to pan; wheel to zoom"
+ },
+ "tool_after_T": "tree",
+ "after_drag": {
+  "hdr": "SELECTED: TREE r476c62  -  edited, not saved",
+  "sel": "tree r476c62 | height 12160 mm | crown 6482 mm | position [362390100,4349379100] (moved) | state: PENDING (this page only, not saved)",
+  "status": "Tool: Move tree (T)  |  tree r476c62 (selected)  |  Esc deselect, Del delete tree, Ctrl+Z undo",
+  "badge": "APPROXIMATE preview, not compiled | pending 1 | saved, not compiled 0 | compiled 0",
+  "msg": "",
+  "tool": "tree",
+  "pending": {
+   "r476c62": {
+    "at": [
+     362390100,
+     4349379100
+    ]
+   }
+  },
+  "err": "",
+  "hint": "click a building or tree; drag to pan; wheel to zoom"
+ },
+ "after_size": {
+  "hdr": "SELECTED: TREE r476c62  -  edited, not saved",
+  "sel": "tree r476c62 | height 13160 mm | crown 7482 mm | position [362390100,4349379100] (moved) | state: PENDING (this page only, not saved)",
+  "status": "Tool: Move tree (T)  |  tree r476c62 (selected)  |  Esc deselect, Del delete tree, Ctrl+Z undo",
+  "badge": "APPROXIMATE preview, not compiled | pending 1 | saved, not compiled 0 | compiled 0",
+  "msg": "",
+  "tool": "tree",
+  "pending": {
+   "r476c62": {
+    "at": [
+     362390100,
+     4349379100
+    ],
+    "height_mm": 13160,
+    "crown_diameter_mm": 7482
+   }
+  },
+  "err": "",
+  "hint": "click a building or tree; drag to pan; wheel to zoom"
+ },
+ "after_undo": {
+  "hdr": "SELECTED: TREE r476c62  -  edited, not saved",
+  "sel": "tree r476c62 | height 13160 mm | crown 6482 mm | position [362390100,4349379100] (moved) | state: PENDING (this page only, not saved)",
+  "status": "Tool: Move tree (T)  |  tree r476c62 (selected)  |  Esc deselect, Del delete tree, Ctrl+Z undo",
+  "badge": "APPROXIMATE preview, not compiled | pending 1 | saved, not compiled 0 | compiled 0",
+  "msg": "",
+  "tool": "tree",
+  "pending": {
+   "r476c62": {
+    "at": [
+     362390100,
+     4349379100
+    ],
+    "height_mm": 13160,
+    "crown_diameter_mm": 6482
+   }
+  },
+  "err": "",
+  "hint": "click a building or tree; drag to pan; wheel to zoom"
+ },
+ "after_save_tree": {
+  "hdr": "SELECTED: TREE r476c62  -  edited, saved, not compiled",
+  "sel": "tree r476c62 | height 13160 mm | crown 6482 mm | position [362390100,4349379100] (moved) | state: SAVED in the op log, not compiled",
+  "status": "Tool: Move tree (T)  |  tree r476c62 (selected)  |  Esc deselect, Del delete tree, Ctrl+Z undo",
+  "badge": "APPROXIMATE preview, not compiled | pending 0 | saved, not compiled 1 | compiled 0",
+  "msg": "Saved 2 op(s) to the op log (state: saved, not compiled).",
+  "tool": "tree",
+  "pending": {},
+  "err": "",
+  "hint": "click a building or tree; drag to pan; wheel to zoom"
+ },
+ "deleted": {
+  "hdr": "SELECTED: TREE r477c136  -  edited, not saved",
+  "sel": "tree r477c136 | height 12372 mm | crown 11781 mm | position [362466500,4349372500] | DELETED | state: PENDING (this page only, not saved)",
+  "status": "Tool: Move tree (T)  |  tree r477c136 - click to select  |  Esc deselect, Del delete tree, Ctrl+Z undo",
+  "badge": "APPROXIMATE preview, not compiled | pending 1 | saved, not compiled 1 | compiled 0",
+  "msg": "Saved 2 op(s) to the op log (state: saved, not compiled).",
+  "tool": "tree",
+  "pending": {
+   "r477c136": {
+    "del": true
+   }
+  },
+  "err": "",
+  "hint": "click a building or tree; drag to pan; wheel to zoom"
+ },
+ "undeleted": {
+  "hdr": "SELECTED: TREE r477c136  -  unedited",
+  "sel": "tree r477c136 | height 12372 mm | crown 11781 mm | position [362466500,4349372500] | state: as compiled in the release",
+  "status": "Tool: Move tree (T)  |  tree r477c136 - click to select  |  Esc deselect, Del delete tree, Ctrl+Z undo",
+  "badge": "APPROXIMATE preview, not compiled | pending 0 | saved, not compiled 1 | compiled 0",
+  "msg": "Saved 2 op(s) to the op log (state: saved, not compiled).",
+  "tool": "tree",
+  "pending": {},
+  "err": "",
+  "hint": "click a building or tree; drag to pan; wheel to zoom"
+ },
+ "delete_building": {
+  "hdr": "SELECTED: BUILDING way/336305610  -  unedited",
+  "sel": "building way/336305610 | height 7460 mm | levels 2 | state: as compiled in the release | walls release | roof release",
+  "status": "Tool: Move tree (T)  |  building way/336305610 - click to select  |  Esc deselect, Del delete tree, Ctrl+Z undo",
+  "badge": "APPROXIMATE preview, not compiled | pending 1 | saved, not compiled 1 | compiled 0",
+  "msg": "Only trees can be deleted. A building cannot be removed (its geometry comes from the source data).",
+  "tool": "tree",
+  "pending": {
+   "r477c136": {
+    "del": true
+   }
+  },
+  "err": "",
+  "hint": "click a building or tree; drag to pan; wheel to zoom"
+ },
+ "after_esc": {
+  "hdr": "Nothing selected. Click a building, tree, road, footway, water body or ground tile in the 3D view.",
+  "sel": "select a feature in the 3D view",
+  "status": "Tool: Move tree (T)  |  building way/336305610 - click to select  |  Esc deselect, Del delete tree, Ctrl+Z undo",
+  "badge": "APPROXIMATE preview, not compiled | pending 1 | saved, not compiled 1 | compiled 0",
+  "msg": "Only trees can be deleted. A building cannot be removed (its geometry comes from the source data).",
+  "tool": "tree",
+  "pending": {
+   "r477c136": {
+    "del": true
+   }
+  },
+  "err": "",
+  "hint": "click a building or tree; drag to pan; wheel to zoom"
+ },
+ "surf_selected": {
+  "hdr": "SELECTED: ROAD way/1087560671  -  unedited",
+  "sel": "road way/1087560671 | surface material release | shape not editable | state: as compiled in the release",
+  "status": "Tool: Material (M)  |  road way/1087560671 - click to select  |  Esc deselect, Del delete tree, Ctrl+Z undo",
+  "badge": "APPROXIMATE preview, not compiled | pending 1 | saved, not compiled 1 | compiled 0",
+  "msg": "Only trees can be deleted. A building cannot be removed (its geometry comes from the source data).",
+  "tool": "material",
+  "pending": {
+   "r477c136": {
+    "del": true
+   }
+  },
+  "err": "",
+  "hint": "click a building or tree; drag to pan; wheel to zoom"
+ },
+ "surf_pending": {
+  "hdr": "SELECTED: ROAD way/1087560671  -  edited, not saved",
+  "sel": "road way/1087560671 | surface material o3e.mat.asphalt_red tint #ffd0a0 | shape not editable | state: PENDING (this page only, not saved)",
+  "status": "Tool: Material (M)  |  road way/1087560671 - click to select  |  Esc deselect, Del delete tree, Ctrl+Z undo",
+  "badge": "APPROXIMATE preview, not compiled | pending 2 | saved, not compiled 1 | compiled 0",
+  "msg": "Only trees can be deleted. A building cannot be removed (its geometry comes from the source data).",
+  "tool": "material",
+  "pending": {
+   "r477c136": {
+    "del": true
+   },
+   "way/1087560671": {
+    "walls": {
+     "material": "o3e.mat.asphalt_red",
+     "tint_srgb": "#ffd0a0"
+    },
+    "roof": {
+     "material": "o3e.mat.asphalt_red",
+     "tint_srgb": "#ffd0a0"
+    }
+   }
+  },
+  "err": "",
+  "hint": "click a building or tree; drag to pan; wheel to zoom"
+ },
+ "compile_wall_s": 40.795,
+ "compiled": {
+  "hdr": "SELECTED: ROAD way/1087560671  -  edited and compiled",
+  "sel": "road way/1087560671 | surface material o3e.mat.asphalt_red tint #ffd0a0 | shape not editable | state: COMPILED (an ordinary compile of the edited source succeeded; not a check that nothing else changed)",
+  "status": "Tool: Material (M)  |  road way/1087560671 - click to select  |  Esc deselect, Del delete tree, Ctrl+Z undo",
+  "badge": "AFTER: compiled release cfb911d7d464 | pending 0 | saved, not compiled 0 | compiled 3",
+  "msg": "Compiled: an ordinary compile of the saved edits succeeded (release cfb911d7d464).",
+  "tool": "material",
+  "pending": {},
+  "err": "",
+  "hint": "click a building or tree; drag to pan; wheel to zoom"
+ },
+ "compile_result": "compiled OK | release cfb911d7d464374f | 39.3 s | layer sha c7d34cf549d2\n(an ordinary compile of the edited source succeeded and its visual output is shown; this is NOT a check that nothing else changed)"
+}

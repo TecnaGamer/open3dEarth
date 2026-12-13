@@ -49,7 +49,8 @@ def _attr(f, k, default=""):
 
 
 PAINT_ATTRS = ("material_walls", "material_roof", "tint_walls_srgb", "tint_roof_srgb", "roof_colour")
-PAINT_VERSION = "paint-materials@1"
+PAINT_VERSION = "paint-materials@2"
+PAINT_SURFACE_CLASSES = ("road", "footway", "water", "terrain")          # EDIT-11: material_surface / tint_surface_srgb
 
 
 def _srgb_lin(v: float) -> float:
@@ -155,6 +156,15 @@ def visual_glb(features: list, frame: LocalFrame, paint: bool = False) -> bytes:
             prim["indices"] = len(accessors) - 1
         prims = [prim]
         painted = None
+        if paint and not is_line and f["class"] in PAINT_SURFACE_CLASSES:
+            pm = _paint_material("surface", mat, {k: _attr(f, k, "") for k in ("material_surface", "tint_surface_srgb")}, pal)
+            if pm is not None:
+                nm, md = pm
+                if nm not in extra_idx:
+                    extra_idx[nm] = len(materials)
+                    materials.append(md)
+                prim["material"] = extra_idx[nm]
+                painted = {"surface": nm}
         if paint and not is_line and f["class"] == "building":
             attrs = {k: _attr(f, k, "") for k in PAINT_ATTRS}
             parts = {w: _paint_material(w, mat, attrs, pal) for w in ("walls", "roof")}

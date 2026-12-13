@@ -27,11 +27,12 @@ STATIC_ROUTES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("a
 GET_API = ("/api/session", "/api/features", "/api/ops", "/api/diff", "/api/glb", "/api/materials", "/api/compile", "/api/compiled-glb")
 POST_API = ("/api/validate", "/api/append", "/api/batch", "/api/remove", "/api/check", "/api/compile")
 MAX_BATCH = 50
-REQ_KEYS = {"op", "id", "part", "target", "set", "at", "area", "text", "why", "source", "confidence", "on_conflict", "intent",
+REQ_KEYS = {"op", "id", "part", "kind", "target", "set", "at", "area", "text", "why", "source", "confidence", "on_conflict", "intent",
             "ekey", "date", "geom", "base_sha", "author", "author_class"}
 DEFERRED = ("Footprint changes (move a corner, add, replace or delete a building) are shelved (deferred) and not available: the check that "
             "such an edit changes nothing outside the edited area did not pass review, so the feature was set aside. Height, levels, "
-            "roof colour and trees can be edited here.")
+            "roof colour, materials (buildings, roads, footways, water, ground tiles) and trees (add, move, resize, delete) can be edited here. "
+            "Geometry of roads, water boundaries, kerbs and terrain is not editable.")
 CSP = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 
@@ -120,9 +121,9 @@ class Session:
         if not isinstance(t, dict):
             raise S.OpsError("OPS_BAD_VALUE", "target must be an object", op.get("id") if isinstance(op.get("id"), str) else None)
         bad = self.deny.key_denied(str(t.get("key", ""))) or self.deny.key_denied(str(op.get("ekey", "")))
-        fp = t.get("fp") or op.get("at")
-        if isinstance(fp, list) and len(fp) == 2 and all(isinstance(v, int) for v in fp):
-            bad = bad or self.deny.point_denied(*fp)
+        for fp in (t.get("fp"), op.get("at")):                     # a tree.move has both: where it was and where it goes
+            if isinstance(fp, list) and len(fp) == 2 and all(isinstance(v, int) for v in fp):
+                bad = bad or self.deny.point_denied(*fp)
         bb = (op.get("area") or {}).get("bbox") if isinstance(op.get("area"), dict) else None
         if isinstance(bb, list) and len(bb) == 4 and all(isinstance(v, int) for v in bb):
             bad = bad or self.deny.bbox_denied(bb)
@@ -151,7 +152,8 @@ class Session:
         return {"region": self.region["name"], "bbox_mm": self.region["bbox_mm"], "release": self.manifest_digest,
                 "layer": snap["header"], "sha256": snap["sha256"], "problems": snap["problems"], "author": self.author,
                 "author_class": self.author_class, "intents": list(S.INTENT), "confidence": list(S.CONFIDENCE),
-                "building_set": S.BUILDING_SET, "tree_set": S.TREE_SET, "classes": self.features["classes"],
+                "building_set": S.BUILDING_SET, "tree_set": S.TREE_SET, "surface_materials": {k: list(v) for k, v in sorted(S.SURFACE_MATERIALS.items())},
+                "not_editable": dict(sorted(S.NOT_EDITABLE.items())), "classes": self.features["classes"],
                 "footprint": {"enabled": False, "notice": DEFERRED}, "features": len(self.features["features"]),
                 "compile": {"enabled": self.jobs.enabled, "job": self.jobs.json()}, "compiled_sha": self.jobs.compiled_sha()}
 

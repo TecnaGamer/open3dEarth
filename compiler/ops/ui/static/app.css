@@ -29,3 +29,12 @@ input[type=range]{width:100%}
 #editor button.on{background:#2f6f9f;color:#fff}
 .note.info{color:#245;background:#eef4fa;padding:4px 6px;min-height:2.6em}
 #error:empty::before{content:"(no error)";color:#6a7a6a}
+
+/* EDIT-11: tool palette, selected header, status line, tree/surface sections */
+#ed-selhdr{position:sticky;top:-6px;z-index:4;margin:-6px -10px 0;padding:6px 10px;background:#eef1f3;border-bottom:2px solid #b9c2c8;font-weight:700;height:44px;overflow:hidden;box-sizing:border-box;color:#445}
+#ed-selhdr.on{background:#ffe9cc;color:#4a2400;border-bottom-color:#ff7a00}
+#ed-top{top:38px}
+#ed-status{padding:3px 8px;font-size:12px;color:#123;background:#e9eef2;border-top:1px solid #cdd5da;min-height:1.6em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.tools{margin:6px 0} .row.tools button{flex:1;font-weight:600;padding:6px 4px}
+#sec-select,#sec-height,#sec-tree,#sec-mat{min-height:7.5em}
+[hidden]{display:none !important}
