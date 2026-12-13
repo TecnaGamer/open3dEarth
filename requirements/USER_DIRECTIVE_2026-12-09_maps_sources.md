@@ -75,3 +75,8 @@ User words (abridged): "for 1 look at mapillary.com/terms number 12 specifically
 26b. TREE-3: shelved; the saved patch (research/places/tree3/tree3_code.patch) is the only artefact; no further work unless the owner reopens it.
 26c. G6-1: accept support-versus-released-outline; promotions may use leftover cap headroom; per-shell cap not raised.
 26d. CV-9 roof colour: look accepted as an opt-in flag (still not default); the denylist and its pin live in the data root private/ folder, owner-maintained.
+
+## Owner decisions 2026-12-12 (item 27, answered via question UI; EDIT-5 design commit 3eb2938)
+27a. Editor UI (EDIT-5 part 2) and footprint-edit prototype (part 1) proceed in PARALLEL.
+27b. The heavy real-region P0 measurement (public window only, never the private area) is approved; if the influence radius is unbounded, fall back to isolated-footprint edits only.
+27c. All EDIT-5 recommended defaults adopted: touching neighbours reported; overlap of a building interior, road or water refused unless `neighbours: allow`; one shared op-writing library compiler/ops/api.py for CLI, UI and generator agents; one general <data>/private/denylist.json (same format as the roof denylist) and the UI serves only a public-window release; terrain edits only after footprint edits are reviewed; new building ids wait for stable-id work (item 16b).
