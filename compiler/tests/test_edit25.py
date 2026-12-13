@@ -112,7 +112,15 @@ class TestClosedPackage(Pkg):
         for banned in ("scene", "relations", "observations", "identity", "ledger", "provenance.json", "collision", "assets.glb", "tools", "terms"):
             self.assertNotIn(banned, self.files["manifest.json"].decode(), banned)
         self.assertNotIn("ops", [i["name"] for i in m["inputs"]])
-        self.assertEqual(self.files["features.arrow"], (self.rel / "features.arrow").read_bytes(), "an honest Arrow regenerates byte for byte")
+        # EDIT-27: the Arrow is the PUBLIC PROJECTION of the release table (allowlisted attributes, observation ids derived after projection);
+        # geometry, identity and external keys are carried unchanged
+        src = pf.read_features_arrow((self.rel / "features.arrow").read_bytes())["features"]
+        pkg = pf.read_features_arrow(self.files["features.arrow"])["features"]
+        self.assertEqual([f["feature_id"] for f in src], [f["feature_id"] for f in pkg])
+        for a, b in zip(src, pkg):
+            self.assertEqual((a["external_keys"], a["class"], a["kind"], a["positions_q"].tolist(), a["triangles"].tolist()),
+                             (b["external_keys"], b["class"], b["kind"], b["positions_q"].tolist(), b["triangles"].tolist()))
+            self.assertNotEqual(a["observations"], b["observations"])
         out = self.root / "pkg_ok"
         shutil.rmtree(out, ignore_errors=True)
         r = EP.export(self.region_path, self.out, out, self.root)
@@ -159,10 +167,14 @@ class TestClosedPackage(Pkg):
         self.assertTrue(d.key_denied("STRASSE-9"))
         old = privacy.Denylist(["Straße-9"], [], [], 6347)                  # the pre-EDIT-25 rule misses the fold (EDIT-23 finding 5)
         self.assertFalse(old.text_denied("strasse-9"))
-        files = dict(self.files, **{"features.arrow": regen_arrow(self.files["features.arrow"], lambda r: r["attributes"].append(["note", "see STRASSE-9"]))})
+        def say(text):
+            def mut(r):                                     # an ALLOWLISTED text attribute of a building (the class allows osm_name)
+                if r["class"] == "building" and not any(k == "osm_name" for k, _ in r["attributes"]):
+                    r["attributes"] = sorted(r["attributes"] + [["osm_name", text]])
+            return mut
+        files = dict(self.files, **{"features.arrow": regen_arrow(self.files["features.arrow"], say("see STRASSE-9"))})
         self.refused_scan(pack_manifest(files), "a case-folded spelling of a denied key in a feature attribute passed")
-        self.refused_build(self.forge_release(arrow=regen_arrow((self.rel / "features.arrow").read_bytes(),
-                                                                lambda r: r["attributes"].append(["note", "strasse-9"])), tag="fold"))
+        self.refused_build(self.forge_release(arrow=regen_arrow((self.rel / "features.arrow").read_bytes(), say("strasse-9")), tag="fold"))
 
     def test_sub_ulp_accessor_bound_is_refused(self):
         doc, binary = split_glb(self.files["visual.glb"])
@@ -176,7 +188,8 @@ class TestClosedPackage(Pkg):
         self.assertIsNotNone(EP.exact_bounds_problem(glb))
         self.assertIsNone(EP.exact_bounds_problem(self.files["visual.glb"]))
         self.refused_scan(pack_manifest(dict(self.files, **{"visual.glb": glb})), "a sub-ULP bound passed")
-        self.refused_build(self.forge_release(glb=glb, tag="ulp"))
+        # EDIT-27: the builder REGENERATES the visual product, so a source with a sub-ULP bound yields the canonical honest bytes
+        self.assertEqual(EP.build_package(self.forge_release(glb=glb, tag="ulp"), self.region, self.deny)["visual.glb"], self.files["visual.glb"])
 
     def test_out_of_window_coastline_id_never_reaches_the_package(self):
         leak = "way/777777"          # not on the denylist, not a feature of the release: only the sea feature's provenance named it
@@ -187,11 +200,23 @@ class TestClosedPackage(Pkg):
             self.assertNotIn(b"777777", raw, n)
         # and the scanner, which judges the bytes alone, refuses a package that carries it (as the dropped key or under another name)
         self.refused_scan(pack_manifest(dict(self.files, **{"features.arrow": src})), "coastline_ways present")
+        # the scanner, which judges the bytes alone, refuses an attribute outside the class allowlist (any name), and an allowlisted text
+        # attribute that names ANY source record, a package feature's own key included (EDIT-27: ids are typed external keys only)
         other = regen_arrow(self.files["features.arrow"], lambda r: r["attributes"].append(["note", "ways " + leak + ", way/1"]))
-        self.refused_scan(pack_manifest(dict(self.files, **{"features.arrow": other})), "an OSM id that is not a feature of the package passed")
+        self.refused_scan(pack_manifest(dict(self.files, **{"features.arrow": other})), "an attribute outside the allowlist passed")
         own = next(k for f in pf.read_features_arrow(self.files["features.arrow"])["features"] for _, k in f["external_keys"] if k.startswith("way/"))
-        ok = regen_arrow(self.files["features.arrow"], lambda r: r["attributes"].append(["note", "next to " + own]))
-        EP.scan_package(pack_manifest(dict(self.files, **{"features.arrow": ok})), self.region, self.deny)
+
+        def name_it(text):
+            def mut(r):
+                if r["class"] == "building" and not any(k == "osm_name" for k, _ in r["attributes"]):
+                    r["attributes"] = sorted(r["attributes"] + [["osm_name", text]])
+            return mut
+        for text in ("next to " + own, own + "suffix", leak, "x " + leak.replace("/", " / ")):
+            bad = regen_arrow(self.files["features.arrow"], name_it(text))
+            self.refused_scan(pack_manifest(dict(self.files, **{"features.arrow": bad})), text)
+        ok = regen_arrow(self.files["features.arrow"], name_it("Toy Hall"))      # a plain name passes the typed rule (observation ids re-derived)
+        parsed = pf.read_features_arrow(ok)
+        self.assertIsNotNone(parsed)
 
     def test_manifest_is_a_closed_projection(self):
         m = json.loads(self.files["manifest.json"])

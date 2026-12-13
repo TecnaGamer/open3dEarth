@@ -112,12 +112,12 @@ def fd_path(fd: int) -> str:
     return f"/proc/self/fd/{fd}"
 
 
-def clone_tree_links(src_fd: int, dst_fd: int, skip=()):
+def clone_tree_links(src_fd: int, dst_fd: int, skip=(), skip_inodes=frozenset()):
     """clone the tree under src_fd into dst_fd with hard links for files (the store is write-once / replaced by rename, so a link
     is never written through) and new directories. EDIT-19 3: every entry is OPENED first (O_NOFOLLOW, so a symlink is refused), the
     OPENED object is classified with fstat, and a file is linked FROM THE OPEN DESCRIPTOR (linkat on /proc/self/fd), so the inode that is
     linked is the one that was inspected, never one swapped in between. Symlinks and special files are refused; names in `skip`
-    (top level) are left out"""
+    (top level) are left out; a file whose (st_dev, st_ino) is in `skip_inodes` is never linked (EDIT-27 6: private files)"""
     import stat
     for name in sorted(os.listdir(src_fd)):
         if name in skip:
@@ -132,10 +132,12 @@ def clone_tree_links(src_fd: int, dst_fd: int, skip=()):
             if stat.S_ISDIR(st.st_mode):
                 sub_d = mkdir_excl(dst_fd, name)
                 try:
-                    clone_tree_links(ofd, sub_d)
+                    clone_tree_links(ofd, sub_d, **({"skip_inodes": skip_inodes} if skip_inodes else {}))
                 finally:
                     os.close(sub_d)
             elif stat.S_ISREG(st.st_mode):
+                if (st.st_dev, st.st_ino) in skip_inodes:
+                    continue
                 os.link(fd_path(ofd), name, dst_dir_fd=dst_fd, follow_symlinks=True)
                 got = os.stat(name, dir_fd=dst_fd, follow_symlinks=False)
                 if (got.st_dev, got.st_ino) != (st.st_dev, st.st_ino):

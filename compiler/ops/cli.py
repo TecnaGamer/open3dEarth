@@ -168,11 +168,14 @@ def cmd_review_mark(a):
 
 
 def cmd_export(a):
-    """EDIT-25: build the closed shareable package (manifest projection, canonical features.arrow, verified visual.glb) of the CURRENT release"""
+    """EDIT-25/27: build the closed shareable package (pinned manifest, public-projection features.arrow, regenerated visual.glb) of the CURRENT
+    release. Guarantee and its limits: research/places/edit27/GUARANTEE.md (no independence of geometry from private inputs is claimed)"""
     from . import export_package as EP
     from .ui import privacy
     try:
         r = EP.export(a.region, a.out, a.package, a.data_root, a.denylist)
+    except EP.PublishedUncertain as e:                   # the verified package IS in place; only the directory fsync failed
+        return _out({"status": "ERROR", "problems": [{"code": "EXPORT_PUBLISHED_UNCERTAIN", "op": None, "message": str(e)}]}, 3)
     except privacy.PrivacyError as e:                    # fixed texts only: never a key, path or value
         return _out({"status": "ERROR", "problems": [{"code": "EXPORT_REFUSED", "op": None, "message": str(e)}]}, 2)
     except (OSError, ValueError, KeyError) as e:
@@ -249,7 +252,15 @@ def main(argv=None) -> int:
     p.add_argument("--layer-name", default="ui")
     p.add_argument("--port", type=int, default=0)
     p.set_defaults(fn=cmd_serve)
-    p = sub.add_parser("export", help="EDIT-25: build the closed shareable package (3 files) of the CURRENT release; only the package is scanned")
+    _EXPORT_GUARANTEE = ("EDIT-25/27: build the closed shareable package (3 files) of the CURRENT release; only the package is scanned. "
+                         "PROMISES: no denied identifier and no private record's content in any package byte; input digests are PUBLIC-PROJECTION "
+                         "digests of the package's own features (not digests of the source files); observation ids are derived after projection. "
+                         "DOES NOT PROMISE: independence of the geometry from private inputs. A road, bridge or terrain feature that passes near or "
+                         "through a private zone, or that was fitted from a source line extending beyond the window (e.g. NVDB whole-line retention), "
+                         "is exported and its shape may depend on records that are not in the package; feature ids are opaque serials allocated by "
+                         "the compile ledger. See research/places/edit27/GUARANTEE.md")
+    p = sub.add_parser("export", help="EDIT-25/27: build the closed shareable package of the CURRENT release (see --help for the guarantee)",
+                       description=_EXPORT_GUARANTEE)
     p.add_argument("--region", required=True)
     p.add_argument("--out", required=True, help="build dir holding the CURRENT release to export (as compile-region --out)")
     p.add_argument("--package", required=True, help="NEW directory for the package (must not exist)")

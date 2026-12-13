@@ -33,8 +33,13 @@ CLONE_SKIP = (COMPILE_DIR, ".lock", "tmp")
 
 
 class CompileJobs:
-    def __init__(self, out_dir, data_root, region, layer, seal, write_lock, gate=None):
+    def __init__(self, out_dir, data_root, region, layer, seal, write_lock, gate=None, deny_paths=None):
         self.out_dir, self.data_root = Path(out_dir).resolve(), Path(data_root)
+        # EDIT-27 6: the files that must never be cloned (hard-linked) into a job store: the denylist and its sha256 pin. Default: the
+        # data-root location the editor loads them from; the server passes its --denylist path when it is not the default (DEFERRED: server.py
+        # is not touched in this task, so a custom --denylist outside <data-root>/private is covered only by the output-tree check below).
+        dp = Path(deny_paths[0]) if deny_paths else self.data_root / "private" / "denylist.json"
+        self.private_files = (dp, Path(str(dp) + ".sha256"))
         self.region, self.layer, self.seal, self.write_lock = region, Path(layer), seal, write_lock
         self.gate = gate
         self.lock = threading.Lock()
@@ -48,6 +53,30 @@ class CompileJobs:
             self.enabled = self.out_dir != self.data_root.resolve()
         except ValueError:
             self.enabled = False
+        if self.enabled and self._tree_holds_private():
+            self.enabled = False                           # EDIT-27 6: an output tree that CONTAINS the denylist or its pin is never cloned
+
+    def _tree_holds_private(self) -> bool:
+        """True if the resolved denylist or pin lies inside the output tree (a clone would hard-link them into the job store)"""
+        for p in self.private_files:
+            try:
+                rp = Path(os.path.realpath(p))
+            except OSError:
+                continue
+            if rp == self.out_dir or self.out_dir in rp.parents:
+                return True
+        return False
+
+    def _private_inodes(self) -> frozenset:
+        out = set()
+        for p in self.private_files:
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            if st.st_nlink > 1:                            # only a file that has another name (a hard link in the tree) can be cloned by accident
+                out.add((st.st_dev, st.st_ino))
+        return frozenset(out)
 
     def compiled_sha(self):
         with self.lock:
@@ -139,7 +168,7 @@ class CompileJobs:
         cfd = jfd = rfd = None
         sfd = sname = ddfd = None                    # EDIT-25: the private scratch directory (outside the output tree)
         jid = None
-        ok = False
+        outcome = None                               # ("done", fields, glb) | ("failed", message): published ONLY after the cleanup below
         try:
             self._drop_previous()
             for _ in range(5):                       # a random id; an existing name (a planted one included) is never reused
@@ -187,7 +216,8 @@ class CompileJobs:
             try:
                 lfd = safeio.open_dir(self.out_dir)
                 try:
-                    safeio.clone_tree_links(lfd, ofd, skip=CLONE_SKIP)
+                    priv = self._private_inodes()
+                    safeio.clone_tree_links(lfd, ofd, skip=CLONE_SKIP, **({"skip_inodes": priv} if priv else {}))
                 finally:
                     os.close(lfd)
             finally:
@@ -223,10 +253,9 @@ class CompileJobs:
                 raise RuntimeError("compile result outside the job store") from None
             rel = Path(safeio.fd_path(rfd))
             ver = self.seal.check_job(rel, name, job["layer_sha"], side_digest)     # THE gate (own identity; the startup seal is not touched)
-            with self.lock:                          # EDIT-21 1/2: only the verified package bytes are retained (in memory); the job directory
-                self.glb = (job["id"], ver.glb, job["layer_sha"])     # (store, ops report with `generated`, companions) is deleted below
-                job.update(status="done", release=name, identity=ver.digest, wall_s=round(time.monotonic() - job["t0"], 1))
-            ok = True
+            # EDIT-21 1/2: only the verified package bytes are retained (in memory); the job directory (store, ops report with `generated`,
+            # companions) is deleted below. EDIT-27 6: the status is published AFTER the scratch and job directories are gone.
+            outcome = ("done", {"release": name, "identity": ver.digest}, (job["id"], ver.glb, job["layer_sha"]))
         except Exception as e:                       # a fixed message by kind; never a traceback, path or key to the browser
             if isinstance(e, privacy.PrivacyError):
                 msg = "compile refused: " + str(e)
@@ -236,18 +265,27 @@ class CompileJobs:
                 msg = str(e)
             else:
                 msg = f"compile failed ({type(e).__name__})"
-            with self.lock:
-                job.update(status="failed", message=msg[:300], wall_s=round(time.monotonic() - job["t0"], 1))
+            outcome = ("failed", msg)
+        except BaseException:
+            outcome = ("failed", "compile failed (interrupted)")
+            raise
         finally:
-            if sname is not None:                    # a failure before the child ran: the scratch directory must not outlive the job either
+            if sname is not None:                    # a failure before the child ran (or after): the scratch directory must not outlive the job
                 try:
                     self._drop_scratch(ddfd, sname)
                 except RuntimeError:
-                    with self.lock:
-                        if job.get("status") == "done":
-                            job.update(status="failed", message="compile scratch could not be removed")
-            self._drop_job_dir(cfd, jid)             # EDIT-19 3 / EDIT-21 1: a job (refused, failed OR accepted) leaves nothing behind on disk
-            for fd in (sfd, ddfd, rfd, jfd, cfd):
-                if fd is not None:
-                    os.close(fd)
-            job.pop("raw", None)
+                    outcome = ("failed", "compile scratch could not be removed")
+            try:
+                self._drop_job_dir(cfd, jid)         # EDIT-19 3 / EDIT-21 1: a job (refused, failed OR accepted) leaves nothing behind on disk
+            finally:
+                for fd in (sfd, ddfd, rfd, jfd, cfd):
+                    if fd is not None:
+                        os.close(fd)
+                job.pop("raw", None)
+                wall = round(time.monotonic() - job["t0"], 1)
+                with self.lock:                      # THE ONLY place a terminal status is set
+                    if outcome and outcome[0] == "done":
+                        self.glb = outcome[2]
+                        job.update(status="done", wall_s=wall, **outcome[1])
+                    else:
+                        job.update(status="failed", message=(outcome[1] if outcome else "compile failed")[:300], wall_s=wall)
