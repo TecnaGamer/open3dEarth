@@ -268,7 +268,8 @@ class TestServer(UIBase):
         from compiler.ops.ui import privacy
         from compiler.tests.test_ui1 import write_deny
         deny = write_deny(self.root, discs=[{"e": (X0 + 100000) / 1000.0, "n": (Y0 + 100000) / 1000.0, "r_mm": 5000}], name="deny2.json")
-        fake = type("G", (), {"deny": privacy.Denylist.load(deny, 6347)})()
+        fake = type("G", (), {"deny": privacy.Denylist.load(deny, 6347), "region": s.region})()
+        fake.session_gate = lambda h, o: server.Session.session_gate(fake, h, o)
         with self.assertRaises(S.OpsError) as cm:
             server.Session.guard(fake, dict(move("g1"), at=[X0 + 100000, Y0 + 100000]))
         self.assertEqual(cm.exception.code, "OPS_NOT_ENABLED")
@@ -310,8 +311,8 @@ class TestEditorHelpers(unittest.TestCase):
         self.assertEqual(sorted(x["op"] for x in o["pend"]), ["material.set", "tree.move"])
         self.assertEqual(o["ent"]["t1"], {"at": [5, 5], "height_mm": 8000})
         self.assertEqual(o["ent"]["t2"], {"del": True})
-        self.assertEqual(sorted(o["plan"]["remove"]), ["a", "b"])                              # a save supersedes the author's own tree ops
-        self.assertEqual([x["op"] for x in o["plan"]["ops"]], ["tree.move", "tree.set"])
+        self.assertEqual(sorted(o["plan"]["remove"]), ["a"])                                   # EDIT-15: only the overlapping field (the move) is superseded
+        self.assertEqual([x["op"] for x in o["plan"]["ops"]], ["tree.move"])
         self.assertEqual(o["merge"], {"at": [5, 5], "height_mm": 8000, "crown_diameter_mm": 5000})
         self.assertEqual(o["clamp"], {"height_mm": 1000, "crown_diameter_mm": 40000})
 

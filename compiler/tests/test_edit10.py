@@ -111,8 +111,10 @@ class TestCompileRoute(UIBase):
         job = self.wait(s)
         self.assertEqual(job["status"], "done", job)
         self.assertEqual(job["layer_sha"], sha)
-        st, _, raw, r = self.req(s, "GET", "/api/compiled-glb")
-        self.assertEqual((st, raw[:4]), (200, b"glTF"))
+        self.assertEqual(self.req(s, "GET", "/api/compiled-glb")[0], 404)                 # EDIT-15 13: only for the job the page names
+        self.assertEqual(self.req(s, "GET", "/api/compiled-glb?job=" + "0" * 16)[0], 404)
+        st, _, raw, r = self.req(s, "GET", "/api/compiled-glb?job=" + job["id"])
+        self.assertEqual((st, raw[:4], r.getheader("X-O3E-Layer-Sha")), (200, b"glTF", sha))
         g = json.loads(raw[20:20 + struct.unpack("<I", raw[12:16])[0]])
         self.assertTrue(any(m["name"].startswith("paint|") for m in g["materials"]))
         self.assertEqual(self.req(s, "GET", "/api/session")[1]["compiled_sha"], sha)

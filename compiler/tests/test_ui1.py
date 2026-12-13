@@ -75,7 +75,14 @@ class Base(unittest.TestCase):
         return sess
 
     # ---- HTTP helpers
-    def req(self, sess, method, path, body=None, headers=None, token=True, host=None, ctype="application/json"):
+    MUTATING = ("/api/append", "/api/batch", "/api/remove", "/api/check", "/api/compile")
+
+    def req(self, sess, method, path, body=None, headers=None, token=True, host=None, ctype="application/json", base=True):
+        # EDIT-15 19: every layer mutation (and check / compile) needs the sha the page last read; `base=True` supplies the current one
+        # for tests that are about something else, `base=False` sends the body as written
+        if base and method == "POST" and path in self.MUTATING and isinstance(body, dict) and "base_sha" not in body:
+            import hashlib
+            body = dict(body, base_sha=hashlib.sha256(Path(sess.layer).read_bytes()).hexdigest())
         c = http.client.HTTPConnection("127.0.0.1", sess.port, timeout=30)
         c.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
         c.putheader("Host", host or f"127.0.0.1:{sess.port}")
@@ -112,6 +119,14 @@ class Base(unittest.TestCase):
         s.close()
         m = re.match(rb"HTTP/1\.\d (\d+)", data)
         return int(m.group(1)) if m else 0, data
+
+    def retry(self, sess, op, tries=200):
+        """append with the current sha, again with a fresh one while another writer got in first (409): what the page does"""
+        for _ in range(tries):
+            st = self.req(sess, "POST", "/api/append", op)[0]
+            if st != 409:
+                return st
+        return 409
 
     OP = {"op": "building.set", "target": {"key": "way/101"}, "set": {"height_mm": 15000}, "intent": "correct", "confidence": "observed"}
 
@@ -174,9 +189,10 @@ class TestApi(Base):
         for f in (ops / "ui").glob("*.py"):
             t = f.read_text()
             if f.name == "compile_job.py":      # EDIT-10: the one writer of the UI package: exactly the three snapshot files under <out>/_ui_compile/<sha>/
-                self.assertEqual(re.findall(r"(\w+(?:\(str\(lay\) \+ \"[^\"]+\"\))?)\.(write_bytes|write_text)\(", t),
-                                 [("lay", "write_bytes"), ("Path(str(lay) + \".provenance.json\")", "write_text"), ("rp", "write_text")])
-                self.assertIn('d = self.out_dir / COMPILE_DIR /', t)
+                # EDIT-15: no pathname write at all: every file is created relative to a verified directory descriptor (safeio)
+                self.assertEqual(re.findall(r"\.(write_bytes|write_text)\(", t), [])
+                self.assertEqual(len(re.findall(r"safeio\.write_in_dir\(", t)), 3)
+                self.assertIn('d = self.out_dir / COMPILE_DIR / jid', t)
                 self.assertNotRegex(t, r"write_atomic|open\(")
                 continue
             self.assertNotRegex(t, r"write_atomic|write_bytes|write_text|subprocess|open\([^)]*['\"][wa]b?['\"]", f.name)
@@ -304,9 +320,9 @@ class TestWrites(Base):
         [t.start() for t in ts]
         [t.join() for t in ts]
         self.assertEqual(sorted(res), [200, 409])
-        # writers with no base are serialised: every one lands
+        # writers (each retrying on a stale base, as the page does) are serialised: every one lands
         res.clear()
-        ts = [threading.Thread(target=lambda i=i: res.append(self.req(s, "POST", "/api/append", {"op": "note", "id": f"n{i}", "text": f"note {i}"})[0])) for i in range(12)]
+        ts = [threading.Thread(target=lambda i=i: res.append(self.retry(s, {"op": "note", "id": f"n{i}", "text": f"note {i}"}))) for i in range(12)]
         [t.start() for t in ts]
         [t.join() for t in ts]
         self.assertEqual(res, [200] * 12)
@@ -318,7 +334,7 @@ class TestWrites(Base):
     def test_cli_writer_and_server_interleave(self):
         s = self.start()
         threads = [threading.Thread(target=lambda i=i: api.append_op(s.layer, {"id": f"p{i}", "op": "note", "text": "x", "author": "tester", "author_class": "owner"})) for i in range(6)]
-        threads += [threading.Thread(target=lambda i=i: self.req(s, "POST", "/api/append", {"op": "note", "id": f"q{i}", "text": "y"})) for i in range(6)]
+        threads += [threading.Thread(target=lambda i=i: self.retry(s, {"op": "note", "id": f"q{i}", "text": "y"})) for i in range(6)]
         [t.start() for t in threads]
         [t.join() for t in threads]
         self.assertEqual(len(S.parse(s.layer.read_bytes()).ops), 12)

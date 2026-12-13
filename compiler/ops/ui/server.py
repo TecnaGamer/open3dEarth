@@ -72,15 +72,12 @@ class Session:
         if rel is None or verify_release(rel)["status"] != "OK":
             raise StartError("no valid CURRENT release in --out")
         self.release = rel
-        feats = api.list_features(rel, self.region, self.data_root)
-        if any(self.deny.key_denied(f["key"]) or self.deny.key_denied(f.get("veg_key", "")) for f in feats["features"]):
-            raise StartError("not a public-window release: it contains a denied feature")
-        for f in feats["features"]:                  # belt and braces: nothing positioned inside the buffered zone is served
-            g = f.get("geom")
-            if (g and self.deny.bbox_denied(g["bbox"])) or ("at" in f and self.deny.point_denied(*f["at"])):
-                raise StartError("not a public-window release: it contains a feature inside the private-zone buffer")
+        try:                                          # EDIT-15: ONE gate over what is served (identity, keys of every feature, positions, GLB nodes)
+            feats, glb, _ = privacy.check_release(rel, self.region, self.data_root, self.deny)
+        except privacy.PrivacyError as e:
+            raise StartError(str(e)) from None
         self.features = feats
-        self.glb = (rel / "visual.glb").read_bytes()
+        self.glb = glb
         self.manifest_digest = rel.name
         three = Path(three_dir) if three_dir else self.data_root / "cache" / "three-0.147.0"
         self.vendor = {}
@@ -104,34 +101,50 @@ class Session:
             raise StartError(f"layer unreadable: {e}") from None
         if snap["header"].get("region") != self.region["name"]:
             raise StartError("the layer was written for another region (OPS_REGION_MISMATCH)")
+        if snap["problems"]:
+            raise StartError("the layer has problems: " + ", ".join(sorted({p.get("code", "?") for p in snap["problems"]})))
+        try:
+            privacy.check_ops(snap["header"], snap["ops"], self.region, self.deny)
+        except privacy.PrivacyError as e:
+            raise StartError("the existing layer cannot be served: " + str(e)) from None
         self.baseline_raw = S.read_file(self.layer)
         self.token = secrets.token_urlsafe(32)
         self.write_lock = threading.Lock()
         self.check_lock = threading.Lock()
-        self.jobs = CompileJobs(out_dir, self.data_root, self.region, self.layer, self.deny, self.write_lock)    # EDIT-10 (compile_job.py)
+        self.jobs = CompileJobs(out_dir, self.data_root, self.region, self.layer, self.deny, self.write_lock, self.session_gate)    # EDIT-10 (compile_job.py)
         self.httpd = _QuietServer(("127.0.0.1", port), self._handler())
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
         self.url = f"http://127.0.0.1:{self.port}/?t={self.token}"
 
     # ---- request-independent helpers ------------------------------------------------------------------------------------
+    def session_gate(self, header, ops):
+        """the op-log gate of THIS session (reads self.deny at call time); raises OpsError with the generic refusal"""
+        try:
+            privacy.check_ops(header, ops, self.region, self.deny)
+        except privacy.OutsideWindow as e:
+            raise S.OpsError("OPS_OUTSIDE_REGION", str(e)) from None
+        except privacy.PrivacyError:
+            raise S.OpsError("OPS_NOT_ENABLED", privacy.GENERIC_REFUSAL) from None
+
     def guard(self, op: dict):
         """the denylist gate on a write (generic message: never says which rule or where)"""
-        t = op.get("target") or {}
-        if not isinstance(t, dict):
-            raise S.OpsError("OPS_BAD_VALUE", "target must be an object", op.get("id") if isinstance(op.get("id"), str) else None)
-        bad = self.deny.key_denied(str(t.get("key", ""))) or self.deny.key_denied(str(op.get("ekey", "")))
-        for fp in (t.get("fp"), op.get("at")):                     # a tree.move has both: where it was and where it goes
-            if isinstance(fp, list) and len(fp) == 2 and all(isinstance(v, int) for v in fp):
-                bad = bad or self.deny.point_denied(*fp)
-        bb = (op.get("area") or {}).get("bbox") if isinstance(op.get("area"), dict) else None
-        if isinstance(bb, list) and len(bb) == 4 and all(isinstance(v, int) for v in bb):
-            bad = bad or self.deny.bbox_denied(bb)
-        if bad:
-            raise S.OpsError("OPS_NOT_ENABLED", "this feature or location cannot be edited here", op.get("id") if isinstance(op.get("id"), str) else None)
+        oid = op.get("id") if isinstance(op.get("id"), str) else None
+        if not isinstance(op.get("target", {}), dict):
+            raise S.OpsError("OPS_BAD_VALUE", "target must be an object", oid)
+        try:
+            self.session_gate({"coords": "region_mm", "region": self.region["name"]}, [op])
+        except S.OpsError as e:
+            raise S.OpsError(e.code, str(e.problems[0]["message"]), oid) from None
 
-    def build_op(self, req: dict) -> tuple:
-        """-> (op dict, base_sha). The server, not the browser, supplies author and author_class."""
+    def snap(self) -> dict:
+        """the layer as every reader sees it: loaded through the library, then through the privacy gate"""
+        snap = api.load_layer(self.layer, self.region)
+        self.session_gate(snap["header"], snap["ops"])
+        return snap
+
+    def build_op(self, req: dict, need_base: bool = True) -> tuple:
+        """-> (op dict, base_sha). The server, not the browser, supplies author and author_class. A mutation needs the sha the page last read."""
         if not isinstance(req, dict) or not set(req) <= REQ_KEYS:
             raise S.OpsError("OPS_UNKNOWN_FIELD", "request has fields the editor does not accept")
         for k, want in (("author", self.author), ("author_class", self.author_class)):
@@ -140,15 +153,15 @@ class Session:
         if str(req.get("op", "")).startswith("building.") and req.get("op") not in ("building.set",):
             raise S.OpsError("OPS_FOOTPRINT_DEFERRED", DEFERRED)         # the UI offers building.set only, whatever the schema allows
         base = req.get("base_sha")
-        if base is not None and not (isinstance(base, str) and len(base) == 64):
-            raise S.OpsError("OPS_BAD_VALUE", "base_sha must be the 64 hex digits the page last read")
+        if (base is None and need_base) or (base is not None and not (isinstance(base, str) and len(base) == 64)):
+            raise S.OpsError("OPS_BAD_VALUE", "base_sha is required: the 64 hex digits of the layer the page last read")
         op = {k: v for k, v in req.items() if k not in ("base_sha", "author", "author_class")}
         op.setdefault("id", "ui-" + secrets.token_hex(5))
         op["author"], op["author_class"] = self.author, self.author_class
         return op, base
 
     def session_json(self) -> dict:
-        snap = api.load_layer(self.layer, self.region)
+        snap = self.snap()
         return {"region": self.region["name"], "bbox_mm": self.region["bbox_mm"], "release": self.manifest_digest,
                 "layer": snap["header"], "sha256": snap["sha256"], "problems": snap["problems"], "author": self.author,
                 "author_class": self.author_class, "intents": list(S.INTENT), "confidence": list(S.CONFIDENCE),
@@ -164,13 +177,41 @@ class Session:
         from .. import roof_preview
         if set(req) - {"key", "roof", "height_mm", "levels"} or not isinstance(req.get("key"), str):
             raise S.OpsError("OPS_BAD_VALUE", "roof-preview needs {key, roof, height_mm?, levels?}")
+        if "roof" in req and not (req["roof"] is None or (isinstance(req["roof"], dict) and isinstance(req["roof"].get("shape"), str))):
+            raise S.OpsError("OPS_BAD_VALUE", "roof must be {shape, ...}")
         for k, lo, hi in (("height_mm", *S.BUILDING_SET["height_mm"]), ("levels", *S.BUILDING_SET["levels"])):
             if k in req and not (isinstance(req[k], int) and not isinstance(req[k], bool) and lo <= req[k] <= hi):
                 raise S.OpsError("OPS_BAD_VALUE", f"{k} must be an integer in {lo}..{hi}")
         f = next((x for x in self.features["features"] if x["class"] == "building" and x["key"] == req["key"]), None)
-        if f is None or self.deny.key_denied(req["key"]):
+        if f is None or privacy.key_hit(self.deny, req["key"]):
             raise S.OpsError("OPS_ORPHAN", "no such building in this release")
         return roof_preview.preview(f, req.get("roof"), req.get("height_mm"), req.get("levels"), self.region["params"])
+
+    def need_sha(self, base):
+        if not (isinstance(base, str) and len(base) == 64):
+            raise S.OpsError("OPS_BAD_VALUE", "base_sha is required: the 64 hex digits of the layer the page last read")
+        return base
+
+    def check_json(self, base: str) -> dict:
+        """ops check against the source records, through the gate: the op log first, then the binding diagnostics reduced to vetted fields.
+        Pinned: the result is for the layer whose sha is `base` or it is OPS_STALE."""
+        snap = self.snap()
+        if snap["sha256"] != base:
+            raise S.OpsError("OPS_STALE", "the layer changed since this snapshot was read (reload and retry)")
+        try:
+            res = api.check_layer(self.layer, self.region, self.data_root)
+        except S.OpsError as e:
+            if e.code == "OPS_STALE" or not e.problems:
+                raise
+            probs = privacy.safe_problems(e.problems, self.deny)
+            raise S.OpsError(probs[0]["code"], probs[0]["message"], probs[0]["op"], probs) from None
+        try:
+            res = privacy.scrub_check(res, self.deny)
+        except privacy.PrivacyError:
+            raise S.OpsError("OPS_NOT_ENABLED", privacy.GENERIC_REFUSAL) from None
+        if res.get("sha256", "").split(":")[-1] != base:
+            raise S.OpsError("OPS_STALE", "the layer changed while it was checked (reload and retry)")
+        return dict(res, base_sha=base)
 
     def materials_json(self) -> dict:
         """the neutral palette (compiler/ops/palette/materials.json, the one the op schema validates against): ids, labels, colours, glTF factors"""
@@ -178,12 +219,14 @@ class Session:
         return json.loads(raw)
 
     def ops_json(self) -> dict:
-        snap = api.load_layer(self.layer, self.region)
+        snap = self.snap()
         return {"sha256": snap["sha256"], "ops": snap["ops"], "problems": snap["problems"]}
 
     def diff_json(self) -> dict:
         cur = S.read_file(self.layer)
         da, db = S.parse(self.baseline_raw), S.parse(cur)
+        for d in (da, db):
+            self.session_gate(d.header, d.ops)
         d = api.diff_docs(da, db)
         A, B = {o["id"]: o for o in da.ops}, {o["id"]: o for o in db.ops}
         d["added_ops"] = [B[i] for i in d["added"]]
@@ -228,6 +271,13 @@ class Session:
                                   "problems": problems or [{"code": status_code, "op": None, "message": msg}]})
 
             def _ops_err(self, e: S.OpsError):
+                if e.code == "OPS_WRITE_UNCERTAIN":          # EDIT-15 18: the rename happened; the client reconciles by sha
+                    try:
+                        cur = api.sha256_hex(S.read_file(sess.layer))
+                    except S.OpsError:
+                        cur = None
+                    return self._json(503, {"status": "UNCERTAIN", "code": e.code, "problems": e.problems,
+                                            "intended_sha256": getattr(e, "intended_sha", None), "sha256": cur})
                 self._json(409 if e.code == "OPS_STALE" else 400,
                            {"status": "ERROR", "code": e.code, "problems": e.problems})
 
@@ -282,10 +332,11 @@ class Session:
                 if path == "/api/compile":
                     return self._json(200, {"status": "OK", "enabled": sess.jobs.enabled, "job": sess.jobs.json()})
                 if path == "/api/compiled-glb":
-                    cg = sess.jobs.compiled_glb()
+                    want = (parse_qs(urlsplit(self.path).query).get("job") or [None])[0]
+                    cg = sess.jobs.compiled_glb(want)
                     if not cg:
-                        return self._err(404, "NOT_FOUND", "no compiled result yet")
-                    return self._send(200, cg, "model/gltf-binary")
+                        return self._err(404, "NOT_FOUND", "no compiled result for that job")
+                    return self._send(200, cg[1], "model/gltf-binary", {"X-O3E-Job": cg[0], "X-O3E-Layer-Sha": cg[2]})
                 try:
                     if path == "/api/session":
                         return self._json(200, sess.session_json())
@@ -297,6 +348,8 @@ class Session:
                         return self._json(200, sess.diff_json())
                 except S.OpsError as e:
                     return self._ops_err(e)
+                except Exception as e:
+                    return self._err(500, "INTERNAL", f"internal error ({type(e).__name__})")
 
             def do_POST(self):
                 path = self._gate("POST")
@@ -316,22 +369,26 @@ class Session:
                     return self._err(400, "OPS_BAD_JSON", "request body is not one JSON object")
                 try:
                     if path == "/api/compile":
-                        if req:
-                            raise S.OpsError("OPS_UNKNOWN_FIELD", "compile takes an empty request")
-                        return self._json(200, {"status": "OK", "job": sess.jobs.start()})
+                        if set(req) - {"base_sha"}:
+                            raise S.OpsError("OPS_UNKNOWN_FIELD", "compile takes {base_sha}")
+                        return self._json(200, {"status": "OK", "job": sess.jobs.start(sess.need_sha(req.get("base_sha")))})
                     if path == "/api/roof-preview":
                         return self._json(200, sess.roof_preview_json(req))
                     if path == "/api/check":
+                        if set(req) - {"base_sha"}:
+                            raise S.OpsError("OPS_UNKNOWN_FIELD", "check takes {base_sha}")
                         with sess.check_lock:
-                            return self._json(200, api.check_layer(sess.layer, sess.region, sess.data_root))
+                            return self._json(200, sess.check_json(sess.need_sha(req.get("base_sha"))))
                     if path == "/api/remove":
                         if set(req) - {"id", "base_sha"} or not isinstance(req.get("id"), str):
-                            raise S.OpsError("OPS_BAD_VALUE", "remove needs {id, base_sha?}")
+                            raise S.OpsError("OPS_BAD_VALUE", "remove needs {id, base_sha}")
+                        base = sess.need_sha(req.get("base_sha"))
                         with sess.write_lock:
-                            return self._json(200, dict(api.remove_op(sess.layer, req["id"], req.get("base_sha")), status="OK"))
+                            return self._json(200, dict(api.remove_op(sess.layer, req["id"], base, sess.region), status="OK"))
                     if path == "/api/batch":
                         # one gesture = one batch: every op is built and validated by the same gates as /api/append, then the
                         # whole list is written under one lock with one stale check, or nothing is written
+                        base = sess.need_sha(req.get("base_sha"))
                         items = req.get("ops")
                         rem = req.get("remove", [])
                         if set(req) - {"ops", "remove", "base_sha"} or not isinstance(items, list) or not isinstance(rem, list) \
@@ -340,15 +397,15 @@ class Session:
                             raise S.OpsError("OPS_BAD_VALUE", f"batch needs {{ops: [<={MAX_BATCH} ops], remove: [<={MAX_BATCH} op ids]?, base_sha?}} with something to do")
                         built = []
                         for it in items:
-                            o, b = sess.build_op(dict(it, base_sha=req.get("base_sha")) if isinstance(it, dict) else it)
+                            o, b = sess.build_op(dict(it, base_sha=base) if isinstance(it, dict) else it)
                             built.append(o)
                         with sess.write_lock:
-                            r = api.append_ops(sess.layer, built, req.get("base_sha"), sess.guard, sess.region, remove_ids=rem)
+                            r = api.append_ops(sess.layer, built, base, sess.guard, sess.region, remove_ids=rem)
                         return self._json(200, dict(r, status="OK", ids=[o["id"] for o in built]))
-                    op, base = sess.build_op(req)
+                    op, base = sess.build_op(req, need_base=path != "/api/validate")
                     if path == "/api/validate":
                         sess.guard(op)
-                        snap = api.load_layer(sess.layer, sess.region)
+                        snap = sess.snap()
                         probs = api.validate_op(op, snap["header"], snap["ops"], sess.region)
                         return self._json(200, {"status": "OK" if not probs else "ERROR", "problems": probs, "op": op})
                     with sess.write_lock:

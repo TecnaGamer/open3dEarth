@@ -44,9 +44,56 @@ def layer_lock(path):
         raise S.OpsError("OPS_BAD_VALUE", f"cannot open the directory of {os.fspath(path)}: {e.strerror or e}") from None
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
+        yield fd                                       # EDIT-15 18: every read and write of the locked operation is made RELATIVE to this fd
     finally:
         os.close(fd)                                   # closing releases the lock
+
+
+def _read_locked(dfd: int, path) -> bytes:
+    """THE reader inside a locked operation: the layer is opened by name relative to the locked directory descriptor (no pathname
+    is resolved again), under the same rules as S.read_file"""
+    name = Path(path).name
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=dfd)
+        try:
+            return safeio.read_regular_fd(fd, S.MAX_BYTES, True)
+        except safeio.SafeIOError as e:
+            raise S.OpsError("OPS_BAD_JSON", f"{os.fspath(path)}: {e}") from None
+    except OSError as e:
+        raise S.OpsError("OPS_BAD_JSON", f"cannot read {os.fspath(path)}: {e.strerror or e}") from None
+
+
+def _write_locked(dfd: int, path, out: bytes):
+    """THE writer inside a locked operation (relative to the locked descriptor). A failure BEFORE the rename is a plain error and
+    the old bytes stay; a failure AFTER it is OPS_WRITE_UNCERTAIN carrying the sha of the bytes now in place (clients reconcile)."""
+    try:
+        safeio.write_in_dir(dfd, Path(path).name, out)
+    except safeio.CommittedWriteError as e:
+        err = S.OpsError("OPS_WRITE_UNCERTAIN", f"the layer was replaced but its durability is uncertain: {e.strerror or e}")
+        err.intended_sha = sha256_hex(out)
+        raise err from None
+    except OSError as e:
+        raise S.OpsError("OPS_BAD_VALUE", f"cannot write {os.fspath(path)}: {e.strerror or e}") from None
+
+
+def _load_valid(raw: bytes, region=None) -> S.Document:
+    """the EXISTING document, validated like a reader would before anything is appended to it (EDIT-15 17): a layer with a bad
+    header, a parse or static problem, or non-canonical bytes is never silently repaired by the next write"""
+    doc = S.parse(raw)
+    bbox = region["bbox_mm"] if region and doc.header.get("coords") == "region_mm" else None
+    probs = S.check_static(doc, bbox, region["name"] if region else None)
+    if not probs and S.canonical_bytes(doc) != raw:
+        probs.append({"code": "OPS_NOT_CANONICAL", "op": None, "message": "the existing layer is not canonical; run `ops fmt`"})
+    if probs:
+        raise _invalid(probs)
+    return doc
+
+
+def _shape(ops) -> None:
+    """a gesture's ops are plain JSON objects with hashable scalar discriminators BEFORE anything groups or indexes them (EDIT-15 17)"""
+    for o in ops:
+        if not isinstance(o, dict) or not isinstance(o.get("op", ""), str) or not isinstance(o.get("id", ""), str):
+            raise _invalid([{"code": "OPS_BAD_VALUE", "op": None, "message": "every op is an object with a text id and a text op"}])
 
 
 # ---- reading -----------------------------------------------------------------------------------------------------------
@@ -76,23 +123,25 @@ def new_layer(file, layer, region_name, created, authors=(), coords="region_mm")
     probs = S.check_static(doc)
     if probs:
         raise _invalid(probs)
-    with layer_lock(file):
+    with layer_lock(file) as dfd:
         if Path(file).exists():
             raise _invalid([{"code": "OPS_BAD_VALUE", "message": "file exists"}])
-        S.write_atomic(file, S.canonical_bytes(doc))
+        _write_locked(dfd, file, S.canonical_bytes(doc))
     return canon.digest_bytes(S.canonical_bytes(doc))
 
 
 def fmt_layer(file, check=False) -> dict:
     """canonicalise in place -> {"changed", "sha256", "canonical"}; with check=True nothing is written"""
-    with layer_lock(file):
-        raw, doc, probs = read_doc(file)
+    with layer_lock(file) as dfd:
+        raw = _read_locked(dfd, file)
+        doc = S.parse(raw)
+        probs = S.check_static(doc)
         if probs:
             raise _invalid(probs)
         new = S.canonical_bytes(doc)
         changed = new != raw
         if changed and not check:
-            S.write_atomic(file, new)
+            _write_locked(dfd, file, new)
     return {"changed": changed, "sha256": canon.digest_bytes(new), "canonical": not (changed and check)}
 
 
@@ -102,6 +151,9 @@ def _finalize(header, ops, region=None) -> bytes:
     agent) cannot reach the file unvalidated. Raises InvalidOps."""
     # o3e.ops/2 is a strict superset of /1: a file is written as version 2 only when it uses a /2 op (so old readers still read
     # every file that does not), and as version 1 otherwise (EDIT-9, edit7 DESIGN 2.3)
+    if not isinstance(ops, list):
+        raise _invalid([{"code": "OPS_BAD_VALUE", "op": None, "message": "ops must be a list"}])
+    _shape(ops)
     header = dict(header, schema_version=2 if any(isinstance(o, dict) and (o.get("op") in S.V2_OPS or (
         isinstance(o.get("set"), dict) and "roof" in o["set"])) for o in ops) else 1)
     try:
@@ -131,15 +183,16 @@ def validate_op(op: dict, header: dict | None = None, existing_ops=(), region=No
 
 def append_op(path, op: dict, expected_sha: str | None = None, guard=None, region=None) -> dict:
     """append ONE op; returns {"sha256", "ops"}. Nothing is written on any failure. `guard(op)` may raise OpsError."""
-    with layer_lock(path):
-        raw = S.read_file(path)
+    with layer_lock(path) as dfd:
+        raw = _read_locked(dfd, path)
         _expect(raw, expected_sha)
-        doc = S.parse(raw)
+        doc = _load_valid(raw, region)
+        _shape([op])
         if guard is not None:
             guard(op)
         ops = list(doc.ops) + [op]
         out = _finalize(doc.header, ops, region)
-        S.write_atomic(path, out)
+        _write_locked(dfd, path, out)
     return {"sha256": sha256_hex(out), "ops": len(ops)}
 
 
@@ -147,12 +200,14 @@ def append_ops(path, ops: list, expected_sha: str | None = None, guard=None, reg
     """apply ONE gesture atomically: remove `remove_ids` (ops the gesture supersedes) and append `ops`; all or none, one lock,
     one stale check (EDIT-7 E6). A batch has something to add or something to remove."""
     remove_ids = list(remove_ids)
-    if not isinstance(ops, list) or (not ops and not remove_ids) or len(set(remove_ids)) != len(remove_ids):
+    if not isinstance(ops, list) or not all(isinstance(i, str) for i in remove_ids) or (not ops and not remove_ids) \
+            or len(set(remove_ids)) != len(remove_ids):
         raise S.OpsError("OPS_BAD_VALUE", "a batch adds ops or removes distinct op ids")
-    with layer_lock(path):
-        raw = S.read_file(path)
+    _shape(ops)
+    with layer_lock(path) as dfd:
+        raw = _read_locked(dfd, path)
         _expect(raw, expected_sha)
-        doc = S.parse(raw)
+        doc = _load_valid(raw, region)
         have = {o.get("id") for o in doc.ops}
         for i in remove_ids:
             if i not in have:
@@ -162,20 +217,22 @@ def append_ops(path, ops: list, expected_sha: str | None = None, guard=None, reg
                 guard(op)
         allops = [o for o in doc.ops if o.get("id") not in set(remove_ids)] + list(ops)
         out = _finalize(doc.header, allops, region)
-        S.write_atomic(path, out)
+        _write_locked(dfd, path, out)
     return {"sha256": sha256_hex(out), "ops": len(allops), "added": len(ops), "removed": len(remove_ids)}
 
 
-def remove_op(path, op_id: str, expected_sha: str | None = None) -> dict:
-    with layer_lock(path):
-        raw = S.read_file(path)
+def remove_op(path, op_id: str, expected_sha: str | None = None, region=None) -> dict:
+    if not isinstance(op_id, str):
+        raise S.OpsError("OPS_BAD_VALUE", "the op id is text")
+    with layer_lock(path) as dfd:
+        raw = _read_locked(dfd, path)
         _expect(raw, expected_sha)
-        doc = S.parse(raw)
+        doc = _load_valid(raw, region)
         ops = [o for o in doc.ops if o.get("id") != op_id]
         if len(ops) == len(doc.ops):
             raise S.OpsError("OPS_ORPHAN", f"no op with id {op_id!r} in the layer", op_id if S.ID_RE.match(str(op_id)) else None)
-        out = _finalize(doc.header, ops)
-        S.write_atomic(path, out)
+        out = _finalize(doc.header, ops, region)
+        _write_locked(dfd, path, out)
     return {"sha256": sha256_hex(out), "ops": len(ops)}
 
 
@@ -218,7 +275,7 @@ def diff_files(a, b) -> dict:
 
 
 # ---- features of a release (read only) ----------------------------------------------------------------------------------
-def list_features(release_dir, region: dict, data_root) -> dict:
+def list_features(release_dir, region: dict, data_root, _arrow: bytes | None = None) -> dict:
     """Editable features (buildings, trees, and the surface classes of S.SURFACE_MATERIALS: appearance only) of a release joined to the SOURCE records the ops bind against, in region
     millimetres. Only keys the release contains are listed. -> {"release", "features": [...], "classes": {class: n}}.
     feature = {id, class, key, attributes{k: v}, geom: {ring, fp, bbox} (building) | at (tree), tags / source fields}."""
@@ -227,7 +284,7 @@ def list_features(release_dir, region: dict, data_root) -> dict:
     from ..real.sources_no import load_osm
     rel = Path(release_dir)
     manifest = json.loads((rel / "manifest.json").read_bytes())
-    recs = pf.read_features_arrow((rel / "features.arrow").read_bytes())["features"]
+    recs = pf.read_features_arrow(_arrow if _arrow is not None else (rel / "features.arrow").read_bytes())["features"]
     spec = region["inputs"]
     bbox_m = tuple(v / 1000.0 for v in region["bbox_mm"])
     osm_name = next((n for n, s in sorted(spec.items()) if s.get("kind") == "osm"), None)

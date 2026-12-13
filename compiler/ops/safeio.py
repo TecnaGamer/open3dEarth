@@ -14,6 +14,11 @@ class SafeIOError(OSError):
     pass
 
 
+class CommittedWriteError(SafeIOError):
+    """the rename already happened (the new bytes ARE the file); only the final directory fsync failed, so durability across a
+    power loss is uncertain. The caller must report UNCERTAIN (and the intended sha), never a plain failure (EDIT-15 18)."""
+
+
 def _check_name(name: str):
     if not name or "/" in name or name in (".", "..") or "\x00" in name:
         raise SafeIOError(f"bad file name {name!r}")
@@ -64,7 +69,43 @@ def write_in_dir(dfd: int, name: str, data: bytes):
         except FileNotFoundError:
             pass
         raise
-    os.fsync(dfd)
+    try:
+        os.fsync(dfd)
+    except OSError as e:
+        raise CommittedWriteError(e.errno, f"the file was replaced but the directory fsync failed ({e.strerror or e})") from None
+
+
+def mkdir_excl(parent_fd: int, name: str) -> int:
+    """create the NEW directory `name` below parent_fd (FileExistsError if anything of that name exists, a symlink included) and
+    return its descriptor opened without following links (EDIT-15 3: a job directory is created exclusively, never reused)"""
+    _check_name(name)
+    os.mkdir(name, 0o755, dir_fd=parent_fd)
+    return os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=parent_fd)
+
+
+def clone_tree_links(src_fd: int, dst_fd: int, skip=()):
+    """clone the tree under src_fd into dst_fd with hard links for files (the store is write-once / replaced by rename, so a link
+    is never written through) and new directories; symlinks and special files are refused; names in `skip` (top level) are left out"""
+    import stat
+    with os.scandir(src_fd) as it:
+        ents = [(e.name, e.stat(follow_symlinks=False)) for e in it]
+    for name, st in sorted(ents):
+        if name in skip:
+            continue
+        if stat.S_ISDIR(st.st_mode):
+            sub_s = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=src_fd)
+            try:
+                sub_d = mkdir_excl(dst_fd, name)
+                try:
+                    clone_tree_links(sub_s, sub_d)
+                finally:
+                    os.close(sub_d)
+            finally:
+                os.close(sub_s)
+        elif stat.S_ISREG(st.st_mode):
+            os.link(name, name, src_dir_fd=src_fd, dst_dir_fd=dst_fd, follow_symlinks=False)
+        else:
+            raise SafeIOError(f"refusing to clone {name!r}: not a regular file or directory")
 
 
 def identity(path):

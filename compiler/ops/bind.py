@@ -148,16 +148,19 @@ def bind_trees(ops: list, trees: list) -> tuple:
 
 
 def tree_conflicts(entries: list, ops_by_id: dict) -> list:
-    """After rebinding two ops may target one tree (check_static only saw their authored keys)."""
+    """After rebinding several ops may target one tree (check_static only saw their authored keys). EVERY earlier op on the tree
+    is remembered (EDIT-15 6): an op conflicts with any earlier op whose fields overlap, not only with the last one."""
     seen, probs = {}, []
+    fld = lambda o: {"position"} if o["op"] == "tree.move" else set(o["set"]) if o["op"] == "tree.set" else None
     for e in entries:
         if e["status"] in ("APPLIED", "REBOUND"):
             k = e["key"]
-            if k in seen:
-                o1, o2 = ops_by_id[seen[k]], ops_by_id[e["op"]]
-                fld = lambda o: {"position"} if o["op"] == "tree.move" else set(o["set"]) if o["op"] == "tree.set" else None
-                f1, f2 = fld(o1), fld(o2)
+            o2 = ops_by_id[e["op"]]
+            f2 = fld(o2)
+            for oid in seen.get(k, []):
+                f1 = fld(ops_by_id[oid])
                 if f1 is None or f2 is None or f1 & f2:          # disjoint field sets (a move is "position") compose; anything else is ambiguous
-                    probs.append(_problem("OPS_CONFLICT", o2, f"ops {seen[k]} and {e['op']} both resolve to tree {k}"))
-            seen[k] = e["op"]
+                    probs.append(_problem("OPS_CONFLICT", o2, f"ops {oid} and {e['op']} both resolve to tree {k}"))
+                    break
+            seen.setdefault(k, []).append(e["op"])
     return probs

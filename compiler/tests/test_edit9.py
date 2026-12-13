@@ -208,8 +208,10 @@ class TestEditorHelpers(unittest.TestCase):
         self.assertNotIn("height_mm", out["merged"])
         self.assertEqual(out["merged"]["walls"], {"material": "o3e.mat.masonry", "tint_srgb": "#ffeedd"})
         # ... but a save supersedes only the session author's own ops
-        self.assertEqual(out["plan"]["remove"], ["a", "b"])
-        self.assertEqual([o["op"] for o in out["plan"]["ops"]], ["building.set", "material.set", "material.set"])
+        # EDIT-15 15: only the op whose FIELDS overlap the pending edit ('b': the walls part) is superseded; 'a' (height, roof colour) stays
+        self.assertEqual(out["plan"]["remove"], ["b"])
+        self.assertEqual([o["op"] for o in out["plan"]["ops"]], ["material.set", "material.set"])
+        self.assertIn({"material": "o3e.mat.masonry", "tint_srgb": "#ffeedd"}, [o["set"] for o in out["plan"]["ops"] if o["part"] == "walls"])   # the carried field is not lost
         self.assertEqual(out["st"], ["pending", "checked", "saved", "compiled", "release"])
         self.assertEqual(len(out["same"]), 1)
         self.assertEqual(out["same"][0]["part"], "all")

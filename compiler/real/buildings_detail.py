@@ -266,7 +266,8 @@ def osm_roof_model(geom, tags: dict, eave: float, ridge: float, ext: bool = Fals
     else:                                          # hipped / pyramidal: ridge from (h, h) to (Lu - h, h)
         # a hip whose ridge would be shorter than 0.5 m is a pyramid: the near-zero ridge makes needle triangles that flip
         # in the shipped quanta (LOCAL-MEASURED EDIT-12: 177 of 368 Fells hips failed the shell check before this rule)
-        r0, r1 = (min(h, m), max(Lu - h, m)) if shape == "hipped" and Lu - Lv >= 0.5 else (m, m)
+        # (ext only: without the roof_shapes param the legacy hip ridge is kept bit for bit; EDIT-15 8)
+        r0, r1 = (min(h, m), max(Lu - h, m)) if shape == "hipped" and not (ext and Lu - Lv < 0.5) else (m, m)
         pa = plane_through(P(0, 0), eave, P(Lu, 0), eave, P(r0, h), ridge)
         pb = plane_through(P(0, Lv), eave, P(Lu, Lv), eave, P(r0, h), ridge)
         pc = plane_through(P(0, 0), eave, P(0, Lv), eave, P(r0, h), ridge)
@@ -2027,15 +2028,21 @@ def plan_scene_no(scene, L0, plans) -> dict:
            "excluded_blocks_touching_protected": len(excluded), "failed_blocks": [], "no_template_reason": {}}
     min_above = scene.P["min_roof_above_ground_mm"] / 1000.0
     mode = scene.P.get("roof_shapes")              # EDIT-12: "tags" (every roof:shape tag) | "ops" (only roofs set by an op) | absent
-    ext = mode in ("tags", "ops")
+    legacy = scene.P.get("building_detail") == "osm_roof_shape"
+    edited = frozenset(getattr(scene, "roof_edit_keys", ()))   # EDIT-15 9: the roofs an op sets, from the merge PLAN (never a tag of the source)
+    if mode == "ops" and not legacy:                # ops only: an untargeted building is never part of a detailed block (never remeshed)
+        cand = [p for p in cand if p.rec.key in edited]
+        blocks, excluded = blocks_of([p.geom for p in cand], _ring_keys(prot))
+        rep["excluded_blocks_touching_protected"] = len(excluded)
     for g in blocks:
         items, mods = [], []
         for j in g:
             p = cand[j]
             pl = plans[id(p)]
             tg = p.rec.data.tags
+            ext = mode == "tags" or (mode == "ops" and p.rec.key in edited)
             m, why = None, None
-            if "roof:shape" in tg and (mode != "ops" or tg.get(ROOF_EDIT_TAG)):
+            if "roof:shape" in tg and (mode != "ops" or legacy or p.rec.key in edited):
                 eave, ridge, rule = osm_eave_ridge(tg, pl["base"], p.geom, pl, scene.P, ext)
                 gmax = scene.ring_ground_max(p.geom)
                 lift = max(0.0, gmax + min_above - eave)
@@ -2095,7 +2102,8 @@ def emit_no(scene, p, attrs, plan, detail):
     attrs.update({f"osm_{k.replace(':', '_')}": val for k, val in sorted(tg.items())
                   if k in ("building", "height", "building:levels", "name", "ref:bygningsnr", "roof:shape",
                            "roof:height", "roof:levels", "roof:material", "building:material")})
-    if scene.P.get("roof_shapes") in ("tags", "ops"):          # EDIT-12 (flag off: attributes byte-identical to M3-B)
+    if scene.P.get("roof_shapes") == "tags" or (scene.P.get("roof_shapes") == "ops" and b.key in getattr(scene, "roof_edit_keys", ())):
+        # EDIT-12 (flag off: attributes byte-identical to M3-B); EDIT-15: in "ops" mode only the roofs an op sets
         attrs.update({f"osm_{k.replace(':', '_')}": val for k, val in sorted(tg.items())
                       if k in ("roof:angle", "roof:direction", "roof:orientation")})
         fb = getattr(scene, "_roof_fallback", {}).get(b.key)

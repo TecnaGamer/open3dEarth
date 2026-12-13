@@ -196,7 +196,7 @@ class Toy(U.Base):
         for bad in ({"key": "way/101", "roof": {"shape": "gable"}, "x": 1}, {"key": "way/999", "roof": {"shape": "gable"}},
                     {"key": "way/101", "roof": {"shape": "gable"}, "height_mm": 1}):
             self.assertGreaterEqual(self.req(s, "POST", "/api/roof-preview", bad)[0], 400)
-        st, j, *_ = self.req(s, "POST", "/api/append", dict(op("ui1", "way/101", ROOFS["way/101"]), base_sha=None))
+        st, j, *_ = self.req(s, "POST", "/api/append", op("ui1", "way/101", ROOFS["way/101"]))
         self.assertEqual(st, 200, j)
 
 

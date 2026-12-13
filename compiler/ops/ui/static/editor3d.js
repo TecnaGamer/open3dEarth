@@ -75,9 +75,19 @@ E.mergeEntry=function(saved,pend){const e=clone(saved||{});const p=pend||{};
   if(p.height_mm!==undefined){e.height_mm=p.height_mm;delete e.levels;}if(p.levels!==undefined){e.levels=p.levels;delete e.height_mm;}
   if(p.roof_colour!==undefined)e.roof_colour=p.roof_colour;if(p.roofshape!==undefined)e.roofshape=p.roofshape;
   if(p.crown_diameter_mm!==undefined)e.crown_diameter_mm=p.crown_diameter_mm;if(p.at!==undefined)e.at=p.at;if(p.del!==undefined)e.del=p.del;
-  ['walls','roof'].forEach(function(k){if(p[k]){e[k]=Object.assign({},e[k],p[k]);if(!Object.keys(e[k]).length)delete e[k];}});return e;};
+  ['walls','roof'].forEach(function(k){if(p[k]){e[k]=Object.assign({},e[k],p[k]);Object.keys(e[k]).forEach(function(f){if(e[k][f]===null)delete e[k][f];});if(!Object.keys(e[k]).length)delete e[k];}});return e;};
+// EDIT-15 15: remove from a SAVED entry every field the pending entry overrides or explicitly removes (a null field). Pure.
+E.stripEntry=function(old,pend){const e=clone(old||{}),p=pend||{},carry={};
+  if(p.height_mm!==undefined||p.levels!==undefined){delete e.height_mm;delete e.levels;}
+  ['roof_colour','roofshape','at','del'].forEach(function(k){if(p[k]!==undefined)delete e[k];});
+  if(p.crown_diameter_mm!==undefined)delete e.crown_diameter_mm;
+  if(p.del)Object.keys(e).forEach(function(k){delete e[k];});
+  // a part (walls / roof) the pending entry touches is superseded as a whole; its OTHER fields are carried into the new op so nothing is lost
+  ['walls','roof'].forEach(function(k){if(p[k]&&e[k]){carry[k]=Object.assign({},e[k]);delete e[k];}});
+  return {rest:e,carry:carry};};
+E.metaOf=function(o){const m={};['intent','confidence','why'].forEach(function(k){if(o[k]!==undefined)m[k]=o[k];});return m;};
 // one entry -> ops. walls and roof with the same material and tint become ONE part:'all' op. Deterministic order.
-E.opsFromEntry=function(key,e,meta,fp,cls){const ops=[],set={};
+E.opsFromEntry=function(key,e,meta,fp,cls){const ops=[],set={};e=E.mergeEntry({},e);   // nulls (explicit removals) never become ops
   if(cls==='tree')return E.treeOpsFromEntry(key,e,meta,fp);
   if(E.isSurface(cls)){const p=e.walls&&Object.keys(e.walls).length?e.walls:e.roof;return p&&Object.keys(p).length?[E.matOpFor(key,undefined,'all',clone(p),meta,cls)]:[];}
   if(e.height_mm!==undefined)set.height_mm=e.height_mm;else if(e.levels!==undefined)set.levels=e.levels;
@@ -159,6 +169,7 @@ function ensureOrig(o){if(!o.userData.o3eOrig){const b=new THREE.Box3().setFromO
 function resetOrig(o){ensureOrig(o).forEach(function(r){r.m.scale.set(r.sx,r.sy,r.sz);r.m.position.set(r.px,r.py,r.pz);r.m.geometry=r.geom;r.m.material=r.mat;});o.visible=true;o.updateMatrixWorld(true);}
 // feature node (class, key) of the picked GLB node -> the editable feature, or null with the reason it is not editable
 E.featureOfNode=function(ud){return ud&&ud.feature_id&&H.S.byId[ud.feature_id]||null;};
+E.isVisible=function(o){return isVisible(o);};   // EDIT-15 14: picking/selection only ever sees the DISPLAYED root (a hidden compiled or preview root is never hit)
 E.notEditableReason=function(cls){const ne=(H&&H.S.session&&H.S.session.not_editable)||{};return ne[cls]||('class '+cls+' is not an editable feature');};
 E.onSelect=function(f){
   const prevId=P.feat&&P.feat.id;P.feat=null;P.obj=null;P.base=null;P.handle&&(P.handle.visible=false);if(!f||f.id!==prevId)P.lastMsg='';
@@ -177,7 +188,7 @@ function splitGeometry(geom){
   const pos=geom.getAttribute('position'),idx=geom.index?Array.from(geom.index.array):Array.from({length:pos.count},function(_,i){return i;});
   const w=[],r=[],a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),n=new THREE.Vector3();
   for(let t=0;t<idx.length;t+=3){a.fromBufferAttribute(pos,idx[t]);b.fromBufferAttribute(pos,idx[t+1]);c.fromBufferAttribute(pos,idx[t+2]);
-    n.subVectors(c,b).cross(a.clone().sub(b)).normalize();(n.y>0.5?r:w).push(idx[t],idx[t+1],idx[t+2]);}
+    n.subVectors(c,b).cross(a.clone().sub(b)).normalize();(n.y>0.1?r:w).push(idx[t],idx[t+1],idx[t+2]);}
   const g=geom.clone();g.setIndex(w.concat(r));g.clearGroups();g.addGroup(0,w.length,0);g.addGroup(w.length,r.length,1);
   g.userData={o3eSplit:true};return g;}
 function partMaterial(base,part){   // base material + the part's {material,tint_srgb} (+ legacy roof_colour for the roof) -> display material
@@ -209,7 +220,8 @@ function showRoof(f,o,orig,e,bb){const j=roofFetch(f,e);P.roofInfo[f.key]=j;if(!
       let rm=Object.keys(roofPart).length?partMaterial(base,roofPart):base;if(roofPart.colour&&!roofPart.material){const c=E.hexRgb(roofPart.colour).map(E.srgbToLinear);rm=base.clone();rm.color.setRGB(c[0],c[1],c[2]);}
       r.m.material=[e.walls&&Object.keys(e.walls).length?partMaterial(base,e.walls):base,rm];}});}
 E.setRoofShape=function(shape){if(!P.feat||P.feat.class!=='building'||!roofCfg().enabled)return;commit(function(){const cur=curEntry().roofshape||{};pe().roofshape=E.roofClean(Object.assign({},cur,{shape:shape}));});};
-E.setRoofField=function(field,v){if(!P.feat||P.feat.class!=='building'||!roofCfg().enabled)return;commit(function(){const cur=Object.assign({shape:'gable'},curEntry().roofshape||{});
+E.setRoofField=function(field,v){if(!P.feat||P.feat.class!=='building'||!roofCfg().enabled)return;
+  if(typeof v!=='number'||!isFinite(v)){P.lastMsg='Roof '+field+': enter a number (empty or invalid input ignored).';refreshPanel();return;}commit(function(){const cur=Object.assign({shape:'gable'},curEntry().roofshape||{});
   if(field==='pitch_deg'){delete cur.height_mm;cur.pitch_deg=v;}else if(field==='height_mm'){delete cur.pitch_deg;cur.height_mm=v;}else cur[field]=v;pe().roofshape=E.roofClean(cur);});};
 E.rotateRoof=function(d){const cur=curEntry().roofshape||{shape:'gable'};E.setRoofField('orientation_deg',(cur.orientation_deg||0)+d);};
 function roofText(e){const r=e.roofshape;if(!r)return 'release';const j=P.roofInfo[P.feat&&P.feat.key];return r.shape+(r.pitch_deg!==undefined?' '+r.pitch_deg+' deg':'')+(r.height_mm!==undefined?' rise '+r.height_mm+' mm':'')+(r.orientation_deg!==undefined?' dir '+r.orientation_deg+' deg':'')+
@@ -303,7 +315,7 @@ function onKey(ev){if(S3().tab!=='3d')return;const k=ev.key,z=(k==='z'||k==='Z')
 function cancelDrag(){if(!P.drag)return;P.pending=P.snapshot||P.pending;P.snapshot=null;P.drag=null;P.ctl.enabled=true;P.dragMoved=false;renderPreview();refreshPanel();}
 // ---------- history: PENDING edits only. One gesture = one undo entry (a snapshot of the pending map).
 // Undo/Redo never touch the op log. "Undo last save" is the explicit, separate way back from a save (below).
-function commit(mutator){P.undo.push(clone(P.pending));P.redo=[];mutator();renderPreview();refreshPanel();}
+function commit(mutator){if(P.saving){P.lastMsg='A save is in progress; try again in a moment.';refreshPanel();return;}P.undo.push(clone(P.pending));P.redo=[];mutator();renderPreview();refreshPanel();}
 E.undo=function(){if(!P.undo.length)return;P.redo.push(clone(P.pending));P.pending=P.undo.pop();touchAll();};
 E.redo=function(){if(!P.redo.length)return;P.undo.push(clone(P.pending));P.pending=P.redo.pop();touchAll();};
 function showCompiled(){return !!(P.compiledRoot&&P.compiled&&P.compiled.sha===H.S.sha&&!Object.keys(P.pending).length&&!P.before);}
@@ -319,7 +331,7 @@ E.setRoof=function(c){if(!P.feat||P.feat.class!=='building')return;commit(functi
 // material.set: buildings take part 'walls' | 'roof' | 'all'; a surface (road, footway, water, ground tile) is always 'all'. null clears one field.
 E.setMaterial=function(part,fields){if(!P.feat||P.feat.class==='tree')return;if(P.feat.class!=='building')part='all';
   commit(function(){const e=pe();
-  (part==='all'?['walls','roof']:[part]).forEach(function(p){e[p]=Object.assign({},e[p]);Object.keys(fields).forEach(function(k){if(fields[k]===null)delete e[p][k];else e[p][k]=fields[k];});
+  (part==='all'?['walls','roof']:[part]).forEach(function(p){e[p]=Object.assign({},e[p]);Object.keys(fields).forEach(function(k){e[p][k]=fields[k];});
     if(!Object.keys(e[p]).length)delete e[p];});});};
 // trees: size (tree.set), delete (tree.delete); the move is a ground drag (tree.move)
 E.stepTree=function(field,d){if(!P.feat||P.feat.class!=='tree')return;commit(function(){const e=pe(),cur=curEntry(),t=P.feat.tree||{};
@@ -339,7 +351,7 @@ function planeY(ev){   // y of the point on the camera-facing vertical plane thr
 function groundPoint(ev,y0){setRay(ev);const h=P.ground.length?ray.intersectObjects(P.ground,true)[0]:null;if(h)return h.point.clone();
   const hit=new THREE.Vector3();return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-y0),hit)?hit:null;}
 function onDown(ev){
-  if(S3().tab!=='3d'||ev.button!==0)return;
+  if(S3().tab!=='3d'||ev.button!==0||P.saving)return;
   if(P.handle&&P.handle.visible){setRay(ev);
     if(ray.intersectObject(P.handle,false).length){P.drag={kind:'height',p0:P.handle.position.clone(),y0:null,h0:curHeight(),start:null};
       P.drag.y0=planeY(ev);P.ctl.enabled=false;ev.stopPropagation();ev.preventDefault();P.snapshot=clone(P.pending);P.dragMoved=false;return;}}
@@ -461,7 +473,8 @@ function refreshPanel(){
   const st=f?E.statusOf(fk(f),P.pending,P.saved,ctxNow()):null;
   $('ed-badge').textContent=(P.before?'BEFORE (release as compiled)':showCompiled()?'AFTER: compiled release '+P.compiled.release.slice(0,12):'APPROXIMATE preview, not compiled')+' | pending '+c.pending+' | saved, not compiled '+(c.saved+c.checked)+' | compiled '+c.compiled;
   if($('ed-rshape')){const rc=roofCfg(),en=isB0(f)&&rc.enabled;['ed-rshape','ed-rpitch','ed-rrise','ed-rrm','ed-rrp'].forEach(function(i){$(i).disabled=!en;});
-    const rs=curEntry().roofshape;if(rs){$('ed-rshape').value=rs.shape;if(rs.pitch_deg!==undefined)$('ed-rpitch').value=rs.pitch_deg;if(rs.height_mm!==undefined)$('ed-rrise').value=rs.height_mm;}
+    const rs=curEntry().roofshape;   // EDIT-15 20: the controls always show the SELECTED feature's roof (defaults when it has none)
+    $('ed-rshape').value=rs?rs.shape:E.ROOF_SHAPES[0];$('ed-rpitch').value=rs&&rs.pitch_deg!==undefined?rs.pitch_deg:30;$('ed-rrise').value=rs&&rs.height_mm!==undefined?rs.height_mm:'';
     $('ed-roofnote').textContent=!rc.enabled?'Roofs are off in this region (set params.roof_shapes to ops or tags to edit roofs).':'Roof preview comes from the compile\'s own roof code (server). A roof the generator cannot build (not rectangular enough, too low) stays flat and says why. Turn = ridge direction (compass, shed: downslope).';}
   $('ed-badge').className='badge '+(P.before?'before':st||'release');
   const e=curEntry();
@@ -491,22 +504,36 @@ function matText(p){return p&&(p.material||p.tint_srgb)?((p.material||'release')
 E.planSave=function(pending,savedOps,author,meta,byKey){
   const keys=Object.keys(pending).filter(function(k){return Object.keys(pending[k]).length;}).sort();
   const remove=[],removedOps=[];let ops=[];
-  keys.forEach(function(k){const mine=(savedOps||[]).filter(function(o){return o.target&&o.target.key===k&&o.author===author&&(o.op==='building.set'||o.op==='material.set'||o.op==='tree.set'||o.op==='tree.move'||o.op==='tree.delete');});
-    const merged=E.mergeEntry(E.entriesFromOps(mine)[k],pending[k]);mine.forEach(function(o){remove.push(o.id);removedOps.push(o);});
-    const f=byKey&&byKey[k];ops=ops.concat(E.opsFromEntry(k,merged,meta,E.fpOf(f),f&&f.class));});
+  keys.forEach(function(k){const f=byKey&&byKey[k],fp=E.fpOf(f),cls=f&&f.class;
+    const mine=(savedOps||[]).filter(function(o){return o.target&&o.target.key===k&&o.author===author&&(o.op==='building.set'||o.op==='material.set'||o.op==='tree.set'||o.op==='tree.move'||o.op==='tree.delete');});
+    // an older op is superseded only where a pending FIELD overlaps it; what it keeps is re-emitted with ITS OWN metadata, other ops stay untouched
+    let pend=clone(pending[k]);
+    mine.forEach(function(o){const own=E.entriesFromOps([o])[k]||{},sr=E.stripEntry(own,pending[k]);
+      if(JSON.stringify(sr.rest)===JSON.stringify(own))return;                 // no overlap: the older op stays untouched
+      remove.push(o.id);removedOps.push(o);ops=ops.concat(E.opsFromEntry(k,sr.rest,E.metaOf(o),fp,cls));
+      Object.keys(sr.carry).forEach(function(part){pend[part]=Object.assign({},sr.carry[part],pend[part]);});});
+    ops=ops.concat(E.opsFromEntry(k,pend,meta,fp,cls));});
   return {ops:ops,remove:remove,removedOps:removedOps};};
 E.save=async function(){
+  if(P.saving||P.job)return;          // EDIT-15 10: one save at a time; pending is frozen (edits refused) until the server answers
   const meta=Object.assign({intent:'correct',confidence:'observed'},H.cval?H.cval():{});
   const plan=E.planSave(P.pending,H.S.ops,H.S.session.author,meta,H.byKey());
   if(!plan.ops.length&&!plan.remove.length)return;
-  const r=await H.api('/api/batch',{ops:plan.ops,remove:plan.remove,base_sha:H.S.sha});
-  if(r.status==='OK'){P.saves.push({added:r.ids,removedOps:plan.removedOps});P.pending={};P.undo=[];P.redo=[];P.checked=null;
-    H.showError('');$('error').textContent='';H.showResult(r);await H.reloadOps();E.syncSaved();P.lastMsg='Saved '+r.added+' op(s) to the op log (state: saved, not compiled).';touchAll();}
+  P.saving=true;P.lastMsg='Saving ... (edits are paused until the server answers).';refreshPanel();
+  let r;try{r=await H.api('/api/batch',{ops:plan.ops,remove:plan.remove,base_sha:H.S.sha});}catch(e){r={status:'ERROR',code:'NETWORK',message:String(e)};}
+  finally{P.saving=false;}
+  if(r.status==='OK'){P.pending={};P.undo=[];P.redo=[];await H.reloadOps();P.saves.push({added:r.ids,removedOps:plan.removedOps,post:postimage(r.ids)});P.undo=[];P.redo=[];P.checked=null;
+    H.showError('');$('error').textContent='';H.showResult(r);E.syncSaved();P.lastMsg='Saved '+r.added+' op(s) to the op log (state: saved, not compiled).';touchAll();}
+  else if(r.code==='OPS_WRITE_UNCERTAIN'){await H.reloadOps();E.syncSaved();P.lastMsg='Save outcome UNCERTAIN: the op log was re-read (sha '+String(H.S.sha).slice(0,12)+'). Your pending edits are kept; check the op list before saving again.';H.showError(r);touchAll();}
   else{P.lastMsg='Save refused: nothing was written; your pending edits are kept.';H.showError(r);refreshPanel();}
 };
+function postimage(ids){const m={};H.S.ops.forEach(function(o){m[o.id]=JSON.stringify(o);});return (ids||[]).map(function(i){return [i,m[i]];});}
 // Undo last save: ONE batch that removes what the save added and puts back what it superseded; the edits return to the pending set.
 E.undoSave=async function(){
   if(!P.saves.length||Object.keys(P.pending).length)return;const s=P.saves[P.saves.length-1];
+  const now={};H.S.ops.forEach(function(o){now[o.id]=JSON.stringify(o);});
+  const bad=(s.post||[]).filter(function(p){return now[p[0]]!==p[1];});     // EDIT-15 11: every op the save added must still be exactly as saved
+  if(bad.length||!s.post){P.saves=[];P.lastMsg='Undo last save refused: the op log changed since that save ('+bad.length+' op(s) differ or are gone). Nothing was changed.';refreshPanel();return;}
   const have={};H.S.ops.forEach(function(o){have[o.id]=1;});
   const rem=s.added.filter(function(i){return have[i];});
   const r=await H.api('/api/batch',{ops:s.removedOps,remove:rem,base_sha:H.S.sha});
@@ -520,16 +547,18 @@ function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
 E.compile=async function(){
   if(P.job)return;P.job=true;$('ed-cert').disabled=true;const res=$('ed-result');const sha=H.S.sha;
   try{
-    res.textContent='checking ...';const c=await H.api('/api/check',{});
+    res.textContent='checking ...';const c=await H.api('/api/check',{base_sha:sha});
     if(c.status!=='OK'){P.checked={ok:false,sha:sha};H.showResult({});H.showError(c);res.textContent='ops check FAILED: '+(c.code||'')+' '+(c.message||'');return;}
     P.checked={ok:true,sha:sha};H.showResult(c);
-    const st=await H.api('/api/compile',{});
+    const st=await H.api('/api/compile',{base_sha:sha});
     if(st.status!=='OK'){H.showError(st);res.textContent='compile not started: '+(st.code||'');return;}
-    let job=st.job;const t0=Date.now();
+    let job=st.job;const jid=job&&job.id;const t0=Date.now();
     while(job&&job.status==='running'){res.textContent='compiling in the background ... '+Math.round((Date.now()-t0)/1000)+' s (the editor stays usable)';await sleep(1000);
-      const r=await H.api('/api/compile');job=r.job;}
+      const r=await H.api('/api/compile');job=r.job;if(!job||job.id!==jid){job={status:'failed',message:'another compile replaced this one'};}}
+    if(job&&job.status==='done'&&job.layer_sha!==sha){job={status:'failed',message:'the compiled layer is not the one that was checked (the op log changed)'};}
     if(!job||job.status!=='done'){res.textContent='compile FAILED: '+((job&&job.message)||'unknown');H.showError({code:'COMPILE_FAILED',message:(job&&job.message)||''});return;}
-    const g=await fetch('/api/compiled-glb',{headers:{'X-O3E-Token':H.token()}});const buf=await g.arrayBuffer();
+    const g=await fetch('/api/compiled-glb?job='+encodeURIComponent(jid),{headers:{'X-O3E-Token':H.token()}});
+    if(g.status!==200||g.headers.get('X-O3E-Layer-Sha')!==sha)throw new Error('compiled GLB does not belong to this job and layer');const buf=await g.arrayBuffer();
     await new Promise(function(ok,bad){new THREE.GLTFLoader().parse(buf,'',function(gl){
       if(P.compiledRoot)P.scene.remove(P.compiledRoot);P.compiledRoot=gl.scene;P.compiledRoot.visible=false;P.scene.add(P.compiledRoot);ok();},bad);});
     P.compiled={sha:job.layer_sha,release:job.release,wall_s:job.wall_s};

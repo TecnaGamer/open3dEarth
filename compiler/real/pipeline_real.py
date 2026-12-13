@@ -459,7 +459,7 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         vis_in = [[f, geo[f]["g"], geo[f]["c"], geo[f]["k"], geo[f]["m"], geo[f]["z"], geo[f]["s"]] for f in sorted(geo)]
         paint = bool((region.get("visual") or {}).get("paint_materials"))     # EDIT-10: opt-in (region switch visual.paint_materials)
         if paint:                                                  # the painted attributes are part of the action key (default key unchanged)
-            vis_in = [v + [[a for a in sorted(dict(by_fid[v[0]].attributes).items()) if a[0] in products_real.PAINT_ATTRS]]
+            vis_in = [v + [[a for a in sorted(dict(by_fid[v[0]].attributes).items()) if a[0] in products_real.PAINT_KEY_ATTRS]]
                       for v in vis_in]
         prod["visual.glb"] = b.run("visual", products_real.VISUAL_BUILDER_VERSION + ("+paint" if paint else ""),
                                    {"features": vis_in, "frame": frame.digest, "palette": products_real.PALETTE,

@@ -28,7 +28,7 @@ CODES = ("OPS_BAD_JSON", "OPS_BAD_HEADER", "OPS_REGION_MISMATCH", "OPS_UNKNOWN_O
          "OPS_NOT_CANONICAL", "OPS_CONFLICT", "OPS_ORPHAN", "OPS_AMBIGUOUS", "OPS_STALE",
          "OPS_NOT_REALISED", "OPS_PROFILE_UNSUPPORTED", "OPS_NOT_ENABLED",
          "OPS_GATE_ATTRIBUTED", "OPS_MULTIPLE_LAYERS", "OPS_NEIGHBOUR_CHANGED", "OPS_UNSUPPORTED_TERRAIN", "OPS_FOOTPRINT_DEFERRED",
-         "OPS_NOT_EDITABLE")
+         "OPS_NOT_EDITABLE", "OPS_WRITE_UNCERTAIN")
 
 
 class OpsError(ValueError):
@@ -89,7 +89,7 @@ NOT_EDITABLE_OPS = tuple(k + "." for k in sorted(NOT_EDITABLE))
 FOOTPRINT_OPS = ("building.add", "building.replace", "building.delete")      # deferred (OPS_FOOTPRINT_DEFERRED)
 BUILDING_SET = {"height_mm": (500, 500000), "levels": (1, 200), "roof_colour": None, "roof": None}
 # EDIT-12 (o3e.ops/2): set.roof = {shape, pitch_deg | height_mm, orientation_deg}. The compile writes OSM-style roof tags the ONE roof
-# generator (compiler/real/buildings_detail.py) reads; pitch is capped at 60 deg so every roof face is a roof face for the painter.
+# generator (compiler/real/buildings_detail.py) reads; pitch is capped at 60 deg so every roof face has an up-facing share (n_y >= 0.5) well above the painter's wall/roof split (ROOF_UP_NY).
 ROOF_SHAPES = ("flat", "shed", "gable", "hip", "pyramidal")
 ROOF_FIELDS = {"shape": None, "pitch_deg": (5, 60), "height_mm": (300, 30000), "orientation_deg": (0, 359)}
 ROOF_TAG_SHAPE = {"flat": "flat", "shed": "skillion", "gable": "gabled", "hip": "hipped", "pyramidal": "pyramidal"}
@@ -521,6 +521,8 @@ def write_atomic(path, data: bytes, forbid=None):
     from . import safeio
     try:
         safeio.write_atomic(path, data, forbid)
+    except safeio.CommittedWriteError as e:
+        raise OpsError("OPS_WRITE_UNCERTAIN", f"{os.fspath(path)} was replaced but its durability is uncertain: {e.strerror or e}") from None
     except OSError as e:
         raise OpsError("OPS_BAD_VALUE", f"cannot write {os.fspath(path)}: {e.strerror or e}") from None
 

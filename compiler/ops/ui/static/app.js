@@ -169,7 +169,7 @@ async function init3d(){
   const ray=new THREE.Raycaster();
   renderer.domElement.addEventListener('click',function(ev){const rc=renderer.domElement.getBoundingClientRect();
     const p=new THREE.Vector2((ev.clientX-rc.left)/rc.width*2-1,-((ev.clientY-rc.top)/rc.height)*2+1);ray.setFromCamera(p,cam);
-    if(window.O3E_EDITOR.state.dragMoved){window.O3E_EDITOR.state.dragMoved=false;return;}const hit=ray.intersectObjects(scene.children,true).filter(function(x){return !x.object.userData.isHandle;})[0];if(!hit)return;let o=hit.object;while(o&&!(o.userData&&o.userData.feature_id))o=o.parent;
+    if(window.O3E_EDITOR.state.dragMoved){window.O3E_EDITOR.state.dragMoved=false;return;}const hit=ray.intersectObjects(scene.children,true).filter(function(x){return !x.object.userData.isHandle&&window.O3E_EDITOR.isVisible(x.object);})[0];if(!hit)return;let o=hit.object;while(o&&!(o.userData&&o.userData.feature_id))o=o.parent;
     if(o&&S.byId[o.userData.feature_id])select(S.byId[o.userData.feature_id]);else{const u=(o&&o.userData)||{};$('hint').textContent=(u.class||'this')+' is not editable here: '+window.O3E_EDITOR.notEditableReason(u.class);}});
   (function loop(){requestAnimationFrame(loop);if(S.tab==='3d')renderer.render(scene,cam);})();
 }

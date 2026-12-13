@@ -188,6 +188,8 @@ class Ctx:
         for k in ("touched", "orig_tags", "height_edit", "roof_colour", "materials", "target_keys", "entries", "surfaces", "surface_ops"):
             setattr(self, k, st[k])
         builder.osm["building"] = [st["final"][k] for k in sorted(st["final"])]
+        # EDIT-15 9: the roofs an op sets, taken from this plan (a tag of the source data can never mark a roof as edited)
+        builder.roof_edit_keys = frozenset(k for k, ops in st["touched"].items() if any("roof" in (o.get("set") or {}) for o in ops))
 
     def _simulate_surfaces(self, active, entries, st):
         """surface material.set ops (EDIT-11): attributes per (class, key); the geometry is never touched. Mutates `st` and self.surfaces."""

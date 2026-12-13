@@ -49,8 +49,11 @@ def _attr(f, k, default=""):
 
 
 PAINT_ATTRS = ("material_walls", "material_roof", "tint_walls_srgb", "tint_roof_srgb", "roof_colour")
-PAINT_VERSION = "paint-materials@2"
+PAINT_VERSION = "paint-materials@3"          # @3 (EDIT-15 7, 16): surface attributes in the cache key; roof/wall split by up-facing share, not a 60 deg edge case
 PAINT_SURFACE_CLASSES = ("road", "footway", "water", "terrain")          # EDIT-11: material_surface / tint_surface_srgb
+PAINT_KEY_ATTRS = PAINT_ATTRS + ("material_surface", "tint_surface_srgb")        # EDIT-15 7: every attribute the painter reads is in the visual action key
+ROOF_UP_NY = 0.1          # EDIT-15 16: a triangle whose unit normal has y above this is a ROOF face. Walls are vertical (n_y = 0) and the steepest
+                          # roof plane of the pipeline has n_y >= 0.17 (buildings_detail: planes need |n_z| >= 0.17); a 60 deg roof has n_y = 0.5 exactly
 
 
 def _srgb_lin(v: float) -> float:
@@ -174,7 +177,7 @@ def visual_glb(features: list, frame: LocalFrame, paint: bool = False) -> bytes:
                 ta, tb, tc = gl[t[:, 0]], gl[t[:, 1]], gl[t[:, 2]]
                 n = np.cross(tc - tb, ta - tb)
                 ln = np.linalg.norm(n, axis=1)
-                up = (n[:, 1] / np.where(ln > 0, ln, 1.0)) > 0.5
+                up = (n[:, 1] / np.where(ln > 0, ln, 1.0)) > ROOF_UP_NY
                 prims = []
                 for w, sel in (("walls", t[~up]), ("roof", t[up])):
                     if not len(sel):

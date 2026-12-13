@@ -1,0 +1,3 @@
+# EDIT-15 checkpoint 1
+Done: group A server side (privacy.check_release/check_ops/check_glb/scrub_check, session gate, base_sha required, api locked fd read/write, OPS_WRITE_UNCERTAIN, _load_valid/_shape, compile_job isolated per-job dir + clone store, bind.tree_conflicts) with tests compiler/tests/test_edit15.py (fail-first on the old code: 16/18 failed; the 2 passing were controls/non-discriminating, fixed).
+Remaining: run old suites (test_ui1/test_edit9-12/test_editor3d/test_ops) and fix their expectations (base_sha now required; compile no longer publishes into --out); B (7,8,9,16); C (JS 10-15,20 + client use of base_sha on check/compile and job-pinned GLB, UNCERTAIN reconcile); D client reconcile; headless drive; FINDINGS.md/SCORES.md/final handoff.
