@@ -84,10 +84,14 @@ def main(argv=None) -> int:
     at.add_argument("--distributable", action="store_true", help="ATTR-4: refuse when any content (e.g. PRIVATE "
                                                                  "facade facts) is not distributable")
     sub.add_parser("ops", help="EDIT-3: o3e.ops/1 op layers: new|fmt|check|diff|pin|apply|review-mark (see `ops -h`)")
+    sub.add_parser("registry", help="EDIT-18 knob registry: check|list|explain|pin|harvest (see `registry -h`)")
     av = sys.argv[1:] if argv is None else list(argv)
     if av and av[0] == "ops":
         from .ops import cli as ops_cli
         return ops_cli.main(av[1:])
+    if av and av[0] == "registry":
+        from .rules import cli as rules_cli
+        return rules_cli.main(av[1:])
     args = ap.parse_args(argv)
     if args.cmd == "attribution":
         from . import attribution

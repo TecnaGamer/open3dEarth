@@ -1,0 +1,1557 @@
+{
+ "adapters": {
+  "beamng": [
+   {
+    "bounds": {
+     "max": 5.0,
+     "min": 1.5
+    },
+    "default": 2.5,
+    "doc": "overhead facade protrusions: minimum underside height above ground, m",
+    "id": "adapter.beamng.CLEAR_ABOVE_GROUND_M",
+    "kind": "constant",
+    "owner": "compiler/adapters/beamng/facade.py",
+    "scope": [
+     "region"
+    ],
+    "status": "curated",
+    "symbol": "compiler/adapters/beamng/facade.py:CLEAR_ABOVE_GROUND_M",
+    "type": "float"
+   }
+  ]
+ },
+ "core": [
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "bore_pillar_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_no.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 1000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "building_deck_band_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "building_detail",
+   "kind": "param",
+   "owner": "compiler/real/buildings_detail.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "str"
+  },
+  {
+   "bounds": null,
+   "default": 1000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "building_margin_mm",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "corridor_v1",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "dict"
+  },
+  {
+   "bounds": null,
+   "default": 10000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "deck_blend_min_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": "continuous",
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "deck_clamp_ref",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "str"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated; code defaults differ by reader (2 distinct)",
+   "id": "deck_joint_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 1000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "deck_max_landing_step_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 300,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "deck_obs_clamp_report_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 500,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "deck_station_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 5000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "deck_taper_max_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 0,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "deck_taper_permille",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 1000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "deck_thickness_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "default_building_height_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "default_deck_width_mm",
+   "kind": "param",
+   "owner": "compiler/real/refline/scene_sites.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "default_heights_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_no.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "dict"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "default_tunnel_height_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_no.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "default_tunnel_width_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_no.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "drape_cell_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 800,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "fit_band_permille",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 1000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "fit_half_len_mm",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 0,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "footprint_min_half_width_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": false,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "guide_lines",
+   "kind": "param",
+   "owner": "compiler/real/markings/release.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "bool"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "highway_widths_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "dict"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "instances",
+   "kind": "param",
+   "owner": "compiler/real/assets/instances.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "bool"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "instances_furniture",
+   "kind": "param",
+   "owner": "compiler/real/assets/instances.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "bool"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "instances_laz_tiles",
+   "kind": "param",
+   "owner": "compiler/real/assets/canopy.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "list"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "instances_procedural_lamps",
+   "kind": "param",
+   "owner": "compiler/real/assets/instances.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "bool"
+  },
+  {
+   "bounds": null,
+   "default": 2000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "junction_margin_mm",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated; code defaults differ by reader (2 distinct)",
+   "id": "kerb_band_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated; code defaults differ by reader (2 distinct)",
+   "id": "kerb_blend_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 500,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "kerb_corner_clear_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 3000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "kerb_corner_match_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 8000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "kerb_corner_max_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 1200,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "kerb_corner_min_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 0,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "kerb_corner_radius_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 15000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "kerb_deck_clear_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerbs.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated; code defaults differ by reader (2 distinct)",
+   "id": "kerb_default_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 51,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "kerb_gate_min_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerbs.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 250,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "kerb_max_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated; code defaults differ by reader (2 distinct)",
+   "id": "kerb_min_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 1000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "kerb_obs_reach_mm",
+   "kind": "param",
+   "owner": "compiler/real/terrain_adaptive.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": "add",
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "kerb_raise_mode",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "str"
+  },
+  {
+   "bounds": null,
+   "default": 15000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "kerb_station_reach_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 3000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "kerb_tag_reach_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated; code defaults differ by reader (2 distinct)",
+   "id": "kerb_wall_clear_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "kerbs",
+   "kind": "param",
+   "owner": "compiler/real/kerbs.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "str"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "kerbs_osm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "bool"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "lane_width_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_no.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "level_rise_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 1000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "lidar_side_min_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": [
+    2500,
+    25000
+   ],
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "lidar_width_range_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "list"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "min_area_mm2",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "min_building_height_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 20000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "min_core_mm",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "min_deck_area_mm2",
+   "kind": "param",
+   "owner": "compiler/real/scene_no.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "min_gap_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "min_roof_above_ground_mm",
+   "kind": "param",
+   "owner": "compiler/real/buildings_detail.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": "sourced_only",
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "nl_category",
+   "kind": "param",
+   "owner": "compiler/real/markings/release.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "str"
+  },
+  {
+   "bounds": null,
+   "default": "crow",
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "nl_mode",
+   "kind": "param",
+   "owner": "compiler/real/markings/release.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "str"
+  },
+  {
+   "bounds": null,
+   "default": 0,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "parking_lane_width_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "path_widths_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_no.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "dict"
+  },
+  {
+   "bounds": null,
+   "default": 1000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "pier_len_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_no.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 51,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "pier_top_gap_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 500,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "pier_width_permille",
+   "kind": "param",
+   "owner": "compiler/real/scene_no.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 12,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "ramp_cluster_max_m2",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 0,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "ramp_end_reach_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 100,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "ramp_flare_slope_permille",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 400,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "ramp_margin_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": false,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "ramp_merge",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "bool"
+  },
+  {
+   "bounds": null,
+   "default": 1800,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "ramp_run_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 83,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "ramp_run_slope_permille",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": "rect",
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "ramp_shape",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "str"
+  },
+  {
+   "bounds": null,
+   "default": 50,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "ramp_slope_permille",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 2000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "ramp_width_mm",
+   "kind": "param",
+   "owner": "compiler/real/kerb_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "refline_decks",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "bool"
+  },
+  {
+   "bounds": null,
+   "default": 200,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "refline_gap_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_refline.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": {},
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "refline_sites",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "dict"
+  },
+  {
+   "bounds": null,
+   "default": 4000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "ring_max_mm",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 1000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "ring_min_mm",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 500,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "ring_step_mm",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 1,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "road_grading_window_cells",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "road_on_structure_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_no.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "road_underground_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_no.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "roof_allowance_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_no.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "roof_cover_permille",
+   "kind": "param",
+   "owner": "compiler/real/scene_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "roof_min_rise_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "roof_percentile",
+   "kind": "param",
+   "owner": "compiler/real/scene_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "roof_shapes",
+   "kind": "param",
+   "owner": "compiler/real/buildings_detail.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "str"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "roof_shrink_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_osm.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "sea_level_mm",
+   "kind": "param",
+   "owner": "compiler/real/places/shore_measure.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 3000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "shore_band_mm",
+   "kind": "param",
+   "owner": "compiler/real/shore_surface.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "shore_surface",
+   "kind": "param",
+   "owner": "compiler/real/shore_surface.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "bool"
+  },
+  {
+   "bounds": null,
+   "default": 667,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "side_slope_permille",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "skip_building_types",
+   "kind": "param",
+   "owner": "compiler/real/scene_no.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "list"
+  },
+  {
+   "bounds": null,
+   "default": 1000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "station_mm",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "storey_height_mm",
+   "kind": "param",
+   "owner": "compiler/real/buildings_detail.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 10000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "structure_margin_mm",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 20000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "support_radius_mm",
+   "kind": "param",
+   "owner": "compiler/real/markings/release.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 5000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "taper_mm",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 35,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "terrain_crease_deg",
+   "kind": "param",
+   "owner": "compiler/real/terrain_adaptive.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated; code defaults differ by reader (2 distinct)",
+   "id": "terrain_deck_margin_mm",
+   "kind": "param",
+   "owner": "compiler/real/terrain_adaptive.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "terrain_fine_cell_mm",
+   "kind": "param",
+   "owner": "compiler/real/terrain_adaptive.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "terrain_max_error_mm",
+   "kind": "param",
+   "owner": "compiler/real/terrain_adaptive.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": "quadtree",
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "terrain_mesh",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "str"
+  },
+  {
+   "bounds": null,
+   "default": "grid",
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "terrain_mode",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "str"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "terrain_tile_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene_no.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 64000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "terrain_tin_step_mm",
+   "kind": "param",
+   "owner": "compiler/real/terrain_adaptive.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "w_length",
+   "kind": "param",
+   "owner": "compiler/real/bridges/supports.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "str"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "walkable_class",
+   "kind": "param",
+   "owner": "compiler/real/kerbs.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "bool"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "water_level_nap_mm",
+   "kind": "param",
+   "owner": "compiler/real/scene.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": [
+    "nvdb_width_838",
+    "nvdb_width_583"
+   ],
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "width_inputs",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "list"
+  },
+  {
+   "bounds": null,
+   "default": 500,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "width_spread_mm",
+   "kind": "param",
+   "owner": "compiler/real/corridor_v1.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 3000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "zone_lane_mm",
+   "kind": "param",
+   "owner": "compiler/real/markings/release.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": 2000,
+   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "id": "zone_margin_mm",
+   "kind": "param",
+   "owner": "compiler/real/markings/release.py",
+   "scope": [
+    "region"
+   ],
+   "status": "seeded",
+   "type": "int"
+  },
+  {
+   "bounds": {
+    "max": 6000,
+    "min": 1200
+   },
+   "default": 2400,
+   "doc": "window bay spacing of the procedural facade grid, mm (ESTIMATE)",
+   "id": "const.FACADE_BAY_MM",
+   "kind": "constant",
+   "owner": "compiler/real/buildings_detail.py",
+   "scope": [
+    "region"
+   ],
+   "status": "curated",
+   "symbol": "compiler/real/buildings_detail.py:FACADE_BAY_MM",
+   "type": "int"
+  }
+ ],
+ "schema": "o3e.knob_registry/1"
+}
