@@ -14,14 +14,15 @@
   <div id="hint"></div>
 </section>
 <aside id="right">
+  <div id="ed-top" hidden></div>
   <h3>Selected</h3><div id="sel">nothing selected</div>
   <div id="editor" hidden></div>
   <div id="forms"></div>
   <h3>Op log <span id="sha"></span></h3><div id="ops"></div>
   <div class="row"><button id="btn-check">Check (ops check --region)</button><button id="btn-diff">Diff vs session start</button><button id="btn-reload">Reload</button></div>
   <h3>Result</h3><pre id="result"></pre>
-  <h3>Last error (verbatim)</h3><pre id="error"></pre>
-  <div class="note" id="deferred"></div>
+  <h3>Notes (information, not errors)</h3><div class="note info" id="deferred"></div>
+  <h3>Last error (verbatim; real errors only)</h3><pre id="error"></pre>
 </aside>
 </main>
 <script src="/vendor/three.min.js?t=__T__"></script><script src="/vendor/GLTFLoader.js?t=__T__"></script><script src="/vendor/OrbitControls.js?t=__T__"></script>

@@ -70,7 +70,7 @@ def bind_buildings(ops: list, geoms: dict) -> tuple:
         else:
             d = shapely.distance(g, shapely.Point(t["fp"][0] / 1000.0, t["fp"][1] / 1000.0)) * 1000.0
             if d > S.FP_TOL_MM:
-                if kind == "building.set":
+                if kind in ("building.set", "material.set"):
                     e["warning"] = f"fp is {int(d)} mm from the footprint (key reused or footprint moved)"
                 else:
                     probs.append(_problem("OPS_STALE", op, f"fp of {t['key']} is {int(d)} mm from the footprint"))

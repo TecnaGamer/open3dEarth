@@ -131,7 +131,8 @@ async function submit(op){
   const r=await api('/api/append',op);
   if(r.status==='OK'){showError('');$('error').textContent='';showResult(r);await reloadOps();}else{showError(r);}
 }
-async function reloadOps(){const o=await api('/api/ops');S.ops=o.ops;S.sha=o.sha256;renderOps();const keep=S.sel;select(keep);}
+async function reloadOps(){const o=await api('/api/ops');S.ops=o.ops;S.sha=o.sha256;renderOps();const keep=S.sel;select(keep);
+  if(window.O3E_EDITOR&&S.three&&S.three.ready&&window.O3E_EDITOR.state.root){window.O3E_EDITOR.syncSaved();window.O3E_EDITOR.refresh();}}
 function renderOps(){const d=$('ops');d.textContent='';$('sha').textContent=S.sha.slice(0,12);
   S.ops.forEach(function(o){d.appendChild(el('div',{class:'op'},[el('span',{text:JSON.stringify(o)}),
     el('button',{text:'remove',onclick:async function(){const r=await api('/api/remove',{id:o.id,base_sha:S.sha});if(r.status==='OK'){$('error').textContent='';await reloadOps();}else showError(r);}})]));});

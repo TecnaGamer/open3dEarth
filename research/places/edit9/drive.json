@@ -1,0 +1,222 @@
+{
+ "ready": true,
+ "s0": {
+  "badge": "APPROXIMATE preview, not certified | pending 0 | saved, not compiled 0 | compiled and certified 0",
+  "sel": "building way/101 | height 9020 mm | levels 3 | state: as compiled in the release | walls release | roof release",
+  "msg": "",
+  "err": "",
+  "cert": [
+   1143,
+   36,
+   136,
+   30
+  ],
+  "save": [
+   1060,
+   36,
+   79,
+   30
+  ],
+  "undosave": [
+   1284,
+   36,
+   107,
+   30
+  ],
+  "undo": true,
+  "undosaveDis": true,
+  "saveDis": true,
+  "res": "(Compile and certify result appears here)",
+  "notes": "Footprint changes (move a corner, add, replace or delete a b",
+  "bh": 9.02,
+  "nmat": 20
+ },
+ "s1": {
+  "badge": "APPROXIMATE preview, not certified | pending 1 | saved, not compiled 0 | compiled and certified 0",
+  "sel": "building way/101 | height 26000 mm | levels 9 | state: PENDING (this page only, not saved) | walls o3e.mat.timber | roof o3e.mat.steel_galvanized tint #cc8866",
+  "msg": "",
+  "err": "",
+  "cert": [
+   1143,
+   36,
+   136,
+   30
+  ],
+  "save": [
+   1060,
+   36,
+   79,
+   30
+  ],
+  "undosave": [
+   1284,
+   36,
+   107,
+   30
+  ],
+  "undo": false,
+  "undosaveDis": true,
+  "saveDis": false,
+  "res": "(Compile and certify result appears here)",
+  "notes": "Footprint changes (move a corner, add, replace or delete a b",
+  "bh": 26,
+  "nmat": 20
+ },
+ "s2": {
+  "badge": "APPROXIMATE preview, not certified | pending 0 | saved, not compiled 1 | compiled and certified 0",
+  "sel": "building way/101 | height 26000 mm | levels 9 | state: SAVED in the op log, not compiled | walls o3e.mat.timber | roof o3e.mat.steel_galvanized tint #cc8866",
+  "msg": "Saved 3 op(s) to the op log (state: saved, not compiled).",
+  "err": "",
+  "cert": [
+   1143,
+   36,
+   136,
+   30
+  ],
+  "save": [
+   1060,
+   36,
+   79,
+   30
+  ],
+  "undosave": [
+   1284,
+   36,
+   107,
+   30
+  ],
+  "undo": true,
+  "undosaveDis": false,
+  "saveDis": true,
+  "res": "(Compile and certify result appears here)",
+  "notes": "Footprint changes (move a corner, add, replace or delete a b",
+  "bh": 26,
+  "nmat": 20
+ },
+ "s3": {
+  "badge": "APPROXIMATE preview, not certified | pending 0 | saved, not compiled 1 | compiled and certified 0",
+  "sel": "building way/101 | height 26000 mm | levels 9 | state: SAVED and ops check passed, not compiled | walls o3e.mat.timber | roof o3e.mat.steel_galvanized tint #cc8866",
+  "msg": "Saved 3 op(s) to the op log (state: saved, not compiled).",
+  "err": "",
+  "cert": [
+   1143,
+   36,
+   136,
+   30
+  ],
+  "save": [
+   1060,
+   36,
+   79,
+   30
+  ],
+  "undosave": [
+   1284,
+   36,
+   107,
+   30
+  ],
+  "undo": true,
+  "undosaveDis": false,
+  "saveDis": true,
+  "res": "ops check OK | layer ui | 3 op(s) | 3 bound, 0 skipped | sha sha256:a2d25\n(binding check only; a touched-area compile is not available yet, so edits stay \"saved, not compiled\")",
+  "notes": "Footprint changes (move a corner, add, replace or delete a b",
+  "bh": 26,
+  "nmat": 20
+ },
+ "before": {
+  "badge": "BEFORE (release as compiled) | pending 0 | saved, not compiled 1 | compiled and certified 0",
+  "sel": "building way/101 | height 9020 mm | levels 3 | state: SAVED and ops check passed, not compiled | walls o3e.mat.timber | roof o3e.mat.steel_galvanized tint #cc8866",
+  "msg": "Saved 3 op(s) to the op log (state: saved, not compiled).",
+  "err": "",
+  "cert": [
+   1143,
+   36,
+   136,
+   30
+  ],
+  "save": [
+   1060,
+   36,
+   79,
+   30
+  ],
+  "undosave": [
+   1284,
+   36,
+   107,
+   30
+  ],
+  "undo": true,
+  "undosaveDis": false,
+  "saveDis": true,
+  "res": "ops check OK | layer ui | 3 op(s) | 3 bound, 0 skipped | sha sha256:a2d25\n(binding check only; a touched-area compile is not available yet, so edits stay \"saved, not compiled\")",
+  "notes": "Footprint changes (move a corner, add, replace or delete a b",
+  "bh": 9.02,
+  "nmat": 20
+ },
+ "s5": {
+  "badge": "APPROXIMATE preview, not certified | pending 0 | saved, not compiled 1 | compiled and certified 0",
+  "sel": "building way/101 | height 30000 mm | levels 10 | state: SAVED in the op log, not compiled | walls o3e.mat.timber | roof o3e.mat.steel_galvanized tint #cc8866",
+  "msg": "Saved 3 op(s) to the op log (state: saved, not compiled).",
+  "err": "",
+  "cert": [
+   1143,
+   36,
+   136,
+   30
+  ],
+  "save": [
+   1060,
+   36,
+   79,
+   30
+  ],
+  "undosave": [
+   1284,
+   36,
+   107,
+   30
+  ],
+  "undo": true,
+  "undosaveDis": false,
+  "saveDis": true,
+  "res": "ops check OK | layer ui | 3 op(s) | 3 bound, 0 skipped | sha sha256:a2d25\n(binding check only; a touched-area compile is not available yet, so edits stay \"saved, not compiled\")",
+  "notes": "Footprint changes (move a corner, add, replace or delete a b",
+  "bh": 30,
+  "nmat": 20
+ },
+ "log2": "[\"material.set:roof:{\\\"material\\\":\\\"o3e.mat.steel_galvanized\\\",\\\"tint_srgb\\\":\\\"#cc8866\\\"}\",\"building.set::{\\\"height_mm\\\":30000}\",\"material.set:walls:{\\\"material\\\":\\\"o3e.mat.timber\\\"}\"]",
+ "s6": {
+  "badge": "APPROXIMATE preview, not certified | pending 0 | saved, not compiled 1 | compiled and certified 0",
+  "sel": "building way/101 | height 26000 mm | levels 9 | state: SAVED in the op log, not compiled | walls o3e.mat.timber | roof o3e.mat.steel_galvanized tint #cc8866",
+  "msg": "Last save undone: its ops were removed from the op log.",
+  "err": "",
+  "cert": [
+   1143,
+   36,
+   136,
+   30
+  ],
+  "save": [
+   1060,
+   36,
+   79,
+   30
+  ],
+  "undosave": [
+   1284,
+   36,
+   107,
+   30
+  ],
+  "undo": true,
+  "undosaveDis": false,
+  "saveDis": true,
+  "res": "ops check OK | layer ui | 3 op(s) | 3 bound, 0 skipped | sha sha256:a2d25\n(binding check only; a touched-area compile is not available yet, so edits stay \"saved, not compiled\")",
+  "notes": "Footprint changes (move a corner, add, replace or delete a b",
+  "bh": 26,
+  "nmat": 20
+ },
+ "log3": "[\"building.set::{\\\"height_mm\\\":26000}\",\"material.set:walls:{\\\"material\\\":\\\"o3e.mat.timber\\\"}\",\"material.set:roof:{\\\"material\\\":\\\"o3e.mat.steel_galvanized\\\",\\\"tint_srgb\\\":\\\"#cc8866\\\"}\"]"
+}

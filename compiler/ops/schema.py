@@ -17,7 +17,8 @@ from pathlib import Path
 from .. import canon
 
 OPS_SCHEMA = "o3e.ops"
-OPS_SCHEMA_VERSION = 1
+OPS_SCHEMA_VERSION = 1                          # version a NEW layer starts with, and the version of every file that uses /1 ops only
+OPS_SCHEMA_VERSIONS = (1, 2)                    # versions a reader accepts: /2 is a strict superset of /1 (EDIT-9, edit7 DESIGN 2.3)
 TERMS_REF = "local.ops@1"
 SOURCE_PREFIX = "local.ops."
 OPS_ADAPTER_STEP = "ops-document@1"
@@ -60,6 +61,9 @@ OPS = {"building.set": ({"target", "set"}, {"target", "set"}),
        "tree.set": ({"target", "set"}, {"target", "set"}),
        "review-mark": ({"area"}, {"area"}),
        "note": ({"text"}, {"text"})}
+V2_OPS = {"material.set": ({"target", "part", "set"}, {"target", "part", "set"})}      # ops that exist from o3e.ops/2 on
+MATERIAL_PARTS = ("walls", "roof", "all")
+MATERIAL_SET = {"material", "tint_srgb"}
 FOOTPRINT_OPS = ("building.add", "building.replace", "building.delete")      # deferred (OPS_FOOTPRINT_DEFERRED)
 BUILDING_SET = {"height_mm": (500, 500000), "levels": (1, 200), "roof_colour": None}
 TREE_SET = {"height_mm": (1000, 60000), "crown_diameter_mm": (500, 40000)}
@@ -138,7 +142,7 @@ def parse(raw: bytes) -> Document:
     ops = []
     for o in objs[1:]:
         try:
-            _check_op(o, problems)
+            _check_op(o, problems, hd.get("schema_version") if hd.get("schema_version") in OPS_SCHEMA_VERSIONS else 1)
         except (TypeError, ValueError, KeyError, AttributeError, UnicodeError) as e:      # never an uncoded crash
             _p(problems, "OPS_BAD_VALUE", f"malformed op ({type(e).__name__})", o.get("id") if isinstance(o.get("id"), str) and ID_RE.match(o["id"]) else None)
         ops.append(o)
@@ -178,8 +182,8 @@ def _check_header(h, problems):
     for k in sorted(h):
         if k not in HEADER_FIELDS:
             _p(problems, "OPS_UNKNOWN_FIELD", f"header field {k!r}")
-    if h.get("schema") != OPS_SCHEMA or h.get("schema_version") != OPS_SCHEMA_VERSION:
-        _p(problems, "OPS_BAD_HEADER", f"schema must be {OPS_SCHEMA} version {OPS_SCHEMA_VERSION}")
+    if h.get("schema") != OPS_SCHEMA or isinstance(h.get("schema_version"), bool) or h.get("schema_version") not in OPS_SCHEMA_VERSIONS:
+        _p(problems, "OPS_BAD_HEADER", f"schema must be {OPS_SCHEMA} version 1 or 2")
     if not (isinstance(h.get("layer"), str) and LAYER_RE.match(h["layer"])):
         _p(problems, "OPS_BAD_HEADER", "layer must match [a-z0-9][a-z0-9_-]{0,31}")
     if not (isinstance(h.get("region"), str) and h["region"]):
@@ -216,6 +220,37 @@ def _check_set(op, table, problems, required=()):
             _p(problems, "OPS_BAD_VALUE", f"set.{k} is required", oid)
 
 
+_PALETTE = None
+
+
+def palette() -> dict:
+    """the neutral material palette (compiler/ops/palette/materials.json): {id: entry}. Loaded once, read only."""
+    global _PALETTE
+    if _PALETTE is None:
+        raw = (Path(__file__).resolve().parent / "palette" / "materials.json").read_bytes()
+        _PALETTE = {m["id"]: m for m in json.loads(raw)["materials"]}
+    return _PALETTE
+
+
+def _check_material(op, problems):
+    oid = op.get("id")
+    if op.get("part") not in MATERIAL_PARTS:
+        _p(problems, "OPS_BAD_VALUE", f"part must be one of {MATERIAL_PARTS}", oid)
+    s = op.get("set")
+    if not isinstance(s, dict) or not s:
+        _p(problems, "OPS_BAD_VALUE", "set must be a non-empty object", oid)
+        return
+    for k, v in sorted(s.items()):
+        if k not in MATERIAL_SET:
+            _p(problems, "OPS_UNKNOWN_FIELD", f"set field {k!r} is not realised by material.set (allowed: {sorted(MATERIAL_SET)})", oid)
+        elif k == "material":
+            m = palette().get(v) if isinstance(v, str) else None
+            if m is None or not m.get("building_surface"):
+                _p(problems, "OPS_BAD_VALUE", "material must be a building-surface id of the neutral palette (o3e.mat.*)", oid)
+        elif not (isinstance(v, str) and COLOUR_RE.match(v)):
+            _p(problems, "OPS_BAD_VALUE", "tint_srgb must be #rrggbb (lower case)", oid)
+
+
 def _check_target(op, problems):
     t = op.get("target")
     oid = op.get("id")
@@ -232,7 +267,7 @@ def _check_target(op, problems):
             _p(problems, "OPS_BAD_VALUE", f"radius_mm must be 1..{MAX_RADIUS_MM}", oid)
 
 
-def _check_op(op, problems):
+def _check_op(op, problems, version=1):
     oid = op.get("id")
     if not (isinstance(oid, str) and ID_RE.match(oid)):
         _p(problems, "OPS_BAD_ID", f"id {oid!r} must match [a-z0-9][a-z0-9._-]{{0,63}}", oid if isinstance(oid, str) else None)
@@ -247,10 +282,13 @@ def _check_op(op, problems):
         _p(problems, "OPS_UNSUPPORTED_TERRAIN", "terrain editing is not part of Milestone A (buildings, trees and notes only); "
            "terrain changes only as the build's own footprint cut", oid)
         return
-    if not isinstance(name, str) or name not in OPS:
-        _p(problems, "OPS_UNKNOWN_OP", f"op {str(name)[:40]!r} is not defined in o3e.ops/1 Milestone A (known: {sorted(OPS)})", oid)
+    if isinstance(name, str) and name in V2_OPS and version < 2:
+        _p(problems, "OPS_UNKNOWN_OP", f"op {name!r} needs an o3e.ops/2 header (this file says version {version})", oid)
         return
-    allowed, required = OPS[name]
+    if not isinstance(name, str) or (name not in OPS and name not in V2_OPS):
+        _p(problems, "OPS_UNKNOWN_OP", f"op {str(name)[:40]!r} is not defined in o3e.ops (known: {sorted(OPS) + sorted(V2_OPS)})", oid)
+        return
+    allowed, required = OPS.get(name) or V2_OPS[name]
     for k in sorted(op):
         if k not in COMMON and k not in allowed:
             _p(problems, "OPS_UNKNOWN_FIELD", f"field {k!r} is not defined for {name}", oid)
@@ -287,6 +325,8 @@ def _check_op(op, problems):
         _check_target(op, problems)
     if name.startswith("building") and "set" in op:
         _check_set(op, BUILDING_SET, problems)
+    if name == "material.set":
+        _check_material(op, problems)
     if name.startswith("tree") and "set" in op:
         _check_set(op, TREE_SET, problems, required=("height_mm", "crown_diameter_mm") if name == "tree.add" else ())
     if name == "tree.add" and not _pt(op.get("at")):
@@ -337,7 +377,7 @@ def check_static(doc: Document, bbox_mm=None, region_name: str | None = None) ->
     for op in doc.ops:
         t = op.get("target")
         if isinstance(t, dict) and isinstance(t.get("key"), str) and isinstance(op.get("op"), str) \
-                and op.get("op") in OPS:
+                and (op.get("op") in OPS or op.get("op") in V2_OPS):
             by_target.setdefault((op["op"].split(".")[0], t["key"]), []).append(op)
     for (kind, key), ops in sorted(by_target.items()):
         if len(ops) < 2:
@@ -348,9 +388,12 @@ def check_static(doc: Document, bbox_mm=None, region_name: str | None = None) ->
             for o in ops:
                 for f in (o.get("set") or {}):
                     f = "height" if f in ("height_mm", "levels") else f      # levels and height_mm set the same property
-                    if f in seen:
-                        _p(problems, "OPS_CONFLICT", f"{kind} {key}: field {f!r} is set by {seen[f]} and {o['id']}", o["id"])
-                    seen[f] = o["id"]
+                    # material.set: a field is set per part; "all" is both parts
+                    for g in ([f"{q}.{f}" for q in (("walls", "roof") if o.get("part") == "all" else (o.get("part"),))]
+                              if kind == "material" else [f]):
+                        if g in seen:
+                            _p(problems, "OPS_CONFLICT", f"{kind} {key}: field {g!r} is set by {seen[g]} and {o['id']}", o["id"])
+                        seen[g] = o["id"]
         else:
             _p(problems, "OPS_CONFLICT", f"{kind} {key}: ops {[o['id'] for o in ops]} ({names}) cannot be combined on one target",
                ops[0]["id"])

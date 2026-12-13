@@ -26,7 +26,7 @@ STATIC_ROUTES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("a
 GET_API = ("/api/session", "/api/features", "/api/ops", "/api/diff", "/api/glb", "/api/materials")
 POST_API = ("/api/validate", "/api/append", "/api/batch", "/api/remove", "/api/check")
 MAX_BATCH = 50
-REQ_KEYS = {"op", "id", "target", "set", "at", "area", "text", "why", "source", "confidence", "on_conflict", "intent",
+REQ_KEYS = {"op", "id", "part", "target", "set", "at", "area", "text", "why", "source", "confidence", "on_conflict", "intent",
             "ekey", "date", "geom", "base_sha", "author", "author_class"}
 DEFERRED = ("Footprint changes (move a corner, add, replace or delete a building) are shelved (deferred) and not available: the check that "
             "such an edit changes nothing outside the edited area did not pass review, so the feature was set aside. Height, levels, "
@@ -153,9 +153,9 @@ class Session:
                 "footprint": {"enabled": False, "notice": DEFERRED}, "features": len(self.features["features"])}
 
     def materials_json(self) -> dict:
-        """the neutral palette (materials.json of the release) minus per-feature assignments: ids, colours, factors"""
-        m = self.materials if isinstance(self.materials, dict) else {}
-        return {k: v for k, v in m.items() if k != "assignments"}
+        """the neutral palette (compiler/ops/palette/materials.json, the one the op schema validates against): ids, labels, colours, glTF factors"""
+        raw = (Path(S.__file__).resolve().parent / "palette" / "materials.json").read_bytes()
+        return json.loads(raw)
 
     def ops_json(self) -> dict:
         snap = api.load_layer(self.layer, self.region)
@@ -300,14 +300,17 @@ class Session:
                         # one gesture = one batch: every op is built and validated by the same gates as /api/append, then the
                         # whole list is written under one lock with one stale check, or nothing is written
                         items = req.get("ops")
-                        if set(req) - {"ops", "base_sha"} or not isinstance(items, list) or not 1 <= len(items) <= MAX_BATCH:
-                            raise S.OpsError("OPS_BAD_VALUE", f"batch needs {{ops: [1..{MAX_BATCH} ops], base_sha?}}")
+                        rem = req.get("remove", [])
+                        if set(req) - {"ops", "remove", "base_sha"} or not isinstance(items, list) or not isinstance(rem, list) \
+                                or not (len(items) + len(rem) >= 1 and len(items) <= MAX_BATCH and len(rem) <= MAX_BATCH) \
+                                or not all(isinstance(i, str) for i in rem):
+                            raise S.OpsError("OPS_BAD_VALUE", f"batch needs {{ops: [<={MAX_BATCH} ops], remove: [<={MAX_BATCH} op ids]?, base_sha?}} with something to do")
                         built = []
                         for it in items:
                             o, b = sess.build_op(dict(it, base_sha=req.get("base_sha")) if isinstance(it, dict) else it)
                             built.append(o)
                         with sess.write_lock:
-                            r = api.append_ops(sess.layer, built, req.get("base_sha"), sess.guard, sess.region)
+                            r = api.append_ops(sess.layer, built, req.get("base_sha"), sess.guard, sess.region, remove_ids=rem)
                         return self._json(200, dict(r, status="OK", ids=[o["id"] for o in built]))
                     op, base = sess.build_op(req)
                     if path == "/api/validate":

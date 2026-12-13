@@ -109,6 +109,7 @@ class Ctx:
         self.height_edit = {}
         self.height_result = {}
         self.roof_colour = {}
+        self.materials = {}                         # building feature key -> {attribute name: value} from material.set (opt-in: empty unless an op uses it)
         self.tree_ops = {}
         self.target_keys = set()                    # feature keys an op targets (exempt from the neighbour invariant)
         self.tree_geom_ops = []
@@ -138,7 +139,7 @@ class Ctx:
     def apply_buildings(self, builder):
         recs = builder.osm["building"]
         geoms = {r.key: r.geom for r in recs}
-        bops = [o for o in self.doc.ops if o["op"].startswith("building.")]
+        bops = [o for o in self.doc.ops if o["op"].startswith(("building.", "material."))]
         skipped = dict(self.skipped)
         for _ in range(len(bops) + 2):
             active = [o for o in bops if o["id"] not in skipped]
@@ -153,7 +154,7 @@ class Ctx:
         else:
             raise S.OpsError("OPS_CONFLICT", "building plan did not settle")
         self.skipped = skipped
-        for k in ("touched", "orig_tags", "height_edit", "roof_colour", "target_keys", "entries"):
+        for k in ("touched", "orig_tags", "height_edit", "roof_colour", "materials", "target_keys", "entries"):
             setattr(self, k, st[k])
         builder.osm["building"] = [st["final"][k] for k in sorted(st["final"])]
 
@@ -161,7 +162,7 @@ class Ctx:
         """PURE: the merged building records and the bookkeeping, computed on copies. Nothing of `self` or `recs` changes."""
         from ..real.sources_no import OsmRecord
         by_key = {r.key: r for r in recs}
-        st = {"touched": {}, "orig_tags": {}, "height_edit": {}, "roof_colour": {}, "target_keys": set(),
+        st = {"touched": {}, "orig_tags": {}, "height_edit": {}, "roof_colour": {}, "materials": {}, "target_keys": set(),
               "entries": {e["op"]: dict(e) for e in entries}}
         for o in active:
             kind, oid = o["op"], o["id"]
@@ -183,6 +184,15 @@ class Ctx:
                 st["height_edit"][key] = {"op": oid, "conf": o.get("confidence", "inferred")}
             if "roof_colour" in s:
                 st["roof_colour"][key] = s["roof_colour"]
+            if kind == "material.set":
+                parts = ("walls", "roof") if o["part"] == "all" else (o["part"],)
+                for part in parts:
+                    for fld, attr in (("material", f"material_{part}"), ("tint_srgb", f"tint_{part}_srgb")):
+                        if fld in s:
+                            st["materials"].setdefault(key, {})[attr] = s[fld]
+                e["edited"] = dict({k: v for k, v in sorted(s.items())}, part=o["part"])
+                e["feature_key"] = key
+                continue
             e["edited"] = {k: v for k, v in sorted(s.items())}
             e["feature_key"] = key
         st["final"] = dict(by_key)
@@ -519,6 +529,8 @@ def wrap(base_cls, skip: dict | None = None):
                     prov = dataclasses.replace(prov, licence_id=lic)
                 if key in ctx.roof_colour:
                     attrs["roof_colour"] = ctx.roof_colour[key]
+                if key in ctx.materials:                     # material.set: carried as feature attributes (the neutral appearance record)
+                    attrs.update(ctx.materials[key])
                 if conf == "inferred":
                     cap = {"height"} if key in ctx.height_edit else set()
                     assertions = tuple((n, Kind.INFERRED if n in cap else kk) for n, kk in assertions)

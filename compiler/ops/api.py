@@ -100,6 +100,9 @@ def _finalize(header, ops, region=None) -> bytes:
     """canonical bytes of header+ops, validated THE WAY A READER WILL SEE THEM: the bytes are parsed back (per-op field,
     value and id checks live in parse) and statically checked, so an op that was never parsed (a dict from a browser or an
     agent) cannot reach the file unvalidated. Raises InvalidOps."""
+    # o3e.ops/2 is a strict superset of /1: a file is written as version 2 only when it uses a /2 op (so old readers still read
+    # every file that does not), and as version 1 otherwise (EDIT-9, edit7 DESIGN 2.3)
+    header = dict(header, schema_version=2 if any(isinstance(o, dict) and o.get("op") in S.V2_OPS for o in ops) else 1)
     try:
         out = S.canonical_bytes(S.Document(header, ops))
         doc = S.parse(out)
@@ -139,21 +142,27 @@ def append_op(path, op: dict, expected_sha: str | None = None, guard=None, regio
     return {"sha256": sha256_hex(out), "ops": len(ops)}
 
 
-def append_ops(path, ops: list, expected_sha: str | None = None, guard=None, region=None) -> dict:
-    """append a BATCH of ops atomically (one gesture = one batch): all or none, one lock, one stale check (EDIT-7 E6)."""
-    if not isinstance(ops, list) or not ops:
-        raise S.OpsError("OPS_BAD_VALUE", "a batch is a non-empty list of ops")
+def append_ops(path, ops: list, expected_sha: str | None = None, guard=None, region=None, remove_ids=()) -> dict:
+    """apply ONE gesture atomically: remove `remove_ids` (ops the gesture supersedes) and append `ops`; all or none, one lock,
+    one stale check (EDIT-7 E6). A batch has something to add or something to remove."""
+    remove_ids = list(remove_ids)
+    if not isinstance(ops, list) or (not ops and not remove_ids) or len(set(remove_ids)) != len(remove_ids):
+        raise S.OpsError("OPS_BAD_VALUE", "a batch adds ops or removes distinct op ids")
     with layer_lock(path):
         raw = S.read_file(path)
         _expect(raw, expected_sha)
         doc = S.parse(raw)
+        have = {o.get("id") for o in doc.ops}
+        for i in remove_ids:
+            if i not in have:
+                raise S.OpsError("OPS_ORPHAN", f"no op with id {i!r} in the layer", i if S.ID_RE.match(str(i)) else None)
         if guard is not None:
             for op in ops:
                 guard(op)
-        allops = list(doc.ops) + list(ops)
+        allops = [o for o in doc.ops if o.get("id") not in set(remove_ids)] + list(ops)
         out = _finalize(doc.header, allops, region)
         S.write_atomic(path, out)
-    return {"sha256": sha256_hex(out), "ops": len(allops), "added": len(ops)}
+    return {"sha256": sha256_hex(out), "ops": len(allops), "added": len(ops), "removed": len(remove_ids)}
 
 
 def remove_op(path, op_id: str, expected_sha: str | None = None) -> dict:

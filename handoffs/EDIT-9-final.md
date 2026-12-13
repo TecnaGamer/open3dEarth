@@ -1,0 +1,5 @@
+# EDIT-9 final (Part A defects + M2 materials) - nothing committed
+Done: A1 saved ops shown in preview with pending/saved/checked/compiled states; A2 info note split from error box; A3 Undo = pending only + separate "Undo last save" (one atomic batch, restores superseded ops); A4 sticky fixed action bar (button position constant, measured); o3e.ops/2 `material.set` (schema, merge, bind, palette, server, UI picker+tint+preview, opt-in compile attributes); batch supersede (`remove`).
+Files: compiler/ops/{schema,api,bind,merge}.py, compiler/ops/palette/materials.json, compiler/ops/ui/{server.py,static/*}, compiler/tests/{test_edit9,test_editor3d}.py, research/places/edit9/*. compiler/real untouched.
+Not done: exporter painting of material attributes (next step: visual builder reads material_walls/roof + tint), "compiled and certified" state needs a compile route, textures/material.define, real-window measurements.
+Continue: M3 features (object ops), then roofs; /2 `tree.move` etc. follow the same pattern (V2_OPS table in schema.py).
