@@ -114,7 +114,8 @@ class Session:
         self.token = secrets.token_urlsafe(32)
         self.write_lock = threading.Lock()
         self.check_lock = threading.Lock()
-        self.jobs = CompileJobs(out_dir, self.data_root, self.region, self.layer, self.seal, self.write_lock, self.gate)    # EDIT-10 (compile_job.py)
+        self.jobs = CompileJobs(out_dir, self.data_root, self.region, self.layer, self.seal, self.write_lock, self.gate,
+                                deny_paths=(dpath,))    # EDIT-10; EDIT-29 5: the effective denylist (and its .sha256 pin) are never cloned (compile_job.py)
         self.httpd = _QuietServer(("127.0.0.1", port), self._handler())
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]

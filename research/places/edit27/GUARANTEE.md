@@ -60,3 +60,18 @@ N9. Linux only (renameat2 no-replace, /proc/self/fd); a file system without RENA
   `<data-root>/private/denylist.json{,.sha256}` is known, plus the "output tree contains it" check).
 - `real/terrain.py` / `pipeline_real.py`: the terrain private-zone callback (N1) is not wired; TERRAIN-3 owns it.
 - NVDB projection in `sources_no.py` (N2) would need a window-clipped fit; not attempted.
+
+## Threat model (EDIT-29, coordinator decision 2026-12-13)
+- The export INPUT is the output of OUR OWN compiler (an honest producer) in a directory only the local owner can write. The sealed package scan is
+  DEFENCE IN DEPTH against private identifiers/records leaking through honest compiler outputs. It is NOT a defence against a malicious release
+  author, nor against a process that can write or rename entries inside the destination parent directory.
+- ACCEPTED RESIDUAL R1 (EDIT-28 finding 1, DEDUCED/LOCAL-MEASURED): a release author who controls the compiler output can encode the ASCII bytes of a
+  denied key inside POSITION float data (finite, near-origin values; passes bounds, window, canonical equality) and they are carried by the
+  regeneration. Cheap extra added: the binary chunk is searched (bytes.find, lower-cased) for each denied key form of 8+ ASCII characters, which stops
+  the literal spelling only; any other encoding (split, XOR, float-coded) is not detected.
+- ACCEPTED RESIDUAL R2 (EDIT-28 finding 4, DEDUCED): a process with write access to the destination parent can rename entries (swap the staged name after the
+  inode check, or delete between the cleanup check and rmtree) and the swap is visible at the final name before detection. Existing mitigations
+  stay (staging 0700 until verified, descriptor-relative checks, no-replace rename, final-name inode check); file modes are not pinned in readback.
+- Fixed in EDIT-29: external keys are full-string matched for every registry branch; GLB materials are rebuilt from typed rendering fields only;
+  manifest input source/licence labels are pinned to the terms registry; the effective --denylist path reaches CompileJobs; a terminal compile status is
+  always set (OSError in the absence check, job directory removal confirmed, no st_nlink shortcut).

@@ -150,8 +150,8 @@ class TestJob(Sealed):
         victim.mkdir(exist_ok=True)
         real = safeio.clone_tree_links
 
-        def hook(src_fd, dst_fd, skip=()):    # after the job directory exists the attacker (who can list <out>/_ui_compile) swaps its parent for a link
-            real(src_fd, dst_fd, skip)
+        def hook(src_fd, dst_fd, skip=(), **kw):    # after the job directory exists the attacker (who can list <out>/_ui_compile) swaps its parent for a link
+            real(src_fd, dst_fd, skip, **kw)
             if skip:
                 cdir = self.out / "_ui_compile"
                 jid = next(cdir.iterdir()).name

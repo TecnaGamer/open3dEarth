@@ -27,6 +27,7 @@ import re
 import secrets
 import shutil
 import struct
+import math
 import unicodedata
 from pathlib import Path
 
@@ -134,7 +135,7 @@ EXTERNAL_KEY_SHAPES = {
 for _s in ("begroeidterreindeel", "bord", "kunstwerkdeel_vlak", "onbegroeidterreindeel", "ondersteunendwegdeel", "overbruggingsdeel",
            "overigbouwwerk", "paal", "pand", "scheiding_vlak", "vegetatieobject_punt", "waterdeel", "wegdeel"):
     EXTERNAL_KEY_SHAPES["nl.bgt." + _s] = _BGT
-EXTERNAL_KEY_RES = {s: re.compile(r + r"\Z") for s, r in EXTERNAL_KEY_SHAPES.items()}
+EXTERNAL_KEY_RES = {s: re.compile("(?:" + r + ")") for s, r in EXTERNAL_KEY_SHAPES.items()}  # grouped; always used with fullmatch
 KIND_RE = re.compile(r"[A-Za-z0-9_.-]{1,40}\Z")
 FEATURE_ID_RE = re.compile(r"f-[a-z0-9_-]{1,24}-[0-9]{1,12}\Z")
 
@@ -308,9 +309,24 @@ def attr_value_ok(key: str, v) -> bool:
     return rx.match(v) is not None and not id_problem(v)
 
 
+def input_label_ok(source_id: str, licence_id: str) -> bool:
+    """the source and licence labels of a manifest input are PINNED to the authoritative registries: the source must be covered by exactly one
+    terms record and the licence label must be that record's licence_id or one of its reviewed sidecar labels. No release text is trusted."""
+    try:
+        from ..real import sources
+        reg = sources.terms_registry()
+        cover = reg.covering(source_id)
+        if len(cover) != 1:
+            return False
+        rec = reg.records[cover[0]]
+        return licence_id == rec["licence_id"] or licence_id in rec.get("sidecar_licence_ids", [])
+    except Exception:
+        return False
+
+
 def external_key_ok(source, key) -> bool:
     rx = EXTERNAL_KEY_RES.get(source) if isinstance(source, str) else None
-    if rx is None or not isinstance(key, str) or rx.match(key) is None:
+    if rx is None or not isinstance(key, str) or rx.fullmatch(key) is None:
         return False
     return not (source.startswith("local.ops") and id_problem(key))
 
@@ -423,6 +439,30 @@ def _vertex_normals(pos, index_lists):
     return out.astype("<f4")
 
 
+MAT_NAME_RE = re.compile(r"[A-Za-z0-9_.|#:+()=;,>~/' -]{1,120}\Z")
+
+
+def _num(v, lo=0.0, hi=1.0) -> float:
+    if type(v) not in (int, float) or not math.isfinite(v) or not lo <= v <= hi:
+        raise Refused("the visual product has a material value of the wrong kind")
+    return float(v)
+
+
+def _typed_material(m: dict) -> dict:
+    """ONE material rebuilt from explicitly typed rendering fields: name (vetted string, no source reference), pbrMetallicRoughness
+    {baseColorFactor (3-4 numbers in 0..1), metallicFactor, roughnessFactor} and doubleSided. Everything else (extras, nested unknown members,
+    textures, any other key) is DROPPED, so a source with such content is not canonical and the scan refuses it."""
+    pbr = m["pbrMetallicRoughness"]
+    bc = pbr["baseColorFactor"]
+    name = m["name"]
+    if not (isinstance(name, str) and MAT_NAME_RE.match(name)) or id_problem(name, digits=False) or type(m["doubleSided"]) is not bool \
+            or not isinstance(bc, list) or len(bc) not in (3, 4):
+        raise Refused("the visual product has a material value of the wrong kind")
+    return {"name": name, "doubleSided": m["doubleSided"],
+            "pbrMetallicRoughness": {"baseColorFactor": [_num(v) for v in bc], "metallicFactor": _num(pbr["metallicFactor"]),
+                                     "roughnessFactor": _num(pbr["roughnessFactor"])}}
+
+
 def regen_glb(glb: bytes) -> bytes:
     """the CANONICAL visual product of a GLB that passed privacy.check_glb: only approved fields are read (asset frame, materials' colour and
     flags, node identity/extras, per mesh the POSITION array and each primitive's index array, material and mode); NORMAL arrays are
@@ -469,7 +509,7 @@ def regen_glb(glb: bytes) -> bytes:
                 po.append(q)
             meshes.append({"name": mesh["name"], "primitives": po})
             nodes.append({"name": nd["name"], "mesh": len(meshes) - 1, "extras": nd["extras"]})
-        mats = [{"name": m["name"], "pbrMetallicRoughness": m["pbrMetallicRoughness"], "doubleSided": m["doubleSided"]} for m in doc["materials"]]
+        mats = [_typed_material(m) for m in doc["materials"]]
         ex = doc["asset"]["extras"]
         binary2 = b"".join(bins)
         gltf = {"asset": {"version": "2.0", "generator": GLB_GENERATOR,
@@ -513,7 +553,7 @@ def _manifest_shape(m, window, non_ops_inputs, files) -> None:
     for i in m["inputs"] if isinstance(m["inputs"], list) else [None]:
         if not (isinstance(i, dict) and set(i) == INPUT_KEYS and all(isinstance(v, str) for v in i.values())
                 and INPUT_NAME_RE.match(i["name"]) and SOURCE_ID_RE.match(i["source_id"]) and i["source_id"] in EXTERNAL_KEY_SHAPES
-                and LICENCE_RE.match(i["licence_id"]) and DIGEST_RE.match(i["digest"])):
+                and LICENCE_RE.match(i["licence_id"]) and DIGEST_RE.match(i["digest"]) and input_label_ok(i["source_id"], i["licence_id"])):
             raise Refused("the package manifest has an unexpected input record")
         names.append(i["name"])
     if len(set(names)) != len(names) or (non_ops_inputs is not None and not set(names) <= non_ops_inputs):
@@ -606,6 +646,10 @@ def scan_package(files: dict, region: dict, deny, window=None, ops_names=None) -
     prob = exact_bounds_problem(glb)
     if prob:
         raise Refused(prob)
+    # cheap extra (EDIT-29 1, see GUARANTEE 'Threat model'): the ASCII bytes of a denied key (8+ chars) inside the binary chunk
+    binary = _split_glb(glb)[1].lower()
+    if any(f.isascii() and len(f) >= 8 and f.encode() in binary for f in deny._forms()):
+        raise Refused("the package contains a denied feature")
     if glb_string_problem(glb) or regen_glb(glb) != glb:
         raise Refused("the visual product is not the canonical regeneration of its approved fields")
     return {"features": len(recs), "sha256": hashlib.sha256(files["manifest.json"]).hexdigest()}
@@ -663,7 +707,8 @@ def build_package(release_dir, region: dict, deny, window=None) -> dict:
     files = {"features.arrow": new_arrow, "visual.glb": regen_glb(glb)}
     for i in src_inputs:
         if not (all(isinstance(i[k], str) for k in i) and INPUT_NAME_RE.match(i["name"]) and SOURCE_ID_RE.match(i["source_id"])
-                and i["source_id"] in EXTERNAL_KEY_SHAPES and LICENCE_RE.match(i["licence_id"])):
+                and i["source_id"] in EXTERNAL_KEY_SHAPES and LICENCE_RE.match(i["licence_id"])
+                and input_label_ok(i["source_id"], i["licence_id"])):
             raise Refused("the release has an input that is not in the public input registry")
     inputs = [dict(i, digest=input_digest(i["name"], i["source_id"], projected)) for i in src_inputs]
     proj = {"schema": PACKAGE_SCHEMA, "schema_version": PACKAGE_VERSION, "region": idn["name"], "bbox_mm": idn["bbox_mm"],

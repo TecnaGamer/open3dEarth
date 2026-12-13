@@ -74,8 +74,7 @@ class CompileJobs:
                 st = os.stat(p)
             except OSError:
                 continue
-            if st.st_nlink > 1:                            # only a file that has another name (a hard link in the tree) can be cloned by accident
-                out.add((st.st_dev, st.st_ino))
+            out.add((st.st_dev, st.st_ino))                # always (EDIT-29 7): an alias that appears mid-traversal is still the same inode, and the clone checks every entry's fstat
         return frozenset(out)
 
     def compiled_sha(self):
@@ -138,9 +137,10 @@ class CompileJobs:
         try:
             cfd = safeio.open_dir(self.out_dir, (COMPILE_DIR,))
         except OSError:
+            self.last_dir = prev                           # not confirmed removed: remember it
             return
         try:
-            shutil.rmtree(prev, dir_fd=cfd, ignore_errors=True)
+            self._drop_job_dir(cfd, prev)
         finally:
             os.close(cfd)
 
@@ -154,14 +154,31 @@ class CompileJobs:
             os.stat(name, dir_fd=ddfd, follow_symlinks=False)
         except FileNotFoundError:
             return
+        except OSError:                                    # EDIT-29 7: an unverifiable absence is a failure, never an escaping OSError
+            pass
         raise RuntimeError("compile scratch could not be removed")
 
     def _drop_job_dir(self, cfd, jid):
-        """delete a job directory (ours) relative to the verified descriptor of <out>/_ui_compile"""
-        if cfd is not None and jid:
+        """delete a job directory (ours) relative to the verified descriptor of <out>/_ui_compile; True only when its ABSENCE was confirmed
+        (EDIT-29 7). On failure last_dir keeps the name so the next job retries."""
+        if not jid:
+            return True
+        if cfd is not None:
             shutil.rmtree(jid, dir_fd=cfd, ignore_errors=True)
-            if self.last_dir == jid:
-                self.last_dir = None
+            try:
+                os.stat(jid, dir_fd=cfd, follow_symlinks=False)
+                gone = False
+            except FileNotFoundError:
+                gone = True
+            except OSError:
+                gone = False
+        else:
+            gone = False
+        if gone and self.last_dir == jid:
+            self.last_dir = None
+        elif not gone:
+            self.last_dir = jid
+        return gone
 
     def _run(self, job: dict):
         from .. import cli as ops_cli
@@ -273,10 +290,15 @@ class CompileJobs:
             if sname is not None:                    # a failure before the child ran (or after): the scratch directory must not outlive the job
                 try:
                     self._drop_scratch(ddfd, sname)
-                except RuntimeError:
+                except (RuntimeError, OSError):
                     outcome = ("failed", "compile scratch could not be removed")
             try:
-                self._drop_job_dir(cfd, jid)         # EDIT-19 3 / EDIT-21 1: a job (refused, failed OR accepted) leaves nothing behind on disk
+                try:
+                    gone = self._drop_job_dir(cfd, jid)   # EDIT-19 3 / EDIT-21 1: a job (refused, failed OR accepted) leaves nothing behind
+                except Exception:
+                    gone = False
+                if not gone and jid:
+                    outcome = ("failed", "compile job directory could not be removed")
             finally:
                 for fd in (sfd, ddfd, rfd, jfd, cfd):
                     if fd is not None:
