@@ -263,17 +263,15 @@ class TestServer(UIBase):
         s = self.start(lay)
         st, j, *_ = self.req(s, "POST", "/api/append", {"id": "r1", "op": "road.move", "target": {"key": "way/900"}})
         self.assertEqual((st, j["code"]), (400, "OPS_NOT_EDITABLE"))
-        # a destination inside a denied zone is refused even though the tree stands outside it (the guard looks at fp AND at). A live
-        # server cannot start with a zone inside its window (privacy gate), so the guard is called on a denylist loaded the same way.
+        # EDIT-19: a tree move onto a denied key is refused by the ONE layer gate (zones are refused by the window rule at start)
         from compiler.ops.ui import privacy
-        from compiler.tests.test_ui1 import write_deny
-        deny = write_deny(self.root, discs=[{"e": (X0 + 100000) / 1000.0, "n": (Y0 + 100000) / 1000.0, "r_mm": 5000}], name="deny2.json")
-        fake = type("G", (), {"deny": privacy.Denylist.load(deny, 6347), "region": s.region})()
-        fake.session_gate = lambda h, o: server.Session.session_gate(fake, h, o)
+        s.seal.deny = privacy.Denylist([TREE], [], [], 6347)
+        hdr = {"coords": "region_mm", "region": s.region["name"]}
         with self.assertRaises(S.OpsError) as cm:
-            server.Session.guard(fake, dict(move("g1"), at=[X0 + 100000, Y0 + 100000]))
+            s.gate(hdr, [move("g1")])
         self.assertEqual(cm.exception.code, "OPS_NOT_ENABLED")
-        server.Session.guard(fake, move("g2"))                                              # an allowed move passes
+        s.seal.deny = privacy.Denylist([], [], [], 6347)
+        s.gate(hdr, [move("g2")])                                                           # an allowed move passes
 
 
 class TestEditorHelpers(unittest.TestCase):

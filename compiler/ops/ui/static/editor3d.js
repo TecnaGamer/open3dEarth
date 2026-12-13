@@ -520,11 +520,12 @@ E.save=async function(){
   const plan=E.planSave(P.pending,H.S.ops,H.S.session.author,meta,H.byKey());
   if(!plan.ops.length&&!plan.remove.length)return;
   P.saving=true;P.lastMsg='Saving ... (edits are paused until the server answers).';refreshPanel();
-  let r;try{r=await H.api('/api/batch',{ops:plan.ops,remove:plan.remove,base_sha:H.S.sha});}catch(e){r={status:'ERROR',code:'NETWORK',message:String(e)};}
-  finally{P.saving=false;}
-  if(r.status==='OK'){P.pending={};P.undo=[];P.redo=[];await H.reloadOps();P.saves.push({added:r.ids,removedOps:plan.removedOps,post:postimage(r.ids)});P.undo=[];P.redo=[];P.checked=null;
-    H.showError('');$('error').textContent='';H.showResult(r);E.syncSaved();P.lastMsg='Saved '+r.added+' op(s) to the op log (state: saved, not compiled).';touchAll();}
-  else if(r.code==='OPS_WRITE_UNCERTAIN'){await H.reloadOps();E.syncSaved();P.lastMsg='Save outcome UNCERTAIN: the op log was re-read (sha '+String(H.S.sha).slice(0,12)+'). Your pending edits are kept; check the op list before saving again.';H.showError(r);touchAll();}
+  let m;try{m=await H.mutate('/api/batch',{ops:plan.ops,remove:plan.remove,base_sha:H.S.sha});}finally{P.saving=false;}
+  const r=m.r;const ids=r.ids||(plan.ops.every(function(o){return typeof o.id==='string';})?plan.ops.map(function(o){return o.id;}):null);
+  if(m.state==='applied'){P.pending={};P.undo=[];P.redo=[];await H.reloadOps();if(ids)P.saves.push({added:ids,removedOps:plan.removedOps,post:postimage(ids)});P.undo=[];P.redo=[];P.checked=null;
+    H.showError('');$('error').textContent='';H.showResult(r);E.syncSaved();P.lastMsg='Saved '+plan.ops.length+' op(s) to the op log (state: saved, not compiled).';touchAll();}
+  else if(m.state==='not-applied'){E.syncSaved();P.lastMsg='The save did NOT take effect (the op log is unchanged after re-reading it). Your pending edits are kept.';H.showError(r);touchAll();}
+  else if(m.state==='changed'||m.state==='unknown'){E.syncSaved();P.lastMsg='Save outcome UNCERTAIN and the op log is not what you based it on (sha '+String(H.S.sha).slice(0,12)+'). Your pending edits are kept; check the op list before saving again.';H.showError(r);touchAll();}
   else{P.lastMsg='Save refused: nothing was written; your pending edits are kept.';H.showError(r);refreshPanel();}
 };
 function postimage(ids){const m={};H.S.ops.forEach(function(o){m[o.id]=JSON.stringify(o);});return (ids||[]).map(function(i){return [i,m[i]];});}
@@ -536,10 +537,12 @@ E.undoSave=async function(){
   if(bad.length||!s.post){P.saves=[];P.lastMsg='Undo last save refused: the op log changed since that save ('+bad.length+' op(s) differ or are gone). Nothing was changed.';refreshPanel();return;}
   const have={};H.S.ops.forEach(function(o){have[o.id]=1;});
   const rem=s.added.filter(function(i){return have[i];});
-  const r=await H.api('/api/batch',{ops:s.removedOps,remove:rem,base_sha:H.S.sha});
-  if(r.status==='OK'){P.saves.pop();P.checked=null;H.showError('');$('error').textContent='';H.showResult(r);await H.reloadOps();E.syncSaved();
+  const m=await H.mutate('/api/batch',{ops:s.removedOps,remove:rem,base_sha:H.S.sha});const r=m.r;
+  if(m.state==='applied'){P.saves.pop();P.checked=null;H.showError('');$('error').textContent='';H.showResult(r);await H.reloadOps();E.syncSaved();
     P.lastMsg='Last save undone: its ops were removed from the op log.';touchAll();}
-  else{P.lastMsg='Undo last save refused: nothing was changed.';H.showError(r);refreshPanel();}
+  else if(m.state==='not-applied'){P.lastMsg='Undo did not take effect (the op log is unchanged after re-reading it).';H.showError(r);refreshPanel();}
+  else if(m.state==='refused'){P.lastMsg='Undo last save refused: nothing was changed.';H.showError(r);refreshPanel();}
+  else{P.saves=[];P.lastMsg='Undo outcome UNCERTAIN and the op log changed: re-read; the undo record was dropped.';H.showError(r);refreshPanel();}
 };
 // Compile edits (EDIT-10): ops check first (cheap), then ONE background compile job on the server (/api/compile), polled; the compiled
 // visual GLB is loaded as the "After" look. "compiled" means an ordinary compile of the saved source succeeded for this layer hash.

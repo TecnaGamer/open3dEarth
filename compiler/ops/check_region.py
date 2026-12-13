@@ -20,7 +20,7 @@ class _Stub:
     pass
 
 
-def run(doc, raw: bytes, region: dict, data_root: Path) -> dict:
+def run(doc, raw: bytes, region: dict, data_root: Path, keep=None) -> dict:
     from ..real import sources
     from ..real.sources_no import load_osm
     if region.get("profile") != "generic":
@@ -31,6 +31,8 @@ def run(doc, raw: bytes, region: dict, data_root: Path) -> dict:
     stub = _Stub()
     inp = sources.open_input(osm_name, spec[osm_name], data_root)
     stub.osm, _ = load_osm(inp, tuple(v / 1000.0 for v in region["bbox_mm"]), int(region["crs_epsg"]))
+    if keep is not None:                  # EDIT-19 5: source records the sealed window does not allow never take part in binding
+        stub.osm = {k: [r for r in v if keep(r.key)] if isinstance(v, list) else v for k, v in stub.osm.items()}
     probs = []
     try:
         ctx.apply_buildings(stub)
@@ -43,7 +45,10 @@ def run(doc, raw: bytes, region: dict, data_root: Path) -> dict:
         else:
             vinp = sources.open_input(veg_name, spec[veg_name], data_root)
             try:
-                ctx.patch_veg(json.loads(vinp.path.read_bytes()))
+                vdoc = json.loads(vinp.path.read_bytes())
+                if keep is not None:
+                    vdoc = dict(vdoc, trees=[t for t in vdoc.get("trees", []) if keep(t["key"], t.get("x_mm"), t.get("y_mm"))])
+                ctx.patch_veg(vdoc)
             except S.OpsError as e:
                 probs += [p for p in e.problems if p not in probs]
     fatal = [p for p in probs if not p.get("skip")]

@@ -70,17 +70,7 @@ class TestPrivacyGate(P):
         with self.assertRaises(server.StartError):
             server.Session(self.region_path, self.layer(), self.out, self.root, "tester", "owner", p, self.THREE)
 
-    def test_f1_glb_node_with_denied_key_is_refused(self):
-        def glb(extras):
-            js = json.dumps({"asset": {"version": "2.0"}, "nodes": [{"name": "f1", "extras": extras}]}).encode()
-            js += b" " * (-len(js) % 4)
-            return struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(js)) + struct.pack("<I4s", len(js), b"JSON") + js
-        deny = privacy.Denylist(["way/9"], [], [], 6347)
-        self.assertTrue(hasattr(privacy, "check_glb"))
-        privacy.check_glb(glb({"feature_id": "f1", "key": "way/1"}), {"f1": {"way/1"}}, deny)           # clean: passes
-        for bad in ({"feature_id": "f1", "key": "way/9"}, {"feature_id": "zz", "key": "way/1"}, {"feature_id": "f1", "key": "way/2"}):
-            with self.assertRaises(privacy.PrivacyError):
-                privacy.check_glb(glb(bad), {"f1": {"way/1"}}, deny)
+    # (the GLB gate is tested on real GLBs with geometry in test_edit19: labels are no longer what the gate looks at)
 
     # ---- findings 2 and 3: the compile job
     def _job_layer(self):
@@ -92,7 +82,7 @@ class TestPrivacyGate(P):
         sess = self.start(self._job_layer())
         before = current_release(self.out).name
         d = privacy.Denylist(["way/103"], [], [], 6347)
-        sess.deny = sess.jobs.deny = d
+        sess.seal.deny = d
         sess.jobs.start(sha_of(sess.layer))
         j = wait_job(sess)
         self.assertEqual(j["status"], "failed", j)
@@ -136,7 +126,7 @@ class TestPrivacyGate(P):
     def test_f4_ops_and_diff_do_not_expose_a_denied_op_written_later(self):
         lay = self.layer()
         sess = self.start(lay)
-        sess.deny = sess.jobs.deny = privacy.Denylist(["way/103"], [], [], 6347)
+        sess.seal.deny = privacy.Denylist(["way/103"], [], [], 6347)
         api.append_op(lay, dict(H102, id="e2", target={"key": "way/103"}, **A))          # a cooperating writer that has no guard
         for path in ("/api/ops", "/api/diff"):
             st, j, raw, _ = self.req(sess, "GET", path)
@@ -148,7 +138,7 @@ class TestPrivacyGate(P):
         sess = self.start(lay)
         tree = next(f for f in sess.features["features"] if f["class"] == "tree")
         tk = tree["veg_key"]
-        sess.deny = sess.jobs.deny = privacy.Denylist([tk, "tree:" + tk], [], [], 6347)
+        sess.seal.deny = privacy.Denylist([tk, "tree:" + tk], [], [], 6347)
         op = dict(op="tree.set", id="t1", target={"key": "r99c99", "fp": tree["at"]}, set={"height_mm": 8000}, **A)
         api.append_op(lay, op)
         st, j, raw, _ = self.post(sess, "/api/check", {"base_sha": self.base(sess)})

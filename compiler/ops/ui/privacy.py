@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import stat
 from pathlib import Path
 
@@ -136,18 +137,39 @@ class Denylist:
     def key_denied(self, key: str) -> bool:
         return key in self.keys
 
+    def token_re(self):
+        """one regex over all denied keys (None when there are none): a key as a whole word, with or without a 'tree:' prefix"""
+        keys = sorted({k[5:] if k.startswith("tree:") else k for k in self.keys} | set(self.keys), key=len, reverse=True)
+        keys = [k for k in keys if k]
+        return re.compile("(?<![A-Za-z0-9_/])(?:" + "|".join(re.escape(k) for k in keys) + ")(?![A-Za-z0-9_/])") if keys else None
+
+    def text_denied(self, text) -> bool:
+        """True if any denied key occurs as a word in `text` (str or bytes). The ONE text rule of the gate."""
+        rx = self.token_re()
+        if rx is None:
+            return False
+        if isinstance(text, (bytes, bytearray)):
+            text = bytes(text).decode("utf-8", "replace")
+        return rx.search(text) is not None
+
 
 # ======================================================================================================================
-# EDIT-15: the ONE gate over everything the editor UI exposes (release keys, emitted geometry / GLB nodes, op log, diff,
-# check and compile diagnostics, roof preview inputs, error text). Every function raises PrivacyError with a fixed message; no
-# value from the denylist or from a denied record ever appears in a message.
+# EDIT-19: the SEALED PUBLIC WINDOW (research/places/edit19/DESIGN.md). One ownership rule instead of a gate per endpoint:
+#   R1 the window is clear of every zone (Denylist.window_clear) and holds no denied key;
+#   R2 the release is the release OF that window: manifest identity (region, bbox, CRS, vertical, profile, frame, conversion) and the
+#      digest of every input are COMPARED with the sealed values, product bytes are read once and equal their manifest digests;
+#   R3 every vertex of the feature table and of the served GLB lies inside the window (geometry, not labels); the GLB is parsed against
+#      a closed vocabulary and its nodes tie 1:1 to the feature table;
+#   R4 the op layer is checked as ONE document (window bounds on typed integers + one denied-token scan) on every read, on the
+#      postimage of every write and on the compile snapshot;
+#   R5 every JSON response passes one egress scan; diagnostics are built from codes, never from data.
+# No value from the denylist or from a denied record ever appears in a message.
 # ======================================================================================================================
-import re
 import struct
 
+from .. import schema as S
+
 GENERIC_REFUSAL = "this feature or location cannot be edited here"
-# diagnostics: the text of a binding / compile problem is chosen by its CODE (never interpolated from data: such text can carry
-# source keys, candidate lists, paths or denylist-dependent facts)
 SAFE_MSG = {"OPS_ORPHAN": "the target is not in the source records", "OPS_AMBIGUOUS": "the target matches several source records",
             "OPS_STALE": "the target moved or changed since the edit was made", "OPS_NOT_REALISED": "the target is not in the built scene",
             "OPS_CONFLICT": "edits conflict on one target", "OPS_BAD_VALUE": "a value is not valid", "OPS_UNKNOWN_FIELD": "a field is not accepted",
@@ -155,6 +177,8 @@ SAFE_MSG = {"OPS_ORPHAN": "the target is not in the source records", "OPS_AMBIGU
             "OPS_NEIGHBOUR_CHANGED": "an edit changed a feature it does not target", "OPS_GATE_ATTRIBUTED": "the build rejected the edits",
             "OPS_PROFILE_UNSUPPORTED": "the region profile does not support edits", "OPS_REGION_MISMATCH": "the layer is for another region"}
 SAFE_COMPILE_CODES = set(SAFE_MSG) | {"OPS_NOT_CANONICAL", "OPS_BAD_JSON", "OPS_BAD_HEADER", "OPS_UNKNOWN_OP"}
+WINDOW_TOL_M = 1.0                              # the compile clips to the bbox (measured overhang <= 2 mm); float32 and rounding stay far below this
+TEXT_RE = re.compile(r"[A-Za-z0-9_.:+ /#~@|-]{0,120}\Z")
 
 
 def key_forms(k):
@@ -174,87 +198,376 @@ def _is_pt(v) -> bool:
     return isinstance(v, list) and len(v) == 2 and all(type(c) is int for c in v)
 
 
-def check_glb(glb: bytes, fid_keys: dict, deny) -> None:
-    """every node of the GLB that is served is a feature of the checked feature table (feature_id known), its key is one of that
-    feature's own keys, and no key, node name or extras string is denied"""
-    try:
-        if glb[:4] != b"glTF":
-            raise ValueError
-        n, kind = struct.unpack("<I4s", glb[12:20])
-        if kind != b"JSON":
-            raise ValueError
-        doc = json.loads(glb[20:20 + n])
-        nodes = doc.get("nodes", [])
-        if not isinstance(nodes, list):
-            raise ValueError
-    except (ValueError, struct.error):
-        raise PrivacyError("the visual product is not a readable GLB") from None
-    for nd in nodes:
-        ex = nd.get("extras") if isinstance(nd, dict) else None
-        if not isinstance(ex, dict) or ex.get("feature_id") not in fid_keys or ex.get("key") not in fid_keys[ex["feature_id"]]:
-            raise PrivacyError("the visual product has a node that is not a feature of the checked release")
-        if key_hit(deny, ex["key"]) or key_hit(deny, nd.get("name", "")) or any(isinstance(v, str) and key_hit(deny, v) for v in ex.values()):
-            raise PrivacyError("the visual product contains a denied feature")
+def _no_dups_json(pairs):
+    d = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError("duplicate member")
+        d[k] = v
+    return d
 
 
 def _digest_hex(d) -> str:
     return str(d).split(":")[-1]
 
 
-def check_release(rel, region: dict, data_root, deny):
-    """the release as the editor will serve it. Checks (fail closed, one pass over bytes read ONCE): identity of the release against
-    the supplied region (name, bbox, source ids), the product bytes against the manifest digests, EVERY external key of EVERY feature,
-    the positions of the listed features (inside the region, outside the private buffer), and the GLB nodes.
-    -> (features dict as api.list_features, glb bytes, features.arrow bytes)."""
-    import hashlib
-    from .. import api
-    from ... import product_formats as pf
-    rel = Path(rel)
+class Window:
+    """the region window in the release's local ENU frame (the frame, the conversion and the boundary come from the region alone)"""
+
+    def __init__(self, region: dict, conv=None):
+        import numpy as np
+        import shapely
+        from ...real import pipeline_real as PR
+        try:
+            self.conv = conv or PR.make_converter(region)
+            self.frame = PR.region_frame(region, self.conv)
+            b = [v / 1000.0 for v in region["bbox_mm"]]
+            ts = np.linspace(0.0, 1.0, 64, endpoint=False)
+            pts = ([(b[0] + t * (b[2] - b[0]), b[1]) for t in ts] + [(b[2], b[1] + t * (b[3] - b[1])) for t in ts]
+                   + [(b[2] - t * (b[2] - b[0]), b[3]) for t in ts] + [(b[0], b[3] - t * (b[3] - b[1])) for t in ts])
+            loc = self.frame.ecef_q_to_local(self.conv.to_ecef_q(np.array([[x, y, 0.0] for x, y in pts])))
+            poly = shapely.Polygon(loc[:, :2])
+            if not poly.is_valid or poly.area <= 0:
+                raise ValueError("window polygon")
+            self.poly = poly.buffer(WINDOW_TOL_M, join_style=2)
+            shapely.prepare(self.poly)
+        except Exception:
+            raise PrivacyError("the region window cannot be placed in the release frame (coordinate conversion unavailable)") from None
+        self.ident = {"name": region["name"], "bbox_mm": list(region["bbox_mm"]), "crs_epsg": region["crs_epsg"],
+                      "vertical_epsg": region.get("vertical_epsg"), "profile": region.get("profile"), "frame": self.frame.digest}
+
+    def contains_local(self, en) -> bool:
+        """every row (e, n) of `en` (metres, local ENU) lies inside the window (+WINDOW_TOL_M)"""
+        import numpy as np
+        import shapely
+        en = np.asarray(en, dtype=np.float64).reshape(-1, 2)
+        if not len(en):
+            return True
+        if not np.isfinite(en).all():
+            return False
+        return bool(shapely.contains_xy(self.poly, en[:, 0], en[:, 1]).all())
+
+
+def _only(d, allowed, what):
+    if not isinstance(d, dict) or not set(d) <= set(allowed):
+        raise PrivacyError(f"the visual product has an unexpected {what}")
+
+
+def _text(v, what="text"):
+    if not (isinstance(v, str) and TEXT_RE.match(v)):
+        raise PrivacyError(f"the visual product has an unexpected {what}")
+    return v
+
+
+def _closed_value(v, depth=0):
+    """a material entry: numbers, bools and short vetted strings in lists/objects of bounded depth"""
+    if depth > 4:
+        raise PrivacyError("the visual product has an unexpected material")
+    if isinstance(v, dict):
+        for k, x in v.items():
+            _text(k, "material")
+            _closed_value(x, depth + 1)
+    elif isinstance(v, list):
+        if len(v) > 16:
+            raise PrivacyError("the visual product has an unexpected material")
+        for x in v:
+            _closed_value(x, depth + 1)
+    elif isinstance(v, str):
+        _text(v, "material")
+    elif not (isinstance(v, (bool, int, float)) or v is None):
+        raise PrivacyError("the visual product has an unexpected material")
+
+
+def check_glb(glb: bytes, table: dict, window: Window, deny) -> None:
+    """THE geometry gate. `table` = {feature_id: {class, kind, source, key}} of the checked feature table. The GLB is parsed against a
+    closed vocabulary (anything unknown refuses it), every node ties 1:1 to a table row, the buffer is exactly the union of its
+    accessors' views (no dark bytes), and EVERY POSITION vertex is inside the window."""
+    import numpy as np
     try:
-        manifest = json.loads((rel / "manifest.json").read_bytes())
-        arrow = (rel / "features.arrow").read_bytes()
-        glb = (rel / "visual.glb").read_bytes()
-        prods = manifest["products"]
-        for name, raw in (("features.arrow", arrow), ("visual.glb", glb)):
-            if hashlib.sha256(raw).hexdigest() != _digest_hex(prods[name]["digest"]):
-                raise PrivacyError("a product of the release does not match its manifest digest")
-        cfg = manifest["config"]
-        if manifest.get("region") != region.get("name") or cfg.get("bbox_mm") != list(region["bbox_mm"]):
-            raise PrivacyError("the release is not the release of this region (name or window differ)")
-        ops_names = {n for n, s in region["inputs"].items() if s.get("kind") == "ops"} | {"ops"}
-        want = {n: s.get("source_id") for n, s in region["inputs"].items() if n not in ops_names}
-        have = {i["name"]: i.get("source_id") for i in manifest["inputs"] if i["name"] not in ops_names}
-        if want != have:
-            raise PrivacyError("the release was built from other sources than this region declares")
-        recs = pf.read_features_arrow(arrow)["features"]
-    except PrivacyError:
-        raise
-    except Exception:
-        raise PrivacyError("the release cannot be checked (unreadable or unexpected manifest or feature table)") from None
-    fid_keys = {}
-    for r in recs:
-        ks = {k for _, k in r["external_keys"]}
-        if any(key_hit(deny, k) for k in ks):
-            raise PrivacyError("not a public-window release: it contains a denied feature")
-        fid_keys[r["feature_id"]] = ks
-    try:
-        feats = api.list_features(rel, region, data_root, _arrow=arrow)
-    except Exception:
-        raise PrivacyError("the release features cannot be listed") from None
-    bb = region["bbox_mm"]
-    for f in feats["features"]:
-        if key_hit(deny, f["key"]) or key_hit(deny, f.get("veg_key", "")):
-            raise PrivacyError("not a public-window release: it contains a denied feature")
-        g = f.get("geom")
-        pts = [g["fp"]] if g else []
-        if "at" in f:
-            pts.append(f["at"])
-        if any(not _is_pt(p) or not _in_bbox(p, bb) for p in pts):
-            raise PrivacyError("a feature of the release lies outside the region window")
-        if (g and deny.bbox_denied(g["bbox"])) or ("at" in f and deny.point_denied(*f["at"])):
-            raise PrivacyError("not a public-window release: it contains a feature inside the private-zone buffer")
-    check_glb(glb, fid_keys, deny)
-    return feats, glb, arrow
+        if len(glb) < 28 or glb[:4] != b"glTF":
+            raise ValueError
+        ver, total = struct.unpack("<II", glb[4:12])
+        jn, jk = struct.unpack("<I4s", glb[12:20])
+        if ver != 2 or total != len(glb) or jk != b"JSON":
+            raise ValueError
+        js = glb[20:20 + jn]
+        bn, bk = struct.unpack("<I4s", glb[20 + jn:28 + jn])
+        if bk != b"BIN\x00" or 28 + jn + bn != len(glb) or len(js) != jn:
+            raise ValueError
+        binary = glb[28 + jn:]
+        doc = json.loads(js, object_pairs_hook=_no_dups_json)
+    except (ValueError, struct.error):
+        raise PrivacyError("the visual product is not a readable GLB") from None
+    if deny.text_denied(js):
+        raise PrivacyError("the visual product contains a denied feature")
+    _only(doc, {"asset", "scene", "scenes", "nodes", "meshes", "materials", "accessors", "bufferViews", "buffers"}, "member")
+    for k in ("asset", "scene", "scenes", "nodes", "meshes", "materials", "accessors", "bufferViews", "buffers"):
+        if k not in doc:
+            raise PrivacyError("the visual product is incomplete")
+    nodes, meshes, mats, accs, views = doc["nodes"], doc["meshes"], doc["materials"], doc["accessors"], doc["bufferViews"]
+    if not all(isinstance(x, list) for x in (nodes, meshes, mats, accs, views, doc["scenes"], doc["buffers"])):
+        raise PrivacyError("the visual product has an unexpected shape")
+    a = doc["asset"]
+    _only(a, {"version", "generator", "extras"}, "asset")
+    _text(a.get("generator", ""), "generator")
+    ex = a.get("extras")
+    _only(ex, {"o3e_frame", "o3e_axes", "o3e_max_error_mm", "o3e_line_offset_mm"}, "asset extras")
+    if a.get("version") != "2.0" or ex.get("o3e_frame") != json.loads(json.dumps(window.frame.to_record())):
+        raise PrivacyError("the visual product is not in the frame of this window")
+    if ex.get("o3e_axes") != "glTF(x,y,z)=ENU(e,u,-n), metres" or any(type(ex.get(k)) is not int for k in ("o3e_max_error_mm", "o3e_line_offset_mm")):
+        raise PrivacyError("the visual product has an unexpected asset record")
+    if doc["scene"] != 0 or doc["scenes"] != [{"nodes": list(range(len(nodes)))}] or len(doc["buffers"]) != 1 \
+            or doc["buffers"][0] != {"byteLength": len(binary)}:
+        raise PrivacyError("the visual product has an unexpected scene or buffer")
+    for m in mats:
+        _only(m, {"name", "pbrMetallicRoughness", "doubleSided", "extras"}, "material")
+        _closed_value(m)
+    # views must tile the binary: every byte belongs to a referenced accessor or is zero padding
+    ref_views = {}
+    for i, ac in enumerate(accs):
+        _only(ac, {"bufferView", "componentType", "count", "type", "min", "max"}, "accessor")
+        for k in ("min", "max"):
+            if k in ac and not (isinstance(ac[k], list) and len(ac[k]) == 3 and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in ac[k])):
+                raise PrivacyError("the visual product has an unexpected accessor")
+        bv = ac.get("bufferView")
+        if type(bv) is not int or not 0 <= bv < len(views) or bv in ref_views or type(ac.get("count")) is not int or ac["count"] < 1:
+            raise PrivacyError("the visual product has an unexpected accessor")
+        ref_views[bv] = i
+    cursor = 0
+    for i, v in enumerate(views):
+        _only(v, {"buffer", "byteOffset", "byteLength", "target"}, "buffer view")
+        if i not in ref_views or v.get("buffer") != 0 or type(v.get("byteOffset")) is not int or type(v.get("byteLength")) is not int \
+                or v["byteOffset"] != cursor or v["byteLength"] < 1:
+            raise PrivacyError("the visual product has an unexpected buffer view")
+        end = v["byteOffset"] + v["byteLength"]
+        pad = -end % 4
+        if end + pad > len(binary) or any(binary[end:end + pad]):
+            raise PrivacyError("the visual product has data outside its accessors")
+        cursor = end + pad
+    if cursor != len(binary):
+        raise PrivacyError("the visual product has data outside its accessors")
+
+    def data(ai, comp, typ, per, dtype):
+        ac = accs[ai]
+        v = views[ac["bufferView"]]
+        if ac.get("componentType") != comp or ac.get("type") != typ or v["byteLength"] != ac["count"] * per * 4 or v["byteOffset"] % 4:
+            raise PrivacyError("the visual product has an unexpected accessor")
+        return np.frombuffer(binary, dtype, count=ac["count"] * per, offset=v["byteOffset"]).reshape(ac["count"], per) if per > 1 \
+            else np.frombuffer(binary, dtype, count=ac["count"], offset=v["byteOffset"])
+
+    used, seen_meshes, seen_ids = set(), set(), set()
+    for nd in nodes:
+        _only(nd, {"name", "mesh", "extras"}, "node")
+        ex = nd.get("extras")
+        _only(ex, {"feature_id", "class", "kind", "material", "source", "key", "z_rule", "paint"}, "node extras")
+        row = table.get(ex.get("feature_id"))
+        mi = nd.get("mesh")
+        if row is None or nd.get("name") != ex["feature_id"] or ex["feature_id"] in seen_ids or type(mi) is not int \
+                or not 0 <= mi < len(meshes) or mi in seen_meshes or any(ex.get(k) != row[k] for k in ("class", "kind", "source", "key")):
+            raise PrivacyError("the visual product has a node that is not a feature of the checked release")
+        if key_hit(deny, ex["key"]):
+            raise PrivacyError("the visual product contains a denied feature")
+        seen_ids.add(ex["feature_id"])
+        seen_meshes.add(mi)
+        for k in ("material", "z_rule"):
+            if k in ex:
+                _text(ex[k], k)
+        if "paint" in ex:
+            _only(ex["paint"], {"walls", "roof", "surface"}, "paint")
+            for x in ex["paint"].values():
+                if x is not None:
+                    _text(x, "paint")
+        mesh = meshes[mi]
+        _only(mesh, {"name", "primitives"}, "mesh")
+        if mesh.get("name") != ex["feature_id"] or not isinstance(mesh.get("primitives"), list) or not mesh["primitives"]:
+            raise PrivacyError("the visual product has an unexpected mesh")
+        for pr in mesh["primitives"]:
+            _only(pr, {"attributes", "indices", "material", "mode"}, "primitive")
+            at = pr.get("attributes")
+            _only(at, {"POSITION", "NORMAL"}, "attribute")
+            if "POSITION" not in at or pr.get("mode") not in (3, 4) or type(pr.get("material")) is not int or not 0 <= pr["material"] < len(mats):
+                raise PrivacyError("the visual product has an unexpected primitive")
+            for idx in list(at.values()) + ([pr["indices"]] if "indices" in pr else []):
+                if type(idx) is not int or not 0 <= idx < len(accs):
+                    raise PrivacyError("the visual product has an unexpected accessor reference")
+                used.add(idx)
+            pos = data(at["POSITION"], 5126, "VEC3", 3, "<f4")
+            if not np.isfinite(pos).all() or not window.contains_local(np.stack([pos[:, 0], -pos[:, 2]], axis=1).astype(np.float64)):
+                raise PrivacyError("the visual product has geometry outside the window")
+            if "NORMAL" in at:
+                nrm = data(at["NORMAL"], 5126, "VEC3", 3, "<f4")
+                if len(nrm) != len(pos) or not np.isfinite(nrm).all():
+                    raise PrivacyError("the visual product has an unexpected normal accessor")
+            if pr["mode"] == 4:
+                if "indices" not in pr:
+                    raise PrivacyError("the visual product has an unexpected primitive")
+                ix = data(pr["indices"], 5125, "SCALAR", 1, "<u4")
+                if len(ix) % 3 or (len(ix) and int(ix.max()) >= len(pos)):
+                    raise PrivacyError("the visual product has an unexpected index accessor")
+            elif "indices" in pr:
+                raise PrivacyError("the visual product has an unexpected primitive")
+    if len(seen_meshes) != len(meshes):
+        raise PrivacyError("the visual product has meshes no node uses")
+    # an unreferenced accessor is allowed only as a leftover index list (the painted split keeps the unsplit one); its values must be indices
+    maxpos = max((accs[i]["count"] for i in used), default=0)
+    for i in sorted(set(range(len(accs))) - used):
+        ix = data(i, 5125, "SCALAR", 1, "<u4")
+        if len(ix) and int(ix.max()) >= maxpos:
+            raise PrivacyError("the visual product has accessors no node uses")
+
+
+class Seal:
+    """the sealed public window of one editor session: built once from the region, the denylist and the data root; every release the
+    session will ever serve (the startup one and each compile job's) must pass `check_release` against it"""
+
+    def __init__(self, region: dict, region_bytes: bytes, data_root, deny, window: Window | None = None):
+        from ...real import sources
+        self.region, self.deny, self.data_root = region, deny, Path(data_root)
+        if not deny.window_clear(region["bbox_mm"]):                                 # R1
+            raise PrivacyError("not a public-window release: the region window reaches the private-zone buffer; compile a smaller "
+                               "window that excludes it and serve that")
+        self.window = window or Window(region)
+        self.ops_names = {n for n, s in region["inputs"].items() if s.get("kind") == "ops"}
+        self.inputs = {}
+        for n, s in sorted(region["inputs"].items()):
+            if s.get("kind") == "ops":
+                continue
+            try:
+                f = sources.open_input(n, s, self.data_root)
+            except Exception:
+                raise PrivacyError("an input of the region cannot be verified against its pin") from None
+            self.inputs[n] = {"digest": f.digest, "source_id": f.source_id}
+        self.region_sha = hashlib.sha256(region_bytes).hexdigest()
+        self.release = None
+
+    def check_release(self, rel, ops_sha: str | None = None, name: str | None = None):
+        """the release as the editor will serve it (R1-R3). Product bytes are read ONCE. -> (features as api.list_features, glb bytes,
+        features.arrow bytes). Fails closed with a fixed message."""
+        import numpy as np
+        from .. import api
+        from ... import product_formats as pf
+        rel, w = Path(rel), self.window
+        try:
+            from ... import canon
+            from ...workspace import RELEASE_NAME_RE
+            mbytes = (rel / "manifest.json").read_bytes()
+            m = RELEASE_NAME_RE.fullmatch(name or rel.name)
+            if not m or canon.hex_of(canon.digest_bytes(mbytes)) != m.group(1):
+                raise PrivacyError("the release manifest does not match its name")
+            manifest = json.loads(mbytes)
+            arrow = (rel / "features.arrow").read_bytes()
+            glb = (rel / "visual.glb").read_bytes()
+            prods = manifest["products"]
+            for name, raw in (("features.arrow", arrow), ("visual.glb", glb)):
+                if hashlib.sha256(raw).hexdigest() != _digest_hex(prods[name]["digest"]):
+                    raise PrivacyError("a product of the release does not match its manifest digest")
+            cfg = manifest["config"]
+            idn = w.ident
+            if manifest.get("region") != idn["name"] or list(cfg.get("bbox_mm")) != idn["bbox_mm"] or cfg.get("crs_epsg") != idn["crs_epsg"] \
+                    or cfg.get("vertical_epsg") != idn["vertical_epsg"] or cfg.get("profile") != idn["profile"] \
+                    or (manifest.get("frame") or {}).get("digest") != idn["frame"] or cfg.get("coordinate_conversion") != w.conv.record:
+                raise PrivacyError("the release is not the release of this window (name, bbox, CRS, vertical datum, profile or frame differ)")
+            have = {i["name"]: i for i in manifest["inputs"]}
+            for n, want in self.inputs.items():
+                h = have.get(n)
+                if h is None or h.get("digest") != want["digest"] or h.get("source_id") != want["source_id"]:
+                    raise PrivacyError("the release was built from other inputs than this window pins")
+            extra = sorted(set(have) - set(self.inputs))
+            if ops_sha is None:
+                if not set(extra) <= self.ops_names:
+                    raise PrivacyError("the release was built from other inputs than this window pins")
+            elif extra != ["ops"] or have["ops"].get("digest") != "sha256:" + ops_sha:
+                raise PrivacyError("the release was not built from the checked layer")
+            parsed = pf.read_features_arrow(arrow)
+            recs = parsed["features"]
+            if parsed.get("frame_record") != json.loads(json.dumps(w.frame.to_record())):
+                raise PrivacyError("the feature table is not in the frame of this window")
+        except PrivacyError:
+            raise
+        except Exception:
+            raise PrivacyError("the release cannot be checked (unreadable or unexpected manifest or feature table)") from None
+        table = {}
+        for r in recs:
+            ks = [k for _, k in r["external_keys"]]
+            if any(key_hit(self.deny, k) for k in ks):
+                raise PrivacyError("not a public-window release: it contains a denied feature")
+            try:
+                local = w.frame.ecef_q_to_local(np.asarray(r["positions_q"], dtype=np.int64))
+            except Exception:
+                raise PrivacyError("a feature of the release lies outside the window") from None
+            if not w.contains_local(local[:, :2]):
+                raise PrivacyError("a feature of the release lies outside the region window")
+            if r["external_keys"]:
+                table[r["feature_id"]] = {"class": r["class"], "kind": r["kind"], "source": r["external_keys"][0][0], "key": r["external_keys"][0][1]}
+        try:
+            feats = api.list_features(rel, self.region, self.data_root, _arrow=arrow)
+        except Exception:
+            raise PrivacyError("the release features cannot be listed") from None
+        bb = self.region["bbox_mm"]
+        for f in feats["features"]:
+            if key_hit(self.deny, f["key"]) or key_hit(self.deny, f.get("veg_key", "")):
+                raise PrivacyError("not a public-window release: it contains a denied feature")
+            g = f.get("geom")
+            pts = [g["fp"]] if g else []
+            if "at" in f:
+                pts.append(f["at"])
+            if any(not _is_pt(p) or not _in_bbox(p, bb) for p in pts):
+                raise PrivacyError("a feature of the release lies outside the region window")
+            # a second, independent test of R1 on the actual content (exact zone distance), cheap and in this one function
+            if (g and self.deny.bbox_denied(g["bbox"])) or ("at" in f and self.deny.point_denied(*f["at"])):
+                raise PrivacyError("not a public-window release: it contains a feature inside the private-zone buffer")
+        check_glb(glb, table, w, self.deny)
+        self.release = rel.name
+        return feats, glb, arrow
+
+    @property
+    def digest(self) -> str:
+        """one pinned digest over the window identity, the input digests, the region file and the release served at start"""
+        return hashlib.sha256(json.dumps({"window": self.window.ident, "inputs": self.inputs, "region": self.region_sha, "release": self.release},
+                                         sort_keys=True).encode()).hexdigest()
+
+    # ---- R4: the layer as ONE document ---------------------------------------------------------------------------------
+    def check_layer(self, header: dict, ops: list) -> None:
+        """called on every read, on the postimage of every write and on the compile snapshot. Typed integers only (nothing here does
+        arithmetic on a value that was not checked to be an int), window bounds, then ONE denied-token scan of the canonical bytes."""
+        if not isinstance(header, dict) or not isinstance(ops, list) or header.get("coords") != "region_mm" or header.get("region") != self.region.get("name"):
+            raise PrivacyError("the layer must be in region millimetres and for this region")
+        bb = self.region["bbox_mm"]
+        for op in ops:
+            if not isinstance(op, dict):
+                raise PrivacyError("the layer holds an op that is not an object")
+            for kind, v in _op_points(op):
+                if kind == "pt":
+                    if not _is_pt(v):
+                        raise PrivacyError(GENERIC_REFUSAL)
+                    if not _in_bbox(v, bb):
+                        raise OutsideWindow("a position is outside the region")
+                else:
+                    if not (isinstance(v, list) and len(v) == 4 and all(type(c) is int for c in v)):
+                        raise PrivacyError(GENERIC_REFUSAL)
+                    if not (_in_bbox(v[:2], bb) and _in_bbox(v[2:], bb)):
+                        raise OutsideWindow("a position is outside the region")
+        try:
+            text = S.canonical_bytes(S.Document(header, ops))
+        except Exception:
+            raise PrivacyError(GENERIC_REFUSAL) from None
+        if self.deny.text_denied(text):
+            raise PrivacyError(GENERIC_REFUSAL)
+
+    def keep(self, key, x_mm=None, y_mm=None) -> bool:
+        """a source record may take part in binding only if its key is allowed and (when it has a position) it lies in the window"""
+        if key_hit(self.deny, key):
+            return False
+        if x_mm is not None and y_mm is not None:
+            bb = self.region["bbox_mm"]
+            return bb[0] <= x_mm <= bb[2] and bb[1] <= y_mm <= bb[3]
+        return True
+
+    # ---- R5: egress ---------------------------------------------------------------------------------------------------
+    def egress(self, body: bytes) -> bytes:
+        if self.deny.text_denied(body):
+            raise PrivacyError(GENERIC_REFUSAL)
+        return body
 
 
 def _op_points(op):
@@ -267,74 +580,74 @@ def _op_points(op):
     if isinstance(a, dict) and "bbox" in a:
         yield "bb", a["bbox"]
     g = op.get("geom")
-    if isinstance(g, dict):
-        for ring in [g.get("ring")] + list(g.get("holes") or []):
-            for p in ring if isinstance(ring, list) else []:
+    if g is not None:
+        if not isinstance(g, dict):
+            yield "pt", None
+            return
+        rings = [g.get("ring")]
+        h = g.get("holes")
+        if h is not None:
+            if not isinstance(h, list):
+                yield "pt", None
+                return
+            rings += h
+        for ring in rings:
+            if not isinstance(ring, list):
+                yield "pt", None
+                return
+            for p in ring:
                 yield "pt", p
 
 
-def check_ops(header: dict, ops: list, region: dict, deny) -> None:
-    """the op log as a whole, before any of it is shown or compiled: region_mm only (a browser session never handles geographic
-    coordinates), every coordinate inside the region window and outside the private buffer, no denied key as target, ekey or word of
-    a free-text field"""
-    if header.get("coords") != "region_mm" or header.get("region") != region.get("name"):
-        raise PrivacyError("the layer must be in region millimetres and for this region")
-    keys = sorted(deny.keys, key=len, reverse=True)
-    rx = re.compile("(?<![A-Za-z0-9_/])(?:" + "|".join(re.escape(k) for k in keys) + ")(?![A-Za-z0-9_/])") if keys else None
-    bb = region["bbox_mm"]
-    for op in ops:
-        if not isinstance(op, dict):
-            raise PrivacyError("the layer holds an op that is not an object")
-        t = op.get("target")
-        ks = [t.get("key") if isinstance(t, dict) else None, op.get("ekey")]
-        if any(isinstance(k, str) and key_hit(deny, k) for k in ks):
-            raise PrivacyError(GENERIC_REFUSAL)
-        for kind, v in _op_points(op):
-            if kind == "pt":
-                if not _is_pt(v):
-                    raise PrivacyError(GENERIC_REFUSAL)
-                if deny.point_denied(*v):
-                    raise PrivacyError(GENERIC_REFUSAL)
-                if not _in_bbox(v, bb):
-                    raise OutsideWindow("a position is outside the region")
-            else:
-                if not (isinstance(v, list) and len(v) == 4 and all(type(c) is int for c in v)):
-                    raise PrivacyError(GENERIC_REFUSAL)
-                if deny.bbox_denied(v):
-                    raise PrivacyError(GENERIC_REFUSAL)
-                if not (_in_bbox(v[:2], bb) and _in_bbox(v[2:], bb)):
-                    raise OutsideWindow("a position is outside the region")
-        if rx is not None:
-            for k in ("why", "source", "text", "intent"):
-                if isinstance(op.get(k), str) and rx.search(op[k]):
-                    raise PrivacyError(GENERIC_REFUSAL)
-
-
-def safe_problems(problems, deny=None) -> list:
-    """diagnostics for the browser: code and op id as they are, message by code (static text); a code outside the vetted set gets the
-    generic text. Candidate lists, rebound keys and paths never pass."""
+def safe_problems(problems) -> list:
+    """diagnostics for the browser: code and op id (only when it is a well-formed id), message chosen by CODE (static text); a code
+    outside the vetted set gets the generic one. Candidate lists, rebound keys, paths and source text never pass."""
     out = []
     for p in problems or []:
         c = p.get("code") if isinstance(p, dict) else None
-        out.append({"code": c if c in SAFE_COMPILE_CODES else "OPS_BAD_VALUE", "op": p.get("op") if isinstance(p, dict) and isinstance(p.get("op"), str) else None,
+        oid = p.get("op") if isinstance(p, dict) else None
+        out.append({"code": c if c in SAFE_COMPILE_CODES else "OPS_BAD_VALUE", "op": oid if isinstance(oid, str) and S.ID_RE.match(oid) else None,
                     "message": SAFE_MSG.get(c, "the check did not pass")})
     return out
 
 
-def scrub_check(res: dict, deny) -> dict:
-    """a successful /api/check result for the browser: entries keep only vetted fields; a denied key anywhere in an entry refuses the
-    whole result; candidate lists are dropped; skipped problems are reduced as safe_problems"""
+def scrub_check(res: dict) -> dict:
+    """a successful /api/check result for the browser: entries keep only vetted fields (candidate lists dropped), skipped problems by code"""
     b = res.get("binding")
     if not isinstance(b, dict):
         return res
     keep = ("op", "status", "key", "old_key", "feature_key", "distance_mm", "edited", "generated", "warning", "note")
-    ents = []
-    for e in b.get("entries", []):
-        for k in ("key", "old_key", "feature_key"):
-            if isinstance(e.get(k), str) and key_hit(deny, e[k]):
+    return dict(res, binding={"entries": [{k: v for k, v in e.items() if k in keep} for e in b.get("entries", [])],
+                              "skipped": safe_problems(b.get("skipped"))})
+
+
+PREVIEW_STATUS = ("roof", "flat", "error")
+PREVIEW_REASONS = ("invalid_footprint", "shape_flat", "rise_below_0.3m", "footprint_not_rectangular_enough")
+
+
+def typed_preview(res: dict, bbox_mm) -> dict:
+    """the roof preview as a typed record: vetted keys, integer arrays, vertices inside the window, reason from a fixed list"""
+    if not isinstance(res, dict) or res.get("status") not in PREVIEW_STATUS:
+        raise PrivacyError(GENERIC_REFUSAL)
+    reason = res.get("reason")
+    out = {"status": res["status"]}
+    if reason is not None:
+        r = str(reason)
+        out["reason"] = r if r in PREVIEW_REASONS else ("the roof model was refused" if res["status"] == "error" else "shell_check_failed")
+    for k in ("eave_mm", "ridge_mm"):
+        if k in res:
+            if type(res[k]) is not int:
                 raise PrivacyError(GENERIC_REFUSAL)
-        for k in e.get("candidates") or []:
-            if key_hit(deny, k):
-                raise PrivacyError(GENERIC_REFUSAL)
-        ents.append({k: v for k, v in e.items() if k in keep})
-    return dict(res, binding={"entries": ents, "skipped": safe_problems(b.get("skipped"), deny)})
+            out[k] = res[k]
+    for k in ("rule", "template"):
+        if res.get(k) is not None:
+            out[k] = _text(res[k], k)
+    if "V" in res:
+        V, T = res["V"], res.get("T", [])
+        if not (isinstance(V, list) and isinstance(T, list) and all(isinstance(v, list) and len(v) == 3 and all(type(c) is int for c in v) for v in V)
+                and all(isinstance(t, list) and len(t) == 3 and all(type(c) is int and 0 <= c < len(V) for c in t) for t in T)):
+            raise PrivacyError(GENERIC_REFUSAL)
+        if any(not _in_bbox(v[:2], bbox_mm) for v in V):
+            raise PrivacyError(GENERIC_REFUSAL)
+        out["V"], out["T"] = V, T
+    return out

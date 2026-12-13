@@ -185,6 +185,11 @@ class Ctx:
         if any("roof" in (o.get("set") or {}) for o in bops if o["id"] not in skipped) \
                 and self.region.get("params", {}).get("roof_shapes") not in ("tags", "ops"):
             raise S.OpsError("OPS_NOT_ENABLED", "roof ops need params.roof_shapes ('ops' or 'tags') in the region")
+        if any("roof" in (o.get("set") or {}) for o in bops if o["id"] not in skipped) \
+                and self.region.get("params", {}).get("building_detail") == "osm_roof_shape":
+            # EDIT-19 8: the legacy detail path meshes whole blocks from every roof:shape tag, so a roof op would remesh touching
+            # neighbours it does not target (the neighbour invariant cannot hold). The combination is refused, not approximated.
+            raise S.OpsError("OPS_NOT_ENABLED", "roof ops cannot be combined with params.building_detail 'osm_roof_shape' (it remeshes whole blocks)")
         for k in ("touched", "orig_tags", "height_edit", "roof_colour", "materials", "target_keys", "entries", "surfaces", "surface_ops"):
             setattr(self, k, st[k])
         builder.osm["building"] = [st["final"][k] for k in sorted(st["final"])]

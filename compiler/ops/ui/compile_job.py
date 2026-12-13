@@ -3,7 +3,10 @@
 under `<out>/_ui_compile/<job id>/`: a directory created EXCLUSIVELY (mkdir relative to a verified, no-follow directory descriptor,
 a random id, never reused) that holds the pinned snapshot of the layer, its sidecar, the pinned region and the job's OWN output
 store (`out/`, a hard-link clone of the live store, so identities continue). The live `<out>` and its CURRENT are never written: a
-compiled release is served only after the same privacy gate as the startup release (privacy.check_release) accepted it.
+compiled release is served only after the SAME sealed-window check as the startup release (privacy.Seal.check_release) accepted it.
+EDIT-19 3: after the job directory exists, nothing is resolved by pathname through `<out>` again: the child is started INSIDE the job
+directory (fchdir on the opened descriptor, relative arguments), the release is opened below the same descriptor without following links
+and read through /proc/self/fd, the clone links the inodes it inspected, and a refused or failed job's directory is deleted.
 "done" means the compile succeeded for the layer bytes of that hash: it is NOT a certificate that nothing else changed."""
 from __future__ import annotations
 
@@ -27,10 +30,10 @@ CLONE_SKIP = (COMPILE_DIR, ".lock", "tmp")
 
 
 class CompileJobs:
-    def __init__(self, out_dir, data_root, region, layer, deny, write_lock, session_gate=None):
+    def __init__(self, out_dir, data_root, region, layer, seal, write_lock, gate=None):
         self.out_dir, self.data_root = Path(out_dir).resolve(), Path(data_root)
-        self.region, self.layer, self.deny, self.write_lock = region, Path(layer), deny, write_lock
-        self.session_gate = session_gate
+        self.region, self.layer, self.seal, self.write_lock = region, Path(layer), seal, write_lock
+        self.gate = gate
         self.lock = threading.Lock()
         self.job = None
         self.glb = None                                # (job id, glb bytes, layer sha) of the last DONE job
@@ -65,6 +68,8 @@ class CompileJobs:
     def start(self, base_sha: str) -> dict:
         if not self.enabled:
             raise S.OpsError("OPS_NOT_ENABLED", "compile needs --out inside --data-root")
+        if not api.valid_sha(base_sha):
+            raise S.OpsError("OPS_BAD_VALUE", "base_sha must be the 64 lower-case hex digits of the layer the page last read")
         with self.lock:
             if self.job and self.job["status"] == "running":
                 raise S.OpsError("OPS_STALE", "a compile is already running; wait for it")      # 409
@@ -73,8 +78,8 @@ class CompileJobs:
             if api.sha256_hex(raw) != base_sha:
                 raise S.OpsError("OPS_STALE", "the layer changed since the page read it (reload and retry)")
             doc = S.parse(raw)
-            if self.session_gate:
-                self.session_gate(doc.header, doc.ops)              # the op log is gated before a compiler ever reads it
+            if self.gate:
+                self.gate(doc.header, doc.ops)                      # the op log is gated before a compiler ever reads it
             self.job = {"id": secrets.token_hex(8), "status": "running", "layer_sha": api.sha256_hex(raw), "t0": time.monotonic(),
                         "started": time.strftime("%H:%M:%S"), "raw": raw}
             job = self.job
@@ -105,10 +110,18 @@ class CompileJobs:
         finally:
             os.close(cfd)
 
+    def _drop_job_dir(self, cfd, jid):
+        """delete a job directory (ours) relative to the verified descriptor of <out>/_ui_compile"""
+        if cfd is not None and jid:
+            shutil.rmtree(jid, dir_fd=cfd, ignore_errors=True)
+            if self.last_dir == jid:
+                self.last_dir = None
+
     def _run(self, job: dict):
-        from ... import build as B
         from .. import cli as ops_cli
-        cfd = jfd = None
+        cfd = jfd = rfd = None
+        jid = None
+        ok = False
         try:
             self._drop_previous()
             for _ in range(5):                       # a random id; an existing name (a planted one included) is never reused
@@ -117,14 +130,14 @@ class CompileJobs:
                     cfd, jfd = self._make_job_dir(jid)
                     break
                 except FileExistsError:
+                    jid = None
                     continue
             else:
                 raise RuntimeError("job directory")
             self.last_dir = jid
-            d = self.out_dir / COMPILE_DIR / jid
+            jp = safeio.fd_path(jfd)                 # names the OPEN job directory; no ancestor is walked again
             safeio.write_in_dir(jfd, "snapshot.ops.jsonl", job["raw"])
-            lay = d / "snapshot.ops.jsonl"
-            region, side, _ = ops_cli.pin_region(self.region, lay, self.data_root)
+            region, side, _ = ops_cli.pin_region(self.region, Path(jp) / "snapshot.ops.jsonl", self.data_root)
             safeio.write_in_dir(jfd, "snapshot.ops.jsonl.provenance.json", json.dumps(side, sort_keys=True).encode())
             region = json.loads(json.dumps(region))
             region["visual"] = dict(region.get("visual") or {}, paint_materials=True)       # opt-in painting of the edited materials
@@ -138,12 +151,15 @@ class CompileJobs:
                     os.close(lfd)
             finally:
                 os.close(ofd)
-            jout = d / "out"
-            cmd = [sys.executable, "-B", "-m", "compiler", "compile-region", "--region", str(d / "compile.region.json"), "--out", str(jout),
-                   "--data-root", str(self.data_root)]
             repo = Path(__file__).resolve().parents[3]
-            proc = subprocess.run(cmd, cwd=str(repo), capture_output=True, text=True, timeout=3600,
-                                  preexec_fn=lambda: os.nice(10), env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+            cmd = [sys.executable, "-B", "-m", "compiler", "compile-region", "--region", "compile.region.json", "--out", "out",
+                   "--data-root", str(self.data_root)]
+
+            def child_setup():                       # runs in the child before exec: its working directory IS the opened job directory
+                os.fchdir(jfd)
+                os.nice(10)
+            proc = subprocess.run(cmd, cwd=None, capture_output=True, text=True, timeout=3600, preexec_fn=child_setup,
+                                  env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=str(repo)))
             lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("{")]
             try:
                 res = json.loads(lines[-1]) if lines else {}
@@ -152,15 +168,20 @@ class CompileJobs:
             if proc.returncode != 0 or res.get("status") != "OK":
                 code = res.get("code")                # only a vetted code is shown; the child's text (paths, keys, traces) never is
                 raise RuntimeError(f"compile failed ({code if code in privacy.SAFE_COMPILE_CODES else 'exit ' + str(proc.returncode)})")
-            rel = Path(res["release_dir"])
-            if rel.resolve().parent.parent != jout.resolve():
+            from ...workspace import RELEASE_NAME_RE
+            name = Path(str(res.get("release_dir", ""))).name
+            if not RELEASE_NAME_RE.fullmatch(name):
                 raise RuntimeError("compile result outside the job store")
-            if B.verify_release(rel)["status"] != "OK":
-                raise RuntimeError("compiled release failed verify")
-            _feats, glb, _arrow = privacy.check_release(rel, self.region, self.data_root, self.deny)     # THE gate; the live store is untouched
+            try:                                     # the release, opened below the job descriptor without following any link
+                rfd = safeio.open_below(jfd, ("out", "releases", name))
+            except OSError:
+                raise RuntimeError("compile result outside the job store") from None
+            rel = Path(safeio.fd_path(rfd))
+            _feats, glb, _arrow = self.seal.check_release(rel, job["layer_sha"], name=name)     # THE gate; the live store is untouched
             with self.lock:
                 self.glb = (job["id"], glb, job["layer_sha"])
-                job.update(status="done", release=rel.name, wall_s=round(time.monotonic() - job["t0"], 1))
+                job.update(status="done", release=name, wall_s=round(time.monotonic() - job["t0"], 1))
+            ok = True
         except Exception as e:                       # a fixed message by kind; never a traceback, path or key to the browser
             if isinstance(e, privacy.PrivacyError):
                 msg = "compile refused: " + str(e)
@@ -173,7 +194,9 @@ class CompileJobs:
             with self.lock:
                 job.update(status="failed", message=msg[:300], wall_s=round(time.monotonic() - job["t0"], 1))
         finally:
-            for fd in (jfd, cfd):
+            if not ok:                               # EDIT-19 3: a refused or failed job leaves nothing behind (CURRENT, products, snapshot)
+                self._drop_job_dir(cfd, jid)
+            for fd in (rfd, jfd, cfd):
                 if fd is not None:
                     os.close(fd)
             job.pop("raw", None)

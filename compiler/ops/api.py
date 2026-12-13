@@ -15,6 +15,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 from .. import canon
@@ -33,6 +34,14 @@ def _invalid(problems):
 
 def sha256_hex(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
+
+
+SHA_RE = re.compile(r"[0-9a-f]{64}\Z")
+
+
+def valid_sha(v) -> bool:
+    """THE validator of a layer sha the caller says it last read: exactly 64 lower-case hex digits (EDIT-19 9)"""
+    return isinstance(v, str) and SHA_RE.match(v) is not None
 
 
 @contextlib.contextmanager
@@ -145,7 +154,7 @@ def fmt_layer(file, check=False) -> dict:
     return {"changed": changed, "sha256": canon.digest_bytes(new), "canonical": not (changed and check)}
 
 
-def _finalize(header, ops, region=None) -> bytes:
+def _finalize(header, ops, region=None, gate=None) -> bytes:
     """canonical bytes of header+ops, validated THE WAY A READER WILL SEE THEM: the bytes are parsed back (per-op field,
     value and id checks live in parse) and statically checked, so an op that was never parsed (a dict from a browser or an
     agent) cannot reach the file unvalidated. Raises InvalidOps."""
@@ -167,36 +176,37 @@ def _finalize(header, ops, region=None) -> bytes:
     probs = S.check_static(doc, bbox, region["name"] if region else None)
     if probs:
         raise _invalid(probs)
+    if gate is not None:                      # EDIT-19: the gate sees the complete, validated POSTIMAGE (never only the incoming op)
+        gate(doc.header, doc.ops)
     return out
 
 
-def validate_op(op: dict, header: dict | None = None, existing_ops=(), region=None) -> list:
+def validate_op(op: dict, header: dict | None = None, existing_ops=(), region=None, gate=None) -> list:
     """problems the op would cause if appended to a layer with this header (default: a neutral header) and these ops"""
     h = header or {"schema": S.OPS_SCHEMA, "schema_version": S.OPS_SCHEMA_VERSION, "layer": "validate", "region": "x",
                    "coords": "region_mm", "created": "2000-01-01", "terms": S.TERMS_REF, "authors": []}
     try:
-        _finalize(h, list(existing_ops) + [op], region)
+        _finalize(h, list(existing_ops) + [op], region, gate)
     except InvalidOps as e:
         return e.problems
     return []
 
 
-def append_op(path, op: dict, expected_sha: str | None = None, guard=None, region=None) -> dict:
-    """append ONE op; returns {"sha256", "ops"}. Nothing is written on any failure. `guard(op)` may raise OpsError."""
+def append_op(path, op: dict, expected_sha: str | None = None, gate=None, region=None) -> dict:
+    """append ONE op; returns {"sha256", "ops"}. Nothing is written on any failure. `gate(header, ops)` sees the whole postimage and
+    may raise OpsError (EDIT-19)."""
     with layer_lock(path) as dfd:
         raw = _read_locked(dfd, path)
         _expect(raw, expected_sha)
         doc = _load_valid(raw, region)
         _shape([op])
-        if guard is not None:
-            guard(op)
         ops = list(doc.ops) + [op]
-        out = _finalize(doc.header, ops, region)
+        out = _finalize(doc.header, ops, region, gate)
         _write_locked(dfd, path, out)
     return {"sha256": sha256_hex(out), "ops": len(ops)}
 
 
-def append_ops(path, ops: list, expected_sha: str | None = None, guard=None, region=None, remove_ids=()) -> dict:
+def append_ops(path, ops: list, expected_sha: str | None = None, gate=None, region=None, remove_ids=()) -> dict:
     """apply ONE gesture atomically: remove `remove_ids` (ops the gesture supersedes) and append `ops`; all or none, one lock,
     one stale check (EDIT-7 E6). A batch has something to add or something to remove."""
     remove_ids = list(remove_ids)
@@ -212,16 +222,13 @@ def append_ops(path, ops: list, expected_sha: str | None = None, guard=None, reg
         for i in remove_ids:
             if i not in have:
                 raise S.OpsError("OPS_ORPHAN", f"no op with id {i!r} in the layer", i if S.ID_RE.match(str(i)) else None)
-        if guard is not None:
-            for op in ops:
-                guard(op)
         allops = [o for o in doc.ops if o.get("id") not in set(remove_ids)] + list(ops)
-        out = _finalize(doc.header, allops, region)
+        out = _finalize(doc.header, allops, region, gate)
         _write_locked(dfd, path, out)
     return {"sha256": sha256_hex(out), "ops": len(allops), "added": len(ops), "removed": len(remove_ids)}
 
 
-def remove_op(path, op_id: str, expected_sha: str | None = None, region=None) -> dict:
+def remove_op(path, op_id: str, expected_sha: str | None = None, region=None, gate=None) -> dict:
     if not isinstance(op_id, str):
         raise S.OpsError("OPS_BAD_VALUE", "the op id is text")
     with layer_lock(path) as dfd:
@@ -231,26 +238,28 @@ def remove_op(path, op_id: str, expected_sha: str | None = None, region=None) ->
         ops = [o for o in doc.ops if o.get("id") != op_id]
         if len(ops) == len(doc.ops):
             raise S.OpsError("OPS_ORPHAN", f"no op with id {op_id!r} in the layer", op_id if S.ID_RE.match(str(op_id)) else None)
-        out = _finalize(doc.header, ops, region)
+        out = _finalize(doc.header, ops, region, gate)
         _write_locked(dfd, path, out)
     return {"sha256": sha256_hex(out), "ops": len(ops)}
 
 
-def review_mark(path, op_id, bbox, author, author_class, intent=None, expected_sha=None, guard=None, region=None) -> dict:
+def review_mark(path, op_id, bbox, author, author_class, intent=None, expected_sha=None, gate=None, region=None) -> dict:
     op = {"id": op_id, "op": "review-mark", "area": {"bbox": [int(v) for v in bbox]}, "author": author,
           "author_class": author_class}
     if intent:
         op["intent"] = intent
-    return append_op(path, op, expected_sha, guard, region)
+    return append_op(path, op, expected_sha, gate, region)
 
 
 def _expect(raw: bytes, expected_sha):
+    if expected_sha is not None and not valid_sha(expected_sha):
+        raise S.OpsError("OPS_BAD_VALUE", "base_sha must be the 64 lower-case hex digits of the layer the page last read")
     if expected_sha is not None and sha256_hex(raw) != expected_sha:
         raise S.OpsError("OPS_STALE", "the layer changed since this snapshot was read (reload and retry); nothing was written")
 
 
 # ---- checking and comparing ---------------------------------------------------------------------------------------------
-def check_layer(path, region=None, data_root=None) -> dict:
+def check_layer(path, region=None, data_root=None, keep=None) -> dict:
     """the `ops check` result dict; raises InvalidOps / OpsError on failure"""
     raw, doc, probs = read_doc(path, region, canonical=True)
     if probs:
@@ -259,7 +268,7 @@ def check_layer(path, region=None, data_root=None) -> dict:
     if region is None:
         return res
     from . import check_region
-    return dict(res, binding=check_region.run(doc, raw, region, Path(data_root)))
+    return dict(res, binding=check_region.run(doc, raw, region, Path(data_root), keep))
 
 
 def diff_docs(da: S.Document, db: S.Document) -> dict:

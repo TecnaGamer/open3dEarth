@@ -83,29 +83,58 @@ def mkdir_excl(parent_fd: int, name: str) -> int:
     return os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=parent_fd)
 
 
+def open_below(fd: int, parts) -> int:
+    """descriptor of fd/parts... : every component opened without following links, each must be a directory"""
+    cur = os.dup(fd)
+    try:
+        for part in parts:
+            _check_name(part)
+            nfd = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=cur)
+            os.close(cur)
+            cur = nfd
+        return cur
+    except BaseException:
+        os.close(cur)
+        raise
+
+
+def fd_path(fd: int) -> str:
+    """a pathname that names the OPEN object (resolved by the kernel from the descriptor, not by walking ancestors again)"""
+    return f"/proc/self/fd/{fd}"
+
+
 def clone_tree_links(src_fd: int, dst_fd: int, skip=()):
     """clone the tree under src_fd into dst_fd with hard links for files (the store is write-once / replaced by rename, so a link
-    is never written through) and new directories; symlinks and special files are refused; names in `skip` (top level) are left out"""
+    is never written through) and new directories. EDIT-19 3: every entry is OPENED first (O_NOFOLLOW, so a symlink is refused), the
+    OPENED object is classified with fstat, and a file is linked FROM THE OPEN DESCRIPTOR (linkat on /proc/self/fd), so the inode that is
+    linked is the one that was inspected, never one swapped in between. Symlinks and special files are refused; names in `skip`
+    (top level) are left out"""
     import stat
-    with os.scandir(src_fd) as it:
-        ents = [(e.name, e.stat(follow_symlinks=False)) for e in it]
-    for name, st in sorted(ents):
+    for name in sorted(os.listdir(src_fd)):
         if name in skip:
             continue
-        if stat.S_ISDIR(st.st_mode):
-            sub_s = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=src_fd)
-            try:
+        _check_name(name)
+        try:
+            ofd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=src_fd)
+        except OSError as e:
+            raise SafeIOError(f"refusing to clone {name!r}: {e.strerror or e}") from None
+        try:
+            st = os.fstat(ofd)
+            if stat.S_ISDIR(st.st_mode):
                 sub_d = mkdir_excl(dst_fd, name)
                 try:
-                    clone_tree_links(sub_s, sub_d)
+                    clone_tree_links(ofd, sub_d)
                 finally:
                     os.close(sub_d)
-            finally:
-                os.close(sub_s)
-        elif stat.S_ISREG(st.st_mode):
-            os.link(name, name, src_dir_fd=src_fd, dst_dir_fd=dst_fd, follow_symlinks=False)
-        else:
-            raise SafeIOError(f"refusing to clone {name!r}: not a regular file or directory")
+            elif stat.S_ISREG(st.st_mode):
+                os.link(fd_path(ofd), name, dst_dir_fd=dst_fd, follow_symlinks=True)
+                got = os.stat(name, dir_fd=dst_fd, follow_symlinks=False)
+                if (got.st_dev, got.st_ino) != (st.st_dev, st.st_ino):
+                    raise SafeIOError(f"the clone of {name!r} is not the object that was inspected")
+            else:
+                raise SafeIOError(f"refusing to clone {name!r}: not a regular file or directory")
+        finally:
+            os.close(ofd)
 
 
 def identity(path):

@@ -9,6 +9,17 @@ async function api(path,body){
   if(body!==undefined){o.method='POST';o.headers['Content-Type']='application/json';o.body=JSON.stringify(body);}
   const r=await fetch(path,o);const j=await r.json();j._http=r.status;return j;
 }
+// EDIT-19 7: THE write path of the page. Every mutation goes through mutate(); an uncertain outcome (HTTP 503 / OPS_WRITE_UNCERTAIN / a
+// network failure after the request left) is reconciled by ONE rule: re-read the layer and compare its sha with the sha the write
+// intended and with the sha it was based on. state: applied | not-applied | changed (some other writer) | refused.
+async function mutate(path,body){
+  let r;try{r=await api(path,body);}catch(e){r={status:'ERROR',code:'NETWORK',_http:0};}
+  if(r.status==='OK')return {state:'applied',r:r};
+  if(!(r._http===503||r._http===0||r.code==='OPS_WRITE_UNCERTAIN'))return {state:'refused',r:r};
+  let now=null;try{const o=await api('/api/ops');S.ops=o.ops;S.sha=o.sha256;now=o.sha256;renderOps();}catch(e){}
+  const state=now===null?'unknown':(r.intended_sha256&&now===r.intended_sha256)?'applied':(now===body.base_sha)?'not-applied':'changed';
+  return {state:state,r:r};
+}
 const S={session:null,feats:[],byId:{},ops:[],sha:'',sel:null,mode:'select',view:null,drag:null,box:null,tab:'plan',three:null};
 function showError(j){$('error').textContent=JSON.stringify(j,null,1);}
 function showResult(j){$('result').textContent=JSON.stringify(j,null,1);}
@@ -134,16 +145,16 @@ function addTree(x,y){select(null);const F=$('forms');F.textContent='';
 async function submit(op){
   op.base_sha=S.sha;Object.keys(op).forEach(function(k){if(op[k]===undefined)delete op[k];});
   if(op.target&&op.target.fp===undefined)delete op.target.fp;
-  const r=await api('/api/append',op);
-  if(r.status==='OK'){showError('');$('error').textContent='';showResult(r);await reloadOps();}else{showError(r);}
+  const m=await mutate('/api/append',op);const r=m.r;
+  if(m.state==='applied'){showError('');$('error').textContent='';showResult(r);await reloadOps();}else{showError(r);}
 }
 async function reloadOps(){const o=await api('/api/ops');S.ops=o.ops;S.sha=o.sha256;renderOps();const keep=S.sel;select(keep);
   if(window.O3E_EDITOR&&S.three&&S.three.ready&&window.O3E_EDITOR.state.root){window.O3E_EDITOR.syncSaved();window.O3E_EDITOR.refresh();}}
 function renderOps(){const d=$('ops');d.textContent='';$('sha').textContent=S.sha.slice(0,12);
   S.ops.forEach(function(o){d.appendChild(el('div',{class:'op'},[el('span',{text:JSON.stringify(o)}),
-    el('button',{text:'remove',onclick:async function(){const r=await api('/api/remove',{id:o.id,base_sha:S.sha});if(r.status==='OK'){$('error').textContent='';await reloadOps();}else showError(r);}})]));});
+    el('button',{text:'remove',onclick:async function(){const m=await mutate('/api/remove',{id:o.id,base_sha:S.sha});const r=m.r;if(m.state==='applied'){$('error').textContent='';await reloadOps();}else showError(r);}})]));});
   if(!S.ops.length)d.textContent='(no ops)';draw();}
-$('btn-check').onclick=async function(){$('result').textContent='checking ...';const r=await api('/api/check',{});if(r.status==='OK')showResult(r);else{showResult({});showError(r);}};
+$('btn-check').onclick=async function(){$('result').textContent='checking ...';const r=await api('/api/check',{base_sha:S.sha});if(r.status==='OK')showResult(r);else{showResult({});showError(r);}};
 $('btn-diff').onclick=async function(){showResult(await api('/api/diff'));};
 $('btn-reload').onclick=function(){load();};
 function setMode(m){S.mode=m;['select','box','tree'].forEach(function(k){$('mode-'+k).className=(k===m?'on':'');});
@@ -164,7 +175,7 @@ async function init3d(){
   S.three={renderer:renderer,scene:scene,cam:cam,ready:false};
   const r=await fetch('/api/glb',{headers:{'X-O3E-Token':TOKEN}});const buf=await r.arrayBuffer();
   new THREE.GLTFLoader().parse(buf,'',function(g){scene.add(g.scene);const bb=new THREE.Box3().setFromObject(g.scene),c=bb.getCenter(new THREE.Vector3()),s=bb.getSize(new THREE.Vector3());
-    const R=Math.max(s.x,s.z);cam.position.set(c.x-R*0.5,R*0.55,c.z+R*0.75);ctl.target.copy(c);ctl.update();cam.near=R/2000;cam.far=R*20;cam.updateProjectionMatrix();S.three.ready=true;$('editor').hidden=false;window.O3E_EDITOR.init({renderer:renderer,scene:scene,cam:cam,ctl:ctl,root:g.scene,sun:sun,S:S,api:api,showError:showError,token:function(){return TOKEN;},showResult:showResult,reloadOps:reloadOps,select:select,cval:function(){return $('f-conf')?cval():{confidence:'observed'};},byKey:function(){const m={};S.feats.forEach(function(x){m[x.class==='tree'?x.veg_key:x.key]=x;});return m;}});if(S.sel)window.O3E_EDITOR.onSelect(S.sel);if(Q.get('demo')==='push'&&S.sel){window.O3E_EDITOR.setHeight(26000);window.O3E_EDITOR.setRoof('#aa3322');}window.O3E_3D_READY=true;},
+    const R=Math.max(s.x,s.z);cam.position.set(c.x-R*0.5,R*0.55,c.z+R*0.75);ctl.target.copy(c);ctl.update();cam.near=R/2000;cam.far=R*20;cam.updateProjectionMatrix();S.three.ready=true;$('editor').hidden=false;window.O3E_EDITOR.init({renderer:renderer,scene:scene,cam:cam,ctl:ctl,root:g.scene,sun:sun,S:S,api:api,mutate:mutate,showError:showError,token:function(){return TOKEN;},showResult:showResult,reloadOps:reloadOps,select:select,cval:function(){return $('f-conf')?cval():{confidence:'observed'};},byKey:function(){const m={};S.feats.forEach(function(x){m[x.class==='tree'?x.veg_key:x.key]=x;});return m;}});if(S.sel)window.O3E_EDITOR.onSelect(S.sel);if(Q.get('demo')==='push'&&S.sel){window.O3E_EDITOR.setHeight(26000);window.O3E_EDITOR.setRoof('#aa3322');}window.O3E_3D_READY=true;},
     function(e){$('hint').textContent='glb load error';});
   const ray=new THREE.Raycaster();
   renderer.domElement.addEventListener('click',function(ev){const rc=renderer.domElement.getBoundingClientRect();

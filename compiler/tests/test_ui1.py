@@ -192,7 +192,7 @@ class TestApi(Base):
                 # EDIT-15: no pathname write at all: every file is created relative to a verified directory descriptor (safeio)
                 self.assertEqual(re.findall(r"\.(write_bytes|write_text)\(", t), [])
                 self.assertEqual(len(re.findall(r"safeio\.write_in_dir\(", t)), 3)
-                self.assertIn('d = self.out_dir / COMPILE_DIR / jid', t)
+                self.assertIn('safeio.fd_path(jfd)', t)          # EDIT-19 3: rooted in the opened job directory descriptor
                 self.assertNotRegex(t, r"write_atomic|open\(")
                 continue
             self.assertNotRegex(t, r"write_atomic|write_bytes|write_text|subprocess|open\([^)]*['\"][wa]b?['\"]", f.name)
@@ -479,13 +479,11 @@ class TestPrivacy(Base):
 
     def test_write_guard_refuses_denied_targets_without_saying_why(self):
         s = self.start()
-        s.deny = privacy.Denylist(["way/102", "r10c20"], [(X0 + 220.0, Y0 + 65.0, 30.0)], [], 6347)   # swapped in after start
+        s.seal.deny = privacy.Denylist(["way/102", "r10c20"], [], [], 6347)   # swapped in after start (EDIT-19: keys only; zones are the window rule)
         n0 = s.layer.read_bytes()
         cases = [dict(self.OP, id="g1", target={"key": "way/102"}),
                  {"op": "tree.delete", "id": "g2", "target": {"key": "r10c20"}},
-                 dict(self.OP, id="g3", target={"key": "way/105", "fp": [(X0 + 205) * 1000, (Y0 + 65) * 1000]}),
-                 {"op": "tree.add", "id": "g4", "at": [(X0 + 222) * 1000, (Y0 + 66) * 1000], "set": {"height_mm": 9000, "crown_diameter_mm": 6000}},
-                 {"op": "review-mark", "id": "g5", "area": {"bbox": [(X0 + 200) * 1000, (Y0 + 60) * 1000, (X0 + 210) * 1000, (Y0 + 70) * 1000]}}]
+                 dict(self.OP, id="g3", target={"key": "way/101"}, why="copy of way/102 height")]
         for c in cases:
             st, j, raw, _ = self.req(s, "POST", "/api/append", c)
             self.assertEqual((st, j["code"]), (400, "OPS_NOT_ENABLED"), c["id"])

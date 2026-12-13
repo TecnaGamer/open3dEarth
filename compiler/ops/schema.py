@@ -420,6 +420,17 @@ def canonical_bytes(doc: Document) -> bytes:
     return b"".join(canon.canonical_bytes(o) + b"\n" for o in [doc.header] + doc.ops)
 
 
+def _composable_shape(op) -> bool:
+    """conflict analysis runs only on structurally valid ops (EDIT-19 6): parse already reported the others, and nothing below may
+    iterate or hash a value whose type was not checked. Ops that carry a `set` need a dict of text keys (and material.set a text part)."""
+    if op.get("op") in ("building.set", "tree.set", "material.set"):
+        if not (isinstance(op.get("set"), dict) and all(isinstance(k, str) for k in op["set"])):
+            return False
+        if op["op"] == "material.set" and not isinstance(op.get("part"), str):
+            return False
+    return True
+
+
 def check_static(doc: Document, bbox_mm=None, region_name: str | None = None) -> list:
     """All problems that need no source data: parse-level problems, geometry, region name, conflicts between ops.
     `bbox_mm` (region CRS mm) is only meaningful for coords == region_mm."""
@@ -444,7 +455,7 @@ def check_static(doc: Document, bbox_mm=None, region_name: str | None = None) ->
     for op in doc.ops:
         t = op.get("target")
         if isinstance(t, dict) and isinstance(t.get("key"), str) and isinstance(op.get("op"), str) \
-                and (op.get("op") in OPS or op.get("op") in V2_OPS):
+                and (op.get("op") in OPS or op.get("op") in V2_OPS) and _composable_shape(op):
             by_target.setdefault((op["op"].split(".")[0], t["key"]), []).append(op)
     for (kind, key), ops in sorted(by_target.items()):
         if len(ops) < 2:

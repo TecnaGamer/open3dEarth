@@ -73,7 +73,8 @@ class TestStatic(unittest.TestCase):
     def test_editor_never_writes_files(self):
         t = (STATIC / "editor3d.js").read_text()
         self.assertNotRegex(t, r"localStorage|indexedDB|showSaveFilePicker|createObjectURL")
-        self.assertEqual(sorted(set(re.findall(r"H\.api\('([^']+)'", t))), ["/api/batch", "/api/check", "/api/compile", "/api/materials", "/api/roof-preview"])  # EDIT-12: read-only roof preview route
+        self.assertEqual(sorted(set(re.findall(r"H\.api\('([^']+)'", t))), ["/api/check", "/api/compile", "/api/materials", "/api/roof-preview"])  # EDIT-12: read-only roof preview route; EDIT-19: writes go only through H.mutate (the one reconciliation path)
+        self.assertEqual(sorted(set(re.findall(r"H\.mutate\('([^']+)'", t))), ["/api/batch"])
 
     def test_footprint_button_stays_disabled(self):
         self.assertRegex((STATIC / "index.html").read_text(), r'id="fp-deferred" disabled')

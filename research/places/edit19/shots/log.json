@@ -1,0 +1,12 @@
+{
+ "key": "way/102",
+ "race": "{\"during\":15000,\"msgAfter\":\"Saved 1 op(s) to the op log (state: saved, not compiled).\",\"pendingAfter\":{}}",
+ "afterSave": "Saved 1 op(s) to the op log (state: saved, not compiled).",
+ "ops1": "[[\"ui-818a63b89c\",\"building.set\",{\"height_mm\":15000}]]",
+ "afterSave2": "Saved 1 op(s) to the op log (state: saved, not compiled).",
+ "afterUndo": "Last save undone: its ops were removed from the op log.",
+ "ops2": "[]",
+ "nan": "[]",
+ "badge": "AFTER: compiled release d7be1dc566cf | pending 0 | saved, not compiled 0 | compiled 0",
+ "result": "compiled OK | release d7be1dc566cf4f5f | 2.9 s | layer sha f40088cd0333\n(an ordinary compile of the edited source succeeded and its visual output is shown; this is NOT a check that nothing else changed)"
+}
