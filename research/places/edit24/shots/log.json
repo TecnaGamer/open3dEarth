@@ -1,0 +1,427 @@
+{
+ "key": "way/101",
+ "errors": [
+  "Failed to load resource: the server responded with a status of 404 (Not Found) http://127.0.0.1:41541/favicon.ico",
+  "Failed to load resource: the server responded with a status of 409 (Conflict) http://127.0.0.1:41541/api/batch"
+ ],
+ "foreign": [],
+ "compilePosts": 3,
+ "batchPosts": 5,
+ "start": {
+  "badge": "Compiled world abb3fda as loaded. No changes yet",
+  "badgeClass": "badge base",
+  "counts": "0pending0saved0compiled",
+  "hdr": "Nothing selected",
+  "msg": "",
+  "job": "",
+  "chips": [],
+  "undo": 0,
+  "pending": {},
+  "saveDisabled": true,
+  "compileShown": false,
+  "saysFinal": false,
+  "saysApprox": false,
+  "theme": "dark"
+ },
+ "rail": "[[\"tool-select\",false,false,\"on\"],[\"rail-sculpt\",false,true,\"\"],[\"rail-zone\",false,true,\"\"],[\"tool-material\",false,false,\"\"],[\"rail-place\",false,false,\"\"],[\"tool-height\",true,false,\"\"],[\"tool-tree\",true,false,\"\"]]",
+ "select": {
+  "badge": "Compiled world abb3fda as loaded. No changes yet",
+  "badgeClass": "badge base",
+  "counts": "0pending0saved0compiled",
+  "hdr": "Building way/101unchanged",
+  "msg": "",
+  "job": "",
+  "chips": [],
+  "undo": 0,
+  "pending": {},
+  "saveDisabled": true,
+  "compileShown": false,
+  "saysFinal": false,
+  "saysApprox": false,
+  "theme": "dark"
+ },
+ "selectedKey": "way/101",
+ "handle": {
+  "x": 609.9999999999998,
+  "y": 282.55933705556345
+ },
+ "dragTag": "height 9.0 m to 13.0 m (4 storeys)",
+ "afterDrag": {
+  "badge": "Approximate preview. 1 change is not in the compiled world yet",
+  "badgeClass": "badge approximate",
+  "counts": "1pending0saved0compiled",
+  "hdr": "Building way/101pending",
+  "msg": "",
+  "job": "",
+  "chips": [
+   "pending: way/101: height 13.0 m"
+  ],
+  "undo": 1,
+  "pending": {
+   "way/101": {
+    "height_mm": 13000
+   }
+  },
+  "saveDisabled": false,
+  "compileShown": false,
+  "saysFinal": false,
+  "saysApprox": true,
+  "theme": "dark"
+ },
+ "afterEscDrag": {
+  "badge": "Approximate preview. 1 change is not in the compiled world yet",
+  "badgeClass": "badge approximate",
+  "counts": "1pending0saved0compiled",
+  "hdr": "Building way/101pending",
+  "msg": "",
+  "job": "",
+  "chips": [
+   "pending: way/101: height 13.0 m"
+  ],
+  "undo": 1,
+  "pending": {
+   "way/101": {
+    "height_mm": 13000
+   }
+  },
+  "saveDisabled": false,
+  "compileShown": false,
+  "saysFinal": false,
+  "saysApprox": true,
+  "theme": "dark"
+ },
+ "afterUndo": {
+  "badge": "Compiled world abb3fda as loaded. No changes yet",
+  "badgeClass": "badge base",
+  "counts": "0pending0saved0compiled",
+  "hdr": "Building way/101unchanged",
+  "msg": "",
+  "job": "",
+  "chips": [],
+  "undo": 0,
+  "pending": {},
+  "saveDisabled": true,
+  "compileShown": false,
+  "saysFinal": false,
+  "saysApprox": false,
+  "theme": "dark"
+ },
+ "afterRedo": {
+  "badge": "Approximate preview. 1 change is not in the compiled world yet",
+  "badgeClass": "badge approximate",
+  "counts": "1pending0saved0compiled",
+  "hdr": "Building way/101pending",
+  "msg": "",
+  "job": "",
+  "chips": [
+   "pending: way/101: height 13.0 m"
+  ],
+  "undo": 1,
+  "pending": {
+   "way/101": {
+    "height_mm": 13000
+   }
+  },
+  "saveDisabled": false,
+  "compileShown": false,
+  "saysFinal": false,
+  "saysApprox": true,
+  "theme": "dark"
+ },
+ "opsBefore": 0,
+ "afterSave": {
+  "badge": "Approximate preview. 1 change is not in the compiled world yet",
+  "badgeClass": "badge approximate",
+  "counts": "0pending1saved0compiled",
+  "hdr": "Building way/101saved",
+  "msg": "Saved 1 change(s). Compiling follows by itself.",
+  "job": "Compiling ... 0 s (editing continues)",
+  "chips": [
+   "saved: way/101: height 13.0 m"
+  ],
+  "undo": 0,
+  "pending": {},
+  "saveDisabled": true,
+  "compileShown": false,
+  "saysFinal": false,
+  "saysApprox": true,
+  "theme": "dark"
+ },
+ "jobRunning": true,
+ "during": [
+  true,
+  true
+ ],
+ "afterSaves": {
+  "badge": "Approximate preview. 1 change is not in the compiled world yet",
+  "badgeClass": "badge approximate",
+  "counts": "0pending1saved0compiled",
+  "hdr": "Building way/101saved",
+  "msg": "The newest save compiles next.",
+  "job": "Compiling ... 1 s (editing continues)",
+  "chips": [
+   "saved: way/101: height 24.0 m"
+  ],
+  "undo": 0,
+  "pending": {},
+  "saveDisabled": true,
+  "compileShown": false,
+  "saysFinal": false,
+  "saysApprox": true,
+  "theme": "dark"
+ },
+ "final": {
+  "badge": "Final. Compiled world 9ce15ca",
+  "badgeClass": "badge final",
+  "counts": "0pending0saved1compiled9ce15ca",
+  "hdr": "Building way/101compiled",
+  "msg": "Compiled: your saved changes are in the compiled world.",
+  "job": "compiled OK | release 9ce15ca13993de91 | 3.4 s | layer sha 42847fa2917d",
+  "chips": [
+   "compiled: way/101: height 24.0 m"
+  ],
+  "undo": 0,
+  "pending": {},
+  "saveDisabled": true,
+  "compileShown": false,
+  "saysFinal": true,
+  "saysApprox": false,
+  "theme": "dark"
+ },
+ "compiled": "{\"sha\":\"42847fa2917dbd6131f84a94d902301e7f541b8d8fa21964791a466f710ac7c7\",\"release\":\"9ce15ca13993de91512e0d5f2663ea0bd046f4ecd316fb08ceecdb11c39a0eae\",\"wall_s\":3.4}",
+ "opsAfter": [
+  [
+   "building.set",
+   {
+    "height_mm": 24000
+   }
+  ]
+ ],
+ "chipPop": " compiled way/101: height 24.0 m\nbuilding.set ui-b030275789\nTake back last save\nClose",
+ "editAfterFinal": {
+  "badge": "Approximate preview. 1 change is not in the compiled world yet",
+  "badgeClass": "badge approximate",
+  "counts": "1pending0saved0compiled9ce15ca",
+  "hdr": "Building way/101pending",
+  "msg": "Compiled: your saved changes are in the compiled world.",
+  "job": "compiled OK | release 9ce15ca13993de91 | 3.4 s | layer sha 42847fa2917d",
+  "chips": [
+   "compiled: way/101: height 24.0 m",
+   "pending: way/101: 9 storeys"
+  ],
+  "undo": 1,
+  "pending": {
+   "way/101": {
+    "levels": 9
+   }
+  },
+  "saveDisabled": false,
+  "compileShown": false,
+  "saysFinal": false,
+  "saysApprox": true,
+  "theme": "dark"
+ },
+ "rootsAfterEdit": "[true,false]",
+ "backToFinal": {
+  "badge": "Final. Compiled world 9ce15ca",
+  "badgeClass": "badge final",
+  "counts": "0pending0saved1compiled9ce15ca",
+  "hdr": "Building way/101compiled",
+  "msg": "Compiled: your saved changes are in the compiled world.",
+  "job": "compiled OK | release 9ce15ca13993de91 | 3.4 s | layer sha 42847fa2917d",
+  "chips": [
+   "compiled: way/101: height 24.0 m"
+  ],
+  "undo": 0,
+  "pending": {},
+  "saveDisabled": true,
+  "compileShown": false,
+  "saysFinal": true,
+  "saysApprox": false,
+  "theme": "dark"
+ },
+ "otherWriter": [
+  "OK",
+  null,
+  null
+ ],
+ "refused": {
+  "badge": "Approximate preview. 1 change is not in the compiled world yet",
+  "badgeClass": "badge approximate",
+  "counts": "1pending0saved0compiled9ce15ca",
+  "hdr": "Building way/101pending",
+  "msg": "Save refused: nothing was written; your pending edits are kept.",
+  "job": "compiled OK | release 9ce15ca13993de91 | 3.4 s | layer sha 42847fa2917d",
+  "chips": [
+   "compiled: way/101: height 24.0 m",
+   "pending: way/101: height 30.0 m"
+  ],
+  "undo": 1,
+  "pending": {
+   "way/101": {
+    "height_mm": 30000
+   }
+  },
+  "saveDisabled": false,
+  "compileShown": false,
+  "saysFinal": false,
+  "saysApprox": true,
+  "theme": "dark"
+ },
+ "card": "The change log moved on\n\nSomething was saved or a compile started since this page last read the change log. Your pending changes are kept. Read the log again, then repeat the action.\n\nDismiss\nRead the change log again\nOPS_STALE",
+ "refusedOpsUnchanged": true,
+ "generic": {
+  "generic": {
+   "cls": "",
+   "attrs": [
+    "id=ed-card",
+    "role=alert"
+   ],
+   "text": "This feature or location cannot be edited here\nDismiss\nOPS_NOT_ENABLED",
+   "tags": [
+    "H4.",
+    "DIV.row",
+    "BUTTON.",
+    "SPAN.sp",
+    "SPAN.mono muted"
+   ]
+  },
+  "unknown": {
+   "cls": "",
+   "attrs": [
+    "id=ed-card",
+    "role=alert"
+   ],
+   "text": "That change was refused\nDismiss\nCopy details\nSOMETHING_ELSE",
+   "tags": [
+    "H4.",
+    "DIV.row",
+    "BUTTON.",
+    "BUTTON.",
+    "SPAN.sp",
+    "SPAN.mono muted"
+   ]
+  },
+  "again": {
+   "cls": "",
+   "attrs": [
+    "id=ed-card",
+    "role=alert"
+   ],
+   "text": "This feature or location cannot be edited here\nDismiss\nOPS_NOT_ENABLED",
+   "tags": [
+    "H4.",
+    "DIV.row",
+    "BUTTON.",
+    "SPAN.sp",
+    "SPAN.mono muted"
+   ]
+  }
+ },
+ "afterRetry": {
+  "badge": "Final. Compiled world 206470e",
+  "badgeClass": "badge final",
+  "counts": "0pending0saved1compiled206470e",
+  "hdr": "Building way/101compiled",
+  "msg": "Compiled: your saved changes are in the compiled world.",
+  "job": "compiled OK | release 206470e1dcabc9c5 | 3.4 s | layer sha fc8146128092",
+  "chips": [
+   "compiled: way/101: height 30.0 m",
+   "compiled: Review mark"
+  ],
+  "undo": 0,
+  "pending": {},
+  "saveDisabled": true,
+  "compileShown": false,
+  "saysFinal": true,
+  "saysApprox": false,
+  "theme": "dark"
+ },
+ "paint": {
+  "badge": "Approximate preview. 1 change is not in the compiled world yet",
+  "badgeClass": "badge approximate",
+  "counts": "1pending0saved0compiled206470e",
+  "hdr": "Building way/101pending",
+  "msg": "Compiled: your saved changes are in the compiled world.",
+  "job": "compiled OK | release 206470e1dcabc9c5 | 3.4 s | layer sha fc8146128092",
+  "chips": [
+   "compiled: way/101: height 30.0 m",
+   "compiled: Review mark",
+   "pending: way/101: material asphalt"
+  ],
+  "undo": 1,
+  "pending": {
+   "way/101": {
+    "walls": {
+     "material": "o3e.mat.asphalt"
+    },
+    "roof": {
+     "material": "o3e.mat.asphalt"
+    }
+   }
+  },
+  "saveDisabled": false,
+  "compileShown": false,
+  "saysFinal": false,
+  "saysApprox": true,
+  "theme": "dark"
+ },
+ "light": {
+  "badge": "Approximate preview. 1 change is not in the compiled world yet",
+  "badgeClass": "badge approximate",
+  "counts": "1pending0saved0compiled206470e",
+  "hdr": "Building way/101pending",
+  "msg": "Compiled: your saved changes are in the compiled world.",
+  "job": "compiled OK | release 206470e1dcabc9c5 | 3.4 s | layer sha fc8146128092",
+  "chips": [
+   "compiled: way/101: height 30.0 m",
+   "compiled: Review mark",
+   "pending: way/101: material asphalt"
+  ],
+  "undo": 1,
+  "pending": {
+   "way/101": {
+    "walls": {
+     "material": "o3e.mat.asphalt"
+    },
+    "roof": {
+     "material": "o3e.mat.asphalt"
+    }
+   }
+  },
+  "saveDisabled": false,
+  "compileShown": false,
+  "saysFinal": false,
+  "saysApprox": true,
+  "theme": "light"
+ },
+ "end": {
+  "badge": "Approximate preview. 1 change is not in the compiled world yet",
+  "badgeClass": "badge approximate",
+  "counts": "1pending0saved0compiled206470e",
+  "hdr": "Building way/101pending",
+  "msg": "Compiled: your saved changes are in the compiled world.",
+  "job": "compiled OK | release 206470e1dcabc9c5 | 3.4 s | layer sha fc8146128092",
+  "chips": [
+   "compiled: way/101: height 30.0 m",
+   "compiled: Review mark",
+   "pending: way/101: material asphalt"
+  ],
+  "undo": 1,
+  "pending": {
+   "way/101": {
+    "walls": {
+     "material": "o3e.mat.asphalt"
+    },
+    "roof": {
+     "material": "o3e.mat.asphalt"
+    }
+   }
+  },
+  "saveDisabled": false,
+  "compileShown": false,
+  "saysFinal": false,
+  "saysApprox": true,
+  "theme": "dark"
+ }
+}

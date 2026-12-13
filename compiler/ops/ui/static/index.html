@@ -1,32 +1,84 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>open3dearth edit UI</title>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><title>open3dearth edit UI</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="o3e-token" content="__T__">
 <link rel="stylesheet" href="/app.css?t=__T__">
 </head><body>
-<header><b>open3dearth edit UI</b> <span id="hdr"></span> <span class="local">local only, writes the op log only</span></header>
-<main>
-<section id="left">
-  <nav><button id="tab-plan" class="on">Plan</button><button id="tab-3d">3D preview</button>
-  <span class="sep"></span><button id="mode-select" class="on">Select</button><button id="mode-box">Draw review box</button><button id="mode-tree">Add tree</button>
-  <button id="fp-deferred" disabled title="not available yet">Footprint edit (not available yet)</button></nav>
-  <div id="stage"><canvas id="plan"></canvas><div id="three" hidden></div></div>
-  <div id="hint"></div>
-  <div id="ed-status" aria-live="polite"></div>
-</section>
-<aside id="right">
-  <div id="ed-selhdr">Nothing selected. Click a building, tree, road, footway, water body or ground tile in the 3D view.</div>
-  <div id="ed-top" hidden></div>
-  <h3>Selected</h3><div id="sel">nothing selected</div>
-  <div id="editor" hidden></div>
-  <div id="forms"></div>
-  <h3>Op log <span id="sha"></span></h3><div id="ops"></div>
-  <div class="row"><button id="btn-check">Check (ops check --region)</button><button id="btn-diff">Diff vs session start</button><button id="btn-reload">Reload</button></div>
-  <h3>Result</h3><pre id="result"></pre>
-  <h3>Notes (information, not errors)</h3><div class="note info" id="deferred"></div>
-  <h3>Last error (verbatim; real errors only)</h3><pre id="error"></pre>
-</aside>
+<header id="top">
+  <b id="place">open3dearth edit UI</b><span id="win" class="muted"></span>
+  <span class="sp"></span>
+  <span class="seg" role="group" aria-label="View"><button id="tab-3d" class="on" title="3D view">3D</button><button id="tab-plan" title="Plan view: review boxes and new trees">Plan</button></span>
+  <button id="ed-before" aria-pressed="false" disabled title="Show the last compiled world without your changes (hold \)">Before</button>
+  <button id="b-theme" title="Switch between the dark and the light frame">Light</button>
+  <button id="b-help" title="Shortcuts, session and messages (?)" aria-haspopup="dialog">?</button>
+</header>
+
+<nav id="rail" aria-label="Tools"></nav>
+
+<main id="stage">
+  <canvas id="plan" hidden></canvas><div id="three"></div>
+  <div id="ed-over">
+    <div id="opts" role="toolbar" aria-label="Plan tools" hidden>
+      <button id="mode-select" class="on">Select</button><button id="mode-box">Draw review box</button><button id="mode-tree">Add tree</button>
+      <button id="fp-deferred" disabled title="not available yet" hidden>Footprint edit (not available yet)</button>
+    </div>
+  </div>
+  <div id="hud"><div id="ed-status" aria-live="polite"></div><div id="hint"></div></div>
+  <div id="ed-tag" hidden></div>
+  <div id="ed-card" role="alert" hidden></div>
+  <div id="ed-pop" hidden></div>
 </main>
+
+<aside id="insp" aria-label="Inspector">
+  <div id="tabs" role="tablist">
+    <button id="tabi-inspect" role="tab" aria-selected="true">Inspect</button><button id="tabi-terrain" role="tab" aria-selected="false">Terrain</button>
+    <button id="tabi-rules" role="tab" aria-selected="false">Rules</button><button id="tabi-look" role="tab" aria-selected="false">Look</button>
+  </div>
+  <div id="pane-inspect" class="pane" role="tabpanel">
+    <div id="ed-selhdr"><b>Nothing selected</b></div>
+    <div id="editor" hidden></div>
+    <details id="details"><summary>Details</summary>
+      <div id="sel">nothing selected</div>
+      <div id="forms"></div>
+    </details>
+  </div>
+  <div id="pane-terrain" class="pane" role="tabpanel" hidden><p class="muted">Ground layers and zones: rolling ground, terraces and hand sculpting, each inside a zone. Not built yet; the sculpt brush is the next step.</p></div>
+  <div id="pane-rules" class="pane" role="tabpanel" hidden><p class="muted">How the world is generated, as settings per region, class or zone. Not built yet; it follows the ground layers.</p></div>
+  <div id="pane-look" class="pane" role="tabpanel" hidden><div id="ed-look"></div></div>
+</aside>
+
+<footer id="bot">
+  <div id="ed-top"></div>
+  <div id="ed-tl" aria-label="Change timeline"><span class="muted">Your changes appear here, oldest first</span></div>
+  <div id="ed-job"></div>
+  <div id="ed-counts" role="status" aria-live="polite"></div>
+  <div id="ed-act"></div>
+</footer>
+
+<div id="sheet" role="dialog" aria-label="Shortcuts and session" hidden><div class="card">
+  <div class="row"><h3>Shortcuts</h3><span class="sp"></span><button id="sheet-x">Close</button></div>
+  <table id="keys">
+    <tr><td><kbd>V</kbd></td><td>Select and shape</td><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo a pending change</td></tr>
+    <tr><td><kbd>M</kbd></td><td>Paint materials</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Redo</td></tr>
+    <tr><td><kbd>P</kbd></td><td>Place a tree (plan view)</td><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save changes; the compile follows</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Cancel a drag, then deselect</td><td><kbd>\</kbd> (hold)</td><td>Before: the compiled world without your changes</td></tr>
+    <tr><td><kbd>Del</kbd></td><td>Delete the selected tree</td><td><kbd>Shift</kbd> (drag)</td><td>Height in 1 m steps</td></tr>
+    <tr><td><kbd>?</kbd></td><td>This sheet</td><td><kbd>H</kbd> <kbd>T</kbd></td><td>Older keys; both now mean Select</td></tr>
+  </table>
+  <p class="muted">Every key is also a visible button. Nothing is written until you save. Sculpt (B) and Zone (Z) are not built yet.</p>
+  <h3>The four state words</h3>
+  <p class="muted"><i class="dot pending"></i> pending: on this page only, lost if the page closes. <i class="dot saved"></i> saved: written to the change log, not in the compiled world yet.
+    <i class="dot compiled"></i> compiled: in the compiled world. Approximate preview: the view shows at least one change the compile has not confirmed.</p>
+  <h3>About this session</h3>
+  <div class="mono" id="hdr"></div><p class="muted">Local only. The page writes the change log only, through the local server.</p>
+  <h4>Notes (information, not errors)</h4><div class="note" id="deferred"></div>
+  <h3>Session</h3>
+  <div class="row"><button id="btn-check">Check (ops check --region)</button><button id="btn-diff">Diff vs session start</button><button id="btn-reload">Reload</button></div>
+  <h4>Result</h4><pre id="result"></pre>
+  <h4>Change log, raw <span id="sha" class="mono"></span></h4><div id="ops"></div>
+  <h4>Recent messages</h4><div id="ed-recent">(none)</div>
+  <h4>Last error (verbatim; real errors only)</h4><pre id="error"></pre>
+</div></div>
 <script src="/vendor/three.min.js?t=__T__"></script><script src="/vendor/GLTFLoader.js?t=__T__"></script><script src="/vendor/OrbitControls.js?t=__T__"></script>
 <script src="/editor3d.js?t=__T__"></script><script src="/app.js?t=__T__"></script>
 </body></html>

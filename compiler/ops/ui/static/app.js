@@ -21,8 +21,11 @@ async function mutate(path,body){
   const state=now===null?'unknown':(r.intended_sha256&&now===r.intended_sha256)?'applied':(now===body.base_sha)?'not-applied':'changed';
   return {state:state,r:r};
 }
-const S={session:null,feats:[],byId:{},ops:[],sha:'',sel:null,mode:'select',view:null,drag:null,box:null,tab:'plan',three:null};
-function showError(j){$('error').textContent=JSON.stringify(j,null,1);}
+const S={session:null,feats:[],byId:{},ops:[],sha:'',sel:null,mode:'select',view:null,drag:null,box:null,tab:'3d',three:null};
+// EDIT-24: the verbatim response stays in the ? sheet (#error); what the artist sees is a card whose text the page chooses by CODE.
+function showError(j){$('error').textContent=JSON.stringify(j,null,1);
+  const code=j&&typeof j==='object'?(j.code||(Array.isArray(j.problems)&&j.problems[0]&&j.problems[0].code)):null;
+  if(code&&window.O3E_EDITOR)window.O3E_EDITOR.showRefusal(code);}
 function showResult(j){$('result').textContent=JSON.stringify(j,null,1);}
 
 // ---------- data
@@ -30,6 +33,7 @@ async function load(){
   S.session=await api('/api/session');
   const f=await api('/api/features');S.feats=f.features;S.byId={};S.feats.forEach(function(x){S.byId[x.id]=x;});S.sha=f.sha256;
   const o=await api('/api/ops');S.ops=o.ops;S.sha=o.sha256;
+  const bb=S.session.bbox_mm;$('place').textContent=S.session.region;$('win').textContent='window '+Math.round((bb[2]-bb[0])/1000)+' m by '+Math.round((bb[3]-bb[1])/1000)+' m';
   $('hdr').textContent=S.session.region+' | release '+S.session.release.slice(0,12)+' | layer '+S.session.layer.layer+' | author '+S.session.author+' ('+S.session.author_class+')';
   $('deferred').textContent=S.session.footprint.notice;$('fp-deferred').title=S.session.footprint.notice;$('error').textContent='';
   if(S.session.problems&&S.session.problems.length) showError({layer_problems:S.session.problems});
@@ -48,7 +52,7 @@ function uy(py){const c=$('plan');return (c.height/2-py)/S.view.sc+S.view.cy;}
 function opTargets(){const m={};S.ops.forEach(function(o){const k=o.target&&o.target.key;if(k)(m[k]=m[k]||[]).push(o);});return m;}
 function draw(){
   const c=$('plan');c.width=c.clientWidth;c.height=c.clientHeight;const g=c.getContext('2d');
-  g.fillStyle='#e6ebe3';g.fillRect(0,0,c.width,c.height);
+  g.fillStyle='#d6d8da';g.fillRect(0,0,c.width,c.height);
   const b=S.session.bbox_mm;g.strokeStyle='#889';g.strokeRect(tx(b[0]),ty(b[3]),(b[2]-b[0])*S.view.sc,(b[3]-b[1])*S.view.sc);
   const tg=opTargets();
   S.feats.forEach(function(f){
@@ -163,33 +167,46 @@ function setMode(m){S.mode=m;['select','box','tree'].forEach(function(k){$('mode
 $('mode-select').onclick=function(){setMode('select');};$('mode-box').onclick=function(){setMode('box');};$('mode-tree').onclick=function(){setMode('tree');};
 
 // ---------- 3D preview (vendored three.js r147, GLB streamed from /api/glb)
-function tab(t){S.tab=t;$('plan').hidden=t!=='plan';$('editor').hidden=t!=='3d'||!S.three;$('three').hidden=t!=='3d';$('tab-plan').className=t==='plan'?'on':'';$('tab-3d').className=t==='3d'?'on':'';
-  if(t==='3d')init3d();else draw();}
+function tab(t){S.tab=t;$('plan').hidden=t!=='plan';$('editor').hidden=!S.three;$('three').hidden=t!=='3d';$('tab-plan').className=t==='plan'?'on':'';$('tab-3d').className=t==='3d'?'on':'';
+  $('opts').hidden=t!=='plan';const bd=$('ed-badge');if(bd)bd.hidden=t!=='3d';if(t!=='3d')$('ed-status').textContent='';
+  if(t==='3d'){$('hint').textContent='';init3d();}else{fit();draw();setMode(S.mode);}}
 $('tab-plan').onclick=function(){tab('plan');};$('tab-3d').onclick=function(){tab('3d');};
 async function init3d(){
   if(S.three){return;}
   const host=$('three'),w=host.clientWidth,h=host.clientHeight;
   const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(w,h);host.appendChild(renderer.domElement);
-  const scene=new THREE.Scene();scene.background=new THREE.Color(0xcfd8de);scene.add(new THREE.HemisphereLight(0xffffff,0x6b6355,0.8));
+  const scene=new THREE.Scene();scene.background=new THREE.Color(0xa9acaf);scene.add(new THREE.HemisphereLight(0xffffff,0x6b6355,0.8));
   const sun=new THREE.DirectionalLight(0xffffff,0.6);sun.position.set(-300,700,400);scene.add(sun);
   const cam=new THREE.PerspectiveCamera(45,w/h,1,20000);const ctl=new THREE.OrbitControls(cam,renderer.domElement);
   S.three={renderer:renderer,scene:scene,cam:cam,ready:false};
   const r=await fetch('/api/glb',{headers:{'X-O3E-Token':TOKEN}});const buf=await r.arrayBuffer();
   new THREE.GLTFLoader().parse(buf,'',function(g){scene.add(g.scene);const bb=new THREE.Box3().setFromObject(g.scene),c=bb.getCenter(new THREE.Vector3()),s=bb.getSize(new THREE.Vector3());
-    const R=Math.max(s.x,s.z);cam.position.set(c.x-R*0.5,R*0.55,c.z+R*0.75);ctl.target.copy(c);ctl.update();cam.near=R/2000;cam.far=R*20;cam.updateProjectionMatrix();S.three.ready=true;$('editor').hidden=false;window.O3E_EDITOR.init({renderer:renderer,scene:scene,cam:cam,ctl:ctl,root:g.scene,sun:sun,S:S,api:api,mutate:mutate,showError:showError,token:function(){return TOKEN;},showResult:showResult,reloadOps:reloadOps,select:select,cval:function(){return $('f-conf')?cval():{confidence:'observed'};},byKey:function(){const m={};S.feats.forEach(function(x){m[x.class==='tree'?x.veg_key:x.key]=x;});return m;}});if(S.sel)window.O3E_EDITOR.onSelect(S.sel);if(Q.get('demo')==='push'&&S.sel){window.O3E_EDITOR.setHeight(26000);window.O3E_EDITOR.setRoof('#aa3322');}window.O3E_3D_READY=true;},
+    const R=Math.max(s.x,s.z);cam.position.set(c.x-R*0.5,R*0.55,c.z+R*0.75);ctl.target.copy(c);ctl.update();cam.near=R/2000;cam.far=R*20;cam.updateProjectionMatrix();S.three.ready=true;$('editor').hidden=false;window.O3E_EDITOR.init({renderer:renderer,scene:scene,cam:cam,ctl:ctl,root:g.scene,sun:sun,S:S,api:api,mutate:mutate,showError:showError,token:function(){return TOKEN;},showResult:showResult,reloadOps:reloadOps,select:select,place:function(){tab('plan');setMode('tree');},cval:function(){return $('f-conf')?cval():{confidence:'observed'};},byKey:function(){const m={};S.feats.forEach(function(x){m[x.class==='tree'?x.veg_key:x.key]=x;});return m;}});if(S.sel)window.O3E_EDITOR.onSelect(S.sel);if(Q.get('demo')==='push'&&S.sel){window.O3E_EDITOR.setHeight(26000);window.O3E_EDITOR.setRoof('#aa3322');}window.O3E_3D_READY=true;},
     function(e){$('hint').textContent='glb load error';});
   const ray=new THREE.Raycaster();
   renderer.domElement.addEventListener('click',function(ev){const rc=renderer.domElement.getBoundingClientRect();
     const p=new THREE.Vector2((ev.clientX-rc.left)/rc.width*2-1,-((ev.clientY-rc.top)/rc.height)*2+1);ray.setFromCamera(p,cam);
     if(window.O3E_EDITOR.state.dragMoved){window.O3E_EDITOR.state.dragMoved=false;return;}const hit=ray.intersectObjects(scene.children,true).filter(function(x){return !x.object.userData.isHandle&&window.O3E_EDITOR.isVisible(x.object);})[0];if(!hit)return;let o=hit.object;while(o&&!(o.userData&&o.userData.feature_id))o=o.parent;
-    if(o&&S.byId[o.userData.feature_id])select(S.byId[o.userData.feature_id]);else{const u=(o&&o.userData)||{};$('hint').textContent=(u.class||'this')+' is not editable here: '+window.O3E_EDITOR.notEditableReason(u.class);}});
+    if(o&&S.byId[o.userData.feature_id])select(S.byId[o.userData.feature_id]);else{const u=(o&&o.userData)||{};$('hint').textContent=(u.class||'this')+' is not editable here: '+window.O3E_EDITOR.notEditableReason(u.class);window.O3E_EDITOR.showRefusal('OPS_NOT_EDITABLE');}});
+  addEventListener('resize',function(){const W=host.clientWidth,Hh=host.clientHeight;if(!W||!Hh)return;renderer.setSize(W,Hh);cam.aspect=W/Hh;cam.updateProjectionMatrix();});
   (function loop(){requestAnimationFrame(loop);if(S.tab==='3d')renderer.render(scene,cam);})();
 }
+// ---------- shell (EDIT-24): theme, ? sheet, inspector tabs. Presentation only; nothing here touches the op log.
+function setTheme(t){document.documentElement.setAttribute('data-theme',t==='light'?'light':'dark');$('b-theme').textContent=t==='light'?'Dark':'Light';}
+$('b-theme').onclick=function(){setTheme(document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark');};
+if(Q.get('theme')==='light')setTheme('light');
+function sheet(open){$('sheet').hidden=!open;if(open)$('sheet-x').focus();}
+$('b-help').onclick=function(){sheet($('sheet').hidden);};$('sheet-x').onclick=function(){sheet(false);};
+$('sheet').addEventListener('click',function(e){if(e.target===$('sheet'))sheet(false);});
+addEventListener('keydown',function(e){const t=e.target,typing=t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT');
+  if(e.key==='?'&&!typing){sheet($('sheet').hidden);e.preventDefault();}else if(e.key==='Escape'&&!$('sheet').hidden){sheet(false);e.stopImmediatePropagation();}},true);
+function pane(n){['inspect','terrain','rules','look'].forEach(function(k){$('pane-'+k).hidden=k!==n;$('tabi-'+k).setAttribute('aria-selected',k===n?'true':'false');});}
+['inspect','terrain','rules','look'].forEach(function(k){$('tabi-'+k).onclick=function(){pane(k);};});
 // ---------- start
 load().then(function(){
   const sel=Q.get('sel');if(sel){const f=S.feats.find(function(x){return x.key===sel||x.veg_key===sel;});if(f)select(f);}
-  if(Q.get('tab')==='3d')tab('3d');
-  if(Q.has('shot')){document.title='READY';}
   setMode('select');
+  tab(Q.get('tab')==='plan'?'plan':'3d');          // EDIT-24: the 3D view is the page; the plan is a second view
+  if(Q.has('shot')){document.title='READY';}
 }).catch(function(e){$('error').textContent=String(e);});
 })();
