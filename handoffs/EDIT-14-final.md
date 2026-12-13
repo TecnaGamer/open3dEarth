@@ -1,0 +1,9 @@
+# EDIT-14 final (designer; design only; nothing committed; compiler/ untouched)
+Done: research/places/edit14/DESIGN.md (data model, compiler hook, locality gate options, UX, privacy, failures, acceptance, effort, 5 questions).
+Decision: ONE op `terrain.sculpt` (o3e.ops/2; modes offset|level|smooth|ramp; integer mm; capsule path + smoothstep weight; ascending-id order) evaluated into a derived delta added to the Field nodes after build_field (single factory incl. shore_surface rebuild); flag terrain_sculpt:"ops"; DEM never touched; replaces EDIT-7 terrain.patch/overlay.
+Locality: no certificate. Recompile and diff FINAL released artefacts (features.arrow, GLB nodes, collision, instances) B1 vs B0; changed set must lie in allowed set (support + sqrt2*cell + 1 m, plus one-hop building neighbours); ground classes must be z-only. Tile re-mesh (construct-by-design) rejected as locality mechanism, deferred as performance work.
+Evidence (LOCAL-MEASURED, scripts in research/places/edit14/evidence/): Fells window FIELD-level bump R15 m changed 21 of 1059 features, all within R+2.4 m; DTM-level injection leaked 33.8 m (rejected); 3 neighbour buildings changed topology; seams 0 mismatches over 15,750 coincident vertices; zero delta = identical release id; deterministic. Preview=base+delta is exact for open terrain (98% within 5 mm) but not kerb/road/building/tree (12 to 38% differ, max 0.98 m).
+Assumptions: Fells uses terrain_mode grid, no bridges in window (deck clearance DEDUCED only); one platform; scratch compiles in scratchpad (/tmp/claude-1000/.../e14), not kept.
+Open: Q1 resolution (2 m), Q2 things follow ground, Q3 refuse near structures, Q4 absolute levels, Q5 no override on refusal (defaults in DESIGN section 8).
+Failed attempts: none material; first GLB decoder missed line primitives without indices (fixed).
+Continuation: review DESIGN with a different-family reviewer, then T0 (schema + evaluator + JS parity) per section 7.
