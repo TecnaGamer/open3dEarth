@@ -89,3 +89,8 @@ Item 28 answers (question UI, 2026-12-13): platform = browser three.js (local pa
 ## Owner direction 2026-12-13 (item 29, verbatim)
 "also remember, this project isnt just for beamng. its for any game or software that wants to have a full 3d representation of earth"
 Consequence: core outputs, the op log, the editor and facts files stay engine-neutral; BeamNG-specific material names, collision rules and package layout live in adapters; the editor's 'final look' must be defined per target (engine-neutral material description first, BeamNG preview as one adapter).
+
+## Owner decisions 2026-12-13 (item 30, EDIT-7 design commit; question UI)
+30a. 3D art editor core: thin custom tool layer on the existing UI-1 viewer (vendor TransformControls and optionally three-mesh-bvh from the cached three.js release); o3e.ops/2 as a superset of /1 (old files still parse); materials = the 20 neutral palette materials plus tints now, textures later.
+30b. Order: buildings, materials, features, roofs, terrain last; editing inside a chosen window (about 200 m x 750 m) with the whole-region compile in the background after Save. Remaining EDIT-7 questions Q5, Q7-Q10 default to the recommended answers unless the owner says otherwise.
+Gate: the 3D editor build (M0 onward) waits for the EDIT-6 fix round and its review.
