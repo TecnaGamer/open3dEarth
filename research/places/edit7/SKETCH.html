@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>EDIT-7 editor sketch (static mockup)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:13px/1.35 system-ui,sans-serif;background:#1d2024;color:#dde3e8;height:100vh;display:grid;grid-template-rows:38px 1fr 34px;grid-template-columns:52px 1fr 250px}
+.top{grid-column:1/4;display:flex;align-items:center;gap:10px;padding:0 10px;background:#2a2f35;border-bottom:1px solid #111}
+.top b{font-size:14px}.pill{padding:2px 8px;border-radius:10px;background:#3a424b}.on{background:#3f7fd0;color:#fff}
+.tools{background:#24282d;display:flex;flex-direction:column;gap:6px;padding:8px 6px;border-right:1px solid #111}
+.tools div{height:38px;border-radius:6px;background:#333a41;display:flex;align-items:center;justify-content:center;font-size:11px;text-align:center}
+.tools .sel{background:#3f7fd0;color:#fff}
+.view{position:relative;background:linear-gradient(#9fc3e6 0,#cfe0ee 48%,#7d8f6a 48%,#6a7b59 100%);overflow:hidden}
+.bld{position:absolute;background:#b9876c;border:2px solid #7a5440;transform:skew(-8deg)}
+.roof{position:absolute;background:#7a3b34;border:2px solid #3f1d1a;transform:skew(-8deg)}
+.hdl{position:absolute;width:11px;height:11px;background:#fff;border:2px solid #3f7fd0;border-radius:2px}
+.arrow{position:absolute;width:3px;background:#2fb344}
+.tree{position:absolute;width:34px;height:34px;border-radius:50%;background:#3e7d3a;opacity:.9}
+.tip{position:absolute;background:#111c;color:#fff;padding:4px 8px;border-radius:5px;font-size:12px}
+.ring{position:absolute;border:2px dashed #e6a700;border-radius:50%}
+.look{position:absolute;right:10px;top:10px;background:#111b;padding:5px 8px;border-radius:6px;font-size:12px}
+.insp{background:#24282d;padding:10px;border-left:1px solid #111;overflow:auto}
+.insp h4{margin:10px 0 4px;font-size:12px;text-transform:uppercase;color:#8e9aa6;letter-spacing:.05em}
+.row{display:flex;justify-content:space-between;margin:3px 0}.fld{background:#14171a;padding:2px 8px;border-radius:4px;min-width:84px;text-align:right}
+.sw{display:inline-block;width:26px;height:26px;border-radius:5px;margin:2px;border:2px solid #0000}.sw.s{border-color:#fff}
+.note{color:#9aa7b3;font-size:11.5px}
+.bar{grid-column:1/4;display:flex;align-items:center;gap:10px;padding:0 10px;background:#2a2f35;border-top:1px solid #111}
+.bar .btn{padding:3px 10px;border-radius:5px;background:#3a424b}.save{background:#2f9e44;color:#fff}.sp{flex:1}
+</style></head><body>
+<div class="top"><b>open3dearth editor</b><span class="pill">local only</span><span class="pill on">Look: neutral</span><span class="pill">BeamNG preview</span><span class="pill">glTF preview</span>
+<span class="sp" style="flex:1"></span><span class="pill">Before / After</span><span class="pill">Sun 14:00</span><span class="pill">? Help</span></div>
+<div class="tools"><div class="sel">Select<br>V</div><div>Shape<br>B</div><div>Push<br>Pull H</div><div>Roof<br>R</div><div>Paint<br>P</div><div>Place<br>O</div><div>Terrain<br>T</div><div style="margin-top:auto">More</div></div>
+<div class="view">
+ <div class="bld" style="left:150px;top:230px;width:230px;height:130px"></div>
+ <div class="roof" style="left:150px;top:200px;width:230px;height:40px"></div>
+ <div class="bld" style="left:430px;top:260px;width:150px;height:90px;background:#a89f94;border-color:#6b645c"></div>
+ <div class="hdl" style="left:144px;top:355px"></div><div class="hdl" style="left:374px;top:355px"></div><div class="hdl" style="left:262px;top:195px"></div>
+ <div class="arrow" style="left:262px;top:130px;height:66px"></div><div class="tip" style="left:272px;top:132px">height 9.0 m &rarr; 11.4 m</div>
+ <div class="tree" style="left:610px;top:300px"></div><div class="tree" style="left:650px;top:320px"></div>
+ <div class="ring" style="left:60px;top:380px;width:90px;height:60px"></div>
+ <div class="look">Final look (neutral PBR, sun + sky). Per-target note: &ldquo;BeamNG: terrain blend, trees and shadows differ&rdquo;</div>
+ <div class="tip" style="left:14px;bottom:12px">Drag a white handle to reshape. Hold Alt: no snapping. Esc: cancel. Ctrl+Z: undo.</div>
+</div>
+<div class="insp"><h4>Selected</h4><b>Building</b> (id hidden; &ldquo;details&rdquo; to show)
+<h4>Basics</h4><div class="row"><span>Height</span><span class="fld">11.4 m</span></div><div class="row"><span>Storeys</span><span class="fld">3</span></div><div class="row"><span>Roof shape</span><span class="fld">gable &#9662;</span></div>
+<h4>Materials</h4><div class="row"><span>Walls</span><span><span class="sw" style="background:#b9876c"></span>brick</span></div><div class="row"><span>Roof</span><span><span class="sw" style="background:#7a3b34"></span>clay tile</span></div>
+<h4>Palette</h4><span class="sw" style="background:#b9876c"></span><span class="sw s" style="background:#7a3b34"></span><span class="sw" style="background:#a89f94"></span><span class="sw" style="background:#d8d2c4"></span><span class="sw" style="background:#4b5563"></span><span class="sw" style="background:#2f5d3a"></span>
+<h4>Checks</h4><div class="note">Footprint ok. No overlap. Touched area: 1 tile, about 3 s to re-compile.</div>
+<h4>More (hidden by default)</h4><div class="note">Source key, provenance, intent, why, raw op JSON.</div></div>
+<div class="bar"><span class="btn">Undo</span><span class="btn">Redo</span><span class="note">3 changes: height, roof shape, roof material &nbsp;|&nbsp; preview: instant (approximate)</span><span class="sp"></span><span class="btn">Re-compile area</span><span class="btn save">Save changes</span></div>
+</body></html>
