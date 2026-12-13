@@ -181,6 +181,16 @@ def build_field(dtm, bbox, cell: float, road_geom=None, grading_window: int = 3)
     return Field(z, inferred, graded, x0, y0, cell)
 
 
+# TERRAIN-5: the height-derived METADATA of ground features, declared by the compiler (the only attributes a sculpt may change on a ground feature that
+# owns a moved vertex; ops/release_diff.py checks the change against the rule's bound and refuses every other attribute change).
+#   "share": permille of the feature's vertices (one vertex changes it by at most 1/n)       producers: scene_no tile z_inferred_permille,
+#                                                                                              kerbs kerb_raised_vertex_permille
+#   "max":   a maximum over per-vertex terms each of which moves by at most the vertex's height change   producers: z_shore_lift_max_mm, kerb_raise_max_mm
+# Adding a name here is a claim about its producer; a name that is not here cannot change in a sculpted compile.
+HEIGHT_DERIVED = {"z_inferred_permille": "share", "kerb_raised_vertex_permille": "share",
+                  "z_shore_lift_max_mm": "max", "kerb_raise_max_mm": "max"}
+
+
 def sculpt_enabled(P: dict) -> bool:
     """region switch params.terrain_sculpt == "ops" (TERRAIN-1): terrain.sculpt ops of an ops layer are applied; otherwise they are refused"""
     return P.get("terrain_sculpt") == "ops"

@@ -29,6 +29,14 @@ def stroke(i="t0001", **kw):
     return dict(A, **d)
 
 
+def fstroke(i="t0001", **kw):
+    """TERRAIN-5: the compile-level stroke: flat open ground east of every toy building (a stroke whose result changes a building, tree or any
+    other non-ground feature is REFUSED by the gate, so compile tests use ground that nothing else reads)"""
+    d = dict(path=[[X0 + 250000, Y0 + 130000]], radius_mm=15000)
+    d.update(kw)
+    return stroke(i, **d)
+
+
 def layer_bytes(ops, version=2):
     hdr = {"schema": S.OPS_SCHEMA, "schema_version": version, "layer": "t1", "region": "o3e_toy", "coords": "region_mm",
            "created": "2026-12-13", "terms": S.TERMS_REF, "authors": ["tester"]}
@@ -264,12 +272,12 @@ class Gate(unittest.TestCase):
         xy = np.asarray(xy, float).reshape(-1, 2)
         return SC.FeatureDelta(cls, key, present[0], present[1], True, topo, xy, xy, arts)
 
-    def test_near_changes_pass_far_changes_fail(self):
-        ok = [self.d("terrain", "t1", [[10, 0], [17, 0]]), self.d("building", "b1", [[18, 0], [30, 5]])]
+    def test_ground_near_passes_ground_far_fails(self):
+        ok = [self.d("terrain", "t1", [[10, 0], [17, 0]]), self.d("road", "r1", [[18, 0], [12, 3]])]
         self.assertEqual(SC.locality_violations(ok, self.sup(), 3.83), [])
-        far = ok + [self.d("tree", "tr9", [[60, 0]])]
+        far = ok + [self.d("terrain", "t9", [[60, 0]])]
         v = SC.locality_violations(far, self.sup(), 3.83)
-        self.assertEqual([x["feature"] for x in v], [("tree", "tr9")])
+        self.assertEqual([x["feature"] for x in v], [("terrain", "t9")])
 
     def test_ground_class_is_judged_per_vertex(self):
         long_road = self.d("road", "r1", [[10, 0], [90, 0]])                       # one vertex near, one 90 m away
@@ -277,21 +285,18 @@ class Gate(unittest.TestCase):
         self.assertEqual(len(v), 1)
         self.assertIn("beyond", v[0]["message"])
 
-    def test_presence_mismatch_and_one_hop_coupling(self):
-        v = SC.locality_violations([self.d("building", "b", [[5, 5]], present=(True, False))], self.sup(), 3.83)
-        self.assertEqual(len(v), 1)
-        near = self.d("building", "b1", [[18, 0], [40, 0]])
-        coupled = self.d("building", "b2", [[40, 0], [70, 0]])
-        pairs = {(("building", "b1"), ("building", "b2"))}                         # baseline wall evidence (release_diff.wall_pairs)
-        self.assertEqual(SC.locality_violations([near, coupled], self.sup(), 3.83, pairs=pairs), [])
-        self.assertEqual(len(SC.locality_violations([near, coupled], self.sup(), 3.83)), 1)       # no wall evidence: no hop
-        alone = self.d("building", "b3", [[200, 0], [210, 0]])
-        self.assertEqual(len(SC.locality_violations([near, coupled, alone], self.sup(), 3.83, pairs=pairs)), 1)
-        trees = self.d("tree", "t", [[40, 0], [70, 0]])
-        self.assertEqual(len(SC.locality_violations([near, trees], self.sup(), 3.83, pairs=pairs | {(("building", "b1"), ("tree", "t"))})), 1)  # only buildings couple
+    def test_no_non_ground_feature_may_change_at_any_distance_and_nothing_hops(self):
+        # TERRAIN-5: there is no allowed set for non-ground features (no margin, no wall hop): ANY change is a violation
+        for cls in ("building", "tree", "quay", "bridge_deck", "water"):
+            near = self.d(cls, "x", [[1, 0]])                                      # inside the support itself
+            self.assertEqual(len(SC.locality_violations([near], self.sup(), 3.83)), 1, cls)
+        far = self.d("building", "b3", [[200, 0], [210, 0]])
+        self.assertEqual(len(SC.locality_violations([far], self.sup(), 3.83)), 1)
+        self.assertEqual(len(SC.locality_violations([self.d("building", "b", [[5, 5]], present=(True, False))], self.sup(), 3.83)), 1)
+        self.assertFalse(hasattr(SC, "wall_pairs"))                                # the hop evidence is gone with the policy
 
     def test_margin_zero_rejects_the_boundary_case(self):
-        edge = self.d("building", "b1", [[17.5, 0], [20, 0]])
+        edge = self.d("terrain", "t1", [[17.5, 0], [18.5, 0]])
         self.assertEqual(SC.locality_violations([edge], self.sup(), 3.83), [])
         self.assertEqual(len(SC.locality_violations([edge], self.sup(), 0.0)), 1)
 
@@ -432,7 +437,7 @@ class Toy(unittest.TestCase):
 
     def b1(self):
         if not (self.root / "out_b1").exists():
-            self.compile(self.pin("bump", [stroke()]), "b1")
+            self.compile(self.pin("bump", [fstroke()]), "b1")
         return self.rel("b1")
 
     def conv(self):
@@ -441,10 +446,10 @@ class Toy(unittest.TestCase):
 
     # -- tests
     def test_a_gate_holds_on_real_released_artefacts_and_matches_the_design(self):
-        res = RD.verify(self.b0(), self.b1(), self.conv(), [stroke()], self.region["params"])
+        res = RD.verify(self.b0(), self.b1(), self.conv(), [fstroke()], self.region["params"])
         self.assertTrue(res["ok"], res["violations"])
         self.assertEqual(res["features"], 21)
-        self.assertEqual(res["by_class"], {"building": 1, "terrain": 1})           # design 2.3 toy: 2 of 21 (1 tile, 1 building)
+        self.assertEqual(res["by_class"], {"terrain": 1})                           # TERRAIN-5 toy: flat open ground, one tile changes and nothing else
 
     def test_b_the_dem_is_never_touched_and_flag_off_ops_are_refused(self):
         dem = self.root / "toy/o3e_toy/dem.tif"
@@ -452,7 +457,7 @@ class Toy(unittest.TestCase):
         h = hashlib.sha256(dem.read_bytes()).hexdigest()
         self.b1()
         self.assertEqual(hashlib.sha256(dem.read_bytes()).hexdigest(), h)
-        rp = self.pin("off", [stroke()], flag=None)
+        rp = self.pin("off", [fstroke()], flag=None)
         with self.assertRaises(S.OpsError) as cm:
             self.compile(rp, "off")
         self.assertEqual(cm.exception.code, "OPS_NOT_ENABLED")
@@ -481,16 +486,16 @@ class Toy(unittest.TestCase):
     def test_d_refusals_in_the_plan(self):
         for name, mut in (("adaptive", lambda r: r["params"].update(terrain_mode="adaptive")),
                           ("corridor", lambda r: r["params"].update(corridor_v1=True))):
-            c, b = self.ctx(name, [stroke()], mut)
+            c, b = self.ctx(name, [fstroke()], mut)
             with self.assertRaises(S.OpsError) as cm:
                 c.apply_terrain(b)
             self.assertEqual(cm.exception.code, "OPS_NOT_ENABLED", name)
             self.assertIsNone(b.sculpt_ops)
-        c, b = self.ctx("flagoff", [stroke()], lambda r: r["params"].pop("terrain_sculpt"))
+        c, b = self.ctx("flagoff", [fstroke()], lambda r: r["params"].pop("terrain_sculpt"))
         with self.assertRaises(S.OpsError) as cm:
             c.apply_terrain(b)
         self.assertEqual(cm.exception.code, "OPS_NOT_ENABLED")
-        c, b = self.ctx("okplan", [stroke()])
+        c, b = self.ctx("okplan", [fstroke()])
         c.apply_terrain(b)
         self.assertEqual([o["id"] for o in b.sculpt_ops], ["t0001"])
         with self.assertRaises(S.OpsError) as cm:                                  # the static check refuses a stroke leaving the box at pin time
@@ -511,7 +516,8 @@ class Toy(unittest.TestCase):
         br["geometry"] = [dict(zip(("lon", "lat"), (round(v, 9) for v in to_ll.transform(toy.X0 + x, toy.Y0 + 170)))) for x in (2, 298)]
         doc["elements"].append(br)
         osm.write_text(json.dumps(doc, sort_keys=True, indent=0))
-        toy._sidecar(osm, licence_id="CC0-1.0")
+        old = json.loads((reg / "overpass.json.provenance.json").read_text())
+        toy._sidecar(osm, licence_id="CC0-1.0", source_urls_or_queries=old["source_urls_or_queries"])
         region = copy.deepcopy(self.region)
         region["inputs"]["osm"]["path"] = "toy/o3e_toy_bridge/overpass.json"
         rp = self.pin("bridge", [stroke(path=[[X0 + 150000, Y0 + 150000]])], region=region)
@@ -538,7 +544,7 @@ class Toy(unittest.TestCase):
                 z[20:30, 20:30] += 0.5
                 f = T.Field(z, f.inferred, f.graded, f.x0, f.y0, f.cell)
             return f
-        rp = self.pin("evil", [stroke()])
+        rp = self.pin("evil", [fstroke()])
         scene_no.finish_field = evil
         try:
             with self.assertRaises(S.OpsError) as cm:
@@ -546,11 +552,11 @@ class Toy(unittest.TestCase):
         finally:
             scene_no.finish_field = real
         self.assertEqual(cm.exception.code, "OPS_TERRAIN_NEIGHBOUR_CHANGED")
-        self.assertIn("t0001", str(cm.exception) + json.dumps(cm.exception.problems))
+        self.assertIn("beyond", str(cm.exception) + json.dumps(cm.exception.problems))     # the verdict names the far features (the gate sees released bytes, not strokes)
 
     def test_j_release_is_deterministic(self):
         self.b1()
-        self.compile(self.pin("bump", [stroke()]), "b1again")
+        self.compile(self.pin("bump", [fstroke()]), "b1again")
         a, b = self.rel("b1"), self.rel("b1again")
         for f in ("visual.glb", "collision.o3col", "features.arrow", "instances.arrow"):
             self.assertEqual((a / f).read_bytes(), (b / f).read_bytes(), f)

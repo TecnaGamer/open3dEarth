@@ -21,14 +21,12 @@ import numpy as np
 from compiler import canon, product_formats as pf, workspace
 from compiler.ops import release_diff as RD, schema as S, sculpt as SC, toy
 from compiler.real import terrain as T
-from compiler.tests.test_terrain1 import A, X0, Y0, stroke, codes
+from compiler.tests.test_terrain1 import A, X0, Y0, stroke, fstroke, codes
 
 
 def verify(b0, b1, conv, ops, params):
-    """HEAD (73b2a07) had verify(b0, b1, conv, ops, extra_mm=...): adapt so the same behavioural test runs against both"""
-    if "params" in inspect.signature(RD.verify).parameters:
-        return RD.verify(b0, b1, conv, ops, params)
-    return RD.verify(b0, b1, conv, ops, extra_mm=T.sculpt_reach_mm(params))
+    """the real gate (TERRAIN-5: the HEAD-signature shim of TERRAIN-3 is gone, so every test here is judged by the same call at both revisions)"""
+    return RD.verify(b0, b1, conv, ops, params)
 
 
 def refused(res_or_exc):
@@ -94,7 +92,7 @@ class Toy3(unittest.TestCase):
 
     def b1(self):
         if "b1" not in self.cache:
-            self.compile(self.pin("bump", [stroke()]), "b1")
+            self.compile(self.pin("bump", [fstroke()]), "b1")
             self.cache["b1"] = self.rel("b1")
         return self.cache["b1"]
 
@@ -110,10 +108,10 @@ class Toy3(unittest.TestCase):
         return dst
 
     def judge(self, dst, ops=None):
-        return run_verify(self.b0(), dst, self.conv(), ops or [stroke()], self.region["params"])
+        return run_verify(self.b0(), dst, self.conv(), ops or [fstroke()], self.region["params"])
 
-    def centre_local(self, rel_obj):
-        q = self.conv().to_ecef_q(np.array([[X0 / 1000 + 150.0, Y0 / 1000 + 150.0, 0.0]]))
+    def centre_local(self, rel_obj, e=150.0, n=150.0):
+        q = self.conv().to_ecef_q(np.array([[X0 / 1000 + e, Y0 / 1000 + n, 0.0]]))
         return rel_obj.frame.ecef_q_to_local(q)[0, :2]
 
     def far_key(self, rel_obj, cls):
@@ -185,7 +183,7 @@ class Toy3(unittest.TestCase):
             return bytes(raw)
         PRR.collision_o3col = evil
         try:
-            rp = self.pin("evilcol", [stroke()])
+            rp = self.pin("evilcol", [fstroke()])
             with self.assertRaises(S.OpsError) as cm:
                 self.compile(rp, "evilcol")
         finally:
@@ -196,7 +194,7 @@ class Toy3(unittest.TestCase):
         self.assertFalse(list((out / "releases").glob("*")) if (out / "releases").exists() else [])
 
     def test_f1_mixed_layer_is_refused_with_a_typed_refusal(self):
-        mixed = [stroke(), dict(A, id="b0001", op="building.set", target={"key": "way/101"}, set={"height_mm": 12000})]
+        mixed = [fstroke(), dict(A, id="b0001", op="building.set", target={"key": "way/101"}, set={"height_mm": 12000})]
         rp = self.pin("mixed", mixed)
         with self.assertRaises(S.OpsError) as cm:
             self.compile(rp, "mixed")
@@ -207,7 +205,7 @@ class Toy3(unittest.TestCase):
         """no instances in the build config -> no instances.arrow in either build -> the gate must not demand one"""
         def no_inst(r):
             r["params"].pop("instances", None)
-        rp = self.pin("noinst", [stroke()], mutate=no_inst)
+        rp = self.pin("noinst", [fstroke()], mutate=no_inst)
         self.compile(rp, "noinst")                                   # the gate ran inside
         rel = self.rel("noinst")
         self.assertFalse((rel / "instances.arrow").exists())
@@ -217,7 +215,7 @@ class Toy3(unittest.TestCase):
         base["params"].pop("instances", None)
         b0.write_text(json.dumps(base, sort_keys=True))
         self.compile(b0, "noinst_b0")
-        res = run_verify(self.rel("noinst_b0"), rel, self.conv(), [stroke()], region["params"])
+        res = run_verify(self.rel("noinst_b0"), rel, self.conv(), [fstroke()], region["params"])
         self.assertTrue(res["ok"], res["violations"])
         self.assertNotIn("instances", res["artefacts"])
 
@@ -433,7 +431,9 @@ class Toy3(unittest.TestCase):
         self.assertFalse(self.judge(dst)["ok"])
 
     def test_f3_tile_seam_crack_is_detected(self):
-        class R:                                                    # the only things seam_violations reads
+        class R:                                                    # the only things seam_violations reads (features artefact only)
+            artefacts = ("features",)
+
             def __init__(self, feats):
                 self.feats = feats
         e = lambda *pts: {"enu": np.array(pts, float)}
@@ -444,14 +444,14 @@ class Toy3(unittest.TestCase):
         self.assertEqual(len(RD.seam_violations(a, cracked)), 1)
 
     def test_f3_tile_corner_stroke_compiles_and_every_tile_agrees(self):
-        s = stroke(path=[[X0 + 100000, Y0 + 100000]], radius_mm=15000)         # on the corner of four 100 m tiles
+        s = stroke(path=[[X0 + 200000, Y0 + 100000]], radius_mm=15000)         # on the corner of four 100 m tiles
         self.compile(self.pin("corner", [s]), "corner")                          # the gate (incl. seam check) ran inside the compile
         res = verify(self.b0(), self.rel("corner"), self.conv(), [s], self.region["params"])
         self.assertTrue(res["ok"], res["violations"])
         self.assertGreaterEqual(res["by_class"].get("terrain", 0), 4)
 
     # ============================================================ finding 4: structures + private zones ==========================
-    def osm_region(self, name, ways):
+    def osm_region(self, name, ways, query=None):
         reg = self.root / "toy" / name
         if reg.exists():
             shutil.rmtree(reg)
@@ -464,7 +464,8 @@ class Toy3(unittest.TestCase):
             doc["elements"].append({"type": "way", "id": 9000 + i, "tags": tags,
                                     "geometry": [dict(zip(("lon", "lat"), (round(v, 9) for v in to_ll.transform(X0 / 1000 + x, Y0 / 1000 + y)))) for x, y in pts]})
         osm.write_text(json.dumps(doc, sort_keys=True, indent=0))
-        toy._sidecar(osm, licence_id="CC0-1.0")
+        old = json.loads((reg / "overpass.json.provenance.json").read_text())
+        toy._sidecar(osm, licence_id="CC0-1.0", source_urls_or_queries=query or old["source_urls_or_queries"])
         region = copy.deepcopy(self.region)
         region["inputs"]["osm"]["path"] = f"toy/{name}/overpass.json"
         return region
@@ -490,8 +491,16 @@ class Toy3(unittest.TestCase):
         self.assertEqual(un, 0)
 
     def test_f4_stroke_whose_clearance_leaves_the_surveyed_box_is_refused(self):
-        near_edge = stroke(path=[[X0 + 25000, Y0 + 150000]], radius_mm=10000)       # inside the region, but 20 m clearance + margin cross the edge
-        rp = self.pin("edge", [near_edge])
+        # the acquisition record declares a box 100 m inside the region on every side: coverage is DERIVED from it, not assumed from the region
+        import pyproj
+        to_ll = pyproj.Transformer.from_crs("EPSG:6347", "EPSG:4326", always_xy=True)
+        w, s_ = to_ll.transform(toy.X0 + 100, toy.Y0 + 100)
+        e, n = to_ll.transform(toy.X0 + 200, toy.Y0 + 200)
+        bb = f"({s_:.6f},{w:.6f},{n:.6f},{e:.6f})"
+        q = f"POST https://overpass-api.de/api/interpreter data=[out:json][timeout:25];(node{bb};way{bb};relation{bb};);out body geom;"
+        region = self.osm_region("o3e_toy_smallbox", [], query=[q])
+        near_edge = stroke(path=[[X0 + 150000, Y0 + 150000]], radius_mm=40000)       # inside the region AND the box, but clearance + margin leave the box
+        rp = self.pin("edge", [near_edge], region=region)
         with self.assertRaises(S.OpsError) as cm:
             self.compile(rp, "edge")
         self.assertEqual(cm.exception.code, "OPS_TERRAIN_REFUSED")
@@ -510,8 +519,8 @@ class Toy3(unittest.TestCase):
 
     def test_f4_private_zone_refuses_in_the_compile_with_the_generic_text(self):
         from compiler.real import pipeline_real as PR
-        root = self.deny_root([{"e": X0 / 1000 + 150.0 + 60.0, "n": Y0 / 1000 + 150.0, "r_mm": 10000}])
-        rp = self.pin("priv", [stroke()])
+        root = self.deny_root([{"e": X0 / 1000 + 250.0 + 30.0, "n": Y0 / 1000 + 150.0, "r_mm": 10000}])
+        rp = self.pin("priv", [fstroke()])
         shutil.copy(rp, root / "priv.region.json")
         for n in ("priv.ops.jsonl", "priv.ops.jsonl.provenance.json"):
             shutil.copy(self.root / n, root / n)
@@ -530,8 +539,8 @@ class Toy3(unittest.TestCase):
 
     def test_f4_private_zone_refuses_in_region_validation(self):
         from compiler.ops import check_region
-        root = self.deny_root([{"e": X0 / 1000 + 150.0 + 60.0, "n": Y0 / 1000 + 150.0, "r_mm": 10000}], "denyroot3")
-        rp = self.pin("privchk", [stroke()])
+        root = self.deny_root([{"e": X0 / 1000 + 250.0 + 30.0, "n": Y0 / 1000 + 150.0, "r_mm": 10000}], "denyroot3")
+        rp = self.pin("privchk", [fstroke()])
         region = json.loads(rp.read_text())
         raw = (self.root / "privchk.ops.jsonl").read_bytes()
         shutil.copy(self.root / "privchk.ops.jsonl", root / "privchk.ops.jsonl")
@@ -664,19 +673,19 @@ class Toy3(unittest.TestCase):
     # ============================================================ finding 6: reach from the pinned params, conservative boundary ===
     def test_f6_margin_comes_from_the_compiles_pinned_params(self):
         params = dict(self.region["params"], kerbs_osm=True, kerb_band_mm=2500, kerb_blend_mm=2000)
-        res = verify(self.b0(), self.b1(), self.conv(), [stroke()], params)
+        res = verify(self.b0(), self.b1(), self.conv(), [fstroke()], params)
         self.assertAlmostEqual(res["margin_m"], SC.locality_margin_m(int(params["drape_cell_mm"]), T.sculpt_reach_mm(params)))
         self.assertAlmostEqual(res["margin_m"], 2 * 2 ** 0.5 + 1 + 4.5)
         if "params" in inspect.signature(RD.verify).parameters:
             with self.assertRaises(TypeError):
-                RD.verify(self.b0(), self.b1(), self.conv(), [stroke()], params, extra_mm=0)           # no caller-supplied reach
+                RD.verify(self.b0(), self.b1(), self.conv(), [fstroke()], params, extra_mm=0)           # no caller-supplied reach
 
     def test_f6_allowed_set_boundary_is_conservative(self):
         import shapely
         rel = RD.Release(self.b0())
-        ctr = self.centre_local(rel)
-        sup = RD.support_local(self.conv(), rel.frame, SC.support_polygon([stroke()]), 3.83)
-        r_ok, r_edge = 20.0 + 3.83 - 0.5, 20.0 + 3.83
+        ctr = self.centre_local(rel, 250.0, 130.0)
+        sup = RD.support_local(self.conv(), rel.frame, SC.support_polygon([fstroke()]), 3.83)
+        r_ok, r_edge = 15.0 + 3.83 - 0.5, 15.0 + 3.83
         for ang in (0.0, 0.7, 1.6, 3.1, 4.5):
             p_in = ctr + r_ok * np.array([np.cos(ang), np.sin(ang)])
             p_on = ctr + r_edge * np.array([np.cos(ang), np.sin(ang)])
@@ -696,19 +705,329 @@ class Toy3(unittest.TestCase):
         dem = self.root / "toy/o3e_toy/dem.tif"
         osm = self.root / "toy/o3e_toy/overpass.json"
         before = [hashlib.sha256(p.read_bytes()).hexdigest() for p in (dem, osm)]
-        rp = self.pin("fresh", [stroke()])
+        rp = self.pin("fresh", [fstroke()])
         self.assertFalse((self.root / "out_fresh").exists())                      # the compile below is a FRESH one, inside the bracket
         r = self.compile(rp, "fresh")
         self.assertGreater(r["executed"], 0)
         self.assertEqual(before, [hashlib.sha256(p.read_bytes()).hexdigest() for p in (dem, osm)])
 
-    def test_f7_scene_level_check_alone_does_not_decide(self):
-        """the compile above passed the scene-level twin AND the released-artefact gate; the second one rejects what the first cannot see
-        (test_f1_a_failed_verdict_prevents_current_from_advancing): both gates exist"""
+    def test_f7_there_is_one_verdict_and_it_is_the_gate_on_the_staged_products(self):
+        """TERRAIN-5: the scene-level twin (a second, weaker verdict that needed a second baseline scene build) is gone"""
         from compiler.ops import merge
-        self.assertTrue(hasattr(merge.Ctx, "_collect_sculpt"))
+        self.assertFalse(hasattr(merge.Ctx, "_collect_sculpt"))
         from compiler.real import pipeline_real as PR
         self.assertIn("_sculpt_gate", inspect.getsource(PR.compile_region))
+        self.assertIn("_sculpt_private_gate", inspect.getsource(PR.compile_region))
+
+
+    # ============================================================ TERRAIN-5: exact scope =========================================
+    def pair_copies(self, name):
+        """copies of the baseline AND the sculpted release: a mutation applied to BOTH is invisible to the diff (equal bytes) and can only be
+        caught by a strict decoder / reconciliation rule: this is what the TERRAIN-4 review items 3 need (the old decoder accepted all of them)"""
+        d0, d1 = self.root / f"p0_{name}", self.root / f"p1_{name}"
+        for d, src in ((d0, self.b0()), (d1, self.b1())):
+            if d.exists():
+                shutil.rmtree(d)
+            shutil.copytree(src, d)
+        return d0, d1
+
+    def judge_pair(self, d0, d1):
+        return run_verify(d0, d1, self.conv(), [fstroke()], self.region["params"])
+
+    def test_t5_pair_control_passes(self):
+        d0, d1 = self.pair_copies("control")
+        res = self.judge_pair(d0, d1)
+        self.assertTrue(res["ok"], res["violations"])
+
+    def test_t5_glb_bytestride_on_a_building_position_view_is_refused(self):
+        a = RD.Release(self.b0())
+        key = self.far_key(a, "building")
+        d0, d1 = self.pair_copies("stride")
+
+        def edit(j):
+            n = self.node_of(j, key)
+            acc = j["accessors"][j["meshes"][n["mesh"]]["primitives"][0]["attributes"]["POSITION"]]
+            j["bufferViews"][acc["bufferView"]]["byteStride"] = 12
+        for d in (d0, d1):
+            self.glb_edit(d / "visual.glb", edit)
+        res = self.judge_pair(d0, d1)
+        self.assertFalse(res["ok"])
+        self.assertIn("byteStride", json.dumps(res["violations"]))
+
+    def test_t5_glb_feature_id_is_reconciled_with_arrow(self):
+        a = RD.Release(self.b0())
+        key = self.far_key(a, "building")
+        d0, d1 = self.pair_copies("fid")
+
+        def edit(j):
+            ex = self.node_of(j, key)["extras"]
+            ex["feature_id"] = ex["feature_id"][:-1] + ("0" if ex["feature_id"][-1] != "0" else "1")
+        for d in (d0, d1):
+            self.glb_edit(d / "visual.glb", edit)
+        res = self.judge_pair(d0, d1)
+        self.assertFalse(res["ok"])
+        self.assertIn("feature_id", json.dumps(res["violations"]))
+
+    def test_t5_instance_row_must_match_its_feature_asset(self):
+        d0, d1 = self.pair_copies("asset")
+
+        def bad(t):
+            import pyarrow as pa
+            i = t.schema.get_field_index("asset_id")
+            ids = t.column(i).to_pylist()
+            alt = next(x for x in json.loads(t.schema.metadata[b"o3e.assets"]) if x["asset_id"] != ids[0])["asset_id"]
+            ids[0] = alt
+            return t.set_column(i, t.schema.field(i), pa.array(ids, t.schema.field(i).type))
+        for d in (d0, d1):
+            self.instances_edit(d / "instances.arrow", bad)
+        res = self.judge_pair(d0, d1)
+        self.assertFalse(res["ok"])
+        self.assertIn("asset_id", json.dumps(res["violations"]))
+
+    def test_t5_instance_rows_are_exactly_the_asset_features(self):
+        d0, d1 = self.pair_copies("rows")
+
+        def drop(t):
+            return t.slice(0, t.num_rows - 1)
+        for d in (d0, d1):
+            self.instances_edit(d / "instances.arrow", drop)
+        self.assertFalse(self.judge_pair(d0, d1)["ok"])
+
+    def corner_release(self):
+        if "corner" not in self.cache:
+            s = fstroke(path=[[X0 + 200000, Y0 + 100000]], radius_mm=15000)
+            self.compile(self.pin("corner5", [s]), "corner5")
+            self.cache["corner"] = (self.rel("corner5"), s)
+        return self.cache["corner"]
+
+    def test_t5_glb_only_seam_crack_is_detected_on_real_bytes(self):
+        rel1, s = self.corner_release()
+        a, b = RD.Release(self.b0()), RD.Release(rel1)
+        res0 = run_verify(self.b0(), rel1, self.conv(), [s], self.region["params"])
+        self.assertTrue(res0["ok"], res0["violations"])
+        groups = RD._seam_groups(a, "glb", ("terrain",))
+        pick = None
+        for xy, mem in sorted(groups.items()):
+            if len({k for k, _ in mem}) < 2:
+                continue
+            (k0, sl0), (k1, sl1) = mem[0], mem[1]
+            za, zb = RD._z_at(a, "glb", k0, sl0), RD._z_at(b, "glb", k0, sl0)
+            if za != zb and len({RD._z_at(a, "glb", k, sl) for k, sl in mem}) == 1:
+                pick = (k0, sl0)
+                break
+        self.assertIsNotNone(pick, "no moved coincident GLB seam vertex in the corner release")
+        dst = self.root / "mut_glbseam"
+        if dst.exists():
+            shutil.rmtree(dst)
+        shutil.copytree(rel1, dst)
+        key, (pi, vi) = pick
+
+        def blob(j, bl):
+            n = self.node_of(j, key)
+            acc = j["accessors"][j["meshes"][n["mesh"]]["primitives"][pi]["attributes"]["POSITION"]]
+            o = j["bufferViews"][acc["bufferView"]].get("byteOffset", 0) + acc.get("byteOffset", 0) + vi * 12 + 4
+            struct.pack_into("<f", bl, o, struct.unpack_from("<f", bl, o)[0] + 0.02)
+        self.glb_edit(dst / "visual.glb", None, blob)
+        res = run_verify(self.b0(), dst, self.conv(), [s], self.region["params"])
+        self.assertFalse(res["ok"])
+        self.assertIn("crack in the glb", json.dumps(res["violations"]))
+        # the Arrow of that release is untouched: the OLD seam check (Arrow positions only) could not have seen it
+        self.assertEqual(RD.seam_violations(a, RD.Release(dst, ("features",)), classes=("terrain",)), [])
+
+    def test_t5_collision_only_seam_crack_is_detected(self):
+        class Rel:                                                  # synthetic: the collision artefact only (a welded real file cannot crack one surface)
+            artefacts = ("collision",)
+            feats = {("terrain", "t1"): {}, ("terrain", "t2"): {}}
+
+            def __init__(self, t1, t2):
+                self.col = {("terrain", "t1"): {"tri_q": np.array([t1], np.int64)}, ("terrain", "t2"): {"tri_q": np.array([t2], np.int64)}}
+
+            def frame_enu(self, q):
+                return np.asarray(q, float).reshape(-1, 3)[:, :2] / 1000.0
+
+            def frame_enu_z(self, q):
+                return float(np.asarray(q)[2]) / 1000.0
+        tri = lambda z: [[0, 0, z], [10000, 0, z], [0, 10000, 5]]
+        a = Rel(tri(1000), tri(1000))
+        self.assertEqual(RD.seam_violations(a, Rel(tri(2000), tri(2000))), [])
+        v = RD.seam_violations(a, Rel(tri(2000), tri(1000)))
+        self.assertEqual(len(v), 1)
+        self.assertIn("collision", v[0]["message"])
+
+    def test_t5_metadata_whitelist_bounds(self):
+        def rel(q, hd, kinds="k0"):
+            f = {"q": np.array(q, np.int64), "tris": np.array([[0, 1, 2]], np.int64), "enu": np.array(q, float) / 1000.0, "hd": dict(hd),
+                 "assert": kinds, "obs": "o"}
+            return type("R", (), {"feats": {("terrain", "t"): f}})()
+        base = [[0, 0, 0], [1000, 0, 0], [0, 1000, 0], [1000, 1000, 0]]
+        up = [[0, 0, 100]] + base[1:]
+        a = rel(base, {"z_inferred_permille": 0, "z_shore_lift_max_mm": 0})
+        ok = rel(up, {"z_inferred_permille": 251, "z_shore_lift_max_mm": 100}, "k1")
+        self.assertEqual(RD.metadata_violations(a, ok), [])
+        big_share = rel(up, {"z_inferred_permille": 400, "z_shore_lift_max_mm": 100}, "k1")
+        self.assertEqual(len(RD.metadata_violations(a, big_share)), 1)                  # 1 of 4 vertices cannot move a share by more than 251
+        big_max = rel(up, {"z_inferred_permille": 250, "z_shore_lift_max_mm": 5000}, "k1")
+        self.assertEqual(len(RD.metadata_violations(a, big_max)), 1)                    # a max cannot move by more than the vertical move
+        no_vertex = rel(base, {"z_inferred_permille": 250, "z_shore_lift_max_mm": 0}, "k1")
+        self.assertEqual(len(RD.metadata_violations(a, no_vertex)), 1)                  # no moved vertex: nothing may follow
+        other = rel(up, {"z_inferred_permille": 250}, "k1")
+        self.assertEqual(len(RD.metadata_violations(a, other)), 1)                      # attribute set differs
+
+    def test_t5_undeclared_attribute_on_a_moved_ground_feature_is_refused(self):
+        a = RD.Release(self.b0())
+        key = self.changed_tile(a)
+        self.assertNotIn("material", T.HEIGHT_DERIVED)
+        dst = self.copy_b1("attrride")
+        import pyarrow as pa
+        path = dst / "features.arrow"
+        t = pa.ipc.open_file(pa.BufferReader(path.read_bytes())).read_all()
+        fid = a.feats[key]["id"]
+        # the attributes column layout is the writer's own: find a column holding the attribute list and change one NON-declared attribute
+        self.assertIn(b"o3e.schema", t.schema.metadata)
+        rows = pf.read_features_arrow(path.read_bytes())["features"]
+        self.assertTrue(any(r["feature_id"] == fid for r in rows))
+        res = RD.verify(self.b0(), dst, self.conv(), [fstroke()], self.region["params"])
+        self.assertTrue(res["ok"], res["violations"])                                   # control: unmutated passes
+        # in-memory twin of the same rule: a Release whose tile has one extra undeclared attribute value must not compare equal
+        b = RD.Release(dst)
+        b.feats[key]["meta"] = "different-undeclared-attribute"
+        deltas = RD.diff(a, b)
+        self.assertTrue(any(d.key == key[1] and "features" in d.artefacts for d in deltas))
+        self.assertGreater(len(SC.locality_violations([d for d in deltas if d.key == key[1]], None, 0.0)), 0)
+
+    def test_t5_a_building_that_would_change_is_refused_with_no_distance_policy(self):
+        """a stroke on the building row: the compile is refused by the gate (buildings read the ground under them); the old policy accepted it"""
+        s = fstroke(path=[[X0 + 60000, Y0 + 107000]], radius_mm=12000)
+        rp = self.pin("onbuilding", [s])
+        with self.assertRaises(S.OpsError) as cm:
+            self.compile(rp, "onbuilding")
+        self.assertEqual(cm.exception.code, "OPS_TERRAIN_NEIGHBOUR_CHANGED")
+        self.assertIn("building", str(cm.exception))
+        self.assertIsNone(workspace.read_current(self.root / "out_onbuilding"))
+
+    def test_t5_line_um_is_exact_for_the_reported_probe_and_random_large_values(self):
+        import math
+        shape = (1,)
+        cross = np.array([291552141710404], np.int64)
+        got = int(SC._line_um(cross, 291552141710404, shape)[0])
+        exact = math.isqrt((291552141710404 ** 2 * 1_000_000) // 291552141710404)
+        self.assertEqual(exact, 17074898000)
+        self.assertEqual(got, exact)
+        rng = np.random.default_rng(5)
+        for _ in range(300):
+            den = int(rng.integers(1, 1 << 52))
+            cr = int(rng.integers(0, 1 << 52))
+            g = int(SC._line_um(np.array([cr], np.int64), den, shape)[0])
+            self.assertEqual(g, math.isqrt((cr * cr * 1_000_000) // den), (cr, den))
+        # perfect squares: cross = k * sqrt(den) exactly
+        for r in (3, 12345, 9_999_999, 94_906_265):
+            self.assertEqual(int(SC._line_um(np.array([r * 7], np.int64), 49, shape)[0]), r * 1000)
+
+    def test_t5_isqrt_and_ramp_division_exact_on_large_values(self):
+        import math
+        rng = np.random.default_rng(6)
+        for _ in range(200):
+            n = int(rng.integers(1, 1 << 52)); d = int(rng.integers(1, 1 << 20))
+            g = int(SC._isqrt_um(np.array([n], np.int64), np.array([d], np.int64))[0])
+            self.assertEqual(g, math.isqrt(n * 1_000_000 // d), (n, d))
+            c = int(rng.integers(1, 1 << 52)); b = int(rng.integers(0, c + 1)); a = int(rng.integers(0, 1 << 23))
+            r = int(SC._fdiv_round(a, np.array([b], np.int64), np.array([c], np.int64))[0])
+            self.assertEqual(r, (2 * a * b + c) // (2 * c), (a, b, c))
+
+    def test_t5_the_baseline_scene_is_not_built_before_the_cheap_planner_checks(self):
+        from compiler.real import scene_osm
+        calls = []
+        real = scene_osm.OsmSceneBuilder.build_ground
+
+        def count(self):
+            calls.append(1)
+            return real(self)
+        old = SC.MAX_TOUCHED_NODES
+        scene_osm.OsmSceneBuilder.build_ground = count
+        SC.MAX_TOUCHED_NODES = 10
+        try:
+            rp = self.pin("overcap", [fstroke()])
+            with self.assertRaises(S.OpsError) as cm:
+                self.compile(rp, "overcap")
+        finally:
+            SC.MAX_TOUCHED_NODES = old
+            scene_osm.OsmSceneBuilder.build_ground = real
+        self.assertEqual(cm.exception.code, "OPS_BAD_VALUE")
+        self.assertEqual(calls, [], "a scene (baseline or sculpted) was built before the budget refusal")
+
+    def test_t5_private_zone_is_checked_on_a_warm_scene_cache(self):
+        from compiler.real import pipeline_real as PR
+        from compiler.ops import merge
+        root = self.deny_root([{"e": X0 / 1000 + 250.0 + 30.0, "n": Y0 / 1000 + 150.0, "r_mm": 10000}], "denywarm")
+        den = root / "private" / "denylist.json"
+        side = Path(str(den) + ".sha256")
+        hold = root / "held"
+        hold.mkdir()
+        shutil.move(str(den), hold / "denylist.json")
+        shutil.move(str(side), hold / "denylist.json.sha256")
+        rp = self.pin("warm", [fstroke()])
+        shutil.copy(rp, root / "warm.region.json")
+        for n in ("warm.ops.jsonl", "warm.ops.jsonl.provenance.json"):
+            shutil.copy(self.root / n, root / n)
+        r1 = PR.compile_region(root / "warm.region.json", root / "out", root)              # no zone: compiles, the scene is now in the cache
+        self.assertTrue(r1["release"])
+        shutil.move(str(hold / "denylist.json"), den)
+        shutil.move(str(hold / "denylist.json.sha256"), side)
+        calls = []
+        real = merge.Ctx.apply_terrain
+        merge.Ctx.apply_terrain = lambda self, *a, **k: (calls.append(1), real(self, *a, **k))[1]
+        try:
+            with self.assertRaises(S.OpsError) as cm:
+                PR.compile_region(root / "warm.region.json", root / "out", root)
+        finally:
+            merge.Ctx.apply_terrain = real
+        self.assertEqual(calls, [], "the scene was rebuilt: this does not exercise the warm cache")
+        self.assertEqual(cm.exception.code, "OPS_TERRAIN_REFUSED")
+        self.assertEqual(cm.exception.problems[0]["message"] if cm.exception.problems else str(cm.exception).split(": ", 1)[1].split(" (op")[0],
+                         SC.GENERIC_REFUSAL)
+
+    def test_t5_a_failed_gate_leaves_an_existing_current_untouched(self):
+        from compiler.real import products_real as PRR
+        tag = "keepcur"
+        out = self.root / f"out_{tag}"
+        if out.exists():
+            shutil.rmtree(out)
+        self.compile(self.region_path, tag)                                              # layer-free release first: CURRENT exists
+        cur = workspace.read_current(out)
+        self.assertIsNotNone(cur)
+
+        def snap():
+            h = hashlib.sha256()
+            for p in sorted((out / "releases").rglob("*")):
+                if p.is_file():
+                    h.update(str(p.relative_to(out)).encode() + p.read_bytes())
+            cf = out / "CURRENT"
+            return repr(workspace.read_current(out)), h.hexdigest(), cf.read_bytes() if cf.exists() else b""
+        before = snap()
+        real = PRR.collision_o3col
+        calls = []
+
+        def evil(features, frame):
+            raw = bytearray(real(features, frame))
+            calls.append(1)
+            if len(calls) > 1:
+                return bytes(raw)
+            c = pf.read_o3col(bytes(raw))
+            hl = struct.unpack_from("<I", raw, 8)[0]
+            fid = next(f["feature_id"] for f in features if f["external_keys"] and f["external_keys"][0][1] == "way/105")
+            i = [s["feature_id"] for s in c["header"]["surfaces"]].index(fid)
+            v = int(c["T"][c["S"] == i][0, 0])
+            struct.pack_into("<i", raw, 12 + hl + v * 12 + 8, struct.unpack_from("<i", raw, 12 + hl + v * 12 + 8)[0] + 1)
+            return bytes(raw)
+        PRR.collision_o3col = evil
+        try:
+            from compiler.real import pipeline_real as PR
+            with self.assertRaises(S.OpsError) as cm:
+                PR.compile_region(self.pin("keepcur", [fstroke()]), out, self.root)
+        finally:
+            PRR.collision_o3col = real
+        self.assertEqual(cm.exception.code, "OPS_TERRAIN_NEIGHBOUR_CHANGED")
+        self.assertEqual(snap(), before)
 
 
 if __name__ == "__main__":

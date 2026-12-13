@@ -72,7 +72,14 @@ def make_toy(root, name: str = "o3e_toy", osm_extra=(), osm_drop=()) -> Path:
     els.append({"type": "way", "id": 900, "tags": {"highway": "residential", "name": "Toy Lane"}, "geometry": road})
     osm = d / "overpass.json"
     osm.write_text(json.dumps({"version": 0.6, "elements": els}, sort_keys=True, indent=0))
-    _sidecar(osm, licence_id="CC0-1.0")
+    # TERRAIN-5: the acquisition record DECLARES its (synthetic) query: every node, way and relation of a box that contains the region (ops/coverage.py
+    # derives the structure coverage from this record; a sidecar without it proves nothing and every sculpt stroke is refused)
+    ll = [to_ll.transform(X0 + dx, Y0 + dy) for dx in (-150, SIZE + 150) for dy in (-150, SIZE + 150)]
+    w_, e_ = min(p[0] for p in ll), max(p[0] for p in ll)
+    s_, n_ = min(p[1] for p in ll), max(p[1] for p in ll)
+    bb = f"({s_:.6f},{w_:.6f},{n_:.6f},{e_:.6f})"
+    q = f"POST https://overpass-api.de/api/interpreter data=[out:json][timeout:25];(node{bb};way{bb};relation{bb};);out body geom;"
+    _sidecar(osm, licence_id="CC0-1.0", source_urls_or_queries=[q])
     veg = d / "vegetation.json"
     veg.write_text(json.dumps({"schema": "o3e.vegetation_obs", "schema_version": 2, "region": name, "source": "synthetic toy trees",
                                "stats": {"trees": len(TREES), "poles": 0}, "producer": "toy@1",

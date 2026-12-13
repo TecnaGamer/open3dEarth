@@ -31,3 +31,48 @@
 - Flag off (identity.sh, HEAD archive vs tree): Fells pier1 and rotterdam_slice1 products identical except manifest.json (adapter code digest moves; release ids pier1 cb1ccd27 -> d4b4721f, rotterdam b18cfd59 -> 4e6b567d). Same single-field difference class as TERRAIN-1.
 - Fells 15 m stroke re-verified with the new verify on the existing B0/B1 releases (made by the TERRAIN-1 compile, NOT recompiled through the new in-compile gate): ok, 8 of 1059 changed, 1051 GLB nodes identical, ground classes <= 5.9 m, building up to 83 m (whole building lifts). Finding during re-measure: `kerb_raised_vertex_permille` / `kerb_raise_max_mm` are heights-derived aggregates; now classed as height-derived (release_diff.HEIGHT_DERIVED) after the first re-run falsely refused. No toy test exercises this (toy has no kerbs).
 - Residuals: shore case and kerb-derived attributes untested on the toy (Fells only, measured once); no fresh in-compile Fells run of the new gate; mixed layers refused rather than supported; non-ground dependency rule is a policy, not a proof; Python-only decoder; fells_measure.py parameters updated to the new verify signature.
+
+
+## TERRAIN-5 update (REDESIGN.md; answers REVIEW2.md = TERRAIN-4 review; nothing committed). Labels: LOCAL-MEASURED unless stated.
+
+### What changed in kind (not another repair round)
+Root cause: the gate certified a POLICY (distance margin, wall hop, blanket height-derived exemption, assumed coverage), i.e. a hand-written model of how
+the compiler derives things (the EDIT-6 failure class). TERRAIN-5 scope = what is verifiable EXACTLY: a sculpt may change only the z of ground-class
+vertices inside the reach (+ a compiler-declared closed set of height-derived metadata on features that own a moved vertex, each bounded by its declared
+rule); EVERY non-ground feature must be bit-identical in every artefact, else the compile is refused. Deleted: the non-ground margin policy, the wall hop
+(`sculpt.wall_pairs`), the `release_diff.HEIGHT_DERIVED` prefix exemption, the scene-level twin `Ctx._collect_sculpt` (and its second baseline scene).
+
+### The seven review items
+| # | item | result | fail-first at 4d8d4bf? |
+|---|---|---|---|
+| 1 | deny verdict on warm scene cache | `pipeline_real._sculpt_private_gate` runs in `compile_region` on the decoded stroke list after the scene (cached or built), before the gate; test compiles once without a zone, adds the zone, recompiles the SAME output and proves the scene builder was not re-entered | yes (test_t5_private_zone_is_checked_on_a_warm_scene_cache) |
+| 2 | structure coverage established | new `ops/coverage.py` derives coverage from the acquisition sidecar's declared Overpass query (tiny grammar; unrecognised = proves nothing). Fells Point OSM file: node+way+relation(bbox) `out body geom` = covers every class over its box (region window is inside it). Bergen file: no node statements and no layer/covered/location/man_made=bridge statements, single-filter rule not met = proves NOTHING, every stroke refused (the review's missing standalone man_made=bridge). Toy fixture declares a covering query. Trust point: the sidecar's query text is the acquisition record (sha256-bound to the payload), not re-verified against the file | yes (test_f4_stroke_whose_clearance_leaves_the_surveyed_box... now derives from a declared smaller box; fails at HEAD) |
+| 3 | strict decoders | bufferView keys allowlist (byteStride, other buffer refused); GLB extras.feature_id reconciled with the Arrow id of the same (class,key); instance rows must be exactly the features carrying asset_id, asset_id/class/anchor must equal the feature's attributes and asset must be in the asset index; observation ids, assertion names, attributes are compared for non-ground features. Mutants applied to BOTH builds (invisible to the diff) | yes (bytestride, feature_id, asset, rows) |
+| 4 | seam across artefacts | `seam_violations` per artefact (features, GLB, collision), groups from the baseline's coincident vertices, sculpted build read at the same vertex slots (also removes the old 1 micrometre re-grouping hole: a vertical move shifts ENU x/y by up to ~13 um) | GLB: yes on real bytes; collision: synthetic (a welded real file cannot crack one surface; labelled so in the test); yes at HEAD |
+| 5 | cap before baseline; _line_um | baseline is built once, by the gate, after the planner (scene twin deleted, so no baseline scene before the cap check); ambiguity band is relative (`_eps`: max(1e-6, 1e-13*x)); probe cross=den=291552141710404 -> 17,074,898,000 um exact, plus 300 random pairs against Python integers | yes (probe + cap-before-baseline); the random isqrt/ramp-division test passes at HEAD too (guard, NOT fail-first) |
+| 6 | height-derived / one hop | no non-ground exemptions at all; 4 declared metadata names with rule bounds (`terrain.HEIGHT_DERIVED`: share -> ceil(1000 m/n)+1, max -> D+1 mm), allowed only on a ground feature with a moved vertex, name set must match | yes (metadata bounds, no-hop unit, building-row stroke refused) |
+| 7 | CURRENT preserved; shim; identity | test with a pre-existing CURRENT: gate failure leaves CURRENT and every release byte unchanged (passes at HEAD too: regression guard, NOT fail-first); the HEAD-signature shim removed from test_terrain3 (every test calls RD.verify directly); identity.sh compares file sets both ways | n/a |
+
+Fail-first accounting: new/changed tests run against `git archive 4d8d4bf` + the new test files: 15 fail there (the 14 above + the no-hop unit test); the
+controls (test_t5_pair_control_passes), `test_t5_isqrt_and_ramp_division_exact_on_large_values` and `test_t5_a_failed_gate_leaves_an_existing_current_untouched`
+pass at HEAD and are NOT fail-first. `test_t5_undeclared_attribute_on_a_moved_ground_feature_is_refused` mutates the in-memory Release (an on-disk Arrow
+attribute edit was not built): weaker than the others. The TERRAIN-3 `signature shim` weakened tests are now ordinary calls.
+
+### Tests
+test_ops, ui1, editor3d, edit9..12, edit15, edit19, edit21, terrain1, terrain3, rules_coverage: 349 passed (5 min 53 s). No new knob; registry coverage green.
+Toy compile tests moved to flat open ground (a stroke on the building row is REFUSED, test_t5_a_building_that_would_change_is_refused).
+
+### Fells measurements under the new scope (cell 2 m, kerbs on, 1059 features; compile ~35-49 s wall including the gate's baseline compile)
+- The TERRAIN-1 15 m stroke (+2 m, 95 m E / 375 m N of the window origin) is now REFUSED: `building way/295068250 would change (features, glb, collision)` (2 violations: two buildings read the lifted ground). Nothing is published. This is the honest v1 behaviour: sculpting next to buildings is not supported yet.
+- Flat-ground strokes, ACCEPTED by the in-compile gate (candidates chosen from the baseline release: >= 20 m from any non-ground vertex):
+  flata = offset +1 m, R 8 m at (362430000, 4349810000): 2 of 1059 features changed (2 terrain tiles), 1057 of 1059 GLB nodes bit-identical;
+  flatb = offset +1 m, R 6 m at (362420000, 4349800000): 2 terrain tiles, 1057 GLB nodes identical. Declared metadata moved: z_inferred_permille (+20, +26 / +7, +11 permille) and once kerb_raised_vertex_permille (-1), all inside the share bound.
+  A stroke at (362380000, 4349500000) was accepted but changed NOTHING (the point is water: no ground geometry there): accepted-and-inert, reported so.
+- Not measured: kerb-raise strokes (stroke covering kerbs), road grading windows; the ground classes road/footway/kerb were not changed by either accepted stroke.
+
+### Residuals
+JS/other-platform determinism unverified; Python-only verifier; the four height-derived names and their rules are a TRUST point in the compiler registry (a wrong declaration widens what can ride along, bounded numerically); coverage query text is the acquisition record's claim; collision-only seam crack tested synthetically; no recompute/dependency registry (buildings, trees, shore refused wholesale), so a stroke near any non-ground feature that reads the changed nodes fails the compile after a full compile (no cheap pre-check; ~40 s); toy-only coverage for the on-disk attribute-ride-along mutant; mixed layers still refused.
+
+### Flag-off identity (identity.sh, previous revision 4d8d4bf archive vs tree; file sets compared both ways)
+Fells pier1 (10 files) and rotterdam_slice1 (7 files): file sets equal; every product file byte-identical; manifest.json differs in ONE field, `/adapter/version/code`
+(code digest moved; release ids pier1 d4b4721f -> 1ea4945f, rotterdam 4e6b567d -> efe928ef). Same class of difference as TERRAIN-1/3.

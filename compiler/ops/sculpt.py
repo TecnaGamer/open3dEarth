@@ -103,10 +103,18 @@ def outside_region(op: dict, bbox_mm, cell_mm: int = DEFAULT_CELL_MM) -> bool:
 # < 2^26 and every product (px*vx + py*vy, cross, den) is < 2^53: int64 never overflows AND every product is exactly representable as
 # float64. The two places that need a division / square root (the distance in micrometres, the ramp height) are computed as
 # float estimates and then CORRECTED to the exact integer result with Python integers wherever the estimate is not provably on one side
-# of an integer boundary (|frac - boundary| < 1e-6, a float64 estimate error is < 1e-7 there). So the integer outputs are the exact floor
+# of an integer boundary (|frac - boundary| < max(1e-6, 1e-13 * estimate): relative, TERRAIN-5). So the integer outputs are the exact floor
 # of the real-number formulas, not "whatever the float gave", on every IEEE platform and in any other language.
 _UM = 1000                                   # distance unit: micrometre (1 mm = 1000 um)
 _AMBIG = 1e-6
+
+
+def _eps(x: np.ndarray) -> np.ndarray:
+    """half-width of the 'ambiguous' band around an integer boundary: a float64 estimate x (a few correctly rounded operations, relative
+    error < 1e-15) is only trusted when its fraction is further from an integer than max(1e-6, 1e-13 * x). TERRAIN-5: the absolute 1e-6 of
+    TERRAIN-3 was below the estimate error once x > ~1e9 (review item 5: cross = den = 291552141710404 gave 17,074,897,999 um, exact
+    17,074,898,000)."""
+    return np.maximum(_AMBIG, np.abs(x) * 1e-13)
 
 
 def _isqrt_um(n_num: np.ndarray, n_den: np.ndarray) -> np.ndarray:
@@ -115,7 +123,8 @@ def _isqrt_um(n_num: np.ndarray, n_den: np.ndarray) -> np.ndarray:
     x = np.sqrt(nf * 1e6 / df)                            # estimate in micrometres: relative error < 1e-15
     k = np.floor(x)
     fr = x - k
-    amb = (fr < _AMBIG) | (fr > 1.0 - _AMBIG)
+    eps = _eps(x)
+    amb = (fr < eps) | (fr > 1.0 - eps)
     out = k.astype(np.int64)
     if amb.any():
         idx = np.nonzero(amb.ravel())[0]
@@ -134,7 +143,8 @@ def _fdiv_round(a: int, b: np.ndarray, c: np.ndarray) -> np.ndarray:
     k = np.floor(y)
     fr = y - k
     out = k.astype(np.int64)
-    amb = (fr < _AMBIG) | (fr > 1.0 - _AMBIG)
+    eps = _eps(y)
+    amb = (fr < eps) | (fr > 1.0 - eps)
     if amb.any():
         flat, bb, cc = out.ravel(), b.ravel(), c.ravel()
         for t in np.nonzero(amb.ravel())[0]:
@@ -191,7 +201,8 @@ def _line_um(cross, den: int, shape):
     k = np.floor(x)
     fr = x - k
     out = k.astype(np.int64)
-    amb = (fr < _AMBIG) | (fr > 1.0 - _AMBIG)
+    eps = _eps(x)
+    amb = (fr < eps) | (fr > 1.0 - eps)
     if amb.any():
         flat, cc = out.ravel(), np.abs(cross).ravel()
         for t in np.nonzero(amb.ravel())[0]:
@@ -336,7 +347,7 @@ GENERIC_REFUSAL = "this operation cannot be applied here"
 
 
 def refusals(ops: list, structure_geoms=(), clear_mm: int = DEFAULT_CLEAR_MM, private=None, cell_mm: int = DEFAULT_CELL_MM,
-             extra_mm: int = 0, coverage_mm=None) -> list:
+             extra_mm: int = 0, coverage_mm=None, coverage_why: str = "") -> list:
     """problems [{"code": "OPS_TERRAIN_REFUSED", "op", "message"}] for strokes that must not run: the support (plus the cell margin) is
     within `clear_mm` of a bridge, tunnel or covered way (`structure_geoms`: shapely geometries in region metres, UNCLIPPED), the box that
     holds the support + margin + clearance is not inside `coverage_mm` (the area over which the structure query is complete; outside it
@@ -361,7 +372,8 @@ def refusals(ops: list, structure_geoms=(), clear_mm: int = DEFAULT_CLEAR_MM, pr
             if x0 - c < coverage_mm[0] or y0 - c < coverage_mm[1] or x1 + c > coverage_mm[2] or y1 + c > coverage_mm[3]:
                 out.append({"code": "OPS_TERRAIN_REFUSED", "op": op["id"],
                             "message": f"the structure survey (bridges, tunnels, covered ways, rail) does not cover {clear_mm / 1000:g} m around the "
-                                       "stroke; sculpting where it is unknown whether a structure is near is refused"})
+                                       "stroke" + (f" ({coverage_why})" if coverage_why and coverage_why != "ok" else "")
+                                       + "; sculpting where it is unknown whether a structure is near is refused"})
                 continue
         if near is not None:
             sp = support_polygon([op], cell_mm, outer=True)
@@ -386,37 +398,14 @@ class FeatureDelta:
         self.artefacts = tuple(artefacts)
 
 
-def wall_pairs(items) -> set:
-    """pairs of features that share a WALL: a horizontal triangle edge (two distinct points on the micrometre lattice) that belongs to both
-    footprints. items: iterable of (key, xy (n, 2) metres, triangles (m, 3)). Evidence from the BASELINE build only; coincident single
-    vertices do not count. -> {(key_a, key_b)} with key_a < key_b"""
-    edges = {}
-    for k, xy, tris in items:
-        xy, t = np.asarray(xy, np.float64).reshape(-1, 2), np.asarray(tris, np.int64).reshape(-1, 3)
-        if not len(t) or not len(xy):
-            continue
-        lat = np.round(xy * 1e6).astype(np.int64)
-        for i, j in ((0, 1), (1, 2), (2, 0)):
-            for u, v in zip(map(tuple, lat[t[:, i]]), map(tuple, lat[t[:, j]])):
-                if u != v:
-                    edges.setdefault((min(u, v), max(u, v)), set()).add(k)
-    out = set()
-    for ks in edges.values():
-        ks = sorted(ks)
-        out.update((ks[i], ks[j]) for i in range(len(ks)) for j in range(i + 1, len(ks)))
-    return out
-
-
-def locality_violations(deltas: list, support, margin_m: float, ground=GROUND_CLASSES, coupled=("building",), pairs=None, shown_m=None) -> list:
-    """Invariant L (design 2.4): every changed feature lies in the allowed set. -> [{"code", "feature": (cls, key), "message"}], [] = holds.
+def locality_violations(deltas: list, support, margin_m: float, ground=GROUND_CLASSES, shown_m=None) -> list:
+    """Invariant E (research/places/terrain1/REDESIGN.md): -> [{"code", "feature": (cls, key), "message"}], [] = holds.
       * a feature present in only one build is a violation (the sculpt never adds or removes a feature);
       * GROUND classes: every MOVED vertex (both endpoints, every artefact) must lie within `margin_m` of the support (vertex level: a long road
         cannot hide a far change); the test is strict (a vertex ON the boundary is refused);
-      * other classes: the feature's nearest vertex must lie within `margin_m` of the support (dependency policy: such a feature reads the
-        ground under its footprint), or the feature is a `coupled` class (building) that shares a WALL with a changed `coupled` feature that is
-        within the margin. `pairs` is the baseline's wall evidence ({((cls, key), (cls, key))} sorted pairs, release_diff.wall_pairs); without
-        it no hop is allowed.
-    Nothing is inferred: a changed feature outside the allowed set is seen directly and refused."""
+      * EVERY OTHER CLASS: any difference at all is a violation. There is no allowed set, no distance policy and no neighbour hop: the compiler
+        does not declare which non-ground features read the ground, so the verifier does not guess; a non-ground feature is bit-identical or the
+        stroke is refused (fail closed)."""
     import shapely
     out = []
     shown = margin_m if shown_m is None else shown_m                  # the margin named in messages (the support may already be buffered)
@@ -432,13 +421,11 @@ def locality_violations(deltas: list, support, margin_m: float, ground=GROUND_CL
             return np.zeros(len(xy), bool)
         return shapely.contains_xy(near_poly, xy[:, 0], xy[:, 1])
 
-    inside = {}
     for d in changed:
         if d.present_a != d.present_b:
             out.append({"code": "OPS_TERRAIN_NEIGHBOUR_CHANGED", "feature": (d.cls, d.key),
                         "message": f"{d.cls} {d.key} exists in only one of the two builds"})
-            continue
-        if d.cls in ground:
+        elif d.cls in ground:
             xy = d.moved_xy if len(d.moved_xy) else d.all_xy
             ok = within(xy)
             if not ok.all():
@@ -446,19 +433,7 @@ def locality_violations(deltas: list, support, margin_m: float, ground=GROUND_CL
                             "message": f"{d.cls} {d.key} changed {int((~ok).sum())} vertices beyond {shown:.2f} m of the sculpted area "
                                        f"({', '.join(d.artefacts) or 'geometry'})"})
         else:
-            inside[(d.cls, d.key)] = bool(within(d.all_xy).any())
-    seeds = {k for k, v in inside.items() if v and k[0] in coupled}
-    nbr = {}
-    for a, b in (pairs or ()):
-        nbr.setdefault(a, set()).add(b)
-        nbr.setdefault(b, set()).add(a)
-    for d in changed:
-        k = (d.cls, d.key)
-        if d.present_a != d.present_b or d.cls in ground or inside.get(k, True):
-            continue
-        if d.cls in coupled and any(n in seeds for n in nbr.get(k, ())):
-            continue
-        out.append({"code": "OPS_TERRAIN_NEIGHBOUR_CHANGED", "feature": k,
-                    "message": f"{d.cls} {d.key} changed ({', '.join(d.artefacts) or 'geometry'}) but lies beyond {shown:.2f} m "
-                               "of the sculpted area and shares no wall with a changed neighbour"})
+            out.append({"code": "OPS_TERRAIN_NEIGHBOUR_CHANGED", "feature": (d.cls, d.key),
+                        "message": f"{d.cls} {d.key} would change ({', '.join(d.artefacts) or 'geometry'}): this version of terrain.sculpt "
+                                   "cannot change anything except ground surfaces; the stroke reaches ground that this feature depends on"})
     return sorted(out, key=lambda v: (v["feature"][0], str(v["feature"][1])))

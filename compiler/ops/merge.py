@@ -192,7 +192,6 @@ class Ctx:
         self.target_keys = set()                    # feature keys an op targets (exempt from the neighbour invariant)
         self.tree_geom_ops = []
         self.sculpt, self.sculpt_stats, self.private = [], None, None       # TERRAIN-1: strokes of this plan; stats of the final field; denied-zone hook
-        self.support = self.margin = None
         self.scope = _scope_of(inp)                 # EDIT-21 1: the window a UI compile job may bind against (None for every ordinary compile)
 
     # ---- plan helpers ------------------------------------------------------------------------------------------------
@@ -292,16 +291,17 @@ class Ctx:
         for n, spec in sorted(self.region.get("inputs", {}).items()):
             if spec.get("kind") == "osm":
                 inp = getattr(builder, "inputs", {}).get(n)
-        cover = tuple(int(v) for v in self.region["bbox_mm"])
-        if inp is None:
-            cover, unlocated = (0, 0, 0, 0), 1                          # no survey available: every stroke is refused (fail closed)
-        else:
+        cover, why = (0, 0, 0, 0), "no OSM input"
+        if inp is not None:
             from ..real.sources_no import structure_survey
+            from . import coverage as COV
             geoms, unlocated = structure_survey(inp, int(self.region["crs_epsg"]))
+            c, why = COV.structure_coverage(getattr(inp, "sidecar", None), int(self.region["crs_epsg"]))       # DERIVED from the acquisition record
+            cover = (0, 0, 0, 0) if (c is None or unlocated) else c
             if unlocated:
-                cover = (0, 0, 0, 0)
+                why = "a structural element has no usable geometry"
         private = self.private if self.private is not None else (private_hook(self.region, data_root) if data_root is not None else None)
-        for p in SC.refusals(ops, geoms, T.sculpt_clear_mm(P), private, cell, T.sculpt_reach_mm(P), coverage_mm=cover):
+        for p in SC.refusals(ops, geoms, T.sculpt_clear_mm(P), private, cell, T.sculpt_reach_mm(P), coverage_mm=cover, coverage_why=why):
             probs.append(bind._problem(p["code"], self.ops[p["op"]], p["message"]))
         bad = {p["op"] for p in probs}
         x0, y0, x1, y1 = self.region["bbox_mm"]
@@ -324,8 +324,6 @@ class Ctx:
         except ValueError as e:
             raise S.OpsError("OPS_BAD_VALUE", str(e)) from None
         builder.sculpt_ops = self.sculpt or None
-        self.support = SC.support_polygon(self.sculpt, cell)
-        self.margin = SC.locality_margin_m(cell, T.sculpt_reach_mm(P))
 
     def _simulate_surfaces(self, active, entries, st):
         """surface material.set ops (EDIT-11): attributes per (class, key); the geometry is never touched. Mutates `st` and self.surfaces."""
@@ -488,9 +486,10 @@ class Ctx:
             if ck not in fmap:
                 probs.append(bind._problem("OPS_NOT_REALISED", ops[0], f"{ck[0]} {ck[1]} is not a feature of the built scene "
                                            "(wrong key or kind, or the source no longer has it)"))
+        if self.sculpt:                                   # TERRAIN-5: the ONE verdict is release_diff.verify on the staged products (compile_region)
+            return probs
+        base_feats = base_feats() if callable(base_feats) else base_feats
         base = {(f.cls, f.key): f for f in base_feats}
-        if self.sculpt:
-            return probs + self._collect_sculpt(base, fmap)
         geom_ops = sorted({o["id"] for o in self.doc.ops if o["op"].startswith(("tree.", "building.")) and o["id"] not in self.skipped})
         for ck in sorted(set(base) | set(fmap)):
             if ck[1] in self.target_keys:
@@ -508,34 +507,6 @@ class Ctx:
                 ids = sorted(i for i in self.ops if self.ops[i]["op"] not in ("review-mark", "note") and i not in self.skipped)
             for i in ids:
                 probs.append(bind._problem("OPS_NEIGHBOUR_CHANGED", self.ops[i], msg, group=f"{ck[0]}:{ck[1]}"))
-        return probs
-
-    def _collect_sculpt(self, base, fmap) -> list:
-        """TERRAIN-1: with terrain.sculpt the exact neighbour invariant is replaced by invariant L (sculpt.locality_violations): the
-        features of the sculpted build are compared with the layer-free baseline and every changed feature must lie in the allowed set.
-        This is the scene-level twin; the authority is the differ over the RELEASED artefacts (ops/release_diff.py)."""
-        from . import sculpt as SC
-        deltas = []
-        for ck in sorted(set(base) | set(fmap)):
-            if ck[1] in self.target_keys:
-                continue
-            a, b = base.get(ck), fmap.get(ck)
-            if a is not None and b is not None and same_feature(a, b):
-                continue
-            if a is None or b is None:
-                deltas.append(SC.FeatureDelta(ck[0], ck[1], a is not None, b is not None, True))
-                continue
-            same_topo = a.verts.shape == b.verts.shape and np.array_equal(a.tris, b.tris)
-            moved = (a.verts != b.verts).any(axis=1) if same_topo else None
-            deltas.append(SC.FeatureDelta(ck[0], ck[1], True, True, True, topo=not same_topo,
-                                          moved_xy=(a.verts[moved, :2] if same_topo else np.concatenate([a.verts[:, :2], b.verts[:, :2]])),
-                                          all_xy=np.concatenate([a.verts[:, :2], b.verts[:, :2]]),
-                                          artefacts=("geometry",) if same_topo else ("geometry", "topology")))
-        probs = []
-        pairs = SC.wall_pairs((ck, f.verts[:, :2], f.tris) for ck, f in base.items() if ck[0] == "building" and len(f.tris))
-        for v in SC.locality_violations(deltas, self.support, self.margin, pairs=pairs):
-            for o in self.sculpt:
-                probs.append(bind._problem(v["code"], o, v["message"], group=f"{v['feature'][0]}:{v['feature'][1]}"))
         return probs
 
     def finalize(self, feats, report):
@@ -645,7 +616,12 @@ def run_with_ops(region: dict, make, profile_name: str):
     builds the usual wrapper chain around it). -> (feats, rels, report) with report["ops_full"] attached."""
     if profile_name != "generic":
         raise S.OpsError("OPS_PROFILE_UNSUPPORTED", "ops layers need the generic profile (Milestone A)")
-    base_feats = make(None).run()[0]
+    base = {}
+
+    def base_feats():                                     # TERRAIN-5: lazy: a sculpt layer never needs it (the baseline is built once, by the gate)
+        if "f" not in base:
+            base["f"] = make(None).run()[0]
+        return base["f"]
     skip = {}
     for _ in range(64):
         bld = make(lambda b, skip=dict(skip): wrap(b, skip))

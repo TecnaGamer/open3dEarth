@@ -9,9 +9,11 @@ D = Path(os.environ.get("O3E_DATA_ROOT") or Path.home() / "open3dearth-data")
 W = D / "terrain1fells"
 WR = D / "terrain1"      # drive.make writes the layer and region here
 SRC = D / "ui1fells" / "fellspoint_ui1_window.region.json"
-def strokes(R=15000):
+def strokes(R=15000, at=(95000, 375000), dz=2000):
+    """default = the TERRAIN-1 15 m stroke (REFUSED by the TERRAIN-5 gate: it reaches two buildings); TERRAIN-5 flat-ground stroke:
+    strokes(6000, (50000, 400000), 500) = (362380000, 4349500000) region mm, 25.7 m from the nearest non-ground vertex"""
     r = json.loads(SRC.read_text()); x0, y0 = r["bbox_mm"][:2]
-    return [{"mode": "offset", "path": [[x0 + 95000, y0 + 375000]], "radius_mm": R, "hardness_permille": 300, "dz_mm": 2000}]
+    return [{"mode": "offset", "path": [[x0 + at[0], y0 + at[1]]], "radius_mm": R, "hardness_permille": 300, "dz_mm": dz}]
 def prep():
     import drive
     W.mkdir(parents=True, exist_ok=True)

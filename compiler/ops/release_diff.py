@@ -1,6 +1,10 @@
-"""TERRAIN-1/3 (design research/places/edit14/DESIGN.md 2.4, option O2): the locality gate over RELEASED artefacts.
+"""TERRAIN-1/3/5 (research/places/terrain1/REDESIGN.md, Invariant E): the exactness gate over RELEASED artefacts.
 
-Invariant L: every compiled feature whose geometry is not within the stroke influence of the sculpt is bit-identical, in the released
+Invariant E: the released bytes differ from the layer-free release only in the z of ground-class vertices inside the stroke reach (and the
+compiler-declared height-derived metadata of features that own such a vertex); EVERY non-ground feature is bit-identical (no allowed set, no hop).
+(TERRAIN-3 wording kept below where still true.)
+
+Original L text: every compiled feature whose geometry is not within the stroke influence of the sculpt is bit-identical, in the released
 bytes, to the layer-free release. It is checked by observation, never derived: the decoders read ONLY the released files of two builds
 (B0 layer-free, B1 sculpted) and map EVERY record of every product to exactly one feature `(class, key)`:
 
@@ -19,7 +23,7 @@ source key, and each product is mapped to features through its OWN build's id ta
 
 Localisation is per artefact and uses BOTH endpoints of every moved vertex (position in B0 and in B1), so a near change in one artefact can
 never mask a far change in another. Non-localisable differences (metadata, topology, transform, an index buffer, a header) make the whole
-feature "changed everywhere": a ground class must then lie wholly in the allowed set, other classes by the sculpt.locality_violations policy.
+feature "changed everywhere": a ground class must then lie wholly in the allowed set; any other class is simply a violation (sculpt.locality_violations).
 Ground classes must additionally be Z-ONLY in every artefact; terrain tiles must not open a crack along a seam that was closed in B0.
 
 The allowed set is `sculpt.locality_violations` (shared with the scene-level twin in merge.py). The verdict is computed by `verify`, which
@@ -36,6 +40,7 @@ import numpy as np
 
 from .. import canon, product_formats as pf
 from . import sculpt as SC
+from ..real import terrain as T
 from .schema import OpsError
 
 ARTEFACTS = ("features", "glb", "collision", "instances")
@@ -45,6 +50,7 @@ BOUNDARY_SLACK_M = 0.01                # the allowed set is shrunk by this much 
 _GLB_TOP = {"asset", "scene", "scenes", "nodes", "meshes", "materials", "accessors", "bufferViews", "buffers"}
 _NODE_KEYS = {"name", "mesh", "extras", "translation", "rotation", "scale", "matrix"}
 _PRIM_KEYS = {"attributes", "indices", "material", "mode"}
+_VIEW_KEYS = {"buffer", "byteOffset", "byteLength", "target"}
 _ACC_KEYS = {"bufferView", "byteOffset", "componentType", "type", "count", "min", "max"}
 _DT = {5126: np.float32, 5125: np.uint32, 5123: np.uint16, 5121: np.uint8}
 _NC = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
@@ -95,6 +101,8 @@ def decode_glb(data: bytes) -> dict:
         if set(a) - _ACC_KEYS or "sparse" in a or a["componentType"] not in _DT or a["type"] not in _NC:
             raise ValueError("unsupported accessor")
         bv = views[a["bufferView"]]
+        if set(bv) - _VIEW_KEYS or bv.get("buffer", 0) != 0 or "byteLength" not in bv:
+            raise ValueError("unsupported bufferView (byteStride / other buffer / unknown key: only tightly packed views of buffer 0)")
         dt = np.dtype(_DT[a["componentType"]]).newbyteorder("<")
         n = a["count"] * _NC[a["type"]]
         start = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
@@ -188,11 +196,6 @@ def _glb_diff(na, nb):
 
 
 # ---- one release ----------------------------------------------------------------------------------------------------------------
-HEIGHT_DERIVED = frozenset({"kerb_raise_max_mm", "kerb_raised_vertex_permille"})      # aggregates over the vertices' heights (a kerb-raised share of a tile moves with its vertices)
-
-
-def _height_derived(name) -> bool:
-    return str(name).startswith("z_") or str(name) in HEIGHT_DERIVED
 
 
 class Release:
@@ -229,12 +232,26 @@ class Release:
                 _fail(rel, f"features.arrow: duplicate feature {key[0]} {key[1]}")
             q = f["positions_q"]
             enu = self.frame.ecef_q_to_local(q) if len(q) else np.zeros((0, 3))
-            # height-derived fields (assertion kinds, `z_*` attributes) follow the vertices; everything else is the feature's identity/semantics
-            zattr = [a for a in f["attributes"] if _height_derived(a[0])]
-            meta = {k: v for k, v in f.items() if k not in ("feature_id", "positions_q", "triangles", "observations", "assertions", "attributes")}
-            meta["attributes"] = [a for a in f["attributes"] if not _height_derived(a[0])]
-            self.feats[key] = {"id": f["feature_id"], "meta": _digest(meta), "assert": _digest([f["assertions"], zattr]), "q": q,
-                               "tris": f["triangles"], "enu": enu}
+            # Invariant E: a NON-ground feature is compared whole (every field, attributes, assertions, observation ids). A GROUND feature
+            # additionally splits out the fields that legitimately follow its moved vertices: observation ids (a digest of the geometry),
+            # assertion KINDS (names stay in meta) and the compiler-declared height-derived attributes (terrain.HEIGHT_DERIVED, integer valued).
+            ground = key[0] in SC.GROUND_CLASSES
+            hd, attrs = {}, []
+            for a in f["attributes"]:
+                v = a[1]
+                if ground and a[0] in T.HEIGHT_DERIVED and isinstance(v, int) and not isinstance(v, bool):
+                    hd[a[0]] = v
+                else:
+                    attrs.append(a)
+            skip = ("feature_id", "positions_q", "triangles") + (("observations", "assertions", "attributes") if ground else ())
+            meta = {k: v for k, v in f.items() if k not in skip}
+            meta["attributes"] = attrs
+            if ground:
+                meta["assertion_names"] = [a[0] for a in f["assertions"]]
+                meta["n_observations"] = len(f["observations"])
+            self.feats[key] = {"id": f["feature_id"], "meta": _digest(meta), "assert": _digest(f["assertions"]) if ground else "",
+                               "obs": _digest(f["observations"]) if ground else "", "hd": hd, "q": q, "tris": f["triangles"], "enu": enu,
+                               "attrs": dict((a[0], a[1]) for a in f["attributes"])}
             self.id_to_key[f["feature_id"]] = key
         if "glb" in artefacts:
             try:
@@ -244,6 +261,9 @@ class Release:
             orphans = sorted(set(g["nodes"]) - set(self.feats))
             if orphans:
                 _fail(rel, f"visual.glb has a node for {orphans[0][0]} {orphans[0][1]} that is no feature (orphan)")
+            for k, nd in g["nodes"].items():
+                if nd["feature_id"] != self.feats[k]["id"]:
+                    _fail(rel, f"visual.glb: the node of {k[0]} {k[1]} carries feature_id {nd['feature_id']!r}, features.arrow says {self.feats[k]['id']!r}")
             self.glb, self.glb_meta = g["nodes"], g["global"]
             self.frames["glb"] = g["frame"]
         if "collision" in artefacts:
@@ -283,8 +303,18 @@ class Release:
                 key = self.id_to_key[fid]
                 if key in self.inst:
                     _fail(rel, "instances.arrow: duplicate row for one feature")
+                fe = self.feats[key]
+                known = {a.get("asset_id") for a in ia["assets"]}
+                at = fe["attrs"]
+                if r["class"] != key[0] or r["asset_id"] not in known or at.get("asset_id") != r["asset_id"]:
+                    _fail(rel, f"instances.arrow: the row of {key[0]} {key[1]} does not match its feature (class / asset_id eligibility)")
+                if [at.get("anchor_qx"), at.get("anchor_qy"), at.get("anchor_qz")] != [int(v) for v in r["anchor_q"]]:
+                    _fail(rel, f"instances.arrow: the anchor of {key[0]} {key[1]} is not the feature's anchor attribute")
                 self.inst[key] = {"meta": _digest({k: v for k, v in r.items() if k not in ("feature_id", "anchor_q")}),
                                   "anchor": np.asarray(r["anchor_q"], np.int64), "xyz": self.frame.ecef_q_to_local(np.asarray([r["anchor_q"]], np.int64))}
+            want = {k for k, f in self.feats.items() if "asset_id" in f["attrs"]}
+            if set(self.inst) != want:
+                _fail(rel, "instances.arrow: the rows are not exactly the features that carry an asset_id")
 
 
 # ---- diff ------------------------------------------------------------------------------------------------------------------------
@@ -302,6 +332,13 @@ def _col_diff(ca, cb, fa, fb):
     ea, eb = fa.frame_enu(ta[bad]), fb.frame_enu(tb[bad])
     moved = np.concatenate([ea, eb]) if not differs else np.concatenate([fa.frame_enu(ta), fb.frame_enu(tb)])
     return True, moved, float(np.abs(ea - eb).max()) if len(ea) == len(eb) and len(ea) else None
+
+
+def _frame_enu_z(self, q):
+    return float(self.frame.ecef_q_to_local(np.asarray(q, np.int64).reshape(1, 3))[0, 2])
+
+
+Release.frame_enu_z = _frame_enu_z
 
 
 def _frame_enu(self, tri_q):
@@ -328,11 +365,13 @@ def diff(a: Release, b: Release, artefacts=ARTEFACTS) -> list:
         topo = fa["q"].shape != fb["q"].shape or not np.array_equal(fa["tris"], fb["tris"])
         if "features" in artefacts:
             vmoved = (not topo) and bool((fa["q"] != fb["q"]).any())
-            if fa["meta"] != fb["meta"] or fa["assert"] != fb["assert"] or topo or vmoved:
+            kdiff = fa["assert"] != fb["assert"] or fa["obs"] != fb["obs"] or fa["hd"] != fb["hd"]
+            if fa["meta"] != fb["meta"] or kdiff or topo or vmoved:
                 arts.append("features")
-                # the height ASSERTIONS of a feature legitimately follow its moved vertices (a sculpted node is INFERRED); every other
-                # record field is not localisable: the whole feature is then the changed set
-                if topo or fa["meta"] != fb["meta"] or (fa["assert"] != fb["assert"] and not vmoved):
+                # the fields of a GROUND feature that follow its moved vertices (assertion kinds, observation ids, declared height-derived
+                # attributes: see metadata_violations) are only localisable through a moved vertex; every other field difference is not
+                # localisable: the whole feature is then the changed set
+                if topo or fa["meta"] != fb["meta"] or (kdiff and not vmoved):
                     moved.append(allxy)
                     h["features"] = None if topo else 0.0
                 else:
@@ -426,28 +465,106 @@ def z_only_violations(a: Release, b: Release, deltas=None, ground=SC.GROUND_CLAS
     return out
 
 
-def seam_violations(a: Release, b: Release, classes=("terrain",)) -> list:
-    """tile seams: vertices of DIFFERENT features of a seam class that coincide in the horizontal and have one height in B0 must still have
-    one height in B1 (a sculpt may not open a crack). Coincidence is by the micrometre lattice of (east, north)."""
-    def groups(rel):
-        g = {}
-        for k, f in rel.feats.items():
-            if k[0] in classes and len(f["enu"]):
-                for p in f["enu"]:
-                    g.setdefault((round(p[0] * 1e6), round(p[1] * 1e6)), {}).setdefault(k, set()).add(round(p[2] * 1e6))
-        return g
-    ga, gb = groups(a), groups(b)
+def metadata_violations(a: Release, b: Release) -> list:
+    """the closed whitelist of Invariant E for GROUND features: assertion kinds, observation ids and the compiler-declared height-derived
+    attributes may differ only on a feature that owns a moved vertex (same vertex count / indices), the declared attribute names must be the same set
+    in both builds, and each change must obey the bound its declared rule implies (terrain.HEIGHT_DERIVED): share -> ceil(1000*m/n) + 1,
+    max -> D + 1 mm (m moved vertices, n vertices, D the largest vertical move of the feature's vertices in mm)."""
     out = []
-    for xy, fs in sorted(gb.items()):
-        if len(fs) < 2:
+    for key in sorted(set(a.feats) & set(b.feats), key=lambda k: (str(k[0]), str(k[1]))):
+        if key[0] not in SC.GROUND_CLASSES:
             continue
-        zb = set().union(*fs.values())
-        za = set().union(*ga.get(xy, {}).values()) if xy in ga else set()
-        if len(zb) > 1 and len(za) <= 1:
-            k = sorted(fs)[0]
-            out.append({"code": CODE, "feature": k,
-                        "message": f"a tile seam at one point opened a crack ({len(fs)} tiles disagree on its height after the sculpt)"})
-            break
+        fa, fb = a.feats[key], b.feats[key]
+        if fa["assert"] == fb["assert"] and fa["obs"] == fb["obs"] and fa["hd"] == fb["hd"]:
+            continue
+        same_shape = fa["q"].shape == fb["q"].shape and np.array_equal(fa["tris"], fb["tris"])
+        moved = (fa["q"] != fb["q"]).any(axis=1) if same_shape and len(fa["q"]) else np.zeros(0, bool)
+        if not moved.any():
+            out.append({"code": CODE, "feature": key,
+                        "message": f"{key[0]} {key[1]} changed its assertions / observations / height-derived attributes without a moved vertex"})
+            continue
+        if set(fa["hd"]) != set(fb["hd"]):
+            out.append({"code": CODE, "feature": key, "message": f"{key[0]} {key[1]}: the set of height-derived attributes differs between the builds"})
+            continue
+        n, m = len(fa["q"]), int(moved.sum())
+        dz_mm = int(np.ceil(np.abs(fb["enu"][moved, 2] - fa["enu"][moved, 2]).max() * 1000.0))
+        for name in sorted(fa["hd"]):
+            d = abs(fb["hd"][name] - fa["hd"][name])
+            rule = T.HEIGHT_DERIVED[name]
+            bound = -(-1000 * m // n) + 1 if rule == "share" else dz_mm + 1
+            if d > bound:
+                out.append({"code": CODE, "feature": key,
+                            "message": f"{key[0]} {key[1]}: {name} changed by {d}, more than the {rule} bound {bound} that {m} moved vertices of {n} allow"})
+    return out
+
+
+def _seam_groups(rel: Release, art: str, classes) -> dict:
+    """{(x, y) lattice key (micrometres): [(feature key, vertex slot), ...]} of the BASELINE: vertices of seam-class features that coincide in the
+    horizontal. Slots index the artefact's own vertex array (features: vertex; glb: (primitive, vertex); collision: (triangle, corner)) so the
+    sculpted build, whose ground topology is identical, is read at the same slots."""
+    g = {}
+    for k in sorted(rel.feats):
+        if k[0] not in classes:
+            continue
+        if art == "features":
+            xy = rel.feats[k]["enu"][:, :2]
+            slots = [(i,) for i in range(len(xy))]
+        elif art == "glb":
+            nd = rel.glb.get(k)
+            if nd is None:
+                continue
+            xy, slots = [], []
+            for pi, p in enumerate(nd["prims"]):
+                e = _glb_xy(p)
+                xy.append(e)
+                slots += [(pi, i) for i in range(len(e))]
+            xy = np.concatenate(xy) if xy else np.zeros((0, 2))
+        else:
+            c = rel.col.get(k)
+            if c is None or not len(c["tri_q"]):
+                continue
+            xy = rel.frame_enu(c["tri_q"])
+            slots = [(t, j) for t in range(len(c["tri_q"])) for j in range(3)]
+        for (u, v), sl in zip(np.round(np.asarray(xy) * 1e6).astype(np.int64).tolist(), slots):
+            g.setdefault((u, v), []).append((k, sl))
+    return g
+
+
+def _z_at(rel: Release, art: str, k, sl):
+    if art == "features":
+        f = rel.feats[k]["enu"]
+        return float(f[sl[0], 2]) if sl[0] < len(f) else None
+    if art == "glb":
+        nd = rel.glb.get(k)
+        if nd is None or sl[0] >= len(nd["prims"]):
+            return None
+        p = nd["prims"][sl[0]]["attrs"].get("POSITION")
+        return float(p[0][sl[1], 1]) if p is not None and sl[1] < len(p[0]) else None
+    c = rel.col.get(k)
+    if c is None or sl[0] >= len(c["tri_q"]):
+        return None
+    return float(rel.frame_enu_z(c["tri_q"][sl[0], sl[1]]))
+
+
+def seam_violations(a: Release, b: Release, classes=("terrain",)) -> list:
+    """tile seams, PER ARTEFACT (features, GLB, collision each): vertices of DIFFERENT seam-class features that coincide in the horizontal in the
+    baseline and have ONE height there must still have one height in the sculpted build, in the same artefact (a sculpt may not open a crack in
+    any of them). Ground topology is identical by the z-only rule, so the sculpted build is read at the baseline's vertex slots."""
+    out = []
+    for art in ("features", "glb", "collision"):
+        if art not in a.artefacts or art not in b.artefacts:
+            continue
+        for xy, mem in sorted(_seam_groups(a, art, classes).items()):
+            if len({k for k, _ in mem}) < 2:
+                continue
+            za = {_z_at(a, art, k, sl) for k, sl in mem}
+            if len(za) > 1:
+                continue                                              # not closed in the baseline: nothing to preserve
+            zb = {_z_at(b, art, k, sl) for k, sl in mem}
+            if len(zb) > 1:
+                out.append({"code": CODE, "feature": sorted(mem)[0][0],
+                            "message": f"a tile seam opened a crack in the {art} ({len({k for k, _ in mem})} tiles disagree on its height after the sculpt)"})
+                break
     return out
 
 
@@ -467,11 +584,6 @@ def support_local(conv, frame, support, margin_m: float):
     for g in shapely.get_parts(poly):
         parts.append(shapely.Polygon(tr(g.exterior.coords), [tr(r.coords) for r in g.interiors]))
     return shapely.union_all(parts) if parts else shapely.Polygon()
-
-
-def wall_pairs(rel: Release) -> set:
-    """wall-sharing building pairs of the BASELINE release (sculpt.wall_pairs on its building footprints)"""
-    return SC.wall_pairs(((k, f["enu"][:, :2], f["tris"]) for k, f in rel.feats.items() if k[0] == "building"))
 
 
 def required_artefacts(a: Release, b: Release) -> tuple:
@@ -511,7 +623,7 @@ def verify(rel_b0, rel_b1, conv, sculpt_ops: list, params: dict, artefacts=None)
     deltas = diff(a, b, arts)
     margin = SC.locality_margin_m(cell_mm, extra_mm)
     sup = support_local(conv, b.frame, SC.support_polygon(sculpt_ops, cell_mm), margin)
-    viol += SC.locality_violations(deltas, sup, 0.0, pairs=wall_pairs(a), shown_m=margin) + z_only_violations(a, b) + seam_violations(a, b)
+    viol += SC.locality_violations(deltas, sup, 0.0, shown_m=margin) + metadata_violations(a, b) + z_only_violations(a, b) + seam_violations(a, b)
     by = {}
     for d in deltas:
         by[d.cls] = by.get(d.cls, 0) + 1
