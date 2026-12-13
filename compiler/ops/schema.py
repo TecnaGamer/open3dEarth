@@ -15,6 +15,7 @@ from pathlib import Path
 
 
 from .. import canon
+from . import sculpt as _sculpt
 
 OPS_SCHEMA = "o3e.ops"
 OPS_SCHEMA_VERSION = 1                          # version a NEW layer starts with, and the version of every file that uses /1 ops only
@@ -28,7 +29,7 @@ CODES = ("OPS_BAD_JSON", "OPS_BAD_HEADER", "OPS_REGION_MISMATCH", "OPS_UNKNOWN_O
          "OPS_NOT_CANONICAL", "OPS_CONFLICT", "OPS_ORPHAN", "OPS_AMBIGUOUS", "OPS_STALE",
          "OPS_NOT_REALISED", "OPS_PROFILE_UNSUPPORTED", "OPS_NOT_ENABLED",
          "OPS_GATE_ATTRIBUTED", "OPS_MULTIPLE_LAYERS", "OPS_NEIGHBOUR_CHANGED", "OPS_UNSUPPORTED_TERRAIN", "OPS_FOOTPRINT_DEFERRED",
-         "OPS_NOT_EDITABLE", "OPS_WRITE_UNCERTAIN")
+         "OPS_NOT_EDITABLE", "OPS_WRITE_UNCERTAIN", "OPS_TERRAIN_REFUSED", "OPS_TERRAIN_NEIGHBOUR_CHANGED")
 
 
 class OpsError(ValueError):
@@ -63,7 +64,9 @@ OPS = {"building.set": ({"target", "set"}, {"target", "set"}),
        "review-mark": ({"area"}, {"area"}),
        "note": ({"text"}, {"text"})}
 V2_OPS = {"material.set": ({"target", "part", "set", "kind"}, {"target", "part", "set"}),      # ops that exist from o3e.ops/2 on
-          "tree.move": ({"target", "at"}, {"target", "at"})}                                   # EDIT-11: `at` is the NEW position, target.fp the old one
+          "tree.move": ({"target", "at"}, {"target", "at"}),                                   # EDIT-11: `at` is the NEW position, target.fp the old one
+          # TERRAIN-1 (research/places/edit14/DESIGN.md 1): the ONE ground op; evaluator and limits in compiler/ops/sculpt.py
+          "terrain.sculpt": (set(_sculpt.FIELDS), set(_sculpt.REQUIRED))}
 MATERIAL_PARTS = ("walls", "roof", "all")
 MATERIAL_SET = {"material", "tint_srgb"}
 # EDIT-11: material.set `kind` (default "building"): the class of the compiled feature the op paints. Surface kinds take part "all" only and
@@ -185,7 +188,7 @@ def _members(pairs, n):
     d = {}
     for k, v in pairs:
         if k in d:
-            raise OpsError("OPS_BAD_JSON", f"line {n}: duplicate member {k.encode('ascii', 'backslashreplace').decode()!r}")
+            raise OpsError("OPS_BAD_JSON", f"line {n}: duplicate member")   # EDIT-21 4: the name itself is never quoted (it may be a private key)
         d[k] = v
     return d
 
@@ -341,7 +344,7 @@ def _check_op(op, problems, version=1):
            "footprint edits are deferred to a later milestone with a redesigned terrain gate (Milestone A: building.set, "
            "tree ops, review-mark, note)", oid)
         return
-    if isinstance(name, str) and name not in OPS and (name.startswith("terrain") or name.startswith("ground")):
+    if isinstance(name, str) and name not in OPS and name not in V2_OPS and (name.startswith("terrain") or name.startswith("ground")):
         _p(problems, "OPS_UNSUPPORTED_TERRAIN", "terrain editing is not part of Milestone A (buildings, trees and notes only); "
            "terrain changes only as the build's own footprint cut", oid)
         return
@@ -398,6 +401,9 @@ def _check_op(op, problems, version=1):
         _check_set(op, TREE_SET, problems, required=("height_mm", "crown_diameter_mm") if name == "tree.add" else ())
     if name in ("tree.add", "tree.move") and not _pt(op.get("at")):
         _p(problems, "OPS_BAD_VALUE", "at must be [x_mm, y_mm]", oid)
+    if name == "terrain.sculpt":
+        for code, msg in _sculpt.check_op(op):
+            _p(problems, code, msg, oid)
 
 
 def canonicalise(doc: Document) -> Document:
@@ -450,6 +456,12 @@ def check_static(doc: Document, bbox_mm=None, region_name: str | None = None) ->
             x, y = op["at"]
             if not (bbox_mm[0] <= x <= bbox_mm[2] and bbox_mm[1] <= y <= bbox_mm[3]):
                 _p(problems, "OPS_OUTSIDE_REGION", "tree leaves the region bbox", oid)
+    sculpts = [o for o in doc.ops if o.get("op") == "terrain.sculpt"]
+    if len(sculpts) > _sculpt.MAX_STROKES:
+        _p(problems, "OPS_BAD_VALUE", f"{len(sculpts)} terrain.sculpt strokes in one layer, above the limit {_sculpt.MAX_STROKES}")
+    for op in sculpts:                                  # support must lie inside the region (design 1.2); structurally valid strokes only
+        if bbox_mm is not None and mm and not _sculpt.check_op(op) and _sculpt.outside_region(op, bbox_mm):
+            _p(problems, "OPS_OUTSIDE_REGION", "the stroke's support (path, radius and a two-cell margin) leaves the region bbox", op.get("id"))
     # conflicts: per (kind, key) target; two ops on one target must be sets on disjoint fields
     by_target = {}
     for op in doc.ops:

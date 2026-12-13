@@ -106,6 +106,45 @@ def same_feature(a, b) -> bool:
             and np.array_equal(a.verts, b.verts) and np.array_equal(a.tris, b.tris))
 
 
+
+class _Scope:
+    """EDIT-21 1 (research/places/edit21/DESIGN.md): the SOURCE window of an edit-UI compile job. The job writes it next to the layer
+    snapshot (`<layer>.scope.json`: the denied feature keys; its sha256 and the window bbox are in the layer's acquisition sidecar, so the
+    scene key and the manifest bind it). Binding sees only records inside the window whose key is not denied; a key that is outside or
+    denied is therefore exactly as absent as a key that never existed (no existence oracle, nothing out of window in `generated`)."""
+
+    def __init__(self, bbox, keys):
+        self.bbox = [int(v) for v in bbox]
+        self.forms = set()
+        for k in keys:
+            self.forms.add(k)
+            self.forms.add(k[5:] if k.startswith("tree:") else "tree:" + k)
+
+    def keep(self, key, x_mm=None, y_mm=None) -> bool:
+        if key in self.forms or "tree:" + str(key) in self.forms:
+            return False
+        if x_mm is not None and y_mm is not None:
+            bb = self.bbox
+            return bb[0] <= x_mm <= bb[2] and bb[1] <= y_mm <= bb[3]
+        return True
+
+    def filter_osm(self, osm: dict) -> dict:
+        return {c: ([r for r in v if self.keep(r.key)] if isinstance(v, list) else v) for c, v in osm.items()}
+
+
+def _scope_of(inp):
+    ws = (getattr(inp, "sidecar", None) or {}).get("window_scope")
+    if ws is None:
+        return None
+    try:
+        raw = (Path(inp.path).with_name(Path(inp.path).name + ".scope.json")).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != ws["keys_sha256"]:
+            raise ValueError
+        return _Scope(ws["bbox_mm"], json.loads(raw)["keys"])
+    except (OSError, ValueError, KeyError, TypeError):
+        raise S.OpsError("OPS_NOT_ENABLED", "the window scope of this compile cannot be verified") from None
+
+
 class Ctx:
     def __init__(self, region: dict, inp, name: str, skip: dict | None = None):
         self.region, self.inp, self.name = region, inp, name
@@ -136,6 +175,9 @@ class Ctx:
         self.tree_ops = {}
         self.target_keys = set()                    # feature keys an op targets (exempt from the neighbour invariant)
         self.tree_geom_ops = []
+        self.sculpt, self.sculpt_stats, self.private = [], None, None       # TERRAIN-1: strokes of this plan; stats of the final field; denied-zone hook
+        self.support = self.margin = None
+        self.scope = _scope_of(inp)                 # EDIT-21 1: the window a UI compile job may bind against (None for every ordinary compile)
 
     # ---- plan helpers ------------------------------------------------------------------------------------------------
     @staticmethod
@@ -160,6 +202,8 @@ class Ctx:
 
     # ---- buildings -------------------------------------------------------------------------------------------------
     def apply_buildings(self, builder):
+        if self.scope is not None:
+            builder.osm = self.scope.filter_osm(builder.osm)         # EDIT-21 1: out-of-window / denied source records never reach binding
         recs = builder.osm["building"]
         geoms = {r.key: r.geom for r in recs}
         is_surf = lambda o: o["op"] == "material.set" and o.get("kind", "building") != "building"
@@ -195,6 +239,58 @@ class Ctx:
         builder.osm["building"] = [st["final"][k] for k in sorted(st["final"])]
         # EDIT-15 9: the roofs an op sets, taken from this plan (a tag of the source data can never mark a roof as edited)
         builder.roof_edit_keys = frozenset(k for k, ops in st["touched"].items() if any("roof" in (o.get("set") or {}) for o in ops))
+
+    # ---- terrain (TERRAIN-1) -----------------------------------------------------------------------------------------------
+    STRUCT_TAGS = ("bridge", "tunnel", "covered")
+
+    def apply_terrain(self, builder):
+        """terrain.sculpt ops -> builder.sculpt_ops (read by terrain.finish_field, the ONE place a Field becomes final). Refusals are
+        fail closed: flag off, terrain_mode != grid, corridor_v1, a stroke leaving the region or over budget, a stroke near a bridge,
+        tunnel or covered way, or (when `self.private` is set by the caller) near a denied zone. No override. warn_skip drops the op."""
+        from ..real import terrain as T
+        from . import sculpt as SC
+        ops = [o for o in self.doc.ops if o["op"] == "terrain.sculpt" and o["id"] not in self.skipped]
+        self.sculpt, self.sculpt_stats = [], None
+        builder.sculpt_ops = None
+        if not ops:
+            return
+        P = self.region["params"]
+        if not T.sculpt_enabled(P):
+            raise S.OpsError("OPS_NOT_ENABLED", "terrain.sculpt ops need params.terrain_sculpt 'ops' in the region", ops[0]["id"])
+        if P.get("terrain_mode", "grid") != "grid":
+            raise S.OpsError("OPS_NOT_ENABLED", "terrain.sculpt needs terrain_mode 'grid' (adaptive refinement lines depend on z)", ops[0]["id"])
+        if self.region.get("params", {}).get("corridor_v1"):
+            raise S.OpsError("OPS_NOT_ENABLED", "terrain.sculpt cannot be combined with corridor_v1 zones (the corridor replaces ground_z inside zones)",
+                             ops[0]["id"])
+        cell = int(P["drape_cell_mm"])
+        probs = []
+        structs = [r.geom for r in builder.osm.get("highway", []) if any(r.tags.get(k, "no") not in ("no", "") for k in self.STRUCT_TAGS)
+                   or r.tags.get("layer", "0") not in ("0", "") or r.tags.get("location") in ("underground", "indoor")]
+        for p in SC.refusals(ops, structs, T.sculpt_clear_mm(P), getattr(self, "private", None), cell, T.sculpt_reach_mm(P)):
+            probs.append(bind._problem(p["code"], self.ops[p["op"]], p["message"]))
+        bad = {p["op"] for p in probs}
+        x0, y0, x1, y1 = self.region["bbox_mm"]
+        zeros = np.zeros((int(round((y1 - y0) / cell)) + 1, int(round((x1 - x0) / cell)) + 1))
+        for o in ops:                                   # the real node grid: outside / budget, mapped to ops codes before any build
+            if o["id"] in bad:
+                continue
+            try:
+                SC.evaluate([o], zeros, x0, y0, cell)
+            except ValueError as e:
+                code = "OPS_OUTSIDE_REGION" if str(e) == "OUT_OF_REGION" else "OPS_BAD_VALUE"
+                probs.append(bind._problem(code, o, "the stroke's support leaves the region's node grid" if code == "OPS_OUTSIDE_REGION" else str(e)))
+        skip, fatal = self._split(probs)
+        if fatal:
+            self._raise(fatal + list(skip.values()))
+        self.skipped = dict(self.skipped, **{k: v for k, v in skip.items() if k not in self.skipped})
+        self.sculpt = [o for o in ops if o["id"] not in skip]
+        try:
+            SC.evaluate(self.sculpt, zeros, x0, y0, cell)                     # the whole set must fit the budget too
+        except ValueError as e:
+            raise S.OpsError("OPS_BAD_VALUE", str(e)) from None
+        builder.sculpt_ops = self.sculpt or None
+        self.support = SC.support_polygon(self.sculpt, cell)
+        self.margin = SC.locality_margin_m(cell, T.sculpt_reach_mm(P))
 
     def _simulate_surfaces(self, active, entries, st):
         """surface material.set ops (EDIT-11): attributes per (class, key); the geometry is never touched. Mutates `st` and self.surfaces."""
@@ -264,6 +360,8 @@ class Ctx:
         if not tops:
             return doc
         trees = [dict(t) for t in doc["trees"]]
+        if self.scope is not None:                   # EDIT-21 1: a key outside the window (or denied) is exactly as absent as a key that does not exist
+            trees = [t for t in trees if self.scope.keep(t["key"], t.get("x_mm"), t.get("y_mm"))]
         mods = [o for o in tops if o["op"] != "tree.add"]
         adds = [o for o in tops if o["op"] == "tree.add"]
         skipped = dict(self.skipped)
@@ -356,6 +454,8 @@ class Ctx:
                 probs.append(bind._problem("OPS_NOT_REALISED", ops[0], f"{ck[0]} {ck[1]} is not a feature of the built scene "
                                            "(wrong key or kind, or the source no longer has it)"))
         base = {(f.cls, f.key): f for f in base_feats}
+        if self.sculpt:
+            return probs + self._collect_sculpt(base, fmap)
         geom_ops = sorted({o["id"] for o in self.doc.ops if o["op"].startswith(("tree.", "building.")) and o["id"] not in self.skipped})
         for ck in sorted(set(base) | set(fmap)):
             if ck[1] in self.target_keys:
@@ -373,6 +473,33 @@ class Ctx:
                 ids = sorted(i for i in self.ops if self.ops[i]["op"] not in ("review-mark", "note") and i not in self.skipped)
             for i in ids:
                 probs.append(bind._problem("OPS_NEIGHBOUR_CHANGED", self.ops[i], msg, group=f"{ck[0]}:{ck[1]}"))
+        return probs
+
+    def _collect_sculpt(self, base, fmap) -> list:
+        """TERRAIN-1: with terrain.sculpt the exact neighbour invariant is replaced by invariant L (sculpt.locality_violations): the
+        features of the sculpted build are compared with the layer-free baseline and every changed feature must lie in the allowed set.
+        This is the scene-level twin; the authority is the differ over the RELEASED artefacts (ops/release_diff.py)."""
+        from . import sculpt as SC
+        deltas = []
+        for ck in sorted(set(base) | set(fmap)):
+            if ck[1] in self.target_keys:
+                continue
+            a, b = base.get(ck), fmap.get(ck)
+            if a is not None and b is not None and same_feature(a, b):
+                continue
+            if a is None or b is None:
+                deltas.append(SC.FeatureDelta(ck[0], ck[1], a is not None, b is not None, True))
+                continue
+            same_topo = a.verts.shape == b.verts.shape and np.array_equal(a.tris, b.tris)
+            moved = (a.verts != b.verts).any(axis=1) if same_topo else None
+            deltas.append(SC.FeatureDelta(ck[0], ck[1], True, True, True, topo=not same_topo,
+                                          moved_xy=(a.verts[moved, :2] if same_topo else np.concatenate([a.verts[:, :2], b.verts[:, :2]])),
+                                          all_xy=np.concatenate([a.verts[:, :2], b.verts[:, :2]]),
+                                          artefacts=("geometry",) if same_topo else ("geometry", "topology")))
+        probs = []
+        for v in SC.locality_violations(deltas, self.support, self.margin):
+            for o in self.sculpt:
+                probs.append(bind._problem(v["code"], o, v["message"], group=f"{v['feature'][0]}:{v['feature'][1]}"))
         return probs
 
     def finalize(self, feats, report):
@@ -429,6 +556,8 @@ class Ctx:
                 e["edited"] = dict(e.get("edited", {}), **hr["edited"])
                 if "generated" in hr:
                     e["generated"] = dict(e.get("generated", {}), **hr["generated"])
+            if o["op"] == "terrain.sculpt" and oid not in self.skipped and self.sculpt_stats:
+                e["terrain"] = dict(self.sculpt_stats["per_op"].get(oid, {}))
             if oid not in self.skipped:
                 e.update(self._height_report(o, e, fmap, P))
             out.append(e)
@@ -552,6 +681,11 @@ def wrap(base_cls, skip: dict | None = None):
                     and not (self.region["params"].get("instances") and "veg_obs" in self.inputs):
                 raise S.OpsError("OPS_NOT_ENABLED", "tree ops need params.instances and a veg_obs input in the region")
             self._ops.apply_buildings(self)
+            self._ops.apply_terrain(self)
+
+        def build_ground(self):
+            super().build_ground()
+            self._ops.sculpt_stats = getattr(self.field, "sculpt", None)
 
         def _plan_building_no(self, p):
             ctx = self._ops

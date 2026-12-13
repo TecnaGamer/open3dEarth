@@ -542,6 +542,7 @@ E.undoSave=async function(){
     P.lastMsg='Last save undone: its ops were removed from the op log.';touchAll();}
   else if(m.state==='not-applied'){P.lastMsg='Undo did not take effect (the op log is unchanged after re-reading it).';H.showError(r);refreshPanel();}
   else if(m.state==='refused'){P.lastMsg='Undo last save refused: nothing was changed.';H.showError(r);refreshPanel();}
+  else if(m.state==='unknown'){P.lastMsg='Undo outcome UNKNOWN (the op log could not be re-read). The undo record is kept: reload, then try again.';H.showError(r);refreshPanel();}
   else{P.saves=[];P.lastMsg='Undo outcome UNCERTAIN and the op log changed: re-read; the undo record was dropped.';H.showError(r);refreshPanel();}
 };
 // Compile edits (EDIT-10): ops check first (cheap), then ONE background compile job on the server (/api/compile), polled; the compiled

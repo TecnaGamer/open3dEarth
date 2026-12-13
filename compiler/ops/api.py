@@ -125,13 +125,15 @@ def load_layer(path, region=None) -> dict:
 
 
 # ---- writing -----------------------------------------------------------------------------------------------------------
-def new_layer(file, layer, region_name, created, authors=(), coords="region_mm") -> str:
+def new_layer(file, layer, region_name, created, authors=(), coords="region_mm", gate=None) -> str:
     h = {"schema": S.OPS_SCHEMA, "schema_version": S.OPS_SCHEMA_VERSION, "layer": layer, "region": region_name,
          "coords": coords, "created": created, "terms": S.TERMS_REF, "authors": sorted(set(authors))}
     doc = S.Document(h, [])
     probs = S.check_static(doc)
     if probs:
         raise _invalid(probs)
+    if gate:
+        gate(doc.header, doc.ops)                      # EDIT-21 4: the header is gated like every other postimage, BEFORE anything is written
     with layer_lock(file) as dfd:
         if Path(file).exists():
             raise _invalid([{"code": "OPS_BAD_VALUE", "message": "file exists"}])

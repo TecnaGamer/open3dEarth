@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8">
+<title>World editor mockup (EDIT-22, fake data)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* ---- tokens. Rule: chrome is achromatic. A saturated colour in the chrome always means STATE. The scene owns all other colour. */
+:root{
+  --u:4px; --rail:48px; --insp:328px; --top:40px; --bot:48px;
+  --font: system-ui, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  --pending:#e2a336; --saved:#5a9be0; --compiled:#4fb286; --refused:#e0604f; --mask:#b678e0;
+  --r:5px;
+}
+[data-theme=dark]{--bg:#17191b;--panel:#212427;--panel2:#292c30;--line:#363a40;--text:#e7e8ea;--muted:#9ba1a9;--ctl:#2f3338;--ctl-h:#3a3f45;--on:#e7e8ea;--on-text:#17191b;--surround:#4a4d50;}
+[data-theme=light]{--bg:#dfe1e4;--panel:#f4f5f6;--panel2:#e9ebed;--line:#c9cdd2;--text:#1c1f23;--muted:#5d646d;--ctl:#e2e5e8;--ctl-h:#d5d9dd;--on:#1c1f23;--on-text:#f4f5f6;--surround:#8d9093;
+  --pending:#a86a00;--saved:#1f66b8;--compiled:#1c7a53;--refused:#b83a2a;--mask:#7d3fb0;}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:13px/1.4 var(--font);color:var(--text);background:var(--bg);display:grid;grid-template:var(--top) 1fr var(--bot)/var(--rail) 1fr var(--insp);overflow:hidden;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}
+input[type=range]{accent-color:var(--text)}
+*{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+button{background:var(--ctl);border:1px solid transparent;border-radius:var(--r);padding:4px 10px;cursor:pointer}
+button:hover{background:var(--ctl-h)}
+button:focus-visible,input:focus-visible,select:focus-visible,canvas:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--text);outline-offset:1px}
+button[aria-pressed=true],button.on{background:var(--on);color:var(--on-text)}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--text);color:var(--bg);font-weight:600}
+button.quiet{background:none}
+select{background:var(--ctl);border:1px solid var(--line);border-radius:var(--r);padding:3px 6px}
+kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:3px;padding:0 4px;color:var(--muted)}
+.muted{color:var(--muted)} .mono{font-family:var(--mono);font-size:11.5px}
+
+#top{grid-column:1/4;display:flex;align-items:center;gap:12px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+#top .place{font-weight:600} #top .sp{flex:1}
+#rail{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0}
+#rail button{width:36px;height:36px;padding:0;display:grid;place-items:center;position:relative}
+#rail button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#rail button .k{position:absolute;right:2px;bottom:0;font:9px var(--mono);opacity:.6}
+#rail hr{width:24px;border:0;border-top:1px solid var(--line);margin:4px 0}
+#stage{position:relative;background:var(--surround);overflow:hidden;min-width:0;min-height:0}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:default}
+
+/* floating tool options: only what the active tool needs */
+#over{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;pointer-events:none}#over>*{pointer-events:auto}
+#opts{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 10px;white-space:nowrap}
+#opts:empty{display:none}
+#opts label{display:flex;align-items:center;gap:6px;color:var(--muted)}
+#opts input[type=range]{width:90px}
+#opts output{color:var(--text);min-width:44px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.seg button{border-radius:0;border:0;background:none;padding:3px 9px}
+.seg button[aria-pressed=true]{background:var(--on);color:var(--on-text)}
+
+/* truth badge: says what the viewport is showing, always */
+#truth{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 10px;max-width:300px}
+#truth .sw{width:14px;height:14px;border-radius:3px;flex:none}
+#truth.approx .sw{background:repeating-linear-gradient(135deg,var(--pending) 0 3px,transparent 3px 6px);border:1px solid var(--pending)}
+#truth.final .sw{background:var(--compiled)}
+#truth.before .sw{background:var(--muted)}
+#hud{position:absolute;left:10px;bottom:10px;color:#fff;text-shadow:0 1px 2px #000;font-size:12px;pointer-events:none}
+#tag{position:absolute;pointer-events:none;background:#111c;color:#fff;border-radius:4px;padding:2px 7px;font-size:12px;display:none;white-space:nowrap}
+
+#refusal{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:min(460px,90%);background:var(--panel);border:1px solid var(--refused);border-left-width:4px;border-radius:8px;padding:10px 12px;display:none}
+#refusal h4{margin:0 0 2px;font-size:13px} #refusal p{margin:2px 0}
+#refusal .row{display:flex;gap:8px;align-items:center;margin-top:8px}
+#coach{position:absolute;right:14px;bottom:18px;width:280px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+#coach h4{margin:0 0 4px;font-size:13px} #coach p{margin:0 0 8px;color:var(--muted)}
+#coach .row{display:flex;justify-content:space-between;align-items:center}
+#sheet{position:absolute;inset:0;background:#0008;display:none;place-items:center}
+#sheet .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 20px;width:min(560px,92%)}
+#sheet table{border-collapse:collapse;width:100%} #sheet td{padding:3px 8px 3px 0;vertical-align:top}
+#sheet h3{margin:0 0 8px;font-size:15px}
+
+#insp{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#tabs{display:flex;border-bottom:1px solid var(--line)}
+#tabs button{flex:1;border-radius:0;background:none;padding:9px 0;border-bottom:2px solid transparent;color:var(--muted)}
+#tabs button[aria-selected=true]{color:var(--text);border-bottom-color:var(--text)}
+#pane{overflow:auto;padding:12px;flex:1}
+#pane h3{font-size:13px;margin:0 0 2px} #pane h4{font-size:12px;margin:14px 0 6px;color:var(--muted);font-weight:600}
+.fld{display:grid;grid-template-columns:96px 1fr 58px;gap:8px;align-items:center;margin:5px 0}
+.fld input[type=range]{width:100%} .fld output{text-align:right}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:12px}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.dot.pending{background:var(--pending)} .dot.saved{background:var(--saved)} .dot.compiled{background:var(--compiled)} .dot.mask{background:var(--mask)} .dot.refused{background:var(--refused)}
+.pal{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.pal button{padding:0;border:2px solid transparent;background:none;text-align:left;border-radius:6px}
+.pal button i{display:block;height:34px;border-radius:4px;border:1px solid #0004}
+.pal button span{display:block;font-size:11px;padding:2px 1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pal button[aria-pressed=true]{border-color:var(--text);color:var(--text);background:none}
+.roofs{display:flex;gap:6px}.roofs button{flex:1}
+.stack{list-style:none;margin:0;padding:0}
+.stack li{border:1px solid var(--line);border-radius:6px;margin:0 0 6px;background:var(--panel2)}
+.stack li.sel{border-color:var(--text)}
+.stack .hd{display:flex;align-items:center;gap:6px;padding:6px 8px;cursor:pointer}
+.stack .hd b{font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stack .hd button{padding:1px 6px}
+.stack .bd{padding:2px 8px 8px;border-top:1px solid var(--line)}
+.stack li.off .hd b{opacity:.5;text-decoration:line-through}
+.stack li.lock{background:none;border-style:dashed}
+.rule{border-top:1px solid var(--line);padding:8px 0}
+.rule .nm{display:flex;justify-content:space-between;gap:8px}
+.explain{margin:6px 0 0;padding:6px 8px;background:var(--panel2);border-radius:6px;font-size:12px}
+.explain div{display:flex;justify-content:space-between}.explain .win{font-weight:600}.explain .lost{color:var(--muted);text-decoration:line-through}
+.note{border-left:3px solid var(--line);padding:4px 8px;color:var(--muted);margin:8px 0}
+
+#bot{grid-column:1/4;display:flex;align-items:center;gap:10px;padding:0 10px;background:var(--panel);border-top:1px solid var(--line);min-width:0}
+#tl{flex:1;display:flex;align-items:center;gap:3px;overflow-x:auto;min-width:0;height:100%;scrollbar-width:thin}
+#tl button{flex:none;display:flex;align-items:center;gap:5px;padding:3px 8px;background:var(--panel2);border:1px solid var(--line);font-size:12px}
+#tl button.sel{border-color:var(--text)} #tl button.rev{opacity:.5;text-decoration:line-through}
+#tl .mark{flex:none;font-size:11px;color:var(--muted);padding:0 4px}
+#state{display:flex;align-items:center;gap:12px;flex:none}
+#state span{display:inline-flex;align-items:center;gap:5px}
+#job{flex:none;font-size:12px}#job:not(:empty){width:170px}
+#job .bar{height:4px;background:var(--ctl);border-radius:2px;overflow:hidden;margin-top:2px}
+#job .bar i{display:block;height:100%;background:var(--saved);width:0}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media (max-width:900px){body{--insp:260px}#state .lbl{display:none}}
+</style></head>
+<body>
+<header id="top">
+  <span class="place">Harbour sample</span><span class="muted">window 224 m, fake data</span>
+  <span class="sp"></span>
+  <label class="muted">Preview target <select id="target" title="How the finished world is shown. Targets are adapters; the edit data is the same for all of them.">
+    <option>Neutral reference</option><option>glTF viewer</option><option>Game adapter (shows differences)</option></select></label>
+  <button id="b-before" aria-pressed="false" title="Hold \ to compare">Before</button>
+  <button id="b-theme" title="Switch dark and light chrome">Light</button>
+  <button id="b-help" title="Shortcuts (?)">?</button>
+</header>
+
+<nav id="rail" aria-label="Tools"></nav>
+
+<main id="stage">
+  <canvas id="cv" tabindex="0" aria-label="3D view of the world. Tab moves between features, arrow keys adjust the selected handle."></canvas>
+  <div id="over"><div id="truth" role="status" aria-live="polite"><i class="sw"></i><span id="truth-t"></span></div>
+  <div id="opts" role="toolbar" aria-label="Tool options"></div></div>
+  <div id="hud"></div><div id="tag"></div>
+  <div id="refusal" role="alert"></div>
+  <div id="coach"></div>
+  <div id="sheet"><div class="card"><h3>Shortcuts</h3><table id="keys"></table><p class="muted">Everything on this sheet is also a visible button. Esc cancels a drag. Nothing is written until you save.</p><button id="sheet-x">Close</button></div></div>
+</main>
+
+<aside id="insp" aria-label="Inspector">
+  <div id="tabs" role="tablist"></div>
+  <div id="pane" role="tabpanel"></div>
+</aside>
+
+<footer id="bot">
+  <button id="b-undo" title="Undo (Ctrl+Z)">Undo</button><button id="b-redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+  <div id="tl" aria-label="Change timeline"></div>
+  <div id="job" aria-live="polite"></div>
+  <div id="state" role="status" aria-live="polite"></div>
+  <button id="b-save" class="primary" title="Save changes (Ctrl+S). The world compiles in the background.">Save changes</button>
+</footer>
+
+<script>
+'use strict';
+/* =====================================================================================================================
+   MOCKUP ONLY. Fake data, fake compile, 2D-canvas isometric drawing standing in for the real three.js viewport.
+   Structure mirrors the proposed split (MIGRATION.md section 3):
+     CORE  (no DOM): op list, state machine, derive(scene), terrain/mask evaluators, refusal checks
+     VIEW  (DOM/canvas): draw, panels, gestures. VIEW only calls CORE.dispatch(...) and reads CORE.derive().
+   ===================================================================================================================== */
+const $=id=>document.getElementById(id);
+const el=(t,a={},...k)=>{const e=document.createElement(t);for(const n in a){if(n==='text')e.textContent=a[n];else if(n.startsWith('on'))e[n]=a[n];else if(a[n]!==false&&a[n]!=null)e.setAttribute(n,a[n]);}k.flat().forEach(c=>e.append(c));return e;};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), snap=(v,s)=>Math.round(v/s)*s;
+const fm=(v,d=1)=>v.toFixed(d)+' m';
+
+/* ------------------------------------------------ CORE: fake world */
+const N=56,CS=4,SIZE=N*CS,NN=(N+1)*(N+1),ix=(i,j)=>j*(N+1)+i;
+const MATS=[['brick','#9a5a45'],['plaster','#d8d2c4'],['stone','#a9a59a'],['timber','#8a6a4a'],['concrete','#b5b5b0'],['glass','#7fa3b5'],['metal','#8d949b'],['slate','#55595f'],
+ ['clay tile','#b0623f'],['gravel','#9c958a'],['asphalt','#4a4c50'],['paving','#b9b3a8'],['grass','#7f9a55'],['soil','#7a6248'],['sand','#d6c79a'],['rock','#88857f']];
+const MAT=Object.fromEntries(MATS);
+const BASE={h:new Float32Array(NN),b:[
+ {key:'b1',name:'Terrace house',x:40,y:60,w:22,d:14,h:9,roof:'gable',pitch:35,wall:'brick',roofm:'slate'},
+ {key:'b2',name:'Corner block',x:70,y:58,w:16,d:16,h:12,roof:'flat',pitch:30,wall:'plaster',roofm:'gravel'},
+ {key:'b3',name:'Warehouse',x:96,y:64,w:24,d:12,h:7.5,roof:'hip',pitch:28,wall:'stone',roofm:'clay tile'},
+ {key:'b4',name:'House',x:44,y:140,w:18,d:14,h:8,roof:'gable',pitch:40,wall:'plaster',roofm:'clay tile'},
+ {key:'b5',name:'Depot',x:78,y:138,w:26,d:18,h:15,roof:'flat',pitch:30,wall:'brick',roofm:'metal'},
+ {key:'b6',name:'Boat shed',x:124,y:140,w:14,d:12,h:6,roof:'gable',pitch:32,wall:'timber',roofm:'slate'},
+ {key:'b7',name:'',x:150,y:70,w:14,d:12,h:7,roof:'gable',pitch:35,wall:'plaster',roofm:'slate',locked:true}],
+ trees:[]};
+for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){const x=i*CS,y=j*CS;
+  BASE.h[ix(i,j)]=7+4*Math.sin(x/38)*Math.cos(y/51)+2.5*Math.sin((x+y)/23)-Math.max(0,x+y-338)*0.13+Math.max(0,60-x-y)*0.05;}
+function rng(seed){let s=seed>>>0;return()=>{s=Math.imul(s^(s>>>15),0x2c1b3c6d);s=Math.imul(s^(s>>>12),0x297a2d39);s^=s>>>15;return(s>>>0)/4294967296;};}
+const ROAD=j=>j===28||j===29;                                  // road cells (geometry comes from source data: not editable)
+const CORRIDOR=(i,j)=>j>=27&&j<=30&&i>=40;                     // road on a structure: terrain sculpt refused here
+function onBuilding(x,y,B,m=2){return B.some(b=>x>b.x-m&&x<b.x+b.w+m&&y>b.y-m&&y<b.y+b.d+m);}
+{const r=rng(7);while(BASE.trees.length<26){const x=8+r()*208,y=8+r()*208,j=Math.floor(y/CS);if(ROAD(j)||ROAD(j-1)||ROAD(j+1)||onBuilding(x,y,BASE.b,3)||x+y>330)continue;BASE.trees.push({x,y,s:.8+r()*.6});}}
+
+/* ------------------------------------------------ CORE: op list + state machine (the only truth) */
+const CORE={ops:[],redo:[],seq:0,compiledHash:'9f3c1a7',job:null,before:false,live:null,listeners:[]};
+CORE.on=f=>CORE.listeners.push(f); CORE.emit=()=>{CORE._d=null;CORE.listeners.forEach(f=>f());};
+CORE.push=(kind,label,data,slot)=>{const last=CORE.ops[CORE.ops.length-1];CORE.redo=[];
+  if(slot&&last&&last.state==='pending'&&last.slot===slot){last.data=data;last.label=label;}     // one slider drag = one change
+  else CORE.ops.push({id:'e'+String(++CORE.seq).padStart(4,'0'),kind,label,data,slot,state:'pending'});
+  CORE.emit();return CORE.ops[CORE.ops.length-1];};
+CORE.undo=()=>{const l=CORE.ops[CORE.ops.length-1];if(!l||l.state!=='pending')return false;CORE.redo.push(CORE.ops.pop());CORE.emit();return true;};
+CORE.redoOp=()=>{const o=CORE.redo.pop();if(!o)return false;CORE.ops.push(o);CORE.emit();return true;};
+CORE.count=()=>{const c={pending:0,saved:0,compiled:0};CORE.ops.forEach(o=>c[o.state]++);return c;};
+CORE.save=()=>{let n=0;CORE.ops.forEach(o=>{if(o.state==='pending'){o.state='saved';n++;}});CORE.redo=[];if(n)CORE.compile();CORE.emit();return n;};
+CORE.compile=()=>{                                           // fake background compile; edits made meanwhile stay pending/saved
+  if(CORE.job)clearInterval(CORE.job.t);const ids=CORE.ops.filter(o=>o.state==='saved').map(o=>o.id);
+  const steps=['pin layer','terrain','buildings','roads and kerbs','diff against last release'];
+  CORE.job={ids,p:0,steps,t:setInterval(()=>{CORE.job.p+=0.04;if(CORE.job.p>=1){clearInterval(CORE.job.t);
+    CORE.ops.forEach(o=>{if(ids.includes(o.id))o.state='compiled';});CORE.compiledHash=(Math.imul(CORE.seq+ids.length*977,2654435761)>>>0).toString(16).padStart(8,'0').slice(0,7);CORE.job=null;}CORE.emit();},120)};};
+CORE.isReverted=id=>CORE.ops.some(o=>o.kind==='revert'&&o.data.id===id);
+/* refusal vocabulary: code -> plain words + what to do instead. Privacy refusals carry NO detail by design. */
+const REFUSALS={
+ OPS_NOT_EDITABLE:['This shape comes from the source map','Roads, footways, kerbs and water keep the geometry of their source data. You can change how they are built (width, kerb height, material) with a rule.','Open rules'],
+ OPS_TERRAIN_REFUSED:['Ground near a bridge or road structure cannot be sculpted','The stroke reached a road that sits on a structure. Sculpt outside the hatched area, or shorten the brush radius.',null],
+ UI_REFUSED:['This feature or location cannot be edited here','',null],
+ OPS_STALE:['The world changed since this page loaded','Someone else saved changes. Reload to get them; your pending changes are kept and re-applied.','Reload and keep my changes'],
+ OPS_OUTSIDE_REGION:['That is outside the editing window','Move the brush or the zone fully inside the window edge.',null]};
+/* pre-flight: the same check the server would run, used to colour the brush BEFORE the user commits */
+CORE.checkStroke=(path,r)=>{for(const p of path){const b7=BASE.b[6];if(Math.hypot(p[0]-(b7.x+b7.w/2),p[1]-(b7.y+b7.d/2))<r+10)return'UI_REFUSED';
+  if(p[0]-r<0||p[1]-r<0||p[0]+r>SIZE||p[1]+r>SIZE)return'OPS_OUTSIDE_REGION';
+  const i0=Math.floor((p[0]-r)/CS),i1=Math.ceil((p[0]+r)/CS),j0=Math.floor((p[1]-r)/CS),j1=Math.ceil((p[1]+r)/CS);
+  for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++)if(CORRIDOR(i,j))return'OPS_TERRAIN_REFUSED';}return null;};
+
+/* ------------------------------------------------ CORE: evaluators (integer-style, order-defined; here floats for brevity) */
+function distPath(x,y,path){let d=1e9;if(path.length===1)return Math.hypot(x-path[0][0],y-path[0][1]);
+  for(let k=1;k<path.length;k++){const a=path[k-1],b=path[k],vx=b[0]-a[0],vy=b[1]-a[1],L=vx*vx+vy*vy||1,t=clamp(((x-a[0])*vx+(y-a[1])*vy)/L,0,1);d=Math.min(d,Math.hypot(x-a[0]-t*vx,y-a[1]-t*vy));}return d;}
+function falloff(d,r,hard){const t=d/r;if(t>=1)return 0;if(t<=hard)return 1;const u=(1-t)/(1-hard);return u*u*(3-2*u);}
+function mean3(h,i,j){let s=0,n=0;for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++){const p=i+a,q=j+b;if(p>=0&&q>=0&&p<=N&&q<=N){s+=h[ix(p,q)];n++;}}return s/n;}
+function applyStroke(h,s){const pad=s.r+CS,xs=s.path.map(p=>p[0]),ys=s.path.map(p=>p[1]);
+  const i0=clamp(Math.floor((Math.min(...xs)-pad)/CS),0,N),i1=clamp(Math.ceil((Math.max(...xs)+pad)/CS),0,N),j0=clamp(Math.floor((Math.min(...ys)-pad)/CS),0,N),j1=clamp(Math.ceil((Math.max(...ys)+pad)/CS),0,N);
+  const src=s.mode==='smooth'?h.slice():h;
+  for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const w=falloff(distPath(i*CS,j*CS,s.path),s.r,s.hard);if(!w)continue;const k=ix(i,j);
+    if(s.mode==='raise')h[k]+=w*s.dz;else if(s.mode==='lower')h[k]-=w*s.dz;else if(s.mode==='level')h[k]+=w*(s.z-h[k]);else h[k]+=w*(mean3(src,i,j)-h[k]);}}
+function inRing(ring,x,y){let r=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])r=!r;}return r;}
+function zoneMask(z){const m=new Float32Array(NN);
+  for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){const x=i*CS,y=j*CS;m[ix(i,j)]=(z.ring&&z.ring.length>2&&inRing(z.ring,x,y))||(z.paint&&z.paint.some(p=>Math.hypot(x-p[0],y-p[1])<p[2]))?1:0;}
+  let hard=m.slice();for(let p=0;p<Math.round((z.feather||0)/CS);p++){const s=m.slice();for(let j=0;j<=N;j++)for(let i=0;i<=N;i++)m[ix(i,j)]=mean3(s,i,j);}
+  return{soft:m,hard};}
+function vnoise(x,y,seed){const h=(a,b)=>{let n=Math.imul(a,374761393)^Math.imul(b,668265263)^Math.imul(seed,2147483647);n=Math.imul(n^(n>>>13),1274126177);return((n^(n>>>16))>>>0)/4294967296;};
+  const xi=Math.floor(x),yi=Math.floor(y),fx=x-xi,fy=y-yi,sx=fx*fx*(3-2*fx),sy=fy*fy*(3-2*fy);
+  return (h(xi,yi)*(1-sx)+h(xi+1,yi)*sx)*(1-sy)+(h(xi,yi+1)*(1-sx)+h(xi+1,yi+1)*sx)*sy;}
+function applyModifier(h,m,masks){const zm=m.zone&&masks[m.zone]?masks[m.zone].soft:null,src=h.slice();
+  for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){const k=ix(i,j);let w=zm?zm[k]:1;if(!w)continue;
+    if(m.slopeMax<60){const sl=Math.atan(Math.hypot(src[ix(Math.min(i+1,N),j)]-src[ix(Math.max(i-1,0),j)],src[ix(i,Math.min(j+1,N))]-src[ix(i,Math.max(j-1,0))])/(2*CS))*57.3;w*=clamp((m.slopeMax-sl)/6+0.5,0,1);}
+    if(src[k]<0.2)w=0;                                                                // never under water
+    if(m.mode==='noise'){let v=0,a=1,f=1;for(let o=0;o<3;o++){v+=a*(vnoise(i*CS/m.scale*f,j*CS/m.scale*f,m.seed+o)-.5);a*=.5;f*=2;}h[k]+=w*m.amp*v*2;}
+    else if(m.mode==='terrace'){const t=Math.round(src[k]/m.step)*m.step;h[k]+=w*m.sharp*(t-src[k]);}
+    else if(m.mode==='smooth'){h[k]+=w*(mean3(src,i,j)-src[k]);}
+    else if(m.mode==='offset'){h[k]+=w*m.dz;}}}
+
+/* scene = f(base, ops). Recomputed, never mutated in place: undo is "drop the op and derive again". */
+CORE.derive=()=>{if(CORE._d&&!CORE.live)return CORE._d;
+  const d={h:BASE.h.slice(),b:BASE.b.map(b=>({...b})),trees:BASE.trees.map(t=>({...t})),zones:{},mods:[],strokes:[],ground:{},rules:{},touched:{},masks:{}};
+  const ops=CORE.before?[]:CORE.ops.filter(o=>o.kind!=='revert'&&!CORE.isReverted(o.id));
+  const all=CORE.live&&!CORE.before?ops.concat([CORE.live]):ops;
+  for(const o of all){const a=o.data,unc=o.state!=='compiled';
+    if(o.kind==='building.set'||o.kind==='material.set'&&a.key){const b=d.b.find(b=>b.key===a.key);Object.assign(b,a.set);if(unc)d.touched[a.key]=1;}
+    else if(o.kind==='material.set'){a.cells.forEach(c=>d.ground[c]=a.mat);}
+    else if(o.kind==='tree.add'){d.trees.push({x:a.x,y:a.y,s:1,added:unc});}
+    else if(o.kind==='terrain.sculpt'){d.strokes.push({...a,unc});}
+    else if(o.kind==='zone.set'){d.zones[a.id]={...a,unc};}
+    else if(o.kind==='terrain.modifier'){const i=d.mods.findIndex(m=>m.id===a.id);if(a.deleted){if(i>=0)d.mods.splice(i,1);}else if(i>=0)d.mods[i]={...a,unc};else d.mods.push({...a,unc});}
+    else if(o.kind==='stack.order'){d.mods.sort((p,q)=>a.ids.indexOf(p.id)-a.ids.indexOf(q.id));}
+    else if(o.kind==='rule.set'){d.rules[a.knob+'@'+a.zone]=a.value;}}
+  for(const id in d.zones)d.masks[id]=zoneMask(d.zones[id]);
+  d.strokes.forEach(s=>applyStroke(d.h,s));
+  d.mods.forEach(m=>{if(m.on!==false)applyModifier(d.h,m,d.masks);});
+  for(const key in d.rules){const[knob,zid]=key.split('@');if(knob!=='tree.density_per_ha'||!d.masks[zid])continue;        // a RULE scatters trees in a zone
+    const r=rng(zid.charCodeAt(1)*31+5),mk=d.masks[zid].hard;let cells=0;for(let k=0;k<NN;k++)cells+=mk[k];const want=Math.round(cells*CS*CS/1e4*d.rules[key]);
+    for(let n=0,tries=0;n<want&&tries<want*30;tries++){const x=r()*SIZE,y=r()*SIZE,i=Math.round(x/CS),j=Math.round(y/CS);if(!mk[ix(i,j)]||ROAD(j)||ROAD(j-1)||onBuilding(x,y,d.b,2)||d.h[ix(i,j)]<0.5)continue;d.trees.push({x,y,s:.7+r()*.6,rule:true});n++;}}
+  d.hAt=(x,y)=>{const fx=clamp(x/CS,0,N-1e-6),fy=clamp(y/CS,0,N-1e-6),i=Math.floor(fx),j=Math.floor(fy),u=fx-i,v=fy-j;
+    return Math.max(0,(d.h[ix(i,j)]*(1-u)+d.h[ix(i+1,j)]*u)*(1-v)+(d.h[ix(i,j+1)]*(1-u)+d.h[ix(i+1,j+1)]*u)*v);};
+  d.b.forEach(b=>{b.z=Math.min(d.hAt(b.x,b.y),d.hAt(b.x+b.w,b.y),d.hAt(b.x,b.y+b.d),d.hAt(b.x+b.w,b.y+b.d));});
+  if(!CORE.live)CORE._d=d;return d;};
+
+/* ------------------------------------------------ VIEW state (never saved) */
+const V={tool:'select',tab:'inspect',sel:null,selOp:null,part:'wall',mat:'brick',cam:{s:3.7,px:0,py:10},sun:{az:230,el:34,exp:1},
+ brush:{mode:'raise',r:14,hard:.35,dz:1.5},zmode:'polygon',zdraft:null,zsel:null,msel:null,hover:null,mouse:null,drag:null,refuse:null,coach:0,explain:false,pre:null};
+const TOOLS=[['select','V','Select and shape','M5 3l12 6-5 2 4 7-2 1-4-7-4 4z'],['sculpt','B','Sculpt ground','M3 17c3-8 6-8 9 0M12 17c2-5 4-5 6 0M3 20h18'],
+ ['zone','Z','Draw a zone (mask)','M5 6l9-2 6 7-5 9-10-3z'],['paint','M','Paint materials','M4 20l5-1 10-10-4-4L5 15zM13 7l4 4'],['place','P','Place trees','M12 21v-6M12 3l5 7h-3l4 6H6l4-6H7z']];
+const cv=$('cv'),g=cv.getContext('2d');let W=0,H=0,dirty=true;
+const CX=SIZE/2;
+function proj(x,y,z){const c=V.cam,ux=x-CX,uy=y-CX;return[W/2+c.px+(ux-uy)*.866*c.s,H/2+c.py+(ux+uy)*.5*c.s-z*c.s];}
+function unproj(sx,sy,z){const c=V.cam,a=(sx-W/2-c.px)/(.866*c.s),b=(sy-H/2-c.py+z*c.s)/(.5*c.s);return[(a+b)/2+CX,(b-a)/2+CX];}
+function groundAt(sx,sy,d){let z=0,p;for(let k=0;k<8;k++){p=unproj(sx,sy,z);z=d.hAt(p[0],p[1]);}if(p[0]<0||p[1]<0||p[0]>SIZE||p[1]>SIZE)return null;return[p[0],p[1],z];}
+function rgb(hex,f){const n=parseInt(hex.slice(1),16);f*=V.sun.exp;return`rgb(${clamp((n>>16)*f,0,255)|0},${clamp((n>>8&255)*f,0,255)|0},${clamp((n&255)*f,0,255)|0})`;}
+function mix(h1,h2,t){const a=parseInt(h1.slice(1),16),b=parseInt(h2.slice(1),16),c=k=>Math.round((a>>k&255)*(1-t)+(b>>k&255)*t);return'#'+((1<<24)|(c(16)<<16)|(c(8)<<8)|c(0)).toString(16).slice(1);}
+function sunVec(){const a=V.sun.az*Math.PI/180,e=V.sun.el*Math.PI/180;return[Math.sin(a)*Math.cos(e),-Math.cos(a)*Math.cos(e),Math.sin(e)];}
+function lam(nx,ny,nz){const l=sunVec(),n=Math.hypot(nx,ny,nz);return .42+.95*Math.max(0,(nx*l[0]+ny*l[1]+nz*l[2])/n);}
+function poly(pts,fill,stroke,lw){g.beginPath();pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();if(fill){g.fillStyle=fill;g.fill();}if(stroke){g.strokeStyle=stroke;g.lineWidth=lw||1;g.stroke();}}
+function inPoly(pts,x,y){return inRing(pts,x,y);}
+
+function bFaces(b){                       // faces of one building, back to front: [{part, pts3, n}]
+  const{x,y,w,d,z}=b,t=z+b.h,X=x+w,Y=y+d,f=[],rise=Math.tan(b.pitch*Math.PI/180);
+  f.push({part:'wall',pts:[[X,y,z],[X,Y,z],[X,Y,t],[X,y,t]],n:[1,0,0],u:d},{part:'wall',pts:[[x,Y,z],[X,Y,z],[X,Y,t],[x,Y,t]],n:[0,1,0],u:w});
+  if(b.roof==='flat'){f.push({part:'roof',pts:[[x,y,t],[X,y,t],[X,Y,t],[x,Y,t]],n:[0,0,1]});b.top=[x+w/2,y+d/2,t];}
+  else{const alongX=w>=d,half=(alongX?d:w)/2,r=t+half*rise,inset=b.roof==='hip'?Math.min(half,(alongX?w:d)/2-.5):0;b.top=[x+w/2,y+d/2,r];
+    if(alongX){const my=y+d/2,a=[x+inset,my,r],c=[X-inset,my,r];
+      f.push({part:'roof',pts:[[x,y,t],[X,y,t],c,a],n:[0,-rise,1]});
+      if(inset)f.push({part:'roof',pts:[[x,y,t],a,[x,Y,t]],n:[-rise,0,1]},{part:'roof',pts:[[X,y,t],[X,Y,t],c],n:[rise,0,1]});
+      else f.push({part:'wall',pts:[[X,y,t],[X,Y,t],c],n:[1,0,0],gable:1});
+      f.push({part:'roof',pts:[[x,Y,t],[X,Y,t],c,a],n:[0,rise,1]});}
+    else{const mx=x+w/2,a=[mx,y+inset,r],c=[mx,Y-inset,r];
+      f.push({part:'roof',pts:[[x,y,t],[x,Y,t],c,a],n:[-rise,0,1]});
+      if(inset)f.push({part:'roof',pts:[[x,y,t],a,[X,y,t]],n:[0,-rise,1]},{part:'roof',pts:[[x,Y,t],[X,Y,t],c],n:[0,rise,1]});
+      else f.push({part:'wall',pts:[[x,Y,t],[X,Y,t],c],n:[0,1,0],gable:1});
+      f.push({part:'roof',pts:[[X,y,t],[X,Y,t],c,a],n:[rise,0,1]});}}
+  return f;}
+
+function draw(){dirty=false;const d=CORE.derive(),s=V.cam.s;g.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+  const sky=g.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#8fa3b3');sky.addColorStop(.55,'#c3c9c9');sky.addColorStop(1,'#77797a');g.fillStyle=sky;g.fillRect(0,0,W,H);
+  const labels=[];const showMask=V.tool==='zone'||V.tab==='stack'||V.tab==='rules',noSculpt=V.tool==='sculpt';
+  // terrain, back to front
+  for(let sum=0;sum<2*N-1;sum++)for(let i=Math.max(0,sum-N+1);i<=Math.min(N-1,sum);i++){const j=sum-i;
+    const z00=d.h[ix(i,j)],z10=d.h[ix(i+1,j)],z01=d.h[ix(i,j+1)],z11=d.h[ix(i+1,j+1)],avg=(z00+z10+z01+z11)/4,water=avg<0;
+    const P=[proj(i*CS,j*CS,Math.max(0,z00)),proj((i+1)*CS,j*CS,Math.max(0,z10)),proj((i+1)*CS,(j+1)*CS,Math.max(0,z11)),proj(i*CS,(j+1)*CS,Math.max(0,z01))];
+    let m=d.ground[i+','+j]||(ROAD(j)?'asphalt':avg<1.1&&i+j>70?'sand':null),col=m?MAT[m]:mix('#7f9a55','#6c8a4c',vnoise(i/3,j/3,3));
+    if(water)col='#4d7389';
+    let sh=water?.95+.08*Math.sin((i+j)*.9):lam(-(z10-z00+z11-z01)/(2*CS),-(z01-z00+z11-z10)/(2*CS),1);
+    if(showMask)for(const id in d.masks){const w=d.masks[id].soft[ix(i,j)];if(w>0.02)col=mix(col,'#b678e0',(id===V.zsel?.5:.3)*w);}
+    if(noSculpt&&(CORRIDOR(i,j)))col=mix(col,'#e0604f',(i+j)%2?.55:.25);
+    const c=rgb(col,sh);poly(P,c,c,.7);}
+  // zone outlines + draft
+  if(showMask){for(const id in d.zones){const z=d.zones[id],mk=d.masks[id].hard;g.strokeStyle=id===V.zsel?'#fff':'#d9b8f5';g.lineWidth=id===V.zsel?2:1.2;g.setLineDash(z.unc?[5,4]:[]);g.beginPath();
+      if(z.ring){z.ring.concat([z.ring[0]]).forEach((c,n)=>{const p=proj(c[0],c[1],d.hAt(c[0],c[1])+.3);n?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]);});}
+      else for(let j=0;j<N;j++)for(let i=0;i<N;i++){const a=mk[ix(i,j)]>.5;
+        if(a!==(mk[ix(i+1,j)]>.5)){const p=proj((i+.5)*CS,(j-.5)*CS,d.hAt((i+.5)*CS,j*CS)),q=proj((i+.5)*CS,(j+.5)*CS,d.hAt((i+.5)*CS,j*CS));g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1]);}
+        if(a!==(mk[ix(i,j+1)]>.5)){const p=proj((i-.5)*CS,(j+.5)*CS,d.hAt(i*CS,(j+.5)*CS)),q=proj((i+.5)*CS,(j+.5)*CS,d.hAt(i*CS,(j+.5)*CS));g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1]);}}
+      g.stroke();g.setLineDash([]);
+      if(z.ring&&z.ring.length){const c=z.ring.reduce((a,p)=>[a[0]+p[0]/z.ring.length,a[1]+p[1]/z.ring.length],[0,0]),p=proj(c[0],c[1],d.hAt(c[0],c[1]));labels.push([z.name,p[0],p[1]]);}}
+    if(V.zdraft){const pts=V.zdraft.map(p=>proj(p[0],p[1],d.hAt(p[0],p[1])+.3));if(V.mouse&&V.hover&&V.hover.g)pts.push(proj(V.hover.g[0],V.hover.g[1],V.hover.g[2]+.3));
+      g.beginPath();pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.strokeStyle='#fff';g.lineWidth=2;g.setLineDash([6,4]);g.stroke();g.setLineDash([]);
+      pts.slice(0,V.zdraft.length).forEach((p,i)=>handle(p[0],p[1],i===0?'ring':'sq'));}}
+  // objects, back to front
+  const objs=d.b.map(b=>({k:b.x+b.w/2+b.y+b.d/2,b})).concat(d.trees.map(t=>({k:t.x+t.y,t}))).sort((a,b)=>a.k-b.k);
+  for(const o of objs){if(o.t){const t=o.t,z=d.hAt(t.x,t.y),p=proj(t.x,t.y,z),q=proj(t.x,t.y,z+3*t.s),r=3.2*t.s*s;
+      g.strokeStyle=rgb('#5b4632',1);g.lineWidth=Math.max(1,.5*s);g.beginPath();g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1]);g.stroke();
+      g.fillStyle=rgb('#3f6a3a',lam(0,0,1)*.82);g.beginPath();g.arc(q[0],q[1]-r*.5,r,0,7);g.fill();g.fillStyle=rgb('#5d8a48',lam(0,0,1));g.beginPath();g.arc(q[0]-r*.25,q[1]-r*.8,r*.68,0,7);g.fill();
+      if(t.added||t.rule&&d.touchedRule){g.strokeStyle='#fff';g.setLineDash([3,3]);g.lineWidth=1;g.beginPath();g.arc(q[0],q[1]-r*.5,r+2,0,7);g.stroke();g.setLineDash([]);}continue;}
+    const b=o.b,F=bFaces(b);b._f=[];
+    for(const f of F){const pts=f.pts.map(p=>proj(p[0],p[1],p[2])),col=MAT[f.part==='roof'?b.roofm:b.wall];poly(pts,rgb(col,lam(...f.n)*(f.part==='wall'?.93:1)),'#0003',.6);b._f.push({part:f.part,pts});
+      if(f.part==='wall'&&!f.gable){const st=Math.max(1,Math.round(b.h/3)),bays=Math.max(1,Math.round(f.u/3.6)),A=f.pts[0],B=f.pts[1];g.fillStyle=rgb('#2c3840',lam(...f.n));
+        for(let k=0;k<st;k++)for(let m=0;m<bays;m++){const u0=(m+.28)/bays,u1=(m+.72)/bays,z0=b.z+(k+.3)*b.h/st,z1=b.z+(k+.75)*b.h/st,L=u=>[A[0]+(B[0]-A[0])*u,A[1]+(B[1]-A[1])*u];
+          const q=[[...L(u0),z0],[...L(u1),z0],[...L(u1),z1],[...L(u0),z1]].map(p=>proj(p[0],p[1],p[2]));poly(q,g.fillStyle);}}}
+    if(d.touched[b.key]&&!CORE.before){const o2=[[b.x,b.y],[b.x+b.w,b.y],[b.x+b.w,b.y+b.d],[b.x,b.y+b.d]].map(p=>proj(p[0],p[1],b.z+.1));g.setLineDash([4,4]);poly(o2,null,'#e2a336',1.5);g.setLineDash([]);}}
+  labels.forEach(l=>label(...l));
+  // hover + selection + handles
+  const hb=V.hover&&V.hover.b&&d.b.find(b=>b.key===V.hover.b);if(hb&&(!V.sel||V.sel!==hb.key)&&!V.drag)hb._f.forEach(f=>poly(f.pts,'#ffffff22','#ffffffaa',1));
+  const sb=V.sel&&d.b.find(b=>b.key===V.sel);V.handles=[];
+  if(sb&&!CORE.before){sb._f.forEach(f=>{poly(f.pts,null,'#000a',3.5);});sb._f.forEach(f=>{poly(f.pts,null,'#fff',1.6);});
+    if(!sb.locked&&V.tool==='select'){[[sb.x,sb.y],[sb.x+sb.w,sb.y],[sb.x+sb.w,sb.y+sb.d],[sb.x,sb.y+sb.d]].forEach((c,k)=>{const p=proj(c[0],c[1],sb.z);handle(p[0],p[1],'sq');V.handles.push({kind:'corner',k,p});});
+      const t=proj(...sb.top),t2=[t[0],t[1]-26];g.strokeStyle='#000a';g.lineWidth=3.5;g.beginPath();g.moveTo(t[0],t[1]);g.lineTo(t2[0],t2[1]+6);g.stroke();g.strokeStyle='#fff';g.lineWidth=1.6;g.stroke();
+      handle(t2[0],t2[1],'up');V.handles.push({kind:'height',p:t2});
+      if(sb.roof!=='flat'){const e=proj(sb.w>=sb.d?sb.x+sb.w:sb.x+sb.w/2,sb.w>=sb.d?sb.y+sb.d/2:sb.y+sb.d,sb.top[2]),q=[e[0]+16,e[1]-4];handle(q[0],q[1],'dia');V.handles.push({kind:'pitch',p:q});}}}
+  // brush ring with falloff
+  if((V.tool==='sculpt'||V.tool==='paint'&&V.part==='ground'||V.tool==='zone'&&V.zmode==='paint')&&V.hover&&V.hover.g&&!CORE.before){const[x,y,z]=V.hover.g,r=V.tool==='paint'?6:V.brush.r,bad=V.tool==='sculpt'&&V.pre;
+    const ring=(rr,dash,col,lw)=>{g.beginPath();for(let a=0;a<=64;a++){const X=x+Math.cos(a/64*6.2832)*rr,Y=y+Math.sin(a/64*6.2832)*rr,p=proj(X,Y,d.hAt(clamp(X,0,SIZE),clamp(Y,0,SIZE))+.25);a?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]);}g.setLineDash(dash);g.strokeStyle=col;g.lineWidth=lw;g.stroke();g.setLineDash([]);};
+    if(V.tool==='sculpt'){for(let q=1;q<=5;q++){const rr=r*q/5;g.globalAlpha=.16*falloff(rr-r/10,r,V.brush.hard)+.02;ring(rr,[],bad?'#e0604f':'#fff',r/5*s*.5);}g.globalAlpha=1;}
+    ring(r,[],'#000a',3.5);ring(r,[],bad?'#e0604f':'#fff',1.6);
+    if(V.tool==='sculpt'){ring(r*V.brush.hard,[4,4],bad?'#e0604f':'#fff',1.2);const c=proj(x,y,z),sign=V.brush.mode==='lower'?-1:1,dzp=V.brush.mode==='raise'||V.brush.mode==='lower'?V.brush.dz*sign:0,t=proj(x,y,z+dzp);
+      g.strokeStyle='#fff';g.lineWidth=1.6;g.beginPath();g.moveTo(c[0],c[1]);g.lineTo(t[0],t[1]);g.stroke();handle(t[0],t[1],'dot');const e=proj(x+r,y,d.hAt(clamp(x+r,0,SIZE),y));handle(e[0],e[1],'sq');
+      label(bad?'cannot sculpt here':fm(r,0)+' radius',c[0],c[1]+r*s*.5+22);}}
+  // truth + hud
+  $('hud').textContent=V.hover&&V.hover.g?`x ${V.hover.g[0].toFixed(1)}  y ${V.hover.g[1].toFixed(1)}  height ${V.hover.g[2].toFixed(2)} m`:'';
+}
+function handle(x,y,kind){g.save();g.translate(x,y);g.fillStyle='#fff';g.strokeStyle='#111';g.lineWidth=1.5;g.beginPath();
+  if(kind==='sq')g.rect(-5,-5,10,10);else if(kind==='dia'){g.moveTo(0,-7);g.lineTo(7,0);g.lineTo(0,7);g.lineTo(-7,0);g.closePath();}else if(kind==='dot')g.arc(0,0,4,0,7);else if(kind==='ring')g.arc(0,0,7,0,7);else g.arc(0,0,9,0,7);
+  g.fill();g.stroke();if(kind==='up'){g.beginPath();g.moveTo(0,4);g.lineTo(0,-4);g.moveTo(-3.5,-.5);g.lineTo(0,-4.5);g.lineTo(3.5,-.5);g.stroke();}g.restore();}
+function label(t,x,y){g.font='12px system-ui,sans-serif';const w=g.measureText(t).width+12;g.fillStyle='#111c';g.beginPath();g.roundRect(x-w/2,y-10,w,20,4);g.fill();g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';g.fillText(t,x,y+1);}
+function resize(){const r=$('stage').getBoundingClientRect();W=r.width;H=r.height;cv.width=W*devicePixelRatio;cv.height=H*devicePixelRatio;dirty=true;}
+function loop(){if(dirty)draw();requestAnimationFrame(loop);}
+
+/* ------------------------------------------------ VIEW: gestures (each finished gesture = ONE op) */
+function mpos(e){const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top];}
+function pick(m){const d=CORE.derive();const h={g:groundAt(m[0],m[1],d)};
+  const bs=d.b.slice().sort((a,b)=>(b.x+b.w/2+b.y+b.d/2)-(a.x+a.w/2+a.y+a.d/2));
+  for(const b of bs){if(!b._f)continue;for(let k=b._f.length-1;k>=0;k--)if(inPoly(b._f[k].pts,m[0],m[1])){h.b=b.key;h.part=b._f[k].part;return h;}}
+  if(h.g){const j=Math.floor(h.g[1]/CS);if(ROAD(j))h.road=true;}return h;}
+function tag(t,m){const e=$('tag');if(!t){e.style.display='none';return;}e.textContent=t;e.style.display='block';e.style.left=m[0]+16+'px';e.style.top=m[1]-10+'px';}
+function refuse(code){V.refuse=code;const R=REFUSALS[code],e=$('refusal');e.textContent='';if(!code){e.style.display='none';return;}
+  e.append(el('h4',{text:R[0]}),R[1]?el('p',{class:'muted',text:R[1]}):'',el('div',{class:'row'},R[2]?el('button',{text:R[2],onclick:()=>{if(code==='OPS_NOT_EDITABLE')setTab('rules');refuse(null);}}):'',el('button',{class:'quiet',text:'Dismiss',onclick:()=>refuse(null)}),el('span',{style:'flex:1'}),el('span',{class:'mono muted',text:code,title:'Reference code for bug reports'})));
+  e.style.display='block';}
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('wheel',e=>{e.preventDefault();if(e.shiftKey&&V.tool==='sculpt'){V.brush.r=clamp(V.brush.r*(e.deltaY<0?1.1:.9),2,60);renderOpts();}else V.cam.s=clamp(V.cam.s*(e.deltaY<0?1.1:.9),1.2,9);dirty=true;},{passive:false});
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);cv.focus();const m=mpos(e),d=CORE.derive();V.mouse=m;
+  if(e.button!==0||e.altKey){V.drag={kind:'pan',m,px:V.cam.px,py:V.cam.py};return;}
+  if(CORE.before)return;
+  const hd=(V.handles||[]).find(h=>Math.hypot(h.p[0]-m[0],h.p[1]-m[1])<12);
+  if(hd&&V.tool==='select'){const b=d.b.find(b=>b.key===V.sel);V.drag={kind:hd.kind,k:hd.k,m,b0:{...b},set:{}};return;}
+  const h=pick(m);
+  if(V.tool==='select'){if(h.b){select(h.b);if(d.b.find(b=>b.key===h.b).locked)refuse('UI_REFUSED');else refuse(null);}else if(h.road){select(null);refuse('OPS_NOT_EDITABLE');}else{select(null);refuse(null);}}
+  else if(V.tool==='sculpt'&&h.g){V.drag={kind:'stroke',path:[[h.g[0],h.g[1]]],z:h.g[2]};liveStroke();}
+  else if(V.tool==='zone'&&h.g){if(V.zmode==='polygon'){V.zdraft=V.zdraft||[];const f=V.zdraft[0];
+      if(f&&V.zdraft.length>2){const p=proj(f[0],f[1],d.hAt(f[0],f[1]));if(Math.hypot(p[0]-m[0],p[1]-m[1])<12){closeZone();return;}}
+      V.zdraft.push([snap(h.g[0],1),snap(h.g[1],1)]);renderPane();}
+    else V.drag={kind:'zpaint',paint:[[h.g[0],h.g[1],V.brush.r]]};}
+  else if(V.tool==='paint'){if(h.b){const b=d.b.find(b=>b.key===h.b);if(b.locked){refuse('UI_REFUSED');return;}select(h.b);CORE.push('material.set',`${b.name}: ${h.part} to ${V.mat}`,{key:h.b,set:h.part==='roof'?{roofm:V.mat}:{wall:V.mat}});toolFeedback();}
+    else if(h.road)refuse('OPS_NOT_EDITABLE');else if(h.g){V.drag={kind:'gpaint',cells:{}};gpaint(h.g);}}
+  else if(V.tool==='place'&&h.g&&!h.b){if(h.road){refuse('OPS_NOT_EDITABLE');return;}CORE.push('tree.add','Add tree',{x:h.g[0],y:h.g[1]});}
+  dirty=true;});
+function liveStroke(){const s=V.drag,b=V.brush;CORE.live={kind:'terrain.sculpt',state:'pending',data:{mode:b.mode,path:s.path,r:b.r,hard:b.hard,dz:b.dz,z:s.z}};CORE._d=null;}
+function gpaint(p){const i0=Math.floor(p[0]/CS),j0=Math.floor(p[1]/CS);for(let j=j0-1;j<=j0+1;j++)for(let i=i0-1;i<=i0+1;i++)if(i>=0&&j>=0&&i<N&&j<N&&!ROAD(j))V.drag.cells[i+','+j]=1;
+  CORE.live={kind:'material.set',state:'pending',data:{cells:Object.keys(V.drag.cells),mat:V.mat}};CORE._d=null;}
+cv.addEventListener('pointermove',e=>{const m=mpos(e),D=V.drag;V.mouse=m;
+  if(D&&D.kind==='pan'){V.cam.px=D.px+m[0]-D.m[0];V.cam.py=D.py+m[1]-D.m[1];dirty=true;return;}
+  if(D&&(D.kind==='height'||D.kind==='pitch'||D.kind==='corner')){const b=D.b0;let set={},txt='';
+    if(D.kind==='height'){const h=clamp(snap(b.h-(m[1]-D.m[1])/V.cam.s,e.shiftKey?3:.1),2.5,80);set={h};txt=`height ${fm(b.h)} to ${fm(h)}  (${Math.max(1,Math.round(h/3))} storeys)`;}
+    else if(D.kind==='pitch'){const p=clamp(Math.round(b.pitch-(m[1]-D.m[1])/3),5,60);set={pitch:p};txt=`roof pitch ${b.pitch}° to ${p}°`;}
+    else{const gp=unproj(m[0],m[1],b.z),gx=snap(gp[0],.5),gy=snap(gp[1],.5);let x0=b.x,y0=b.y,x1=b.x+b.w,y1=b.y+b.d;
+      if(D.k===0||D.k===3)x0=Math.min(gx,x1-3);else x1=Math.max(gx,x0+3);if(D.k===0||D.k===1)y0=Math.min(gy,y1-3);else y1=Math.max(gy,y0+3);
+      set={x:x0,y:y0,w:x1-x0,d:y1-y0};txt=`${fm(set.w)} by ${fm(set.d)}`;}
+    D.set=set;CORE.live={kind:'building.set',state:'pending',data:{key:b.key,set}};CORE._d=null;tag(txt,m);dirty=true;renderPane();return;}
+  const h=pick(m);V.hover=h;
+  if(D&&D.kind==='stroke'&&h.g){const l=D.path[D.path.length-1];if(Math.hypot(h.g[0]-l[0],h.g[1]-l[1])>2&&D.path.length<64){D.path.push([h.g[0],h.g[1]]);liveStroke();}}
+  if(D&&D.kind==='gpaint'&&h.g)gpaint(h.g);
+  if(D&&D.kind==='zpaint'&&h.g){const l=D.paint[D.paint.length-1];if(Math.hypot(h.g[0]-l[0],h.g[1]-l[1])>3){D.paint.push([h.g[0],h.g[1],V.brush.r]);CORE.live={kind:'zone.set',state:'pending',data:{id:'zlive',name:'',paint:D.paint,feather:8}};CORE._d=null;}}
+  V.pre=V.tool==='sculpt'&&h.g?CORE.checkStroke([[h.g[0],h.g[1]]],V.brush.r):null;if(V.pre==='UI_REFUSED')V.pre=null;   // privacy refusals get NO pre-flight hint
+  cv.style.cursor=V.tool==='select'?(h.b||(V.handles||[]).some(q=>Math.hypot(q.p[0]-m[0],q.p[1]-m[1])<12)?'pointer':'default'):'crosshair';dirty=true;});
+cv.addEventListener('pointerup',e=>{const D=V.drag;V.drag=null;CORE.live=null;CORE._d=null;tag(null);if(!D)return;const d=CORE.derive();
+  if(D.kind==='height'||D.kind==='pitch'||D.kind==='corner'){if(Object.keys(D.set).length){const b=D.b0,L=D.kind==='height'?`${b.name}: height ${fm(D.set.h)}`:D.kind==='pitch'?`${b.name}: roof pitch ${D.set.pitch}°`:`${b.name}: footprint ${fm(D.set.w)} by ${fm(D.set.d)}`;CORE.push('building.set',L,{key:b.key,set:D.set});}}
+  else if(D.kind==='stroke'){const code=CORE.checkStroke(D.path,V.brush.r);if(code){refuse(code);CORE.emit();}else{refuse(null);const b=V.brush;CORE.push('terrain.sculpt',`Sculpt: ${b.mode} ${fm(b.r,0)}`,{mode:b.mode,path:D.path,r:b.r,hard:b.hard,dz:b.dz,z:D.z});}}
+  else if(D.kind==='gpaint'){const n=Object.keys(D.cells).length;if(n)CORE.push('material.set',`Ground to ${V.mat}`,{cells:Object.keys(D.cells),mat:V.mat});}
+  else if(D.kind==='zpaint'){newZone({paint:D.paint});}
+  dirty=true;});
+cv.addEventListener('pointerleave',()=>{V.hover=null;dirty=true;});
+function newZone(shape){const d=CORE.derive(),n=Object.keys(d.zones).length+1,id='z'+n;CORE.push('zone.set',`Zone "${'Zone '+n}"`,{id,name:'Zone '+n,feather:8,...shape});V.zsel=id;V.zdraft=null;setTab('stack');}
+function closeZone(){if(V.zdraft&&V.zdraft.length>2)newZone({ring:V.zdraft});V.zdraft=null;dirty=true;}
+function select(k){V.sel=k;if(k&&V.tab!=='inspect')setTab('inspect');else renderPane();dirty=true;}
+function toolFeedback(){dirty=true;}
+function setTool(t){V.tool=t;V.zdraft=null;if(t==='paint'||t==='select'||t==='place')V.tab='inspect';if(t==='zone')V.tab='stack';if(V.coach===1&&t==='sculpt')V.coach=2;renderAll();}
+function setTab(t){V.tab=t;renderAll();}
+
+/* ------------------------------------------------ VIEW: panels */
+function renderRail(){const r=$('rail');r.textContent='';TOOLS.forEach(([id,k,name,p])=>{const b=el('button',{title:`${name} (${k})`,'aria-label':name,'aria-pressed':V.tool===id,onclick:()=>setTool(id)});
+  b.innerHTML=`<svg viewBox="0 0 24 24"><path d="${p}"/></svg><span class="k">${k}</span>`;r.append(b);});}
+function slider(label,min,max,step,val,fmt,on){const o=el('output',{text:fmt(val)}),i=el('input',{type:'range',min,max,step,value:val,'aria-label':label});i.oninput=()=>{o.textContent=fmt(+i.value);on(+i.value);};return el('div',{class:'fld'},el('span',{class:'muted',text:label}),i,o);}
+function renderOpts(){const o=$('opts');o.textContent='';const b=V.brush;
+  const rng2=(label,min,max,step,key,fmt)=>{const out=el('output',{text:fmt(b[key])}),i=el('input',{type:'range',min,max,step,value:b[key],'aria-label':label});i.oninput=()=>{b[key]=+i.value;out.textContent=fmt(b[key]);dirty=true;};return el('label',{},label,i,out);};
+  if(V.tool==='sculpt'){o.append(el('div',{class:'seg',role:'group','aria-label':'Brush mode'},['raise','lower','level','smooth'].map(m=>el('button',{text:m[0].toUpperCase()+m.slice(1),'aria-pressed':b.mode===m,onclick:()=>{b.mode=m;renderOpts();dirty=true;}}))),
+    rng2('Radius',2,60,1,'r',v=>fm(v,0)),rng2('Hardness',0,.9,.05,'hard',v=>Math.round(v*100)+'%'),b.mode==='raise'||b.mode==='lower'?rng2('Strength',.2,6,.1,'dz',v=>fm(v)):'');}
+  else if(V.tool==='zone'){o.append(el('div',{class:'seg',role:'group','aria-label':'Zone drawing mode'},[['polygon','Corner by corner'],['paint','Paint it']].map(([m,t])=>el('button',{text:t,'aria-pressed':V.zmode===m,onclick:()=>{V.zmode=m;V.zdraft=null;renderOpts();dirty=true;}}))),
+    V.zmode==='paint'?rng2('Radius',2,60,1,'r',v=>fm(v,0)):el('span',{class:'muted',text:V.zdraft&&V.zdraft.length>2?'Click the first corner or press Enter to close':'Click on the ground to add corners'}));}
+  else if(V.tool==='paint'){o.append(el('i',{style:`width:16px;height:16px;border-radius:3px;background:${MAT[V.mat]};border:1px solid #0006`}),el('span',{text:V.mat}),el('span',{class:'muted',text:'Click a wall or roof, or drag on the ground'}));}
+  else if(V.tool==='place'){o.append(el('span',{class:'muted',text:'Click on the ground to plant a tree. For whole areas, set a density rule on a zone.'}));}}
+function stateChip(st){return el('span',{class:'chip'},el('i',{class:'dot '+st}),st);}
+function featState(key){let st=null;CORE.ops.forEach(o=>{if(o.data.key===key&&!CORE.isReverted(o.id))st=st==='pending'||o.state==='pending'?'pending':st==='saved'||o.state==='saved'?'saved':'compiled';});return st;}
+function renderPane(){const p=$('pane'),d=CORE.derive();p.textContent='';
+  if(V.tab==='inspect'){
+    if(V.tool==='paint'||V.tool==='select'&&V.sel){}
+    const b=V.sel&&d.b.find(b=>b.key===V.sel);
+    if(b&&b.locked){p.append(el('h3',{text:'Not editable here'}),el('p',{class:'muted',text:REFUSALS.UI_REFUSED[0]+'.'}));}
+    else if(b){const st=featState(b.key);p.append(el('h3',{text:b.name}),el('div',{},el('span',{class:'muted',text:'Building  '}),st?stateChip(st):el('span',{class:'chip',text:'as released'})));
+      const set=(label,s)=>CORE.push('building.set',`${b.name}: ${label}`,{key:b.key,set:s},b.key+':'+Object.keys(s)[0]);
+      p.append(el('h4',{text:'Shape'}),slider('Height',2.5,40,.1,b.h,v=>fm(v),v=>set('height '+fm(v),{h:v})),
+        el('div',{class:'fld'},el('span',{class:'muted',text:'Storeys'}),el('span',{text:String(Math.max(1,Math.round(b.h/3)))}),el('span')),
+        el('div',{class:'fld'},el('span',{class:'muted',text:'Footprint'}),el('span',{text:`${fm(b.w)} by ${fm(b.d)}`}),el('span')),
+        el('h4',{text:'Roof'}),el('div',{class:'roofs'},['flat','gable','hip'].map(r=>el('button',{text:r[0].toUpperCase()+r.slice(1),'aria-pressed':b.roof===r,onclick:()=>CORE.push('building.set',`${b.name}: ${r} roof`,{key:b.key,set:{roof:r}})}))),
+        b.roof!=='flat'?slider('Pitch',5,60,1,b.pitch,v=>v+'°',v=>set('roof pitch '+v+'°',{pitch:v})):'',
+        el('h4',{text:'Materials'}),el('div',{class:'fld'},el('span',{class:'muted',text:'Walls'}),matBtn(b.wall,()=>{V.part='wall';setTool('paint');}),el('span')),el('div',{class:'fld'},el('span',{class:'muted',text:'Roof'}),matBtn(b.roofm,()=>{V.part='roof';setTool('paint');}),el('span')),
+        el('p',{class:'note',text:'Drag the white handles in the view: corners resize, the arrow sets height, the diamond sets roof pitch. Arrow keys nudge height by 0.5 m.'}),
+        el('details',{},el('summary',{class:'muted',text:'Details'}),el('p',{class:'mono muted',text:`key way/${b.key}  source OSM + lidar  target fp 3a91…`})));}
+    else if(V.tool==='paint'){p.append(el('h3',{text:'Materials'}),el('p',{class:'muted',text:'Neutral materials. Every target (viewer or game) maps these to its own.'}));palette(p);}
+    else{p.append(el('h3',{text:'Nothing selected'}),el('p',{class:'muted',text:'Click a building to shape it. Pick a tool on the left to sculpt ground, draw a zone, paint materials or plant trees.'}),
+      el('h4',{text:'This window'}),el('div',{class:'fld'},el('span',{class:'muted',text:'Buildings'}),el('span',{text:String(d.b.length)}),el('span')),el('div',{class:'fld'},el('span',{class:'muted',text:'Trees'}),el('span',{text:String(d.trees.length)}),el('span')),
+      el('div',{class:'fld'},el('span',{class:'muted',text:'Zones'}),el('span',{text:String(Object.keys(d.zones).length)}),el('span')),el('div',{class:'fld'},el('span',{class:'muted',text:'Compiled'}),el('span',{class:'mono',text:CORE.compiledHash}),el('span')));}
+    if(b&&!b.locked&&V.tool==='paint'){p.append(el('h4',{text:'Palette'}));palette(p);}
+  }
+  else if(V.tab==='stack'){p.append(el('h3',{text:'Terrain stack'}),el('p',{class:'muted',text:'Read bottom to top. Each layer changes the ground left by the layers below it, only inside its mask.'}));
+    const ul=el('ul',{class:'stack'}),zopt=()=>[el('option',{value:'',text:'Whole window'}),...Object.values(d.zones).map(z=>el('option',{value:z.id,text:z.name}))];
+    d.mods.slice().reverse().forEach((m,ri)=>{const i=d.mods.length-1-ri,open=V.msel===m.id,li=el('li',{class:(open?'sel ':'')+(m.on===false?'off':'')});
+      const upd=(ch,slot)=>CORE.push('terrain.modifier',`${m.name}: ${Object.keys(ch)[0]}`,{...strip(m),...ch},'mod:'+m.id+':'+(slot||Object.keys(ch)[0]));
+      const move=dir=>{const ids=d.mods.map(x=>x.id),j=i+dir;if(j<0||j>=ids.length)return;[ids[i],ids[j]]=[ids[j],ids[i]];CORE.push('stack.order','Reorder terrain stack',{ids});};
+      li.append(el('div',{class:'hd',onclick:e=>{if(e.target.tagName==='BUTTON')return;V.msel=open?null:m.id;V.zsel=m.zone||null;renderPane();dirty=true;}},
+        el('i',{class:'dot '+(m.unc?'pending':'compiled'),title:m.unc?'not compiled yet':'compiled'}),el('b',{text:m.name}),el('span',{class:'muted',text:m.zone&&d.zones[m.zone]?d.zones[m.zone].name:'window'}),
+        el('button',{text:'▲','aria-label':'Move up',title:'Move up',disabled:i===d.mods.length-1,onclick:()=>move(1)}),el('button',{text:'▼','aria-label':'Move down',title:'Move down',disabled:i===0,onclick:()=>move(-1)}),
+        el('button',{text:m.on===false?'Off':'On','aria-pressed':m.on!==false,title:'Turn this layer on or off',onclick:()=>upd({on:m.on===false})})));
+      if(open){const bd=el('div',{class:'bd'});const zs=el('select',{'aria-label':'Mask zone'},zopt());zs.value=m.zone||'';zs.onchange=()=>upd({zone:zs.value||null});
+        bd.append(el('div',{class:'fld'},el('span',{class:'muted',text:'Inside'}),zs,el('span')));
+        if(m.mode==='noise')bd.append(slider('Height',0,8,.1,m.amp,v=>fm(v),v=>upd({amp:v})),slider('Feature size',8,80,1,m.scale,v=>fm(v,0),v=>upd({scale:v})),
+          el('div',{class:'fld'},el('span',{class:'muted',text:'Seed'}),el('span',{class:'mono',text:String(m.seed)}),el('button',{text:'Re-roll',onclick:()=>upd({seed:m.seed+1})})));
+        if(m.mode==='terrace')bd.append(slider('Step',.5,6,.1,m.step,v=>fm(v),v=>upd({step:v})),slider('Sharpness',0,1,.05,m.sharp,v=>Math.round(v*100)+'%',v=>upd({sharp:v})));
+        if(m.mode==='offset')bd.append(slider('Raise by',-8,8,.1,m.dz,v=>fm(v),v=>upd({dz:v})));
+        bd.append(slider('Only slopes under',5,60,1,m.slopeMax,v=>v>=60?'any':v+'°',v=>upd({slopeMax:v})),el('button',{class:'quiet',text:'Remove layer',onclick:()=>{CORE.push('terrain.modifier',`Remove ${m.name}`,{...strip(m),deleted:true});V.msel=null;}}));li.append(bd);}
+      ul.append(li);});
+    const ns=d.strokes.length;ul.append(el('li',{},el('div',{class:'hd'},el('i',{class:'dot '+(d.strokes.some(s=>s.unc)?'pending':'compiled'),style:ns?'':'visibility:hidden'}),el('b',{text:'Hand sculpting'}),el('span',{class:'muted',text:ns+(ns===1?' stroke':' strokes')}))),
+      el('li',{class:'lock'},el('div',{class:'hd'},el('i',{class:'dot',style:'visibility:hidden'}),el('b',{text:'Measured ground'}),el('span',{class:'muted',text:'lidar, never changed'}))));
+    p.append(ul);const add=(mode,name,extra)=>{const id='m'+(CORE.seq+1);CORE.push('terrain.modifier','Add '+name.toLowerCase(),{id,name,mode,zone:V.zsel||Object.keys(d.zones)[0]||null,slopeMax:60,on:true,...extra});V.msel=id;renderPane();};
+    p.append(el('div',{style:'display:flex;gap:6px;flex-wrap:wrap'},el('button',{text:'+ Rolling noise',onclick:()=>add('noise','Rolling noise',{amp:3,scale:30,seed:11})}),el('button',{text:'+ Terraces',onclick:()=>add('terrace','Terraces',{step:2,sharp:.8})}),el('button',{text:'+ Smooth',onclick:()=>add('smooth','Smooth',{})}),el('button',{text:'+ Raise or lower',onclick:()=>add('offset','Raise or lower',{dz:2})})));
+    p.append(el('h4',{text:'Zones (masks)'}));const zs=Object.values(d.zones);
+    if(!zs.length)p.append(el('p',{class:'muted',text:'No zones yet. Press Z and outline an area on the ground. Layers and rules can then be limited to it.'}));
+    zs.forEach(z=>{const upd=ch=>CORE.push('zone.set',`Zone "${z.name}": ${Object.keys(ch)[0]}`,{...strip(z),...ch},'zone:'+z.id+':'+Object.keys(ch)[0]);
+      p.append(el('div',{class:'rule'},el('div',{class:'nm'},el('span',{},el('i',{class:'dot mask'}),' ',el('b',{text:z.name})),el('button',{text:V.zsel===z.id?'Shown':'Show','aria-pressed':V.zsel===z.id,onclick:()=>{V.zsel=V.zsel===z.id?null:z.id;renderPane();dirty=true;}})),
+        slider('Soft edge',0,24,4,z.feather,v=>fm(v,0),v=>upd({feather:v})),el('span',{class:'muted',text:z.ring?`${z.ring.length} corners`:'painted, traced to an outline on save'})));});
+    p.append(el('p',{class:'note',text:'Noise and terraces are authored, not measured. The output labels that ground AUTHORED.'}));}
+  else if(V.tab==='rules'){p.append(el('h3',{text:'Rules'}),el('p',{class:'muted',text:'How the world is generated, as data. A rule sets one value for a scope: the whole region, a class, or a zone.'}));
+    const zs=Object.values(d.zones),z=zs.find(z=>z.id===V.zsel)||zs[0];
+    const sc=el('select',{'aria-label':'Scope'},[el('option',{text:'Whole region'}),...zs.map(q=>el('option',{value:q.id,text:'Zone: '+q.name,selected:z&&q.id===z.id}))]);sc.onchange=()=>{V.zsel=sc.value;renderPane();dirty=true;};
+    p.append(el('div',{class:'fld'},el('span',{class:'muted',text:'Scope'}),sc,el('span')));
+    const dens=z?(d.rules['tree.density_per_ha@'+z.id]||0):0;
+    p.append(el('div',{class:'rule'},el('div',{class:'nm'},el('b',{text:'Tree density'}),el('span',{class:'chip',text:z?'live preview':'pick a zone'})),
+      z?slider('Per hectare',0,200,5,dens,v=>String(v),v=>CORE.push('rule.set',`Tree density ${v}/ha in "${z.name}"`,{knob:'tree.density_per_ha',zone:z.id,value:v},'rule:tree:'+z.id)):el('p',{class:'muted',text:'Draw a zone first (Z).'}),
+      el('button',{class:'quiet',text:V.explain?'Hide why':'Why this value?','aria-expanded':V.explain,onclick:()=>{V.explain=!V.explain;renderPane();}}),
+      V.explain?el('div',{class:'explain'},el('div',{class:dens?'lost':'win'},el('span',{text:'Built-in default'}),el('span',{text:'0 /ha'})),el('div',{class:'lost'},el('span',{text:'Region file'}),el('span',{text:'not set'})),dens?el('div',{class:'win'},el('span',{text:'Rule on zone '+z.name}),el('span',{text:dens+' /ha'})):''):''));
+    [['Kerb height','150 mm','Region default','compile to see'],['Road width, residential','6.5 m','Class: residential','compile to see'],['Default building height, houses','8.0 m','Region default','live preview'],['Lamp spacing','30 m','Region default','compile to see']].forEach(r=>
+      p.append(el('div',{class:'rule'},el('div',{class:'nm'},el('b',{text:r[0]}),el('span',{class:'chip',text:r[3]})),el('div',{class:'nm muted'},el('span',{text:r[2]}),el('span',{text:r[1]})))));
+    p.append(el('p',{class:'note',text:'"Compile to see" rules have no instant preview. The view keeps the last compiled result for them and says so.'}),el('input',{type:'search',placeholder:'Search all 138 settings…','aria-label':'Search settings',style:'width:100%;padding:5px 8px;background:var(--ctl);border:1px solid var(--line);border-radius:5px'}));}
+  else{p.append(el('h3',{text:'Look'}),el('p',{class:'muted',text:'View settings for judging the result. They are never saved with the world.'}),
+    slider('Sun direction',0,359,1,V.sun.az,v=>v+'°',v=>{V.sun.az=v;dirty=true;}),slider('Sun height',8,85,1,V.sun.el,v=>v+'°',v=>{V.sun.el=v;dirty=true;}),slider('Exposure',.6,1.4,.02,V.sun.exp,v=>v.toFixed(2),v=>{V.sun.exp=v;dirty=true;}),
+    el('div',{style:'display:flex;gap:6px;margin-top:8px'},[['Morning',110,22],['Noon',180,62],['Evening',255,16],['Overcast',215,80]].map(([n,a,e])=>el('button',{text:n,onclick:()=>{V.sun.az=a;V.sun.el=e;renderPane();dirty=true;}}))),
+    el('h4',{text:'Preview target'}),el('p',{class:'muted',text:'Neutral reference shows the engine-neutral materials and light. A target adapter can show how its own renderer will differ; the edits are identical for every target.'}),
+    el('h4',{text:'Speed'}),el('div',{class:'fld'},el('span',{class:'muted',text:'Detail'}),el('select',{'aria-label':'Preview detail'},el('option',{text:'Auto (full while idle)'}),el('option',{text:'Always full'}),el('option',{text:'Fast'})),el('span')));}
+}
+function strip(o){const c={...o};delete c.unc;return c;}
+function matBtn(m,on){return el('button',{onclick:on,style:'display:flex;align-items:center;gap:6px;justify-self:start'},el('i',{style:`width:14px;height:14px;border-radius:3px;background:${MAT[m]};border:1px solid #0006`}),m);}
+function palette(p){p.append(el('div',{class:'pal'},MATS.map(([n,c])=>{const b=el('button',{'aria-pressed':V.mat===n,title:'o3e.mat.'+n.replace(' ','_'),onclick:()=>{V.mat=n;renderPane();renderOpts();}});b.append(el('i',{style:'background:'+c}),el('span',{text:n}));return b;})));}
+function renderTabs(){const t=$('tabs');t.textContent='';[['inspect','Inspect'],['stack','Terrain'],['rules','Rules'],['look','Look']].forEach(([id,n])=>t.append(el('button',{role:'tab','aria-selected':V.tab===id,text:n,onclick:()=>setTab(id)})));}
+function renderBottom(){const c=CORE.count(),tl=$('tl');tl.textContent='';let last=null;
+  if(!CORE.ops.length)tl.append(el('span',{class:'muted',text:'Your changes appear here, oldest first.'}));
+  CORE.ops.forEach(o=>{if(last&&last!==o.state&&o.state!=='compiled')tl.append(el('span',{class:'mark',text:'|'}));last=o.state;const rev=CORE.isReverted(o.id);
+    tl.append(el('button',{class:(V.selOp===o.id?'sel ':'')+(rev?'rev':''),title:`${o.id}  ${o.kind}  ${o.state}`,onclick:()=>{V.selOp=V.selOp===o.id?null:o.id;if(o.data.key)V.sel=o.data.key;renderAll();}},el('i',{class:'dot '+o.state}),o.label));
+    if(V.selOp===o.id&&!rev&&o.kind!=='revert')tl.append(el('button',{class:'quiet',text:o.state==='pending'?'Remove':'Revert',title:o.state==='pending'?'Remove this pending change':'Adds a change that undoes this one. It stays in the history.',onclick:()=>{if(o.state==='pending'){CORE.ops.splice(CORE.ops.indexOf(o),1);CORE.emit();}else CORE.push('revert','Revert: '+o.label,{id:o.id});V.selOp=null;}}));});
+  tl.scrollLeft=1e6;
+  const st=$('state');st.textContent='';st.append(el('span',{title:'On this page only. Lost if you close the page.'},el('i',{class:'dot pending'}),c.pending+' ',el('span',{class:'lbl',text:'pending'})),el('span',{title:'Written to the change log. Not yet in the compiled world.'},el('i',{class:'dot saved'}),c.saved+' ',el('span',{class:'lbl',text:'saved'})),
+    el('span',{title:'In the compiled world '+CORE.compiledHash},el('i',{class:'dot compiled'}),c.compiled+' ',el('span',{class:'lbl',text:'compiled'}),el('span',{class:'mono muted',text:' '+CORE.compiledHash})));
+  const j=$('job');j.textContent='';if(CORE.job){const k=Math.min(4,Math.floor(CORE.job.p*5));j.append(el('span',{text:`Compiling: ${CORE.job.steps[k]}`}),el('div',{class:'bar'},el('i',{style:`width:${Math.round(CORE.job.p*100)}%`})));}
+  $('b-save').disabled=!c.pending;$('b-undo').disabled=!c.pending;$('b-redo').disabled=!CORE.redo.length;
+  const unc=c.pending+c.saved,T=$('truth');T.className=CORE.before?'before':unc?'approx':'final';
+  $('truth-t').textContent=CORE.before?'Before: the last compiled world without your changes':unc?`Approximate preview. ${unc} change${unc>1?'s are':' is'} not in the compiled world yet`:`Final. Compiled world ${CORE.compiledHash}`;
+  $('b-before').setAttribute('aria-pressed',CORE.before);}
+const COACH=[['Click a building','Then drag its white handles: corners resize it, the arrow sets its height.'],['Shape the ground','Press B and drag on the ground. The ring shows how far the brush reaches; the dashed ring is where it starts to fade.'],['Save when it looks right','Nothing is written until you save. After saving, the world compiles in the background and the badge at the top left turns from Approximate to Final.']];
+function renderCoach(){const c=$('coach');c.textContent='';if(V.coach<0){c.style.display='none';return;}c.style.display='block';const s=COACH[V.coach];
+  c.append(el('h4',{text:s[0]}),el('p',{text:s[1]}),el('div',{class:'row'},el('span',{class:'muted',text:`${V.coach+1} of ${COACH.length}`}),el('span',{},el('button',{class:'quiet',text:'Skip',onclick:()=>{V.coach=-1;renderCoach();}}),' ',el('button',{text:V.coach===COACH.length-1?'Done':'Next',onclick:()=>{V.coach=V.coach===COACH.length-1?-1:V.coach+1;renderCoach();}}))));}
+function renderAll(){renderRail();renderTabs();renderOpts();renderPane();renderBottom();renderCoach();dirty=true;}
+CORE.on(()=>{if(V.coach===0&&CORE.ops.length)V.coach=1;if(V.coach===1&&CORE.ops.some(o=>o.kind==='terrain.sculpt'))V.coach=2;renderAll();});
+
+/* ------------------------------------------------ VIEW: keys + top bar */
+const KEYS=[['V','Select and shape'],['B','Sculpt ground'],['Z','Draw a zone'],['M','Paint materials'],['P','Place trees'],['[  ]','Brush radius (or Shift + wheel)'],['Shift + [  ]','Brush hardness'],['1 2 3 4','Brush mode: raise, lower, level, smooth'],
+ ['Ctrl+Z / Ctrl+Shift+Z','Undo / redo pending changes'],['Ctrl+S','Save changes'],['\\ (hold)','Before / after'],['Wheel, Alt+drag or right-drag','Zoom, pan'],['Tab','Next building'],['↑ ↓','Nudge height of the selected building'],['Enter / Esc','Close a zone / cancel'],['?','This sheet']];
+KEYS.forEach(k=>$('keys').append(el('tr',{},el('td',{},el('kbd',{text:k[0]})),el('td',{text:k[1]}))));
+function sheet(on){$('sheet').style.display=on?'grid':'none';}
+$('sheet-x').onclick=()=>sheet(false);$('b-help').onclick=()=>sheet(true);
+$('b-undo').onclick=()=>CORE.undo();$('b-redo').onclick=()=>CORE.redoOp();$('b-save').onclick=()=>CORE.save();
+$('b-before').onclick=()=>{CORE.before=!CORE.before;CORE.emit();};
+$('b-theme').onclick=()=>{const h=document.documentElement,l=h.dataset.theme==='dark';h.dataset.theme=l?'light':'dark';$('b-theme').textContent=l?'Dark':'Light';};
+addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)&&e.target.type!=='range')return;const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
+  if(mod&&k==='z'){e.preventDefault();e.shiftKey?CORE.redoOp():CORE.undo();return;}if(mod&&k==='s'){e.preventDefault();CORE.save();return;}if(mod)return;
+  const t={v:'select',b:'sculpt',z:'zone',m:'paint',p:'place'}[k];if(t){setTool(t);return;}
+  if(k==='['||k===']'){const s=k===']'?1:-1;if(e.shiftKey)V.brush.hard=clamp(V.brush.hard+s*.05,0,.9);else V.brush.r=clamp(V.brush.r+s*2,2,60);renderOpts();dirty=true;}
+  if('1234'.includes(k)&&V.tool==='sculpt'){V.brush.mode=['raise','lower','level','smooth'][+k-1];renderOpts();dirty=true;}
+  if(k==='\\'&&!CORE.before){CORE.before=true;CORE.emit();}
+  if(k==='?')sheet(true);
+  if(k==='escape'){sheet(false);refuse(null);if(V.drag){V.drag=null;CORE.live=null;CORE._d=null;tag(null);}else if(V.zdraft)V.zdraft=null;else select(null);renderOpts();dirty=true;}
+  if(k==='enter')closeZone();
+  if(k==='tab'&&document.activeElement===cv){e.preventDefault();const b=BASE.b.filter(b=>!b.locked),i=b.findIndex(x=>x.key===V.sel);select(b[(i+(e.shiftKey?-1:1)+b.length)%b.length].key);}
+  if((k==='arrowup'||k==='arrowdown')&&V.sel&&document.activeElement===cv){e.preventDefault();const b=CORE.derive().b.find(b=>b.key===V.sel);if(!b.locked){const h=clamp(b.h+(k==='arrowup'?.5:-.5),2.5,80);CORE.push('building.set',`${b.name}: height ${fm(h)}`,{key:b.key,set:{h}},b.key+':h');}}});
+addEventListener('keyup',e=>{if(e.key==='\\'&&CORE.before){CORE.before=false;CORE.emit();}});
+addEventListener('resize',resize);
+
+/* ------------------------------------------------ scripted states for screenshots: index.html#shot=<name> */
+function demo(name){const D=CORE,finish=()=>{if(D.job){clearInterval(D.job.t);const ids=D.job.ids;D.ops.forEach(o=>{if(ids.includes(o.id))o.state='compiled';});D.job=null;D.compiledHash='c41d'+ids.length+'e7';}};
+  const hov=(x,y)=>{const d=D.derive();V.hover={g:[x,y,d.hAt(x,y)]};V.mouse=proj(x,y,d.hAt(x,y));};
+  V.coach=-1;
+  const seed=()=>{D.push('building.set','Depot: height 18.0 m',{key:'b5',set:{h:18}});D.push('material.set','Terrace house: roof to clay tile',{key:'b1',set:{roofm:'clay tile'}});D.save();finish();
+    D.push('zone.set','Zone "Harbour hill"',{id:'z1',name:'Harbour hill',feather:12,ring:[[120,20],[200,24],[212,84],[176,104],[128,92],[110,54]]});
+    D.push('terrain.sculpt','Sculpt: raise 16 m',{mode:'raise',path:[[30,186],[52,196],[70,190]],r:16,hard:.35,dz:3,z:0});D.save();};
+  if(name==='onboard'){V.coach=0;}
+  if(name==='select'){seed();D.push('building.set','Terrace house: height 12.4 m',{key:'b1',set:{h:12.4}});V.sel='b1';}
+  if(name==='brush'){seed();V.tool='sculpt';V.tab='stack';D.push('terrain.sculpt','Sculpt: raise 14 m',{mode:'raise',path:[[150,170],[166,160],[184,164]],r:14,hard:.35,dz:2.5,z:0});hov(184,164);}
+  if(name==='mask'){seed();finish();V.tool='zone';V.tab='stack';V.zsel='z1';V.zdraft=[[24,96],[60,92],[84,112],[70,128]];hov(36,126);}
+  if(name==='stack'){seed();finish();V.tab='stack';V.zsel='z1';D.push('terrain.modifier','Add rolling noise',{id:'m1',name:'Rolling noise',mode:'noise',zone:'z1',slopeMax:60,on:true,amp:6,scale:30,seed:11});
+    D.push('terrain.modifier','Add terraces',{id:'m2',name:'Terraces',mode:'terrace',zone:'z1',slopeMax:60,on:true,step:2.2,sharp:.85});D.push('rule.set','Tree density 40/ha in "Harbour hill"',{knob:'tree.density_per_ha',zone:'z1',value:40});V.msel='m2';}
+  if(name==='material'){seed();V.tool='paint';V.sel='b3';V.mat='clay tile';D.push('material.set','Warehouse: wall to brick',{key:'b3',set:{wall:'brick'}});D.push('material.set','Ground to paving',{cells:[...Array(40)].map((_,k)=>(16+k%8)+','+(31+(k/8|0))),mat:'paving'});}
+  if(name==='refusal'){seed();V.tool='sculpt';hov(196,116);V.pre='OPS_TERRAIN_REFUSED';refuse('OPS_TERRAIN_REFUSED');}
+  if(name==='privacy'){seed();V.sel='b7';refuse('UI_REFUSED');}
+  if(name==='rules'){demo('stack');V.tab='rules';V.explain=true;V.msel=null;return;}
+  if(name==='final'){seed();finish();V.tab='look';V.sun.az=255;V.sun.el=20;}
+  if(name==='light'){demo('select');document.documentElement.dataset.theme='light';$('b-theme').textContent='Dark';return;}
+  if(name==='keys'){seed();sheet(true);}
+  if(name==='compile'){seed();D.job.p=.5;clearInterval(D.job.t);}
+}
+resize();const sh=(location.hash.match(/shot=(\w+)/)||[])[1];if(sh)demo(sh);renderAll();draw();if(sh)V.hoverLock=true;loop();
+</script>
+</body></html>

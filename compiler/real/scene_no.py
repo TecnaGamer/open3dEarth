@@ -29,7 +29,7 @@ from .scene import SceneBuilder, SceneFeature, _footprint, combine_prov  # noqa:
 from ..ownership_exact import DEFAULT_POLICY
 from .sources import load_dtm, open_input
 from .sources_no import load_nvdb_objects, load_nvdb_segments, load_osm, refs_overlap, sea_polygon
-from .terrain import TERRAIN_VERSION, build_field
+from .terrain import TERRAIN_VERSION, build_field, finish_field
 from . import terrain_adaptive
 from . import corridor_v1
 
@@ -136,6 +136,7 @@ class NorwaySceneBuilder(SceneBuilder):
         self._terrain_lines = []
         if self.P.get("terrain_mode", "grid") == "adaptive":     # M3-T (DESIGN_M3T.md): source-resolution field
             self.field = terrain_adaptive.prepare_field(self.dtm, self.bbox, self.P)   # lines: compose (deck outlines)
+        self.field = finish_field(self.field, getattr(self, "sculpt_ops", None))     # TERRAIN-1: the one factory (adaptive: refused by the ops plan)
         self.water_union = self.sea                       # used by level0 bounds (ponds handled by their own level)
         shapely.prepare(self.water_union)
         self.dtm_prov = self.inputs["dtm"].provenance(steps=(TERRAIN_VERSION,))

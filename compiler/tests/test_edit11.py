@@ -46,7 +46,7 @@ class TestSchema(unittest.TestCase):
         raw = TO.toy.toy_ops()
         self.assertEqual(S.check_static(S.parse(raw), None, "o3e_toy"), [])
         self.assertEqual(sorted(S.OPS), ["building.set", "note", "review-mark", "tree.add", "tree.delete", "tree.set"])
-        self.assertEqual(sorted(S.V2_OPS), ["material.set", "tree.move"])
+        self.assertEqual(sorted(S.V2_OPS), ["material.set", "terrain.sculpt", "tree.move"])      # TERRAIN-1 adds the one ground op (/2 only)
 
     def test_tree_conflicts_and_composition(self):
         ts = dict(A, id="a", op="tree.set", target={"key": TREE}, set={"height_mm": 9000})

@@ -36,6 +36,7 @@ def run(doc, raw: bytes, region: dict, data_root: Path, keep=None) -> dict:
     probs = []
     try:
         ctx.apply_buildings(stub)
+        ctx.apply_terrain(stub)                  # TERRAIN-1: flag / mode / corridor / structure / budget refusals are plan-time, same code as the compile
     except S.OpsError as e:
         probs += e.problems
     if any(o["op"].startswith("tree.") for o in ctx.doc.ops):

@@ -36,6 +36,8 @@ def to_region_mm(doc: S.Document, epsg: int | None) -> S.Document:
             o["geom"] = g
         if "at" in o:
             o["at"] = conv(o["at"])
+        if o.get("op") == "terrain.sculpt":
+            o["path"] = [conv(q) for q in o["path"]]
         if "target" in o and "fp" in o["target"]:
             o["target"] = dict(o["target"], fp=conv(o["target"]["fp"]))
         if "area" in o:

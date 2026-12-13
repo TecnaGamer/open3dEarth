@@ -138,19 +138,51 @@ class Denylist:
         return key in self.keys
 
     def token_re(self):
-        """one regex over all denied keys (None when there are none): a key as a whole word, with or without a 'tree:' prefix"""
+        """one regex over all denied keys (None when there are none). EDIT-21 3: a key matches wherever it is not part of a longer
+        identifier run (letters, digits, underscore), so `way/123`, `ref/way/123`, `/way/123/x`, `tree:k` and the bare form of a tree key all
+        match, while `way/1234` does not. Case-insensitive; applied to NFKC-normalised text."""
         keys = sorted({k[5:] if k.startswith("tree:") else k for k in self.keys} | set(self.keys), key=len, reverse=True)
-        keys = [k for k in keys if k]
-        return re.compile("(?<![A-Za-z0-9_/])(?:" + "|".join(re.escape(k) for k in keys) + ")(?![A-Za-z0-9_/])") if keys else None
+        keys = [_norm(k) for k in keys if k]
+        return re.compile("(?<![A-Za-z0-9_])(?:" + "|".join(re.escape(k) for k in keys) + ")(?![A-Za-z0-9_])", re.IGNORECASE) if keys else None
 
     def text_denied(self, text) -> bool:
-        """True if any denied key occurs as a word in `text` (str or bytes). The ONE text rule of the gate."""
+        """True if any denied key occurs in `text` (str or bytes; bytes are decoded as UTF-8 and, when they are JSON, ALSO scanned
+        decoded, so an escaped or non-ASCII spelling cannot hide a key). The ONE text rule of the gate."""
         rx = self.token_re()
         if rx is None:
             return False
         if isinstance(text, (bytes, bytearray)):
-            text = bytes(text).decode("utf-8", "replace")
-        return rx.search(text) is not None
+            raw = bytes(text)
+            text = raw.decode("utf-8", "replace")
+            if "\\" in text:                                   # escapes may hide a spelling: decode the JSON and scan every key and value
+                try:
+                    if self.obj_denied(json.loads(raw)):
+                        return True
+                except (ValueError, RecursionError):
+                    pass
+        return rx.search(_norm(text)) is not None
+
+    def obj_denied(self, obj, depth=0) -> bool:
+        """True if any decoded dict KEY or str VALUE (at any depth) contains a denied key. Exact identifier fields are covered because a
+        whole-string match is a match."""
+        rx = self.token_re()
+        if rx is None:
+            return False
+        if depth > 64:
+            return True                                            # absurd nesting is refused
+        if isinstance(obj, str):
+            return rx.search(_norm(obj)) is not None
+        if isinstance(obj, dict):
+            return any(self.obj_denied(k, depth + 1) or self.obj_denied(v, depth + 1) for k, v in obj.items())
+        if isinstance(obj, (list, tuple)):
+            return any(self.obj_denied(v, depth + 1) for v in obj)
+        return False
+
+
+def _norm(s: str) -> str:
+    """NFKC (full-width and compatibility spellings fold to ASCII) with format/control characters removed (zero-width joiners cannot split a key)"""
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKC", s) if unicodedata.category(c) not in ("Cf", "Cc") or c in "\n\t ")
 
 
 # ======================================================================================================================
@@ -278,10 +310,12 @@ def _closed_value(v, depth=0):
         raise PrivacyError("the visual product has an unexpected material")
 
 
-def check_glb(glb: bytes, table: dict, window: Window, deny) -> None:
+def check_glb(glb: bytes, table: dict, window: Window, deny, expected=None) -> None:
     """THE geometry gate. `table` = {feature_id: {class, kind, source, key}} of the checked feature table. The GLB is parsed against a
     closed vocabulary (anything unknown refuses it), every node ties 1:1 to a table row, the buffer is exactly the union of its
-    accessors' views (no dark bytes), and EVERY POSITION vertex is inside the window."""
+    accessors' views (no dark bytes), EVERY POSITION vertex is inside the window, each POSITION accessor's min/max equal the bytes, and
+    (`expected`: the feature ids of the table rows that have geometry) the nodes are EXACTLY those rows: no node without a row, no
+    renderable row without a node (EDIT-21 2)."""
     import numpy as np
     try:
         if len(glb) < 28 or glb[:4] != b"glTF":
@@ -298,7 +332,7 @@ def check_glb(glb: bytes, table: dict, window: Window, deny) -> None:
         doc = json.loads(js, object_pairs_hook=_no_dups_json)
     except (ValueError, struct.error):
         raise PrivacyError("the visual product is not a readable GLB") from None
-    if deny.text_denied(js):
+    if deny.text_denied(js) or deny.obj_denied(doc):          # raw text AND decoded keys/values (escaped or non-ASCII spellings)
         raise PrivacyError("the visual product contains a denied feature")
     _only(doc, {"asset", "scene", "scenes", "nodes", "meshes", "materials", "accessors", "bufferViews", "buffers"}, "member")
     for k in ("asset", "scene", "scenes", "nodes", "meshes", "materials", "accessors", "bufferViews", "buffers"):
@@ -355,7 +389,7 @@ def check_glb(glb: bytes, table: dict, window: Window, deny) -> None:
         return np.frombuffer(binary, dtype, count=ac["count"] * per, offset=v["byteOffset"]).reshape(ac["count"], per) if per > 1 \
             else np.frombuffer(binary, dtype, count=ac["count"], offset=v["byteOffset"])
 
-    used, seen_meshes, seen_ids = set(), set(), set()
+    used, seen_meshes, seen_ids, pos_acc = set(), set(), set(), set()
     for nd in nodes:
         _only(nd, {"name", "mesh", "extras"}, "node")
         ex = nd.get("extras")
@@ -391,9 +425,14 @@ def check_glb(glb: bytes, table: dict, window: Window, deny) -> None:
                 if type(idx) is not int or not 0 <= idx < len(accs):
                     raise PrivacyError("the visual product has an unexpected accessor reference")
                 used.add(idx)
+            pos_acc.add(at["POSITION"])
             pos = data(at["POSITION"], 5126, "VEC3", 3, "<f4")
             if not np.isfinite(pos).all() or not window.contains_local(np.stack([pos[:, 0], -pos[:, 2]], axis=1).astype(np.float64)):
                 raise PrivacyError("the visual product has geometry outside the window")
+            pac = accs[at["POSITION"]]                     # the declared bounds ARE the bytes (a viewer frames the scene by them)
+            if "min" not in pac or "max" not in pac or not np.array_equal(np.asarray(pac["min"], np.float64).astype("<f4"), pos.min(axis=0)) \
+                    or not np.array_equal(np.asarray(pac["max"], np.float64).astype("<f4"), pos.max(axis=0)):
+                raise PrivacyError("the visual product declares bounds that its vertices do not have")
             if "NORMAL" in at:
                 nrm = data(at["NORMAL"], 5126, "VEC3", 3, "<f4")
                 if len(nrm) != len(pos) or not np.isfinite(nrm).all():
@@ -408,6 +447,11 @@ def check_glb(glb: bytes, table: dict, window: Window, deny) -> None:
                 raise PrivacyError("the visual product has an unexpected primitive")
     if len(seen_meshes) != len(meshes):
         raise PrivacyError("the visual product has meshes no node uses")
+    if expected is not None and seen_ids != set(expected):
+        raise PrivacyError("the visual product does not hold exactly the features of the checked release")
+    for i, ac in enumerate(accs):                          # only POSITION accessors carry bounds
+        if i not in pos_acc and ("min" in ac or "max" in ac):
+            raise PrivacyError("the visual product has an unexpected accessor")
     # an unreferenced accessor is allowed only as a leftover index list (the painted split keeps the unsplit one); its values must be indices
     maxpos = max((accs[i]["count"] for i in used), default=0)
     for i in sorted(set(range(len(accs))) - used):
@@ -416,12 +460,31 @@ def check_glb(glb: bytes, table: dict, window: Window, deny) -> None:
             raise PrivacyError("the visual product has accessors no node uses")
 
 
+PACKAGE = ("manifest.json", "features.arrow", "visual.glb")      # EDIT-21 2: THE shareable package of a release. The session reads, verifies,
+#   serves and retains exactly these files and nothing else of a release directory (companion products, the job's store, the ops report with
+#   `generated`, ledgers and caches are never read by the editor and never retained).
+
+
+class Verified:
+    """what one successful check of one release produced: the listed features, the two product byte strings (read once) and an identity
+    digest of the (window, inputs, release) triple. Immutable by use; a compile job gets its OWN, the startup one is never replaced."""
+
+    def __init__(self, name, feats, glb, arrow, digest):
+        self.name, self.features, self.glb, self.arrow, self.digest = name, feats, glb, arrow, digest
+
+
+def _frozen_record(rec):
+    return json.loads(json.dumps(rec))
+
+
 class Seal:
     """the sealed public window of one editor session: built once from the region, the denylist and the data root; every release the
-    session will ever serve (the startup one and each compile job's) must pass `check_release` against it"""
+    session will ever serve (the startup one and each compile job's) must pass a check against it. EDIT-21 5: after `bind_startup` the
+    seal never changes; each check returns its own `Verified` (separate release identities)."""
 
     def __init__(self, region: dict, region_bytes: bytes, data_root, deny, window: Window | None = None):
         from ...real import sources
+        from ...real import pipeline_real as PR
         self.region, self.deny, self.data_root = region, deny, Path(data_root)
         if not deny.window_clear(region["bbox_mm"]):                                 # R1
             raise PrivacyError("not a public-window release: the region window reaches the private-zone buffer; compile a smaller "
@@ -437,12 +500,41 @@ class Seal:
             except Exception:
                 raise PrivacyError("an input of the region cannot be verified against its pin") from None
             self.inputs[n] = {"digest": f.digest, "source_id": f.source_id}
+        try:                                                   # the derived-product inputs (markings, bridge records) are inputs too
+            self.derived = self._derived_view(PR._derived_section(region, self.data_root))
+        except Exception:
+            raise PrivacyError("a derived-product input of the region cannot be verified against its pin") from None
         self.region_sha = hashlib.sha256(region_bytes).hexdigest()
-        self.release = None
+        self._startup = None
 
-    def check_release(self, rel, ops_sha: str | None = None, name: str | None = None):
-        """the release as the editor will serve it (R1-R3). Product bytes are read ONCE. -> (features as api.list_features, glb bytes,
-        features.arrow bytes). Fails closed with a fixed message."""
+    @staticmethod
+    def _derived_view(sec) -> dict:
+        """identity of the derived-product inputs: options and (name, source id, digest) of every input file; NOT the builder code digest
+        (a release built by another version of the same pinned inputs is still the release of this window)"""
+        if not isinstance(sec, dict):
+            raise ValueError
+        return {p: {"options": v.get("options"), "inputs": sorted((i["name"], i["source_id"], i["digest"]) for i in v["inputs"])} for p, v in sec.items()}
+
+    def bind_startup(self, name: str) -> None:
+        if self._startup is not None:
+            raise PrivacyError("the startup release is already bound")
+        self._startup = name
+
+    def check_startup(self, rel, layer_sha: str | None = None) -> Verified:
+        """the CURRENT release at start. Its ops inputs, if any, must be the layer this session starts with (already gated)."""
+        ops = {n: (layer_sha, None) for n in self.ops_names} if layer_sha else {}
+        return self._check(rel, None, ops, optional=True)
+
+    def check_job(self, rel, name: str, layer_sha: str, sidecar_digest: str) -> Verified:
+        """a compile job's release: built from the window's inputs plus EXACTLY the checked layer (bytes and acquisition sidecar)"""
+        return self._check(rel, name, {"ops": (layer_sha, sidecar_digest)}, optional=False)
+
+    def check_release(self, rel, ops_sha: str | None = None, name: str | None = None):      # compatibility shim for callers that want the old tuple
+        v = self._check(rel, name, {"ops": (ops_sha, None)} if ops_sha else {}, optional=ops_sha is None)
+        return v.features, v.glb, v.arrow
+
+    def _check(self, rel, name, ops: dict, optional: bool) -> Verified:
+        """the release as the editor will serve it (R1-R3). The package files are read ONCE. Fails closed with a fixed message."""
         import numpy as np
         from .. import api
         from ... import product_formats as pf
@@ -454,42 +546,55 @@ class Seal:
             m = RELEASE_NAME_RE.fullmatch(name or rel.name)
             if not m or canon.hex_of(canon.digest_bytes(mbytes)) != m.group(1):
                 raise PrivacyError("the release manifest does not match its name")
-            manifest = json.loads(mbytes)
+            manifest = json.loads(mbytes, object_pairs_hook=_no_dups_json)
+            if self.deny.text_denied(mbytes) or self.deny.obj_denied(manifest):
+                raise PrivacyError("not a public-window release: it contains a denied feature")
             arrow = (rel / "features.arrow").read_bytes()
             glb = (rel / "visual.glb").read_bytes()
             prods = manifest["products"]
-            for name, raw in (("features.arrow", arrow), ("visual.glb", glb)):
-                if hashlib.sha256(raw).hexdigest() != _digest_hex(prods[name]["digest"]):
+            for pname, raw in (("features.arrow", arrow), ("visual.glb", glb)):
+                if hashlib.sha256(raw).hexdigest() != _digest_hex(prods[pname]["digest"]):
                     raise PrivacyError("a product of the release does not match its manifest digest")
             cfg = manifest["config"]
             idn = w.ident
+            fr = manifest.get("frame") or {}
             if manifest.get("region") != idn["name"] or list(cfg.get("bbox_mm")) != idn["bbox_mm"] or cfg.get("crs_epsg") != idn["crs_epsg"] \
                     or cfg.get("vertical_epsg") != idn["vertical_epsg"] or cfg.get("profile") != idn["profile"] \
-                    or (manifest.get("frame") or {}).get("digest") != idn["frame"] or cfg.get("coordinate_conversion") != w.conv.record:
+                    or fr.get("digest") != idn["frame"] or fr.get("record") != _frozen_record(w.frame.to_record()) \
+                    or cfg.get("coordinate_conversion") != w.conv.record:
                 raise PrivacyError("the release is not the release of this window (name, bbox, CRS, vertical datum, profile or frame differ)")
-            have = {i["name"]: i for i in manifest["inputs"]}
+            got_derived = cfg.get("derived_products") or {}
+            if self._derived_view(got_derived) != self.derived:
+                raise PrivacyError("the release was built from other derived-product inputs than this window pins")
+            ins = manifest["inputs"]
+            names = [i["name"] for i in ins]
+            if len(set(names)) != len(names):                       # the dependency record must be unambiguous
+                raise PrivacyError("the release records one input name more than once")
+            have = {i["name"]: i for i in ins}
             for n, want in self.inputs.items():
                 h = have.get(n)
                 if h is None or h.get("digest") != want["digest"] or h.get("source_id") != want["source_id"]:
                     raise PrivacyError("the release was built from other inputs than this window pins")
-            extra = sorted(set(have) - set(self.inputs))
-            if ops_sha is None:
-                if not set(extra) <= self.ops_names:
-                    raise PrivacyError("the release was built from other inputs than this window pins")
-            elif extra != ["ops"] or have["ops"].get("digest") != "sha256:" + ops_sha:
-                raise PrivacyError("the release was not built from the checked layer")
+            extra = set(have) - set(self.inputs)
+            if (not optional and extra != set(ops)) or (optional and not extra <= set(ops)):
+                raise PrivacyError("the release was built from other inputs than this window pins")
+            for n in extra:
+                dg, sc = ops[n]
+                if dg is None or have[n].get("digest") != "sha256:" + dg or (sc is not None and have[n].get("sidecar") != sc):
+                    raise PrivacyError("the release was not built from the checked layer")
             parsed = pf.read_features_arrow(arrow)
             recs = parsed["features"]
-            if parsed.get("frame_record") != json.loads(json.dumps(w.frame.to_record())):
+            if parsed.get("frame_record") != _frozen_record(w.frame.to_record()):
                 raise PrivacyError("the feature table is not in the frame of this window")
         except PrivacyError:
             raise
         except Exception:
             raise PrivacyError("the release cannot be checked (unreadable or unexpected manifest or feature table)") from None
-        table = {}
+        table, expected = {}, set()
         for r in recs:
             ks = [k for _, k in r["external_keys"]]
-            if any(key_hit(self.deny, k) for k in ks):
+            meta = {k: v for k, v in r.items() if k not in ("positions_q", "triangles")}
+            if any(key_hit(self.deny, k) for k in ks) or self.deny.obj_denied(meta):
                 raise PrivacyError("not a public-window release: it contains a denied feature")
             try:
                 local = w.frame.ecef_q_to_local(np.asarray(r["positions_q"], dtype=np.int64))
@@ -497,6 +602,10 @@ class Seal:
                 raise PrivacyError("a feature of the release lies outside the window") from None
             if not w.contains_local(local[:, :2]):
                 raise PrivacyError("a feature of the release lies outside the region window")
+            if len(local):
+                expected.add(r["feature_id"])
+                if not r["external_keys"]:
+                    raise PrivacyError("the release has a renderable feature without a source key")
             if r["external_keys"]:
                 table[r["feature_id"]] = {"class": r["class"], "kind": r["kind"], "source": r["external_keys"][0][0], "key": r["external_keys"][0][1]}
         try:
@@ -516,15 +625,18 @@ class Seal:
             # a second, independent test of R1 on the actual content (exact zone distance), cheap and in this one function
             if (g and self.deny.bbox_denied(g["bbox"])) or ("at" in f and self.deny.point_denied(*f["at"])):
                 raise PrivacyError("not a public-window release: it contains a feature inside the private-zone buffer")
-        check_glb(glb, table, w, self.deny)
-        self.release = rel.name
-        return feats, glb, arrow
+        check_glb(glb, table, w, self.deny, expected)
+        rname = (name or rel.name)
+        dg = hashlib.sha256(json.dumps({"window": w.ident, "inputs": self.inputs, "derived": self.derived, "region": self.region_sha, "release": rname,
+                                        "products": {k: _digest_hex(prods[k]["digest"]) for k in ("features.arrow", "visual.glb")}},
+                                       sort_keys=True).encode()).hexdigest()
+        return Verified(rname, feats, glb, arrow, dg)
 
     @property
     def digest(self) -> str:
-        """one pinned digest over the window identity, the input digests, the region file and the release served at start"""
-        return hashlib.sha256(json.dumps({"window": self.window.ident, "inputs": self.inputs, "region": self.region_sha, "release": self.release},
-                                         sort_keys=True).encode()).hexdigest()
+        """the identity of the SESSION's seal: window, inputs, region file and the startup release bound at start (never changes)"""
+        return hashlib.sha256(json.dumps({"window": self.window.ident, "inputs": self.inputs, "derived": self.derived, "region": self.region_sha,
+                                          "release": self._startup}, sort_keys=True).encode()).hexdigest()
 
     # ---- R4: the layer as ONE document ---------------------------------------------------------------------------------
     def check_layer(self, header: dict, ops: list) -> None:
@@ -551,7 +663,7 @@ class Seal:
             text = S.canonical_bytes(S.Document(header, ops))
         except Exception:
             raise PrivacyError(GENERIC_REFUSAL) from None
-        if self.deny.text_denied(text):
+        if self.deny.text_denied(text) or self.deny.obj_denied(header) or self.deny.obj_denied(ops):     # raw text AND decoded keys/values
             raise PrivacyError(GENERIC_REFUSAL)
 
     def keep(self, key, x_mm=None, y_mm=None) -> bool:
@@ -565,8 +677,14 @@ class Seal:
 
     # ---- R5: egress ---------------------------------------------------------------------------------------------------
     def egress(self, body: bytes) -> bytes:
+        """every response body: raw text and (it is JSON) every decoded key and value; a hit is one generic refusal"""
         if self.deny.text_denied(body):
             raise PrivacyError(GENERIC_REFUSAL)
+        try:
+            if self.deny.obj_denied(json.loads(body)):
+                raise PrivacyError(GENERIC_REFUSAL)
+        except ValueError:
+            pass
         return body
 
 

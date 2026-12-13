@@ -1,0 +1,17 @@
+{
+ "selected": "b5",
+ "tagDuringDrag": "height 15.0 m to 27.2 m  (9 storeys)",
+ "afterHeight": "{\"h\":27.200000000000003,\"ops\":[[\"e0001\",\"building.set\",\"pending\"]]}",
+ "afterCorner": "[\"Depot: height 27.2 m\",\"Depot: footprint 36.5 m by 21.5 m\"]",
+ "afterStroke": "[[\"building.set\",\"pending\"],[\"building.set\",\"pending\"],[\"terrain.sculpt\",\"pending\"]]",
+ "refusal": "OPS_TERRAIN_REFUSED | Ground near a bridge or road structure cannot be sculptedThe stroke reached a road that sits on a structure. Sculpt outside the hatched area, or shorten the brush radius.DismissOPS_TERRAIN_REFUSED",
+ "opsAfterRefusal": 3,
+ "afterUndoUndoRedo": "{\"ops\":2,\"redo\":1}",
+ "duringCompile": "{\"c\":{\"pending\":0,\"saved\":2,\"compiled\":0},\"job\":true,\"truth\":\"Approximate preview. 2 changes are not in the compiled world yet\"}",
+ "afterCompile": "{\"c\":{\"pending\":0,\"saved\":0,\"compiled\":2},\"job\":false,\"truth\":\"Final. Compiled world 7e15461\"}",
+ "zone": "{\"zones\":[\"z1\"],\"tab\":\"stack\"}",
+ "mods": "[[\"Terraces\",\"z1\"]]",
+ "zones2": "[[\"z1\",\"ring\"],[\"z2\",\"painted\"]]",
+ "errors": [],
+ "nonFileRequests": []
+}

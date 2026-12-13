@@ -179,3 +179,41 @@ def build_field(dtm, bbox, cell: float, road_geom=None, grading_window: int = 3)
         graded = shapely.contains_xy(road_geom, X, Y)
         z = np.where(graded, _box(z, grading_window // 2), z)
     return Field(z, inferred, graded, x0, y0, cell)
+
+
+def sculpt_enabled(P: dict) -> bool:
+    """region switch params.terrain_sculpt == "ops" (TERRAIN-1): terrain.sculpt ops of an ops layer are applied; otherwise they are refused"""
+    return P.get("terrain_sculpt") == "ops"
+
+
+def sculpt_clear_mm(P: dict) -> int:
+    """refusal clearance around bridges, tunnels and covered ways (param terrain_sculpt_clear_mm)"""
+    return int(P.get("terrain_sculpt_clear_mm", 20000))
+
+
+def sculpt_reach_mm(P: dict) -> int:
+    """how far beyond its own cell a ground reader looks (locality margin, ops/sculpt.py): kerb offsets read ground_z at the nearest kerb
+    point, up to kerb_band + kerb_blend away (kerb_osm.offset); 0 without kerbs"""
+    from . import kerb_osm
+    return kerb_osm.param(P, "kerb_band_mm") + kerb_osm.param(P, "kerb_blend_mm") if kerb_osm.enabled(P) else 0
+
+
+def finish_field(field: Field, sculpt_ops=None) -> Field:
+    """THE ONE factory where a Field becomes final (TERRAIN-1, research/places/edit14/DESIGN.md 2.1). Every builder that makes a Field
+    for the draped surfaces passes it through here (static scan: tests/test_terrain1.py). Without sculpt ops the SAME object comes
+    back (flag off: nothing is read, copied or recomputed). With ops (compiler/ops/sculpt.py): the delta is added to a COPY of the node
+    heights; nodes with delta 0 keep their exact float bits; the DEM raster and every source are untouched; sculpted nodes are marked
+    inferred (their height is an edit, not an observation). Lazy caches (_cm, _cmin) are built after, so upper()/lower() see it.
+    Raises ValueError for an out-of-region or over-budget stroke (merge.Ctx.apply_terrain pre-checks and maps it to an ops error)."""
+    if not sculpt_ops:
+        return field
+    from ..ops import sculpt
+    if type(field) is not Field:
+        raise ValueError("terrain.sculpt needs the uniform grid Field (terrain_mode grid)")
+    cell_mm = int(round(field.cell * 1000))
+    x0_mm, y0_mm = int(round(field.x0 * 1000)), int(round(field.y0 * 1000))
+    delta, stats = sculpt.evaluate(sculpt_ops, field.z, x0_mm, y0_mm, cell_mm)
+    nz = delta != 0
+    f = Field(np.where(nz, field.z + delta / 1000.0, field.z), np.where(nz, True, field.inferred), field.graded, field.x0, field.y0, field.cell)
+    f.sculpt = stats
+    return f

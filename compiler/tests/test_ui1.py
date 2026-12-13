@@ -191,7 +191,7 @@ class TestApi(Base):
             if f.name == "compile_job.py":      # EDIT-10: the one writer of the UI package: exactly the three snapshot files under <out>/_ui_compile/<sha>/
                 # EDIT-15: no pathname write at all: every file is created relative to a verified directory descriptor (safeio)
                 self.assertEqual(re.findall(r"\.(write_bytes|write_text)\(", t), [])
-                self.assertEqual(len(re.findall(r"safeio\.write_in_dir\(", t)), 3)
+                self.assertEqual(len(re.findall(r"safeio\.write_in_dir\(", t)), 4)      # EDIT-21: + the scope file
                 self.assertIn('safeio.fd_path(jfd)', t)          # EDIT-19 3: rooted in the opened job directory descriptor
                 self.assertNotRegex(t, r"write_atomic|open\(")
                 continue

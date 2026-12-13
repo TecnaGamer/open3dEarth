@@ -1551,6 +1551,35 @@
    "status": "curated",
    "symbol": "compiler/real/buildings_detail.py:FACADE_BAY_MM",
    "type": "int"
+  },
+  {
+   "bounds": null,
+   "default": null,
+   "doc": "TERRAIN-1: 'ops' applies terrain.sculpt ops of the region's ops layer to the compile's Field nodes (one factory, terrain.finish_field); absent: such ops are refused (OPS_NOT_ENABLED), the code path is not entered",
+   "id": "terrain_sculpt",
+   "kind": "param",
+   "owner": "compiler/real/terrain.py",
+   "scope": [
+    "region"
+   ],
+   "status": "curated",
+   "type": "str"
+  },
+  {
+   "bounds": {
+    "max": 200000,
+    "min": 0
+   },
+   "default": 20000,
+   "doc": "TERRAIN-1: a terrain.sculpt stroke whose support (plus one cell diagonal) comes within this distance of a bridge, tunnel or covered way is refused, mm (ESTIMATE; structure clearance is not measured)",
+   "id": "terrain_sculpt_clear_mm",
+   "kind": "param",
+   "owner": "compiler/real/terrain.py",
+   "scope": [
+    "region"
+   ],
+   "status": "curated",
+   "type": "int"
   }
  ],
  "schema": "o3e.knob_registry/1"

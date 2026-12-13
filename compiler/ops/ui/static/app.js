@@ -12,11 +12,12 @@ async function api(path,body){
 // EDIT-19 7: THE write path of the page. Every mutation goes through mutate(); an uncertain outcome (HTTP 503 / OPS_WRITE_UNCERTAIN / a
 // network failure after the request left) is reconciled by ONE rule: re-read the layer and compare its sha with the sha the write
 // intended and with the sha it was based on. state: applied | not-applied | changed (some other writer) | refused.
+function validOps(o){return !!o&&o._http===200&&o.status!=='ERROR'&&typeof o.sha256==='string'&&/^[0-9a-f]{64}$/.test(o.sha256)&&Array.isArray(o.ops);}
 async function mutate(path,body){
   let r;try{r=await api(path,body);}catch(e){r={status:'ERROR',code:'NETWORK',_http:0};}
   if(r.status==='OK')return {state:'applied',r:r};
   if(!(r._http===503||r._http===0||r.code==='OPS_WRITE_UNCERTAIN'))return {state:'refused',r:r};
-  let now=null;try{const o=await api('/api/ops');S.ops=o.ops;S.sha=o.sha256;now=o.sha256;renderOps();}catch(e){}
+  let now=null;try{const o=await api('/api/ops');if(validOps(o)){S.ops=o.ops;S.sha=o.sha256;now=o.sha256;renderOps();}}catch(e){}   // EDIT-21 6: an error body is NOT a snapshot
   const state=now===null?'unknown':(r.intended_sha256&&now===r.intended_sha256)?'applied':(now===body.base_sha)?'not-applied':'changed';
   return {state:state,r:r};
 }
@@ -148,7 +149,7 @@ async function submit(op){
   const m=await mutate('/api/append',op);const r=m.r;
   if(m.state==='applied'){showError('');$('error').textContent='';showResult(r);await reloadOps();}else{showError(r);}
 }
-async function reloadOps(){const o=await api('/api/ops');S.ops=o.ops;S.sha=o.sha256;renderOps();const keep=S.sel;select(keep);
+async function reloadOps(){const o=await api('/api/ops');if(!validOps(o)){showError(o);return false;}S.ops=o.ops;S.sha=o.sha256;renderOps();const keep=S.sel;select(keep);
   if(window.O3E_EDITOR&&S.three&&S.three.ready&&window.O3E_EDITOR.state.root){window.O3E_EDITOR.syncSaved();window.O3E_EDITOR.refresh();}}
 function renderOps(){const d=$('ops');d.textContent='';$('sha').textContent=S.sha.slice(0,12);
   S.ops.forEach(function(o){d.appendChild(el('div',{class:'op'},[el('span',{text:JSON.stringify(o)}),

@@ -72,13 +72,6 @@ class Session:
         if rel is None or verify_release(rel)["status"] != "OK":
             raise StartError("no valid CURRENT release in --out")
         self.release = rel
-        try:
-            feats, glb, _ = self.seal.check_release(rel)
-        except privacy.PrivacyError as e:
-            raise StartError(str(e)) from None
-        self.features = feats
-        self.glb = glb
-        self.manifest_digest = rel.name
         three = Path(three_dir) if three_dir else self.data_root / "cache" / "three-0.147.0"
         self.vendor = {}
         for route, rel_path in THREE_FILES.items():
@@ -86,27 +79,37 @@ class Session:
             if not fp.is_file():
                 raise StartError(f"vendored three.js file missing: {rel_path}")
             self.vendor[route] = fp.read_bytes()
-        mj = rel / "materials.json"
-        try:
-            self.materials = json.loads(mj.read_bytes()) if mj.is_file() else {}
-        except ValueError:
-            self.materials = {}
         self.static = {r: ((STATIC / n).read_bytes(), ct) for r, (n, ct) in STATIC_ROUTES.items()}
-        # layer: created through the library when absent; header must name this region
+        # layer: created through the library when absent (its header is gated BEFORE the locked write, EDIT-21 4); the header must name this
+        # region. Startup text is fixed: a parser message can quote a member name, which may be a private key.
         if not self.layer.exists():
-            api.new_layer(self.layer, layer_name, self.region["name"], time.strftime("%Y-%m-%d", time.gmtime()), [author])
+            try:
+                api.new_layer(self.layer, layer_name, self.region["name"], time.strftime("%Y-%m-%d", time.gmtime()), [author], gate=self.gate)
+            except S.OpsError:
+                raise StartError("the new layer cannot be created here (its name or author handle is not allowed)") from None
         try:
             snap = api.load_layer(self.layer, self.region)
         except S.OpsError as e:
-            raise StartError(f"layer unreadable: {e}") from None
+            raise StartError("the layer cannot be read (" + (e.code if e.code in privacy.SAFE_COMPILE_CODES else "OPS_BAD_JSON") + ")") from None
+        except Exception:
+            raise StartError("the layer cannot be read") from None
         if snap["header"].get("region") != self.region["name"]:
             raise StartError("the layer was written for another region (OPS_REGION_MISMATCH)")
         if snap["problems"]:
-            raise StartError("the layer has problems: " + ", ".join(sorted({p.get("code", "?") for p in snap["problems"]})))
+            raise StartError("the layer has problems: " + ", ".join(sorted({p.get("code", "?") if p.get("code") in privacy.SAFE_COMPILE_CODES else "OPS_BAD_VALUE" for p in snap["problems"]})))
         try:
             self.seal.check_layer(snap["header"], snap["ops"])
         except privacy.PrivacyError as e:
             raise StartError("the existing layer cannot be served: " + str(e)) from None
+        # the startup release is the release of this window AND (when it was built with a layer) of THIS layer; then the seal is bound for good
+        try:
+            ver = self.seal.check_startup(rel, snap["sha256"])
+            self.seal.bind_startup(rel.name)
+        except privacy.PrivacyError as e:
+            raise StartError(str(e)) from None
+        self.features = ver.features
+        self.glb = ver.glb
+        self.manifest_digest = rel.name
         self.baseline_raw = S.read_file(self.layer)
         self.token = secrets.token_urlsafe(32)
         self.write_lock = threading.Lock()
@@ -369,7 +372,10 @@ class Session:
                     if path == "/api/compile":
                         if set(req) - {"base_sha"}:
                             raise S.OpsError("OPS_UNKNOWN_FIELD", "compile takes {base_sha}")
-                        return self._json(200, {"status": "OK", "job": sess.jobs.start(sess.need_sha(req.get("base_sha")))})
+                        base = sess.need_sha(req.get("base_sha"))
+                        with sess.check_lock:               # EDIT-21 1: a compile needs a PASSING check of this very layer version (same binding code,
+                            sess.check_json(base)           # scoped to the window); a failing or stale check starts nothing
+                        return self._json(200, {"status": "OK", "job": sess.jobs.start(base)})
                     if path == "/api/roof-preview":
                         return self._json(200, sess.roof_preview_json(req))
                     if path == "/api/check":

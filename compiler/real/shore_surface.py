@@ -178,7 +178,7 @@ def corrected_dtm(dtm, water, piers, obs: dict | None, band_m: float):
 def apply(b):
     """Rebuild b.field from the corrected array (S1-S4); subtract accepted piers from b.sea (S3). Keeps the uncorrected
     field as b._shore_field0 for the provenance rule (S6)."""
-    from .terrain import build_field
+    from .terrain import build_field, finish_field
     P = b.P
     if b.region.get("profile") not in PROFILES or P.get("terrain_mode", "grid") != "grid":
         raise AdapterError("shore_surface: only the generic profile with terrain_mode grid is supported")
@@ -200,7 +200,7 @@ def apply(b):
     water = water_geometry(b.sea, [w.geom for w in b.osm["water"]], pu)
     dtm2, st = corrected_dtm(b.dtm, water, pu, obs, param(P, "shore_band_mm") / 1000.0)
     b._shore_field0 = b.field
-    b.field = build_field(dtm2, b.bbox, P["drape_cell_mm"] / 1000.0, None, 1)
+    b.field = finish_field(build_field(dtm2, b.bbox, P["drape_cell_mm"] / 1000.0, None, 1), getattr(b, "sculpt_ops", None))   # TERRAIN-1
     dz = b.field.z - b._shore_field0.z
     rules = {}
     for _, _, _, rule in piers:

@@ -102,3 +102,8 @@ Terrain edit decisions recorded with EDIT-14 (adopted defaults Q1-Q5 unless the 
 
 ## Owner decisions 2026-12-13 (item 32, EDIT-16 power-editor design; question UI)
 32a. Rules live in the same op log as other edits (o3e.ops/3 with zone.set, rule.set; precedence: registry default, region params, rules by scope, feature ops). 32b. No embedded scripting layer: bounded expression nodes only. 32c. Registry of every generator knob enforced by a coverage test with a ratchet (no new code-only knobs). 32d. First region-scale target: 2 x 2 km windows. 32e. Authored procedural terrain allowed, labelled AUTHORED in the output.
+
+## Owner direction and decisions 2026-12-13 (item 33)
+33a (verbatim): "Also you should be using fable for designing the editor ui" (memory feedback_fable-for-editor-ui; UI/UX design agents run on the Fable model).
+33b. EDIT-22 UI design (research/places/edit22/UI_DESIGN.md, mockup, MIGRATION.md) answers (question UI): Q1 layout = viewport-first, 5-tool rail, contextual panel, bottom bar with timeline/state/Save (build it); Q2 Save triggers an automatic background compile (one button); Q3 painted zone masks are converted to clean polygons; Q4 grey frame, colour only for state, dark default with light available; Q5 build order after the layout = terrain brush, then zones and terrain stack, then rules.
+33c. EDIT-20 privacy review: owner chose another full round (EDIT-21), then a re-review.

@@ -10,6 +10,7 @@ and read through /proc/self/fd, the clone links the inodes it inspected, and a r
 "done" means the compile succeeded for the layer bytes of that hash: it is NOT a certificate that nothing else changed."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
@@ -138,7 +139,15 @@ class CompileJobs:
             jp = safeio.fd_path(jfd)                 # names the OPEN job directory; no ancestor is walked again
             safeio.write_in_dir(jfd, "snapshot.ops.jsonl", job["raw"])
             region, side, _ = ops_cli.pin_region(self.region, Path(jp) / "snapshot.ops.jsonl", self.data_root)
-            safeio.write_in_dir(jfd, "snapshot.ops.jsonl.provenance.json", json.dumps(side, sort_keys=True).encode())
+            # EDIT-21 1: the SOURCE WINDOW of this job. The child binds only against records inside the region bbox whose key is not
+            # denied (merge._Scope). The key list lives in a file next to the snapshot; its sha256 and the bbox are in the layer's
+            # acquisition sidecar, whose digest is part of the scene key and of the manifest (the seal compares it on the way back).
+            scope_raw = json.dumps({"keys": sorted(self.seal.deny.keys)}, sort_keys=True).encode()
+            safeio.write_in_dir(jfd, "snapshot.ops.jsonl.scope.json", scope_raw)
+            side = dict(side, window_scope={"bbox_mm": list(self.region["bbox_mm"]), "keys_sha256": hashlib.sha256(scope_raw).hexdigest()})
+            side_raw = json.dumps(side, sort_keys=True).encode()
+            safeio.write_in_dir(jfd, "snapshot.ops.jsonl.provenance.json", side_raw)
+            side_digest = "sha256:" + hashlib.sha256(side_raw).hexdigest()
             region = json.loads(json.dumps(region))
             region["visual"] = dict(region.get("visual") or {}, paint_materials=True)       # opt-in painting of the edited materials
             safeio.write_in_dir(jfd, "compile.region.json", json.dumps(region, sort_keys=True).encode())
@@ -177,10 +186,10 @@ class CompileJobs:
             except OSError:
                 raise RuntimeError("compile result outside the job store") from None
             rel = Path(safeio.fd_path(rfd))
-            _feats, glb, _arrow = self.seal.check_release(rel, job["layer_sha"], name=name)     # THE gate; the live store is untouched
-            with self.lock:
-                self.glb = (job["id"], glb, job["layer_sha"])
-                job.update(status="done", release=name, wall_s=round(time.monotonic() - job["t0"], 1))
+            ver = self.seal.check_job(rel, name, job["layer_sha"], side_digest)     # THE gate (own identity; the startup seal is not touched)
+            with self.lock:                          # EDIT-21 1/2: only the verified package bytes are retained (in memory); the job directory
+                self.glb = (job["id"], ver.glb, job["layer_sha"])     # (store, ops report with `generated`, companions) is deleted below
+                job.update(status="done", release=name, identity=ver.digest, wall_s=round(time.monotonic() - job["t0"], 1))
             ok = True
         except Exception as e:                       # a fixed message by kind; never a traceback, path or key to the browser
             if isinstance(e, privacy.PrivacyError):
@@ -194,8 +203,7 @@ class CompileJobs:
             with self.lock:
                 job.update(status="failed", message=msg[:300], wall_s=round(time.monotonic() - job["t0"], 1))
         finally:
-            if not ok:                               # EDIT-19 3: a refused or failed job leaves nothing behind (CURRENT, products, snapshot)
-                self._drop_job_dir(cfd, jid)
+            self._drop_job_dir(cfd, jid)             # EDIT-19 3 / EDIT-21 1: a job (refused, failed OR accepted) leaves nothing behind on disk
             for fd in (rfd, jfd, cfd):
                 if fd is not None:
                     os.close(fd)

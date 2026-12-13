@@ -338,19 +338,19 @@ def canon_line(o):
 class TestBrowserReconcile(unittest.TestCase):
     def run_js(self, status, intended, fresh, base):
         src = (STATIC / "app.js").read_text()
-        a = src.index("async function mutate")
+        a = src.index("function validOps")
         b = src.index("const S={session:null")
         prog = ("const S={sha:'" + base + "',ops:[]};function renderOps(){};"
-                "async function api(p,body){ if(p==='/api/ops')return {ops:[],sha256:'" + fresh + "'};"
+                "async function api(p,body){ if(p==='/api/ops')return {ops:[],sha256:'" + fresh + "',_http:200};"
                 "return " + json.dumps({"status": "ERROR", "code": "OPS_WRITE_UNCERTAIN" if status == 503 else "OPS_BAD_VALUE", "_http": status, "intended_sha256": intended}) + ";}\n"
                 + src[a:b] + "\nmutate('/api/batch',{base_sha:'" + base + "'}).then(r=>console.log(r.state));")
         return subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout.strip()
 
     def test_f7_503_is_reconciled_by_comparing_fresh_sha_with_intended_and_base(self):
-        self.assertEqual(self.run_js(503, "B" * 4, "B" * 4, "A" * 4), "applied")
-        self.assertEqual(self.run_js(503, "B" * 4, "A" * 4, "A" * 4), "not-applied")
-        self.assertEqual(self.run_js(503, "B" * 4, "C" * 4, "A" * 4), "changed")
-        self.assertEqual(self.run_js(400, None, "A" * 4, "A" * 4), "refused")
+        self.assertEqual(self.run_js(503, "b" * 64, "b" * 64, "a" * 64), "applied")
+        self.assertEqual(self.run_js(503, "b" * 64, "a" * 64, "a" * 64), "not-applied")
+        self.assertEqual(self.run_js(503, "b" * 64, "c" * 64, "a" * 64), "changed")
+        self.assertEqual(self.run_js(400, None, "a" * 64, "a" * 64), "refused")
 
     def test_f7_every_write_handler_uses_mutate(self):
         for f in ("app.js", "editor3d.js"):
