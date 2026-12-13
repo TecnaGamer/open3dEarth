@@ -27,6 +27,7 @@
   <div id="ed-tag" hidden></div>
   <div id="ed-card" role="alert" hidden></div>
   <div id="ed-pop" hidden></div>
+  <div id="ed-coach" role="status" aria-live="polite" aria-label="Getting started" hidden></div>
 </main>
 
 <aside id="insp" aria-label="Inspector">
@@ -63,9 +64,11 @@
     <tr><td><kbd>P</kbd></td><td>Place a tree (plan view)</td><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save changes; the compile follows</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Cancel a drag, then deselect</td><td><kbd>\</kbd> (hold)</td><td>Before: the compiled world without your changes</td></tr>
     <tr><td><kbd>Del</kbd></td><td>Delete the selected tree</td><td><kbd>Shift</kbd> (drag)</td><td>Height in 1 m steps</td></tr>
+    <tr><td><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>In the view: next / previous feature</td><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd></td><td>Building height to the next 0.1 m; with <kbd>Shift</kbd> the next whole metre</td></tr>
+    <tr><td><kbd>Esc</kbd> <kbd>Esc</kbd> <kbd>Tab</kbd></td><td>Leave the view with the keyboard</td><td><kbd>&larr;</kbd> <kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>&rarr;</kbd></td><td>Move the selected tree by 0.1 m; with <kbd>Shift</kbd> by 1 m</td></tr>
     <tr><td><kbd>?</kbd></td><td>This sheet</td><td><kbd>H</kbd> <kbd>T</kbd></td><td>Older keys; both now mean Select</td></tr>
   </table>
-  <p class="muted">Every key is also a visible button. Nothing is written until you save. Sculpt (B) and Zone (Z) are not built yet.</p>
+  <p class="muted">Every key is also a visible button. Nothing is written until you save. A saved change is taken back from the timeline: choose its chip, then Revert; the revert is a pending change until you save. Sculpt (B) and Zone (Z) are not built yet.</p>
   <h3>The four state words</h3>
   <p class="muted"><i class="dot pending"></i> pending: on this page only, lost if the page closes. <i class="dot saved"></i> saved: written to the change log, not in the compiled world yet.
     <i class="dot compiled"></i> compiled: in the compiled world. Approximate preview: the view shows at least one change the compile has not confirmed.</p>
@@ -80,5 +83,6 @@
   <h4>Last error (verbatim; real errors only)</h4><pre id="error"></pre>
 </div></div>
 <script src="/vendor/three.min.js?t=__T__"></script><script src="/vendor/GLTFLoader.js?t=__T__"></script><script src="/vendor/OrbitControls.js?t=__T__"></script>
+<script src="/core/derive.js?t=__T__"></script><script src="/core/ops.js?t=__T__"></script><script src="/core/frame.js?t=__T__"></script><script src="/core/session.js?t=__T__"></script><script src="/core/refusals.js?t=__T__"></script>
 <script src="/editor3d.js?t=__T__"></script><script src="/app.js?t=__T__"></script>
 </body></html>

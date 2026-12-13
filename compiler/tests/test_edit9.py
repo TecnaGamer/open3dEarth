@@ -10,7 +10,7 @@ from pathlib import Path
 from compiler.ops import api, check_region
 from compiler.ops import schema as S
 from compiler.ops.ui import server
-from compiler.tests.test_editor3d import ENGINE_TOKENS, STATIC
+from compiler.tests.test_editor3d import ENGINE_TOKENS, STATIC, editor_bundle
 from compiler.tests import test_ops as TO
 from compiler.tests.test_ops import A, _bytes, _codes
 from compiler.tests.test_ui1 import Base as UIBase
@@ -184,7 +184,7 @@ class TestCompile(TO.Base):
 class TestEditorHelpers(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node missing")
     def test_pure_helpers(self):
-        js = (STATIC / "editor3d.js").read_text()
+        js = editor_bundle()
         prog = ("global.window={};global.document={getElementById:()=>null};global.THREE={Raycaster:function(){},Vector2:function(){}};" + js + ";"
                 "const E=window.O3E_EDITOR;const me='tester';"
                 "const saved=[{id:'a',op:'building.set',author:me,target:{key:'k1'},set:{height_mm:9000,roof_colour:'#aa0000'}},"

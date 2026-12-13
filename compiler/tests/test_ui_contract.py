@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 from compiler.ops.ui import server
-from compiler.tests.test_editor3d import ENGINE_TOKENS
+from compiler.tests.test_editor3d import ENGINE_TOKENS, editor_bundle, editor_scripts
 
 STATIC = Path(server.__file__).resolve().parent / "static"
 NODE = shutil.which("node")
@@ -48,10 +48,16 @@ def text(name):
     return (STATIC / name).read_text()
 
 
+CORE_FILES = ["core/derive.js", "core/ops.js", "core/frame.js", "core/session.js", "core/refusals.js"]     # EDIT-30: the core in its own files
+
+
 def core_text():
-    t = text("editor3d.js")
-    a, b = t.index("/*O3E-CORE-BEGIN*/"), t.index("/*O3E-CORE-END*/")
-    return t[a:b]
+    """the core exactly as the page loads it (script order of index.html), without the facade"""
+    return "\n;".join(text(n) for n in editor_scripts()[:-1])
+
+
+def view_text():
+    return text("editor3d.js") + text("app.js")
 
 
 def node(prog):
@@ -79,7 +85,16 @@ class TestFilesAreServedAndScanned(unittest.TestCase):
 
     def test_page_storage_and_network_calls_stay_where_they_are(self):
         for p in STATIC.rglob("*.js"):
-            self.assertNotRegex(p.read_text(), r"localStorage|sessionStorage|indexedDB|showSaveFilePicker|createObjectURL|document\.cookie", p.name)
+            self.assertNotRegex(p.read_text(), r"sessionStorage|indexedDB|showSaveFilePicker|createObjectURL|document\.cookie", p.name)
+            if p.name != "app.js":
+                self.assertNotIn("localStorage", p.read_text(), p.name)
+        # EDIT-30: ONE stored fact, in ONE file: that the getting-started card was finished. One key, one constant value, nothing computed.
+        app = text("app.js")
+        self.assertEqual(re.findall(r"localStorage\.\w+\([^)]*\)", app), ["localStorage.getItem(COACH_KEY)", "localStorage.setItem(COACH_KEY,'done')"])
+        self.assertEqual(app.count("localStorage"), 2)
+        self.assertEqual(re.findall(r"COACH_KEY\s*=\s*[^;]+;", app), ["COACH_KEY='o3e.coach';"])
+        for n in CORE_FILES:
+            self.assertEqual(len(re.findall(r"\bfetch\(", text(n))), 0, n)
         self.assertEqual(len(re.findall(r"\bfetch\(", text("app.js"))), 2)             # api() and the release GLB
         self.assertEqual(len(re.findall(r"\bfetch\(", text("editor3d.js"))), 1)        # the compiled GLB of a finished job
         self.assertNotRegex(text("index.html") + text("app.css"), r"https?://|@import|url\(")   # nothing is loaded from elsewhere
@@ -88,7 +103,7 @@ class TestFilesAreServedAndScanned(unittest.TestCase):
 class TestContract(unittest.TestCase):
     def test_dom_ids_survive(self):
         html, js = text("index.html"), text("editor3d.js")
-        for i in HTML_IDS + SHELL_IDS:
+        for i in HTML_IDS + SHELL_IDS + ["ed-coach", "ed-pop"]:
             self.assertIn(f'id="{i}"', html, i)
         for i in BUILT_IDS:
             self.assertTrue(f"id:'{i}'" in js or f'id="{i}"' in html, i)
@@ -98,7 +113,7 @@ class TestContract(unittest.TestCase):
     @unittest.skipUnless(NODE, "node missing")
     def test_facade_members_survive_and_reexport_the_core(self):
         checks = "".join(f"out.same['{ns}.{n}']=(E.{n}===C.{ns}.{n});" for ns, names in REEXPORT.items() for n in names)
-        out = node(STUB + text("editor3d.js") + ";const E=window.O3E_EDITOR,C=globalThis.O3E_CORE;const out={keys:Object.keys(E),same:{}};"
+        out = node(STUB + editor_bundle() + ";const E=window.O3E_EDITOR,C=globalThis.O3E_CORE;const out={keys:Object.keys(E),same:{}};"
                    + checks + "out.state=['pending','undo','redo','saves'].map(function(k){return k in E.state;});"
                    "out.live=(function(){const before=E.state.pending;E.state.pending={a:{height_mm:1}};return [E.state.pending.a.height_mm,before!==E.state.pending];})();"
                    "console.log(JSON.stringify(out))")
@@ -106,6 +121,25 @@ class TestContract(unittest.TestCase):
         self.assertEqual([k for k, v in out["same"].items() if not v], [])
         self.assertEqual(out["state"], [True] * 4)
         self.assertEqual(out["live"], [1, True])
+
+    def test_core_files_are_the_served_split_and_the_facade_holds_no_copy(self):
+        """EDIT-30 (1): ops / derive / frame / session / refusals are files of their own, loaded by the page before the facade; the facade
+        defines none of the core's functions itself (one source) and refuses to start without the core"""
+        self.assertEqual(sorted(editor_scripts()[:-1]), sorted(CORE_FILES))
+        self.assertEqual(editor_scripts()[0], "core/derive.js")                           # the others need C.derive / C.clone at load
+        for n in CORE_FILES:
+            self.assertIn("/" + n, server.STATIC_ROUTES)
+            self.assertEqual(server.STATIC_ROUTES["/" + n], (n, "text/javascript; charset=utf-8"))
+        js = text("editor3d.js")
+        self.assertNotIn("O3E-CORE-BEGIN", js)
+        self.assertNotRegex(js, r"\b(?:O|D|F|SS|R)\.\w+=function|O3E_CORE\s*=")
+        for needle in ("planSave=function", "mergeEntry=function", "fitFrame=function", "SS.create=function", "R.TABLE="):
+            self.assertNotIn(needle, js)
+            self.assertEqual(core_text().count(needle), 1, needle)
+        if NODE:
+            r = subprocess.run(["node", "-e", STUB + js], capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("core", r.stderr)
 
     def test_one_write_path_and_known_read_routes(self):
         t = text("editor3d.js")
@@ -121,6 +155,9 @@ class TestCore(unittest.TestCase):
         c = core_text()
         self.assertGreater(len(c), 4000)
         self.assertEqual(CORE_FORBIDDEN.findall(c), [])
+        for p in sorted((STATIC / "core").iterdir()):                                      # every file in core/, loaded by the page or not
+            self.assertIn(str(p.relative_to(STATIC)), CORE_FILES)
+            self.assertEqual(CORE_FORBIDDEN.findall(p.read_text()), [], p.name)
 
     def test_scan_detects_a_planted_page_call(self):
         self.assertTrue(CORE_FORBIDDEN.search("x=document.getElementById('a')"))
@@ -238,8 +275,8 @@ class TestRefusals(unittest.TestCase):
             self.assertEqual((m["title"], m["body"], m["action"]), (o["g"], "", None))
         self.assertEqual(o["fields"], o["other"])                                          # no extra field a view could style by
         self.assertNotIn("family", o["model"])                                             # the model never hands the family to the view
-        js, css, html = text("editor3d.js"), text("app.css"), text("index.html")
-        view = js[js.index("/*O3E-CORE-END*/"):] + text("app.js")
+        css, html = text("app.css"), text("index.html")
+        view = view_text()
         self.assertNotRegex(view, r"\.family|GENERIC|OPS_NOT_ENABLED|UI_REFUSED")           # the view cannot branch on the privacy case
         self.assertNotRegex(css + html, r"(?i)priva|denied|deny|protected|locked")           # no style or markup hook for it either
         self.assertNotRegex(view, r"(?i)denylist|private zone|protected")

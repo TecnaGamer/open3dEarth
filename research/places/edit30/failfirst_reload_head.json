@@ -1,0 +1,55 @@
+{
+ "what": "reload scenario of compiler/tests/browser/edit30_drive.mjs (only-reload) against the page of HEAD eabc726 (static files served from a scratch copy), toy region",
+ "page_exceptions": 7,
+ "cases": {
+  "features_403": {
+   "page_unchanged": true,
+   "changed_fields": [],
+   "card": null
+  },
+  "session_500": {
+   "page_unchanged": false,
+   "changed_fields": [
+    "place"
+   ],
+   "card": null
+  },
+  "ops_error_body_200": {
+   "page_unchanged": false,
+   "changed_fields": [
+    "ops"
+   ],
+   "card": null
+  },
+  "ops_403_all": {
+   "page_unchanged": false,
+   "changed_fields": [
+    "ops"
+   ],
+   "card": null
+  },
+  "features_unknown_200": {
+   "page_unchanged": false,
+   "changed_fields": [
+    "ops"
+   ],
+   "card": null
+  },
+  "session_half_200": {
+   "page_unchanged": false,
+   "changed_fields": [
+    "ops",
+    "place"
+   ],
+   "card": null
+  },
+  "network_down": {
+   "page_unchanged": false,
+   "changed_fields": [
+    "ops",
+    "place"
+   ],
+   "card": null
+  }
+ }
+}

@@ -13,6 +13,18 @@ from compiler.ops.ui import server
 from compiler.tests.test_ui1 import Base
 
 STATIC = Path(server.__file__).resolve().parent / "static"
+
+
+def editor_scripts():
+    """the editor's own script files in the order the page loads them: every local <script> of index.html before app.js (EDIT-30: the
+    DOM-free core is static/core/*.js, then the facade editor3d.js). Read from index.html, so tests evaluate what the page evaluates."""
+    srcs = [s for s in re.findall(r'<script src="/([^"?]+)', (STATIC / "index.html").read_text()) if not s.startswith("vendor/")]
+    assert srcs[-2:] == ["editor3d.js", "app.js"] and len(srcs) > 2 and all(s.startswith("core/") for s in srcs[:-2]), srcs
+    return srcs[:-1]
+
+
+def editor_bundle():
+    return "\n;".join((STATIC / s).read_text() for s in editor_scripts())
 ENGINE_TOKENS = re.compile(r"beamng|unreal|unity|godot|\.dae\b|\.material\.json|BeamNG", re.I)
 OP1 = {"op": "building.set", "target": {"key": "way/101"}, "set": {"height_mm": 15000}, "intent": "correct", "confidence": "observed"}
 OP2 = {"op": "building.set", "target": {"key": "way/103"}, "set": {"roof_colour": "#aa5522"}, "confidence": "observed"}
@@ -81,7 +93,7 @@ class TestStatic(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "node missing")
     def test_pure_helpers(self):
-        js = (STATIC / "editor3d.js").read_text()
+        js = editor_bundle()
         prog = ("global.window={};global.document={getElementById:()=>null};global.THREE={Raycaster:function(){},Vector2:function(){}};"
                 + js + ";const E=window.O3E_EDITOR;const r={l:E.levelsFromHeight(9000),s:E.snap(1234,100),c:[E.clampHeight(1),E.clampHeight(9e9)],"
                 "o:E.opsFromPending({'way/2':{levels:3,roof_colour:'#aa5522'},'way/1':{height_mm:9000}},{confidence:'observed'},{'way/1':{geom:{fp:[1,2]}}})};"

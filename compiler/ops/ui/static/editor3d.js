@@ -1,255 +1,21 @@
-// 3D art editor (EDIT-8 M0/M1, EDIT-9 M2 materials, EDIT-24 core split + layout shell). Engine-neutral: nothing here names a game engine
-// or an engine material. The op log stays the only truth. Three layers of edit are shown, WYSIWYG, all through the SAME preview code:
-// SAVED (ops already in the op log), PENDING (this page only) and the compiled release.
+// 3D art editor (EDIT-8 M0/M1, EDIT-9 M2 materials, EDIT-24 layout shell, EDIT-30 core in its own files). Engine-neutral: nothing here
+// names a game engine or an engine material. The op log stays the only truth. Three layers of edit are shown, WYSIWYG, all through the SAME
+// preview code: SAVED (ops already in the op log), PENDING (this page only) and the compiled release.
 // Save sends ONE batch (add + supersede) through /api/batch (all or none). The page never writes a file.
 //
-// This ONE served file has two parts (the local server serves a fixed table of static files, so the core cannot be a file of its own yet):
-//   1. CORE, between the two markers below: op builders, derived state, the session state machine, the refusal table. It names no page
-//      object and no 3D library and runs alone under node (compiler/tests/test_ui_contract.py extracts and runs exactly this block).
-//   2. FACADE + VIEW: builds the page-global editor object from the core, the three.js preview, and the shell (rail, panel, bottom bar).
-/*O3E-CORE-BEGIN*/
-(function(G){
-'use strict';
-const C={ops:{},derive:{},frame:{},session:{},refusals:{}};
-const O=C.ops,D=C.derive,F=C.frame,SS=C.session,R=C.refusals;
-function clone(o){return JSON.parse(JSON.stringify(o));}
-C.clone=clone;
-function withMeta(o,meta){if(meta){if(meta.intent)o.intent=meta.intent;if(meta.confidence)o.confidence=meta.confidence;if(meta.why)o.why=meta.why;}return o;}
-
-// ---------- ops: one gesture -> op batch. Region millimetres and op-schema field names only.
-O.SNAP_MM=100;            // push-pull snaps to 10 cm; Shift = 1 m
-O.levelsFromHeight=function(h_mm,storey_mm){return Math.max(1,Math.round(h_mm/(storey_mm||3000)));};
-O.snap=function(v,step){return Math.round(v/step)*step;};
-O.clampHeight=function(v){return Math.max(500,Math.min(500000,Math.round(v)));};
-O.srgbToLinear=function(c8){const c=c8/255;return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4);};
-O.hexRgb=function(h){return [parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];};
-// base colour (linear) of a palette entry, times an optional tint multiplier (white = palette colour). Pure.
-O.paletteColour=function(m,tint){const f=m.pbr.base_color_factor_ppm.slice(0,3).map(function(v){return v/1e6;});
-  if(tint){const t=O.hexRgb(tint).map(O.srgbToLinear);return [f[0]*t[0],f[1]*t[1],f[2]*t[2]];}return f;};
-O.opFor=function(key,fp,set,meta){const o={op:'building.set',target:{key:key},set:set};if(fp)o.target.fp=fp;
-  if(meta){if(meta.intent)o.intent=meta.intent;if(meta.confidence)o.confidence=meta.confidence;if(meta.why)o.why=meta.why;}return o;};
-// kind (EDIT-11): the class of a road/footway/water/terrain feature; omitted for buildings (the /2 default), so building ops are unchanged
-O.matOpFor=function(key,fp,part,set,meta,kind){const o={op:'material.set',target:{key:key},part:part,set:set};if(fp)o.target.fp=fp;
-  if(kind&&kind!=='building')o.kind=kind;return withMeta(o,meta);};
-O.SURFACES=['road','footway','water','terrain'];
-O.isSurface=function(cls){return O.SURFACES.indexOf(cls)>=0;};
-// tree ops of one entry: delete wins; a move is tree.move (at = new position, target.fp = release position); size is tree.set
-O.treeOpsFromEntry=function(key,e,meta,at0){const ops=[],t={key:key};if(at0)t.fp=at0;
-  if(e.del){ops.push(withMeta({op:'tree.delete',target:t},meta));return ops;}
-  if(e.at&&at0&&(e.at[0]!==at0[0]||e.at[1]!==at0[1]))ops.push(withMeta({op:'tree.move',target:t,at:e.at},meta));
-  const set={};if(e.height_mm!==undefined)set.height_mm=e.height_mm;if(e.crown_diameter_mm!==undefined)set.crown_diameter_mm=e.crown_diameter_mm;
-  if(Object.keys(set).length)ops.push(withMeta({op:'tree.set',target:{key:key,fp:at0},set:set},meta));
-  return ops;};
-O.clampTree=function(h,c){return {height_mm:Math.max(1000,Math.min(60000,Math.round(h))),crown_diameter_mm:Math.max(500,Math.min(40000,Math.round(c)))};};
-O.roofClean=function(r){const o={shape:r.shape};
-  if(r.shape==='flat')return o;
-  if(r.pitch_deg!==undefined)o.pitch_deg=Math.max(5,Math.min(60,Math.round(r.pitch_deg)));else if(r.height_mm!==undefined)o.height_mm=Math.max(300,Math.min(30000,Math.round(r.height_mm)));
-  if(r.orientation_deg!==undefined&&r.shape!=='pyramidal')o.orientation_deg=((Math.round(r.orientation_deg)%360)+360)%360;return o;};
-O.metaOf=function(o){const m={};['intent','confidence','why'].forEach(function(k){if(o[k]!==undefined)m[k]=o[k];});return m;};
-// one entry -> ops. walls and roof with the same material and tint become ONE part:'all' op. Deterministic order.
-O.opsFromEntry=function(key,e,meta,fp,cls){const ops=[],set={};e=D.mergeEntry({},e);   // nulls (explicit removals) never become ops
-  if(cls==='tree')return O.treeOpsFromEntry(key,e,meta,fp);
-  if(O.isSurface(cls)){const p=e.walls&&Object.keys(e.walls).length?e.walls:e.roof;return p&&Object.keys(p).length?[O.matOpFor(key,undefined,'all',clone(p),meta,cls)]:[];}
-  if(e.height_mm!==undefined)set.height_mm=e.height_mm;else if(e.levels!==undefined)set.levels=e.levels;
-  if(e.roof_colour!==undefined)set.roof_colour=e.roof_colour;if(e.roofshape!==undefined)set.roof=e.roofshape;
-  if(Object.keys(set).length)ops.push(O.opFor(key,fp,set,meta));
-  const w=e.walls&&Object.keys(e.walls).length?e.walls:null,r=e.roof&&Object.keys(e.roof).length?e.roof:null;
-  if(w&&r&&JSON.stringify(w,Object.keys(w).sort())===JSON.stringify(r,Object.keys(r).sort()))ops.push(O.matOpFor(key,fp,'all',clone(w),meta));
-  else{if(w)ops.push(O.matOpFor(key,fp,'walls',clone(w),meta));if(r)ops.push(O.matOpFor(key,fp,'roof',clone(r),meta));}
-  return ops;};
-O.fpOf=function(f){return f?(f.geom?f.geom.fp:f.class==='tree'?f.at:undefined):undefined;};
-O.opsFromPending=function(pending,meta,byKey){
-  let out=[];Object.keys(pending).sort().forEach(function(k){const f=byKey&&byKey[k];out=out.concat(O.opsFromEntry(k,pending[k],meta,O.fpOf(f),f&&f.class));});return out;};
-// Save = ONE batch: the new ops for every pending feature, superseding THIS author's saved building.set / material.set / tree ops on the same
-// features (a second edit of a field must not conflict with the first). Nothing is lost on refusal: pending edits stay.
-O.planSave=function(pending,savedOps,author,meta,byKey){
-  const keys=Object.keys(pending).filter(function(k){return Object.keys(pending[k]).length;}).sort();
-  const remove=[],removedOps=[];let ops=[];
-  keys.forEach(function(k){const f=byKey&&byKey[k],fp=O.fpOf(f),cls=f&&f.class;
-    const mine=(savedOps||[]).filter(function(o){return o.target&&o.target.key===k&&o.author===author&&(o.op==='building.set'||o.op==='material.set'||o.op==='tree.set'||o.op==='tree.move'||o.op==='tree.delete');});
-    // an older op is superseded only where a pending FIELD overlaps it; what it keeps is re-emitted with ITS OWN metadata, other ops stay untouched
-    let pend=clone(pending[k]);
-    mine.forEach(function(o){const own=D.entriesFromOps([o])[k]||{},sr=D.stripEntry(own,pending[k]);
-      if(JSON.stringify(sr.rest)===JSON.stringify(own))return;                 // no overlap: the older op stays untouched
-      remove.push(o.id);removedOps.push(o);ops=ops.concat(O.opsFromEntry(k,sr.rest,O.metaOf(o),fp,cls));
-      Object.keys(sr.carry).forEach(function(part){pend[part]=Object.assign({},sr.carry[part],pend[part]);});});
-    ops=ops.concat(O.opsFromEntry(k,pend,meta,fp,cls));});
-  return {ops:ops,remove:remove,removedOps:removedOps};};
-
-// ---------- frame: least-squares similarity (rotation + scale + shift) from world metres (east=x, north=-z) to region mm: r = a*w + b (complex).
-// pairs: [{rx,ry,wx,wz}]. The view converts at its boundary; everything else speaks region mm.
-F.fitFrame=function(pairs0){let pairs=pairs0.slice();let fr=null;
-  for(let it=0;it<4;it++){fr=fitOnce(pairs);if(!fr)return null;const res=pairs.map(function(p){return fr.resid(p);});
-    const med=res.slice().sort(function(a,b){return a-b;})[Math.floor(res.length/2)],lim=Math.max(0.5,3*med);
-    const keep=pairs.filter(function(p,i){return res[i]<=lim;});if(keep.length===pairs.length||keep.length<3)break;pairs=keep;}
-  return {ar:fr.ar,ai:fr.ai,rms_m:fr.rms_m,used:pairs.length,of:pairs0.length};};
-// one least-squares pass; resid(p) = distance in metres between the mapped world point and the region point
-function fitOnce(pairs){const n=pairs.length;if(n<2)return null;let mwx=0,mwy=0,mrx=0,mry=0;
-  pairs.forEach(function(p){mwx+=p.wx;mwy+=-p.wz;mrx+=p.rx/1000;mry+=p.ry/1000;});mwx/=n;mwy/=n;mrx/=n;mry/=n;
-  let nr=0,ni=0,d=0;pairs.forEach(function(p){const wx=p.wx-mwx,wy=-p.wz-mwy,rx=p.rx/1000-mrx,ry=p.ry/1000-mry;
-    nr+=wx*rx+wy*ry;ni+=wx*ry-wy*rx;d+=wx*wx+wy*wy;});
-  if(!(d>0))return null;const ar=nr/d,ai=ni/d;
-  const resid=function(p){const wx=p.wx-mwx,wy=-p.wz-mwy,rx=p.rx/1000-mrx,ry=p.ry/1000-mry;return Math.hypot(ar*wx-ai*wy-rx,ar*wy+ai*wx-ry);};
-  let res=0;pairs.forEach(function(p){const e=resid(p);res+=e*e;});return {ar:ar,ai:ai,rms_m:Math.sqrt(res/n),resid:resid};}
-// world delta (dx east, dz as glTF z) -> region delta mm, and back. Rotation/scale only (a shift cancels in a delta).
-F.worldToRegionDelta=function(fr,dx,dz){const wy=-dz;return [Math.round(1000*(fr.ar*dx-fr.ai*wy)),Math.round(1000*(fr.ai*dx+fr.ar*wy))];};
-F.regionToWorldDelta=function(fr,drx,dry){const x=drx/1000,y=dry/1000,d=fr.ar*fr.ar+fr.ai*fr.ai;const wx=(fr.ar*x+fr.ai*y)/d,wy=(fr.ar*y-fr.ai*x)/d;return [wx,-wy];};
-
-// ---------- derive: effective entry per feature = merge(saved, pending)
-// ONE entry shape for saved and pending state: {height_mm|levels, roof_colour, walls:{material,tint_srgb}, roof:{material,tint_srgb}}
-// trees: {at:[x,y] (tree.move), height_mm, crown_diameter_mm (tree.set), del:true (tree.delete)}
-// ops (saved) -> {key: entry}; later ops (sorted by id, as the log is) win per field
-D.entriesFromOps=function(ops,author){
-  const m={};(ops||[]).forEach(function(o){if(!o.target||!o.target.key)return;if(author&&o.author!==author)return;
-    if(o.op==='building.set'){const e=m[o.target.key]=m[o.target.key]||{};const s=o.set||{};
-      if(s.height_mm!==undefined){e.height_mm=s.height_mm;delete e.levels;}if(s.levels!==undefined){e.levels=s.levels;delete e.height_mm;}
-      if(s.roof_colour!==undefined)e.roof_colour=s.roof_colour;if(s.roof!==undefined)e.roofshape=s.roof;}
-    else if(o.op==='material.set'){const e=m[o.target.key]=m[o.target.key]||{};
-      (o.part==='all'?['walls','roof']:[o.part]).forEach(function(p){e[p]=Object.assign({},e[p],o.set);});}
-    else if(o.op==='tree.move'){(m[o.target.key]=m[o.target.key]||{}).at=o.at;}
-    else if(o.op==='tree.set'){Object.assign(m[o.target.key]=m[o.target.key]||{},o.set);}
-    else if(o.op==='tree.delete'){(m[o.target.key]=m[o.target.key]||{}).del=true;}});
-  return m;};
-// saved entry + pending entry -> effective entry (pending wins per field; height and levels stay exclusive)
-D.mergeEntry=function(saved,pend){const e=clone(saved||{});const p=pend||{};
-  if(p.height_mm!==undefined){e.height_mm=p.height_mm;delete e.levels;}if(p.levels!==undefined){e.levels=p.levels;delete e.height_mm;}
-  if(p.roof_colour!==undefined)e.roof_colour=p.roof_colour;if(p.roofshape!==undefined)e.roofshape=p.roofshape;
-  if(p.crown_diameter_mm!==undefined)e.crown_diameter_mm=p.crown_diameter_mm;if(p.at!==undefined)e.at=p.at;if(p.del!==undefined)e.del=p.del;
-  ['walls','roof'].forEach(function(k){if(p[k]){e[k]=Object.assign({},e[k],p[k]);Object.keys(e[k]).forEach(function(f){if(e[k][f]===null)delete e[k][f];});if(!Object.keys(e[k]).length)delete e[k];}});return e;};
-// EDIT-15 15: remove from a SAVED entry every field the pending entry overrides or explicitly removes (a null field). Pure.
-D.stripEntry=function(old,pend){const e=clone(old||{}),p=pend||{},carry={};
-  if(p.height_mm!==undefined||p.levels!==undefined){delete e.height_mm;delete e.levels;}
-  ['roof_colour','roofshape','at','del'].forEach(function(k){if(p[k]!==undefined)delete e[k];});
-  if(p.crown_diameter_mm!==undefined)delete e.crown_diameter_mm;
-  if(p.del)Object.keys(e).forEach(function(k){delete e[k];});
-  // a part (walls / roof) the pending entry touches is superseded as a whole; its OTHER fields are carried into the new op so nothing is lost
-  ['walls','roof'].forEach(function(k){if(p[k]&&e[k]){carry[k]=Object.assign({},e[k]);delete e[k];}});
-  return {rest:e,carry:carry};};
-// status of one feature: 'pending' | 'saved' | 'checked' | 'compiled' | 'release'  (priority in this order)
-D.statusOf=function(key,pending,saved,ctx){ctx=ctx||{};
-  if(pending&&pending[key]&&Object.keys(pending[key]).length)return 'pending';
-  if(saved&&saved[key]&&Object.keys(saved[key]).length){if(ctx.compiledSha&&ctx.compiledSha===ctx.sha)return 'compiled';
-    return ctx.checkedSha&&ctx.checkedSha===ctx.sha?'checked':'saved';}
-  return 'release';};
-D.STATUS_TEXT={pending:'PENDING (this page only, not saved)',saved:'SAVED in the op log, not compiled',
-  checked:'SAVED and ops check passed, not compiled',compiled:'COMPILED (an ordinary compile of the edited source succeeded; not a check that nothing else changed)',release:'as compiled in the release'};
-// the three always-visible words. 'checked' is still 'saved' for the artist: a check is not a compile.
-D.WORD={pending:'pending',saved:'saved',checked:'saved',compiled:'compiled',release:''};
-// features per state: {pending, saved, compiled}. A compile of an OLDER log counts nothing as compiled.
-D.counts=function(pending,saved,ctx){const c={pending:0,saved:0,compiled:0},ks={};
-  Object.keys(saved||{}).forEach(function(k){ks[k]=1;});Object.keys(pending||{}).forEach(function(k){ks[k]=1;});
-  Object.keys(ks).forEach(function(k){const w=D.WORD[D.statusOf(k,pending,saved,ctx)];if(w)c[w]++;});return c;};
-
-// ---------- session: the state machine of pending changes. One gesture = one undo step (a snapshot of the pending map).
-// Undo/Redo never touch the op log. While a save is in flight the pending set is FROZEN: every mutation is refused (returns false).
-SS.create=function(){
-  const s={pending:{},undo:[],redo:[],saves:[],saving:false,snapshot:null};
-  s.hasPending=function(){return Object.keys(s.pending).length>0;};
-  s.commit=function(mutator){if(s.saving)return false;s.undo.push(clone(s.pending));s.redo=[];mutator(s.pending);return true;};
-  s.undoStep=function(){if(s.saving||!s.undo.length)return false;s.redo.push(clone(s.pending));s.pending=s.undo.pop();return true;};
-  s.redoStep=function(){if(s.saving||!s.redo.length)return false;s.undo.push(clone(s.pending));s.pending=s.redo.pop();return true;};
-  // a drag: many samples mutate pending between begin and end; end(moved) keeps ONE step, end(false) and cancel restore the snapshot exactly
-  s.beginGesture=function(){if(s.saving)return false;s.snapshot=clone(s.pending);return true;};
-  s.endGesture=function(moved){if(s.snapshot===null)return;if(moved){s.undo.push(s.snapshot);s.redo=[];}else s.pending=s.snapshot;s.snapshot=null;};
-  s.cancelGesture=function(){if(s.snapshot!==null)s.pending=s.snapshot;s.snapshot=null;};
-  s.beginSave=function(){if(s.saving)return false;s.saving=true;return true;};
-  s.endSave=function(applied){s.saving=false;if(applied){s.pending={};s.undo=[];s.redo=[];}};
-  return s;};
-// What the view is showing. x: {before, pending, saved, loose, sha, compiledSha, compiledShown, logEmpty}; pending/saved = feature counts,
-// loose = saved ops without a feature key (they have no preview at all), compiledShown = the compiled geometry is what is on screen.
-// 'final' ONLY when nothing is pending and the geometry shown is the compile of exactly this log. A stale compile is never final.
-SS.truth=function(x){
-  if(x.before)return 'before';
-  if(x.pending===0&&x.compiledShown&&!!x.compiledSha&&x.compiledSha===x.sha)return 'final';
-  if(x.pending===0&&x.saved===0&&x.loose===0&&x.logEmpty)return 'base';
-  return 'approximate';};
-SS.notCompiled=function(x){return x.pending+x.saved+(x.compiledSha&&x.compiledSha===x.sha?0:x.loose);};
-SS.truthText=function(kind,n,hash){const h=String(hash||'').slice(0,7);
-  if(kind==='before')return 'Before: the last compiled world without your changes';
-  if(kind==='final')return 'Final. Compiled world '+h;
-  if(kind==='base')return 'Compiled world '+h+' as loaded. No changes yet';
-  const k=Math.max(1,n);return 'Approximate preview. '+k+' change'+(k===1?' is':'s are')+' not in the compiled world yet';};
-// One compile job at a time; a newer request replaces a WAITING one (never the running one). The values are log hashes.
-SS.queue=function(){const q={running:null,waiting:null};
-  q.request=function(sha){if(q.running!==null){q.waiting=sha;return null;}q.running=sha;return sha;};
-  q.finished=function(){q.running=null;const w=q.waiting;q.waiting=null;if(w!==null){q.running=w;return w;}return null;};
-  return q;};
-// timeline: the change log made readable. One chip per saved op, then one chip per pending gesture, oldest first.
-function metres(mm){return (mm/1000).toFixed(1)+' m';}
-function matName(id){return String(id).replace(/^o3e\.mat\./,'');}
-function same(a,b){return JSON.stringify(a===undefined?null:a)===JSON.stringify(b===undefined?null:b);}
-function partWords(name,p,q){const w=[];p=p||{};q=q||{};
-  if(!same(p.material,q.material))w.push(name+' '+(p.material?matName(p.material):'material cleared'));
-  if(!same(p.tint_srgb,q.tint_srgb))w.push(name+' '+(p.tint_srgb?'tint '+p.tint_srgb:'tint cleared'));return w;}
-SS.entryWords=function(e,prev){e=e||{};prev=prev||{};let w=[];
-  if(e.del&&!prev.del)return ['removed'];
-  if(e.height_mm!==undefined&&e.height_mm!==prev.height_mm)w.push('height '+metres(e.height_mm));
-  if(e.levels!==undefined&&e.levels!==prev.levels)w.push(e.levels+' storey'+(e.levels===1?'':'s'));
-  if(e.roof_colour!==undefined&&e.roof_colour!==prev.roof_colour)w.push('roof colour '+e.roof_colour);
-  if(e.roofshape&&!same(e.roofshape,prev.roofshape))w.push('roof '+e.roofshape.shape+(e.roofshape.pitch_deg!==undefined?' '+e.roofshape.pitch_deg+' deg':''));
-  if(e.crown_diameter_mm!==undefined&&e.crown_diameter_mm!==prev.crown_diameter_mm)w.push('crown '+metres(e.crown_diameter_mm));
-  if(e.at&&!same(e.at,prev.at))w.push('moved');
-  const cw=!same(e.walls,prev.walls),cr=!same(e.roof,prev.roof);
-  if(cw&&cr&&same(e.walls,e.roof)&&same(prev.walls,prev.roof))w=w.concat(partWords('material',e.walls,prev.walls));
-  else{if(cw)w=w.concat(partWords('walls',e.walls,prev.walls));if(cr)w=w.concat(partWords('roof',e.roof,prev.roof));}
-  return w;};
-const OP_NAME={'review-mark':'Review mark','tree.add':'New tree','terrain.sculpt':'Ground sculpt'};
-SS.opChip=function(o){const key=o.target&&o.target.key,c={id:o.id,op:o.op};
-  if(key){c.key=key;const w=SS.entryWords(D.entriesFromOps([o])[key],{});c.text=key+': '+(w.length?w.join(', '):o.op);}
-  else c.text=OP_NAME[o.op]||String(o.op);
-  return c;};
-function stepChip(a,b){const ks={};Object.keys(a).forEach(function(k){ks[k]=1;});Object.keys(b).forEach(function(k){ks[k]=1;});
-  const parts=[];let first;Object.keys(ks).sort().forEach(function(k){if(same(a[k],b[k]))return;if(first===undefined)first=k;
-    const w=b[k]===undefined?['change taken back']:SS.entryWords(b[k],a[k]);parts.push(k+': '+(w.length?w.join(', '):'changed'));});
-  return {key:first,text:parts.length?parts.join('; '):'no change'};}
-SS.timeline=function(ops,undo,pending,ctx){ctx=ctx||{};const out=[],st=ctx.compiledSha&&ctx.compiledSha===ctx.sha?'compiled':'saved';
-  (ops||[]).forEach(function(o){const c=SS.opChip(o);c.state=st;out.push(c);});
-  const seq=(undo||[]).concat([pending||{}]);
-  for(let i=1;i<seq.length;i++){const c=stepChip(seq[i-1],seq[i]);c.state='pending';c.step=i-1;out.push(c);}
-  return out;};
-
-// ---------- refusals: code -> text, chosen HERE from a fixed table. The server sends a code; no server sentence is ever shown in a card.
-// The view receives {title, body, action, code} and nothing else, so it has nothing to style one kind of refusal differently by.
-R.GENERIC='This feature or location cannot be edited here';
-const GENERIC_ONLY={OPS_NOT_ENABLED:1,UI_REFUSED:1};      // exactly the generic sentence: no reason, no advice, no action
-R.TABLE={
-  OPS_NOT_EDITABLE:{family:'design',title:'This kind of feature keeps its shape',body:'Roads, footways, kerbs, water edges and the ground take their shape from the source data. Where a material applies it can be painted (M).'},
-  OPS_FOOTPRINT_DEFERRED:{family:'design',title:'Footprints cannot be reshaped yet',body:'Height, roof and materials of a building can be changed. Moving its corners is not built yet.'},
-  OPS_BAD_VALUE:{family:'value',title:'A value is outside its allowed range',body:'Nothing was written. Change the value and save again.'},
-  OPS_OUTSIDE_REGION:{family:'place',title:'That position is outside the edit window',body:'Nothing was written. Keep the change inside it.'},
-  OPS_TERRAIN_REFUSED:{family:'place',title:'This ground cannot be sculpted',body:'The change reached ground on or beside a structure. Nothing was written.'},
-  OPS_UNSUPPORTED_TERRAIN:{family:'place',title:'This ground cannot be sculpted',body:'The ground data of this window does not support that change. Nothing was written.'},
-  OPS_STALE:{family:'stale',title:'The change log moved on',body:'Something was saved or a compile started since this page last read the change log. Your pending changes are kept. Read the log again, then repeat the action.',action:'reload'},
-  OPS_CONFLICT:{family:'stale',title:'This change collides with a saved one',body:'Two changes set the same thing on the same feature. Nothing was written. Read the log again and decide which one stays.',action:'reload'},
-  OPS_AMBIGUOUS:{family:'stale',title:'The feature could not be matched for certain',body:'More than one feature fits this change. Nothing was written. Read the log again and select the feature in the view.',action:'reload'},
-  OPS_ORPHAN:{family:'compile',title:'A saved change no longer finds its feature',body:'The source data changed under it. Remove that change from the change log (see the ? sheet), then compile again.'},
-  OPS_NEIGHBOUR_CHANGED:{family:'compile',title:'The compile changed a feature the change did not target',body:'The compiled world was not accepted. Take the last save back from the timeline, or change it, and save again.'},
-  OPS_TERRAIN_NEIGHBOUR_CHANGED:{family:'compile',title:'The compile changed ground the change did not target',body:'The compiled world was not accepted. Take the last save back from the timeline, or change it, and save again.'},
-  OPS_NOT_REALISED:{family:'compile',title:'A saved change did not appear in the compiled world',body:'The compiled world was not accepted. Take the last save back from the timeline, or change it, and save again.'},
-  OPS_GATE_ATTRIBUTED:{family:'compile',title:'The compile did not accept the saved changes',body:'Take the last save back from the timeline, or change it, and save again.'},
-  OPS_WRITE_UNCERTAIN:{family:'network',title:'It is not certain that the save was written',body:'The page got no clear answer. Nothing is retried by itself. Read the change log again to see what was written.',action:'reload'},
-  NETWORK:{family:'network',title:'The local server did not answer',body:'Nothing is retried by itself. Read the change log again to see what was written.',action:'reload'},
-  COMPILE_FAILED:{family:'compile',title:'The compile did not finish',body:'Your saved changes are still saved. The view stays an approximate preview until a compile succeeds.',action:'compile'},
-  COMPILE_ERROR:{family:'compile',title:'The compile did not finish',body:'Your saved changes are still saved. The view stays an approximate preview until a compile succeeds.',action:'compile'}};
-R.model=function(code){const c=typeof code==='string'?code:'';
-  if(GENERIC_ONLY[c])return {title:R.GENERIC,body:'',action:null,code:c};
-  const t=R.TABLE[c];if(!t)return {title:'That change was refused',body:'',action:'copy',code:c};
-  return {title:t.title,body:t.body,action:t.action||null,code:c};};
-
-G.O3E_CORE=C;
-})(typeof globalThis!=='undefined'?globalThis:this);
-/*O3E-CORE-END*/
-
+// This file is the FACADE + VIEW: it builds the page-global editor object from the core (static/core/*.js, loaded before this file: op
+// builders, derived state, the session state machine, the refusal table), the three.js preview, and the shell (rail, panel, bottom bar).
 (function(){
 'use strict';
 const C=globalThis.O3E_CORE;
+if(!C||!C.ops||!C.derive||!C.frame||!C.session||!C.refusals)throw new Error('the editor core (core/*.js) must be loaded before editor3d.js');
 const E={};window.O3E_EDITOR=E;E.core=C;
 const SNAP_MM=C.ops.SNAP_MM;
 let H=null;                    // host hooks from app.js (set in E.init)
 const SES=C.session.create(),JOBS=C.session.queue();
 const P={obj:null,feat:null,base:null,handle:null,before:false,drag:null,
   palette:{},checked:null,part:'all',lastMsg:'',compiled:null,compiledRoot:null,job:null,jobFail:null,jobUi:null,lastWall:15,recent:[],chip:null,
-  tool:'select',hover:null,hoverText:'',ov:{},frame:null,ground:[]};
+  tool:'select',hover:null,hoverText:'',ov:{},frame:null,ground:[],nudge:null,walkOut:false,idx:null};
 // E.state stays ONE live object for drivers and app.js; the pending / undo / redo / saves part of it IS the core session
 ['pending','undo','redo','saves','saving','snapshot'].forEach(function(k){Object.defineProperty(P,k,{enumerable:true,get:function(){return SES[k];},set:function(v){SES[k]=v;}});});
 E.state=P;
@@ -285,7 +51,12 @@ E.init=function(host){
   P.handle.renderOrder=10;P.handle.visible=false;P.handle.userData.isHandle=true;P.scene.add(P.handle);
   const dom=P.renderer.domElement;
   dom.addEventListener('pointerdown',onDown);dom.addEventListener('pointermove',function(ev){onMove(ev);onHover(ev);});addEventListener('pointerup',onUp);
-  addEventListener('keydown',onKey);addEventListener('keyup',onKeyUp);
+  addEventListener('keydown',onKey);addEventListener('keyup',onKeyUp);addEventListener('blur',endNudge);
+  // EDIT-30 keyboard path (design A5): the view is ONE tab stop; inside it Tab walks the features and the arrow keys nudge the selected one
+  dom.tabIndex=0;dom.setAttribute('role','application');dom.setAttribute('aria-label','3D view. Tab and Shift+Tab walk the features. Arrow keys nudge the selected one, Shift for large steps. Escape twice, then Tab, leaves the view.');
+  dom.addEventListener('keydown',onViewKey);dom.addEventListener('blur',function(){P.walkOut=false;endNudge();});
+  dom.addEventListener('focus',function(){P.walkOut=false;if(dom.matches(':focus-visible')){P.hoverText='Tab: next feature. Arrow keys: nudge it (Shift = 1 m). Esc twice, then Tab: leave the view';refreshStatus();}});
+  COACH=C.session.coach(!!(host.coachStore&&host.coachStore.get()));renderCoach();
   // ground (terrain tiles) for tree moves, and the world -> region frame (least squares over the buildings and trees of the release)
   host.root.traverse(function(o){if(o.userData&&o.userData.class==='terrain')P.ground.push(o);});
   P.frame=fitScene();
@@ -317,7 +88,8 @@ E.syncSaved=function(){P.saved=E.entriesFromOps(H.S.ops);P.mine=E.entriesFromOps
 // ---------- selection and preview
 function fk(f){return f.class==='tree'?f.veg_key:f.key;}          // the key ops use for a feature
 function isVisible(o){while(o){if(o.visible===false)return false;o=o.parent;}return true;}
-function featObject(f){let found=null;P.root.traverse(function(o){if(!found&&o.userData&&o.userData.feature_id===f.id)found=o;});return found;}
+// feature id -> its node of the release scene (the FIRST node in scene order, as before; the index is built once: the release scene never changes)
+function featObject(f){if(!P.idx){P.idx={};P.root.traverse(function(o){const i=o.userData&&o.userData.feature_id;if(i&&!P.idx[i])P.idx[i]=o;});}return P.idx[f.id]||null;}
 function meshesOf(o){const m=[];o.traverse(function(x){if(x.isMesh)m.push(x);});return m;}
 function ensureOrig(o){if(!o.userData.o3eOrig){const b=new THREE.Box3().setFromObject(o);o.userData.o3eAnchor={cx:(b.min.x+b.max.x)/2,cz:(b.min.z+b.max.z)/2,minY:b.min.y};}
   if(!o.userData.o3eOrig)o.userData.o3eOrig=meshesOf(o).map(function(m){return {m:m,sx:m.scale.x,sy:m.scale.y,sz:m.scale.z,px:m.position.x,py:m.position.y,pz:m.position.z,mat:m.material,geom:m.geometry};});return o.userData.o3eOrig;}
@@ -327,6 +99,7 @@ E.featureOfNode=function(ud){return ud&&ud.feature_id&&H.S.byId[ud.feature_id]||
 E.isVisible=function(o){return isVisible(o);};   // EDIT-15 14: picking/selection only ever sees the DISPLAYED root (a hidden compiled or preview root is never hit)
 E.notEditableReason=function(cls){const ne=(H&&H.S.session&&H.S.session.not_editable)||{};return ne[cls]||('class '+cls+' is not an editable feature');};
 E.onSelect=function(f){
+  endNudge();P.hoverText='';                 // a key readout of the feature before is not left standing
   const prevId=P.feat&&P.feat.id;P.feat=null;P.obj=null;P.base=null;P.handle&&(P.handle.visible=false);if(!f||f.id!==prevId)P.lastMsg='';
   if(f&&(f.class==='building'||f.class==='tree'||E.isSurface(f.class))){const o=featObject(f);if(o){P.feat=f;P.obj=o;ensureOrig(o);
     const b=new THREE.Box3().setFromObject(o);P.base={minY:b.min.y,maxY:b.max.y,h:b.max.y-b.min.y,cx:(b.min.x+b.max.x)/2,cz:(b.min.z+b.max.z)/2,
@@ -468,27 +241,62 @@ E.setTool=function(t){if(!E.TOOLS.some(function(x){return x[0]===t;}))return;P.t
 function toolHint(){const f=P.feat,t=P.tool;
   if(t==='material')return !f?'Paint: select a building, road, footway, water or ground tile first':f.class==='tree'?'Trees have no material':'Paint: pick a material and a tint in the panel';
   if(!f)return 'Click a building, tree, road, footway, water or ground tile';
-  if(f.class==='building')return 'Drag the white cone to change the height (Shift = 1 m steps)';
-  if(f.class==='tree')return 'Drag the tree on the ground to move it; Del removes it';
+  if(f.class==='building')return 'Drag the white cone, or press the up and down arrow keys, to change the height (Shift = 1 m steps)';
+  if(f.class==='tree')return 'Drag the tree on the ground, or press the arrow keys, to move it; Del removes it';
   return 'This '+f.class+' keeps its shape; press M to paint its material';}
 function refreshStatus(){const e=$('ed-status');if(!e)return;e.textContent=P.hoverText||toolHint();}
 function isTyping(ev){const t=ev.target;return t&&(t.tagName==='INPUT'&&t.type!=='color'&&t.type!=='range'||t.tagName==='TEXTAREA'||t.tagName==='SELECT');}
-function onKey(ev){if(S3().tab!=='3d')return;const k=ev.key,z=(k==='z'||k==='Z')&&(ev.ctrlKey||ev.metaKey);
+// ---------- keyboard (EDIT-30): feature walk by Tab inside the view, nudge by arrow keys. One HOLD of an arrow key is one gesture (one undo
+// step, one timeline chip), exactly as one drag is; it ends on key up, on any other key, on a pointer press and when the view loses focus.
+const ARROW={ArrowUp:[0,1],ArrowDown:[0,-1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
+function viewHasKeys(){const a=document.activeElement;return !a||a===document.body||a===P.renderer.domElement;}
+function walkList(){return C.derive.walkOrder(H.S.feats).filter(function(f){return !!featObject(f);});}
+// bring a feature the keyboard selected into the picture: the orbit target moves to it, the viewing direction and distance stay
+function reveal(f){const p=E.screenPos(f),r=P.renderer.domElement.getBoundingClientRect();
+  if(p&&p.front&&p.x>r.left+40&&p.x<r.right-40&&p.y>r.top+40&&p.y<r.bottom-40)return;
+  const o=featObject(f);if(!o)return;const c=new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()),off=P.cam.position.clone().sub(P.ctl.target);
+  P.ctl.target.copy(c);P.cam.position.copy(c).add(off);P.ctl.update();placeHandle();}
+function onViewKey(ev){if(ev.key!=='Tab'||ev.ctrlKey||ev.metaKey||ev.altKey||P.drag)return;
+  if(P.walkOut)return;                                 // Esc with nothing selected: the next Tab leaves the view (never a keyboard trap)
+  const next=C.derive.walkNext(walkList(),P.feat?P.feat.id:null,ev.shiftKey?-1:1);
+  if(!next)return;                                     // past the last (or before the first) feature: focus moves on to the next control
+  ev.preventDefault();H.select(next);reveal(next);P.hoverText=next.class+' '+fk(next)+' selected';refreshStatus();}
+function beginNudge(){if(P.nudge)return true;if(!SES.beginGesture())return false;P.nudge={moved:false};return true;}
+function endNudge(){if(!P.nudge)return;const m=P.nudge.moved;P.nudge=null;SES.endGesture(m);touchAll();if(m)coach('change');}
+function cancelNudge(){if(!P.nudge)return;P.nudge=null;SES.cancelGesture();touchAll();}
+function nudge(a,large){const f=P.feat;if(!f||P.drag||P.saving||P.before)return false;
+  if(f.class==='building'){if(!a[1])return false;if(!beginNudge())return true;
+    const v=E.nudgeHeight(curHeight(),a[1],large),e=pe();if(e.height_mm!==v||e.levels!==undefined){delete e.levels;e.height_mm=v;P.nudge.moved=true;}
+    applyView();showBuilding(f);placeHandle();syncOverlays();P.hoverText='height '+metres(v)+' ('+E.levelsFromHeight(v)+' storeys)';refreshPanel();return true;}
+  if(f.class==='tree'&&P.frame&&f.at){if(!beginNudge())return true;
+    // screen-up and screen-right on the ground, then the nearer region axis: one key press moves exactly one grid step along one axis
+    const t=P.cam.getWorldDirection(new THREE.Vector3()),n=Math.hypot(t.x,t.z)||1,d=E.worldToRegionDelta(P.frame,(a[1]*t.x-a[0]*t.z)/n,(a[1]*t.z+a[0]*t.x)/n);
+    const axis=Math.abs(d[0])>=Math.abs(d[1])?0:1,k=fk(f),sv=(P.saved&&P.saved[k]&&P.saved[k].at)||f.at,at=E.nudgeAt(curEntry().at||f.at,axis,d[axis],large,H.S.session.bbox_mm),e=pe();
+    const was=JSON.stringify(e.at);if(at[0]===sv[0]&&at[1]===sv[1])delete e.at;else e.at=at;if(JSON.stringify(e.at)!==was)P.nudge.moved=true;
+    if(!Object.keys(e).length)delete P.pending[k];
+    applyView();showTree(f);syncOverlays();P.hoverText='tree moved to '+metres(at[0])+' east, '+metres(at[1])+' north';refreshPanel();return true;}
+  return false;}
+function onKey(ev){if(S3().tab!=='3d')return;const k=ev.key;
+  if(k==='Escape'&&P.nudge){cancelNudge();ev.preventDefault();return;}
+  if(!ARROW[k]&&k!=='Shift')endNudge();
+  const z=(k==='z'||k==='Z')&&(ev.ctrlKey||ev.metaKey);
   if(z&&!ev.shiftKey){ev.preventDefault();E.undo();return;}if(z||((k==='y')&&ev.ctrlKey)){ev.preventDefault();E.redo();return;}
   if((k==='s'||k==='S')&&(ev.ctrlKey||ev.metaKey)){ev.preventDefault();E.save();return;}
   if(isTyping(ev)||ev.ctrlKey||ev.metaKey||ev.altKey)return;
-  if(k==='Escape'){if(P.drag)cancelDrag();else if(P.chip!==null){P.chip=null;refreshPanel();}else if(P.feat)H.select(null);else E.setTool('select');ev.preventDefault();return;}
+  if(ARROW[k]){if(viewHasKeys()&&nudge(ARROW[k],ev.shiftKey))ev.preventDefault();return;}
+  if(k==='Escape'){if(P.drag)cancelDrag();else if(P.chip!==null){P.chip=null;refreshPanel();}else if(P.feat)H.select(null);
+    else{E.setTool('select');if(document.activeElement===P.renderer.domElement){P.walkOut=true;P.hoverText='Tab now leaves the view';refreshStatus();}}ev.preventDefault();return;}
   if(k==='Delete'||k==='Backspace'){ev.preventDefault();E.deleteSelected();return;}
   if(k==='\\'){if(!P.before&&!ev.repeat){P.heldBefore=true;E.toggleBefore();}return;}
   if(String(k).toLowerCase()==='p'){if(H.place)H.place();return;}
   const t={v:'select',h:'height',t:'tree',m:'material'}[String(k).toLowerCase()];if(t)E.setTool(t);}
-function onKeyUp(ev){if(ev.key==='\\'&&P.heldBefore){P.heldBefore=false;if(P.before)E.toggleBefore();}}
+function onKeyUp(ev){if(ARROW[ev.key])endNudge();if(ev.key==='\\'&&P.heldBefore){P.heldBefore=false;if(P.before)E.toggleBefore();}}
 function cancelDrag(){if(!P.drag)return;SES.cancelGesture();P.drag=null;P.ctl.enabled=true;P.dragMoved=true;tag(null);renderPreview();refreshPanel();}   // dragMoved stays set: the click that ends the cancelled drag must not select what is under the pointer
 // ---------- history: PENDING edits only, kept by the core session. One gesture = one undo entry.
 // Undo/Redo never touch the op log. "Undo last save" is the explicit, separate way back from a save (below).
-function commit(mutator){if(!SES.commit(mutator)){P.lastMsg='A save is in progress; try again in a moment.';refreshPanel();return;}touchAll();}   // touchAll, not only the preview: the first change after Final must put the preview root back on screen
-E.undo=function(){if(!SES.undoStep()){if(!P.undo.length&&!SES.saving){P.lastMsg='Nothing pending to undo. Saved changes are taken back from the timeline.';refreshPanel();}return;}touchAll();};
-E.redo=function(){if(!SES.redoStep())return;touchAll();};
+function commit(mutator){endNudge();if(!SES.commit(mutator)){P.lastMsg='A save is in progress; try again in a moment.';refreshPanel();return false;}P.hoverText='';touchAll();coach('change');return true;}   // touchAll, not only the preview: the first change after Final must put the preview root back on screen
+E.undo=function(){endNudge();P.hoverText='';if(!SES.undoStep()){if(!P.undo.length&&!SES.saving){P.lastMsg='Nothing pending to undo. Saved changes are taken back from the timeline.';refreshPanel();}return;}touchAll();};
+E.redo=function(){endNudge();P.hoverText='';if(!SES.redoStep())return;touchAll();};
 function showCompiled(){return !!(P.compiledRoot&&P.compiled&&P.compiled.sha===H.S.sha&&!Object.keys(P.pending).length&&!P.before);}
 function applyView(){const c=showCompiled();if(P.compiledRoot)P.compiledRoot.visible=c;P.root.visible=!c;
   if(P.ov.sel)P.ov.sel.visible=!c;if(P.ov.hover)P.ov.hover.visible=!c;}
@@ -497,13 +305,13 @@ function touchAll(){applyView();renderPreview();refreshPanel();}
 function pe(){return P.pending[fk(P.feat)]=P.pending[fk(P.feat)]||{};}
 E.setHeight=function(mm){if(!P.feat||P.feat.class!=='building')return;commit(function(){const e=pe();delete e.levels;e.height_mm=E.clampHeight(mm);});};
 E.stepLevels=function(d){if(!P.feat||P.feat.class!=='building')return;commit(function(){const e=pe();
-  const cur=e.levels!==undefined?e.levels:E.levelsFromHeight(curHeight());delete e.height_mm;e.levels=Math.max(1,Math.min(200,cur+d));});};
+  const cur=typeof e.levels==='number'?e.levels:E.levelsFromHeight(curHeight());delete e.height_mm;e.levels=Math.max(1,Math.min(200,cur+d));});};
 E.setRoof=function(c){if(!P.feat||P.feat.class!=='building')return;commit(function(){pe().roof_colour=c.toLowerCase();});};
 // material.set: buildings take part 'walls' | 'roof' | 'all'; a surface (road, footway, water, ground tile) is always 'all'. null clears one field.
 E.setMaterial=function(part,fields){if(!P.feat||P.feat.class==='tree')return;if(P.feat.class!=='building')part='all';
-  commit(function(){const e=pe();
+  if(commit(function(){const e=pe();
   (part==='all'?['walls','roof']:[part]).forEach(function(p){e[p]=Object.assign({},e[p]);Object.keys(fields).forEach(function(k){e[p][k]=fields[k];});
-    if(!Object.keys(e[p]).length)delete e[p];});});};
+    if(!Object.keys(e[p]).length)delete e[p];});})&&fields.material)coach('paint');};
 // trees: size (tree.set), delete (tree.delete); the move is a ground drag (tree.move)
 E.stepTree=function(field,d){if(!P.feat||P.feat.class!=='tree')return;commit(function(){const e=pe(),cur=curEntry(),t=P.feat.tree||{};
   const c=E.clampTree(cur.height_mm!==undefined?cur.height_mm:t.height_mm,cur.crown_diameter_mm!==undefined?cur.crown_diameter_mm:t.crown_diameter_mm);
@@ -512,7 +320,16 @@ E.deleteSelected=function(){if(!P.feat){P.lastMsg='Nothing selected.';refreshPan
   if(P.feat.class!=='tree'){P.lastMsg='Only trees can be deleted. A '+P.feat.class+' cannot be removed (its geometry comes from the source data).';refreshPanel();return;}
   commit(function(){pe().del=true;});};
 E.clearOne=function(){if(!P.feat)return;commit(function(){delete P.pending[fk(P.feat)];});};
-E.toggleBefore=function(){P.before=!P.before;touchAll();};
+E.toggleBefore=function(){endNudge();P.before=!P.before;touchAll();};
+// ---------- revert (EDIT-30): take ONE saved change back, whichever it is. It becomes a PENDING change (one undo step, one chip); nothing is
+// written before the next save, which goes through the ordinary planner and the ONE batch write. The saved chip stays until then.
+E.revert=function(id){
+  const o=(H.S.ops||[]).filter(function(x){return x.id===id;})[0];
+  if(!o||!E.canRevert(o,H.S.session.author)||!H.byKey()[o.target.key]){P.lastMsg='This change cannot be reverted from here.';refreshPanel();return false;}
+  const k=o.target.key,next=E.applyPatch(P.pending[k],E.revertPatch(o,H.S.ops));
+  if(JSON.stringify(next)===JSON.stringify(P.pending[k]||null)){P.lastMsg='That revert is already pending. Save to write it.';refreshPanel();return false;}
+  P.chip=null;if(!commit(function(p){p[k]=next;}))return false;
+  P.lastMsg='Revert is pending: Save writes it, Undo takes it back.';refreshPanel();return true;};
 // ---------- drags: the height handle (vertical push-pull on a camera-facing plane) and a tree on the ground
 const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();
 function setRay(ev){const r=P.renderer.domElement.getBoundingClientRect();ndc.set((ev.clientX-r.left)/r.width*2-1,-((ev.clientY-r.top)/r.height)*2+1);ray.setFromCamera(ndc,P.cam);}
@@ -526,6 +343,7 @@ function tag(text,ev){const t=$('ed-tag');if(!t)return;if(!text){t.hidden=true;r
   t.textContent=text;t.style.left=(ev.clientX-r.left+16)+'px';t.style.top=(ev.clientY-r.top-10)+'px';t.hidden=false;}
 function metres(mm){return (mm/1000).toFixed(1)+' m';}
 function onDown(ev){
+  endNudge();
   if(S3().tab!=='3d'||ev.button!==0||P.saving)return;
   if(P.handle&&P.handle.visible){setRay(ev);
     if(ray.intersectObject(P.handle,false).length){if(!SES.beginGesture())return;P.drag={kind:'height',p0:P.handle.position.clone(),y0:null,h0:curHeight(),start:null};
@@ -547,7 +365,7 @@ function onMove(ev){
 function onUp(){
   if(!P.drag)return;P.drag=null;P.ctl.enabled=true;tag(null);
   SES.endGesture(!!P.dragMoved);
-  touchAll();}
+  touchAll();if(P.dragMoved)coach('change');}
 // ---------- shell (EDIT-24): bottom bar (undo, timeline, compile job, state counters, the one primary button), truth badge in the view,
 // tool rail, contextual Inspect panel. LAYOUT RULE (EDIT-9 A4): every block has a reserved size, so nothing moves when state changes.
 function add(t,a,k,fn){const e=document.createElement(t);Object.keys(a||{}).forEach(function(n){if(n==='text')e.textContent=a[n];else e.setAttribute(n,a[n]);});(k||[]).forEach(function(c){e.appendChild(c);});if(fn)fn(e);return e;}
@@ -662,7 +480,7 @@ function selRows(f,e){
   return [['Material',matText(e.walls)],['Shape','from the source data']];}
 function cap(s){return s.charAt(0).toUpperCase()+s.slice(1);}
 function isB0(f){return !!f&&f.class==='building';}
-let tlSig='';
+let tlSig='',popFocus=false;
 function refreshTimeline(x){
   const tl=$('ed-tl');if(!tl)return;const sig=JSON.stringify([x.sha,x.compiledSha,P.undo.length,P.pending,P.chip,P.saves.length,(H.S.ops||[]).length]);
   if(sig===tlSig)return;tlSig=sig;
@@ -670,7 +488,7 @@ function refreshTimeline(x){
   if(!chips.length){tl.appendChild(add('span',{class:'muted',text:'Your changes appear here, oldest first'}));}
   const KEEP=60,skip=Math.max(0,chips.length-KEEP);if(skip)tl.appendChild(add('span',{class:'mark',text:'+ '+skip+' earlier'}));
   let prev=null;chips.forEach(function(c,i){if(i<skip)return;if(prev&&prev!==c.state)tl.appendChild(add('span',{class:'mark',text:'|'}));prev=c.state;
-    tl.appendChild(add('button',{class:'tlc'+(P.chip===i?' on':''),title:c.state+(c.id?' | '+c.op+' '+c.id:'')},[dot(c.state),add('span',{text:c.text})],function(b){b.onclick=function(){pickChip(i,c);};}));});
+    tl.appendChild(add('button',{class:'tlc'+(P.chip===i?' on':''),'aria-expanded':P.chip===i?'true':'false',title:c.state+(c.id?' | '+c.op+' '+c.id:'')},[dot(c.state),add('span',{text:c.text})],function(b){b.onclick=function(){pickChip(i,c);};}));});
   tl.scrollLeft=tl.scrollWidth;
   const pop=$('ed-pop');if(!pop)return;const c=P.chip!==null?chips[P.chip]:null;pop.innerHTML='';pop.hidden=!c;if(!c)return;
   pop.appendChild(add('div',{},[dot(c.state),add('b',{text:' '+c.state}),add('span',{text:'  '+c.text})]));
@@ -678,11 +496,14 @@ function refreshTimeline(x){
   const row=add('div',{class:'row'});
   const lastSave=P.saves.length?P.saves[P.saves.length-1]:null;
   if(c.state==='pending'&&c.key)row.appendChild(add('button',{id:'ed-pop-drop',text:'Drop the pending change of this feature'},[],function(b){b.onclick=function(){P.chip=null;E.clearOne();};b.disabled=!(P.feat&&fk(P.feat)===c.key);}));
-  else if(c.id&&lastSave&&lastSave.added.indexOf(c.id)>=0)row.appendChild(add('button',{id:'ed-pop-revert',text:'Take back last save'},[],function(b){b.onclick=function(){P.chip=null;E.undoSave();};b.disabled=Object.keys(P.pending).length>0;}));
-  else if(c.id)row.appendChild(add('span',{class:'muted',text:'Saved earlier. It can be removed from the raw change log in the ? sheet.'}));
-  row.appendChild(add('button',{class:'quiet',text:'Close'},[],function(b){b.onclick=function(){P.chip=null;refreshPanel();};}));pop.appendChild(row);
+  else if(c.id){const o=(H.S.ops||[]).filter(function(x){return x.id===c.id;})[0];
+    if(o&&E.canRevert(o,H.S.session.author)&&H.byKey()[c.key])row.appendChild(add('button',{id:'ed-pop-revert',text:'Revert',title:'Adds a pending change that takes this one back. Nothing is written until you save; Undo takes the revert back.'},[],function(b){b.onclick=function(){E.revert(c.id);};b.disabled=P.saving;}));
+    else row.appendChild(add('span',{class:'muted',text:'This change cannot be reverted from here yet. It can be removed from the raw change log in the ? sheet.'}));
+    if(lastSave&&lastSave.added.indexOf(c.id)>=0)row.appendChild(add('button',{id:'ed-pop-takeback',text:'Take back last save'},[],function(b){b.onclick=function(){P.chip=null;E.undoSave();};b.disabled=Object.keys(P.pending).length>0;}));}
+  row.appendChild(add('button',{class:'quiet',text:'Close'},[],function(b){b.onclick=function(){const i=P.chip;P.chip=null;refreshPanel();const t=document.querySelectorAll('#ed-tl .tlc')[i-skip];if(t)t.focus();};}));pop.appendChild(row);
+  if(popFocus){popFocus=false;const b=pop.querySelector('button:not([disabled])');if(b)b.focus();}       // keyboard path: the actions of the chosen chip are the next thing in reach
 }
-function pickChip(i,c){P.chip=P.chip===i?null:i;if(P.chip!==null&&c.key){const f=H.byKey()[c.key];if(f&&(!P.feat||P.feat.id!==f.id)){H.select(f);return;}}refreshPanel();}
+function pickChip(i,c){P.chip=P.chip===i?null:i;popFocus=P.chip!==null;if(P.chip!==null&&c.key){const f=H.byKey()[c.key];if(f&&(!P.feat||P.feat.id!==f.id)){H.select(f);return;}}refreshPanel();}
 function refreshPanel(){
   if(!$('ed-badge'))return;const c=counts(),f=P.feat,x=ctxNow();
   const st=f?E.statusOf(fk(f),P.pending,P.saved,x):null,word=st?C.derive.WORD[st]:'';
@@ -730,6 +551,13 @@ function refreshPanel(){
   const ju=P.jobUi;$('ed-prog').style.width=(ju&&ju.frac?Math.round(ju.frac*100):0)+'%';$('ed-prog').parentNode.hidden=!(ju&&ju.frac);
   $('ed-msg').textContent=P.lastMsg;$('ed-msg').title=P.lastMsg;refreshStatus();
 }
+// ---------- coach card (EDIT-30): steps and progress come from the core; "finished" is remembered by the host page, per browser
+let COACH=null;
+function renderCoach(){const el=$('ed-coach');if(!el||!COACH)return;const c=COACH.card();el.innerHTML='';el.hidden=!c;if(!c)return;
+  el.appendChild(add('div',{class:'muted',text:'Getting started, step '+c.n+' of '+c.of}));el.appendChild(add('h4',{text:c.title}));el.appendChild(add('p',{text:c.body}));
+  el.appendChild(add('div',{class:'row'},[add('span',{class:'sp'}),add('button',{id:'ed-coach-x',text:'Skip',title:'Close this card. It does not come back in this browser.'},[],function(b){b.onclick=function(){coach('skip');};})]));}
+function coach(name){if(!COACH||!COACH.event(name))return;if(COACH.done()&&H.coachStore)H.coachStore.set();renderCoach();}
+E.coach=function(){return COACH?COACH.card():null;};
 // ---------- refusal card: text by code from the core table; the SAME element and class for every code
 function renderRecent(){const d=$('ed-recent');if(!d)return;d.innerHTML='';P.recent.forEach(function(m){d.appendChild(add('div',{},[add('span',{text:m.title+' '}),add('span',{class:'mono muted',text:m.code})]));});
   if(!P.recent.length)d.textContent='(none)';}
@@ -743,7 +571,7 @@ E.showRefusal=function(code){const m=C.refusals.model(code);P.recent.push(m);if(
   row.appendChild(add('span',{class:'sp'}));row.appendChild(add('span',{class:'mono muted',text:m.code}));c.appendChild(row);c.hidden=false;return m;};
 // ---------- save and compile (through the server; the browser never writes a file)
 E.save=async function(){
-  if(P.saving||P.drag)return;          // EDIT-15 10: one save at a time; pending is frozen (edits refused) until the server answers
+  endNudge();if(P.saving||P.drag)return;          // EDIT-15 10: one save at a time; pending is frozen (edits refused) until the server answers
   const meta=Object.assign({intent:'correct',confidence:'observed'},H.cval?H.cval():{});
   const plan=E.planSave(P.pending,H.S.ops,H.S.session.author,meta,H.byKey());
   if(!plan.ops.length&&!plan.remove.length)return;
@@ -752,7 +580,7 @@ E.save=async function(){
   SES.endSave(m.state==='applied');
   const r=m.r;const ids=r.ids||(plan.ops.every(function(o){return typeof o.id==='string';})?plan.ops.map(function(o){return o.id;}):null);
   if(m.state==='applied'){await H.reloadOps();if(ids)P.saves.push({added:ids,removedOps:plan.removedOps,post:postimage(ids)});P.checked=null;
-    H.showError('');$('error').textContent='';H.showResult(r);E.syncSaved();P.lastMsg='Saved '+plan.ops.length+' change(s). Compiling follows by itself.';touchAll();
+    H.showError('');$('error').textContent='';H.showResult(r);E.syncSaved();P.lastMsg='Saved. Compiling follows by itself.';touchAll();coach('save');
     E.compile();}                      // EDIT-24: Save is the one button; a newer save replaces a waiting job, never the running one
   else if(m.state==='not-applied'){E.syncSaved();P.lastMsg='The save did NOT take effect (the op log is unchanged after re-reading it). Your pending edits are kept.';H.showError(r);touchAll();}
   else if(m.state==='changed'||m.state==='unknown'){E.syncSaved();P.lastMsg='Save outcome UNCERTAIN and the op log is not what you based it on (sha '+String(H.S.sha).slice(0,12)+'). Your pending edits are kept; check the op list before saving again.';H.showError(r);touchAll();}

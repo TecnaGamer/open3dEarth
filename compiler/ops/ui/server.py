@@ -23,7 +23,11 @@ THREE_FILES = {"/vendor/three.min.js": "build/three.min.js",
                "/vendor/OrbitControls.js": "examples/js/controls/OrbitControls.js"}
 STATIC_ROUTES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
                  "/app.css": ("app.css", "text/css; charset=utf-8"),
-                 "/editor3d.js": ("editor3d.js", "text/javascript; charset=utf-8")}
+                 "/editor3d.js": ("editor3d.js", "text/javascript; charset=utf-8"),
+                 "/core/derive.js": ("core/derive.js", "text/javascript; charset=utf-8"), "/core/ops.js": ("core/ops.js", "text/javascript; charset=utf-8"),
+                 "/core/frame.js": ("core/frame.js", "text/javascript; charset=utf-8"),
+                 "/core/session.js": ("core/session.js", "text/javascript; charset=utf-8"),
+                 "/core/refusals.js": ("core/refusals.js", "text/javascript; charset=utf-8")}
 GET_API = ("/api/session", "/api/features", "/api/ops", "/api/diff", "/api/glb", "/api/materials", "/api/compile", "/api/compiled-glb")
 POST_API = ("/api/validate", "/api/append", "/api/batch", "/api/remove", "/api/check", "/api/compile", "/api/roof-preview")
 MAX_BATCH = 50

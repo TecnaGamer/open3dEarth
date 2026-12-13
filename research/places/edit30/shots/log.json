@@ -1,0 +1,471 @@
+{
+ "errors": [],
+ "foreign": [],
+ "batchPosts": 4,
+ "removePosts": 0,
+ "start": {
+  "badge": "Compiled world a8fac7a as loaded. No changes yet",
+  "counts": "0pending0saved0compiled",
+  "hdr": "Nothing selected",
+  "msg": "",
+  "status": "Click a building, tree, road, footway, water or ground tile",
+  "feat": null,
+  "chips": [],
+  "undo": 0,
+  "redo": 0,
+  "pending": {},
+  "active": "BODY",
+  "coach": "Getting started, step 1 of 3\nClick a building\n\nThen drag its white handle, or press the arrow keys (Shift for 1 m steps).\n\nSkip",
+  "stored": null,
+  "storedKeys": [],
+  "card": null,
+  "theme": "dark",
+  "saysFinal": false
+ },
+ "tabToView": [
+  "tab-3d",
+  "tab-plan",
+  "ed-before",
+  "b-theme",
+  "b-help",
+  "tool-select",
+  "tool-material",
+  "rail-place",
+  "CANVAS"
+ ],
+ "viewFocus": {
+  "visible": true,
+  "outline": "solid 3px rgb(255, 255, 255)",
+  "inner": "solid 2px rgb(16, 18, 20)",
+  "tabIndex": 0,
+  "label": "3D view. Tab and Shift+Tab walk the features. Arrow keys nudge the selected one, Shift for large steps. Escape twice, then Tab, leaves the view."
+ },
+ "viewHint": "Tab: next feature. Arrow keys: nudge it (Shift = 1 m). Esc twice, then Tab: leave the view",
+ "walkHead": [
+  [
+   "building",
+   "way/101"
+  ],
+  [
+   "building",
+   "way/102"
+  ],
+  [
+   "building",
+   "way/103"
+  ]
+ ],
+ "walk1": [
+  "building",
+  "way/101"
+ ],
+ "walk2": [
+  "building",
+  "way/102"
+ ],
+ "walkBack": {
+  "badge": "Compiled world a8fac7a as loaded. No changes yet",
+  "counts": "0pending0saved0compiled",
+  "hdr": "Building way/101unchanged",
+  "msg": "",
+  "status": "building way/101 selected",
+  "feat": [
+   "building",
+   "way/101"
+  ],
+  "chips": [],
+  "undo": 0,
+  "redo": 0,
+  "pending": {},
+  "active": "CANVAS",
+  "coach": "Getting started, step 1 of 3\nClick a building\n\nThen drag its white handle, or press the arrow keys (Shift for 1 m steps).\n\nSkip",
+  "stored": null,
+  "storedKeys": [],
+  "card": null,
+  "theme": "dark",
+  "saysFinal": false
+ },
+ "nudge": {
+  "undo0": 0,
+  "undo3": 3,
+  "h3": 9300,
+  "undoHold": 4,
+  "hHold": 9800,
+  "undoMidHold": 3,
+  "undoShift": 5,
+  "hShift": 10000,
+  "hMidEsc": 9700,
+  "undoEsc": 5,
+  "hEsc": 10000,
+  "undoLeft": 5,
+  "chips": [
+   "pending: way/101: height 9.1 m",
+   "pending: way/101: height 9.2 m",
+   "pending: way/101: height 9.3 m",
+   "pending: way/101: height 9.8 m",
+   "pending: way/101: height 10.0 m"
+  ],
+  "status": "height 10.0 m (3 storeys)",
+  "badge": "Approximate preview. 1 change is not in the compiled world yet"
+ },
+ "coachAfterChange": "Getting started, step 2 of 3\nPaint it\n\nPress M and pick a material for the walls or the roof.\n\nSkip",
+ "nudgeUndoRedo": [
+  9800,
+  10000
+ ],
+ "coachAfterPaint": "Getting started, step 3 of 3\nSave when it looks right\n\nNothing is written until you save. The compile follows by itself and the badge turns from Approximate to Final.\n\nSkip",
+ "afterSave1": {
+  "coach": null,
+  "stored": "done",
+  "storedKeys": [
+   "o3e.coach"
+  ],
+  "chips": [
+   "saved: way/101: material asphalt",
+   "saved: way/101: height 10.0 m"
+  ]
+ },
+ "final1": "Final. Compiled world dfcd59e",
+ "ops1": [
+  [
+   "ui-5b484881c9",
+   "material.set",
+   "way/101",
+   {
+    "material": "o3e.mat.asphalt"
+   }
+  ],
+  [
+   "ui-70a9ebcf34",
+   "building.set",
+   "way/101",
+   {
+    "height_mm": 10000
+   }
+  ]
+ ],
+ "second": [
+  "building",
+  "way/102"
+ ],
+ "ops2": [
+  [
+   "ui-5b484881c9",
+   "material.set",
+   "way/101"
+  ],
+  [
+   "ui-70a9ebcf34",
+   "building.set",
+   "way/101"
+  ],
+  [
+   "ui-bd929ef3ba",
+   "building.set",
+   "way/102"
+  ]
+ ],
+ "victim": [
+  "ui-70a9ebcf34",
+  "building.set",
+  {
+   "height_mm": 10000
+  }
+ ],
+ "pop": {
+  "text": " compiled way/101: height 10.0 m\nbuilding.set ui-70a9ebcf34\nRevert\nClose",
+  "buttons": [
+   [
+    "ed-pop-revert",
+    "Revert",
+    false
+   ],
+   [
+    "",
+    "Close",
+    false
+   ]
+  ],
+  "active": "ed-pop-revert"
+ },
+ "revertPending": {
+  "chips": [
+   "compiled: way/101: material asphalt",
+   "compiled: way/101: height 10.0 m",
+   "compiled: way/102: height 9.1 m",
+   "pending: way/101: height reverted"
+  ],
+  "pending": {
+   "way/101": {
+    "height_mm": null
+   }
+  },
+  "badge": "Approximate preview. 1 change is not in the compiled world yet",
+  "undo": 1,
+  "msg": "Revert is pending: Save writes it, Undo takes it back.",
+  "logUnchanged": true,
+  "batchPosts": 2,
+  "saysFinal": false,
+  "pop": true
+ },
+ "revertUndoRedo": [
+  0,
+  3,
+  1,
+  4
+ ],
+ "revertSaved": {
+  "gone": true,
+  "before": 3,
+  "after": 2,
+  "othersIdentical": true,
+  "keptOfFeature": [
+   [
+    "material.set",
+    "all",
+    {
+     "material": "o3e.mat.asphalt"
+    }
+   ]
+  ],
+  "wasOfFeature": [
+   [
+    "material.set",
+    "all",
+    {
+     "material": "o3e.mat.asphalt"
+    }
+   ],
+   [
+    "building.set",
+    null,
+    {
+     "height_mm": 10000
+    }
+   ]
+  ],
+  "chips": [
+   "saved: way/101: material asphalt",
+   "saved: way/102: height 9.1 m"
+  ],
+  "removePosts": 0,
+  "undoSaveShown": true
+ },
+ "final3": "Final. Compiled world 555fc97",
+ "pendingBeforeReload": {
+  "way/101": {
+   "height_mm": 9200
+  }
+ },
+ "reload": {
+  "before": {
+   "sha": "db4f2ffb6779",
+   "ops": "{\"author\":\"tester\",\"author_class\":\"owner\",\"confidence\":\"observed\",\"id\":\"ui-5b484881c9\",\"intent\":\"correct\",\"op\":\"material.set\",\"part\":\"all\",\"set\":{\"material\":\"o3e.mat.asphalt\"},\"target\":{\"fp\":[400046000,4400107000],\"key\":\"way/101\"}}remove{\"author\":\"tester\",\"author_class\":\"owner\",\"confidence\":\"observed\",\"id\":\"ui-bd929ef3ba\",\"intent\":\"correct\",\"op\":\"building.set\",\"set\":{\"height_mm\":9100},\"target\":{\"fp\":[400061000,4400107000],\"key\":\"way/102\"}}remove",
+   "place": "o3e_toy",
+   "win": "window 300 m by 300 m",
+   "hdr": "o3e_toy | release a8fac7a36b46 | layer ui | author tester (owner)",
+   "deferred": "Footprint changes (move a corner, add, replace or delete a building) are shelved (deferred) and not available: the check that such an edit changes nothing outside the edited area did not pass review, so the feature was set aside. Height, levels, roof colour, materials (buildings, roads, footways, water, ground tiles) and trees (add, move, resize, delete) can be edited here. Geometry of roads, water boundaries, kerbs and terrain is not editable.",
+   "badge": "Approximate preview. 1 change is not in the compiled world yet",
+   "counts": "1pending0saved1compiled555fc97",
+   "selhdr": "Building way/101pending",
+   "rows": "Height9.2 mStoreys3WallsasphaltRoofasphalt",
+   "chips": [
+    "compiled | material.set ui-5b484881c9way/101: material asphalt",
+    "compiled | building.set ui-bd929ef3baway/102: height 9.1 m",
+    "pendingway/101: height 9.1 m",
+    "pendingway/101: height 9.2 m"
+   ],
+   "pending": {
+    "way/101": {
+     "height_mm": 9200
+    }
+   },
+   "saved": {
+    "way/101": {
+     "walls": {
+      "material": "o3e.mat.asphalt"
+     },
+     "roof": {
+      "material": "o3e.mat.asphalt"
+     }
+    },
+    "way/102": {
+     "height_mm": 9100
+    }
+   },
+   "undo": 2,
+   "feat": "f-o3e-default-0000000010",
+   "title": "open3dearth edit UI"
+  },
+  "cases": {
+   "features_403": {
+    "same": true,
+    "diff": [],
+    "card": "The page could not read the session\n\nNothing on this page was changed: the view, the change log shown and your pending changes are as before. If the local server was restarted, open the address it printed.\n\nDismiss\nREAD_REFUSED",
+    "error": "{\n \"status\": \"ERROR\",\n \"code\": \"BAD_TOKEN\",\n \"message\": \"missing or wrong session token\",\n \"_http\": 403\n}"
+   },
+   "session_500": {
+    "same": true,
+    "diff": [],
+    "card": "The page could not read the session\n\nNothing on this page was changed: the view, the change log shown and your pending changes are as before. If the local server was restarted, open the address it printed.\n\nDismiss\nREAD_REFUSED",
+    "error": "{\n \"status\": \"ERROR\",\n \"code\": \"INTERNAL\",\n \"_http\": 500\n}"
+   },
+   "ops_error_body_200": {
+    "same": true,
+    "diff": [],
+    "card": "The page could not read the session\n\nNothing on this page was changed: the view, the change log shown and your pending changes are as before. If the local server was restarted, open the address it printed.\n\nDismiss\nREAD_REFUSED",
+    "error": "{\n \"status\": \"ERROR\",\n \"code\": \"OPS_BAD_JSON\",\n \"_http\": 200\n}"
+   },
+   "ops_403_all": {
+    "same": true,
+    "diff": [],
+    "card": "The page could not read the session\n\nNothing on this page was changed: the view, the change log shown and your pending changes are as before. If the local server was restarted, open the address it printed.\n\nDismiss\nREAD_REFUSED",
+    "error": "{\n \"status\": \"ERROR\",\n \"code\": \"BAD_TOKEN\",\n \"message\": \"missing or wrong session token\",\n \"_http\": 403\n}"
+   },
+   "features_unknown_200": {
+    "same": true,
+    "diff": [],
+    "card": "The page could not read the session\n\nNothing on this page was changed: the view, the change log shown and your pending changes are as before. If the local server was restarted, open the address it printed.\n\nDismiss\nREAD_REFUSED",
+    "error": "{\n \"_http\": 200\n}"
+   },
+   "session_half_200": {
+    "same": true,
+    "diff": [],
+    "card": "The page could not read the session\n\nNothing on this page was changed: the view, the change log shown and your pending changes are as before. If the local server was restarted, open the address it printed.\n\nDismiss\nREAD_REFUSED",
+    "error": "{\n \"region\": \"x\",\n \"_http\": 200\n}"
+   },
+   "network_down": {
+    "same": true,
+    "diff": [],
+    "card": "The page could not read the session\n\nNothing on this page was changed: the view, the change log shown and your pending changes are as before. If the local server was restarted, open the address it printed.\n\nDismiss\nREAD_REFUSED",
+    "error": "{\n \"status\": \"ERROR\",\n \"code\": \"NETWORK\",\n \"_http\": 0\n}"
+   }
+  },
+  "afterGoodReload": {
+   "sha": "db4f2ffb6779",
+   "ops": "{\"author\":\"tester\",\"author_class\":\"owner\",\"confidence\":\"observed\",\"id\":\"ui-5b484881c9\",\"intent\":\"correct\",\"op\":\"material.set\",\"part\":\"all\",\"set\":{\"material\":\"o3e.mat.asphalt\"},\"target\":{\"fp\":[400046000,4400107000],\"key\":\"way/101\"}}remove{\"author\":\"tester\",\"author_class\":\"owner\",\"confidence\":\"observed\",\"id\":\"ui-bd929ef3ba\",\"intent\":\"correct\",\"op\":\"building.set\",\"set\":{\"height_mm\":9100},\"target\":{\"fp\":[400061000,4400107000],\"key\":\"way/102\"}}remove",
+   "place": "o3e_toy",
+   "win": "window 300 m by 300 m",
+   "hdr": "o3e_toy | release a8fac7a36b46 | layer ui | author tester (owner)",
+   "deferred": "Footprint changes (move a corner, add, replace or delete a building) are shelved (deferred) and not available: the check that such an edit changes nothing outside the edited area did not pass review, so the feature was set aside. Height, levels, roof colour, materials (buildings, roads, footways, water, ground tiles) and trees (add, move, resize, delete) can be edited here. Geometry of roads, water boundaries, kerbs and terrain is not editable.",
+   "badge": "Approximate preview. 1 change is not in the compiled world yet",
+   "counts": "1pending0saved1compiled555fc97",
+   "selhdr": "Building way/101pending",
+   "rows": "Height9.2 mStoreys3WallsasphaltRoofasphalt",
+   "chips": [
+    "compiled | material.set ui-5b484881c9way/101: material asphalt",
+    "compiled | building.set ui-bd929ef3baway/102: height 9.1 m",
+    "pendingway/101: height 9.1 m",
+    "pendingway/101: height 9.2 m"
+   ],
+   "pending": {
+    "way/101": {
+     "height_mm": 9200
+    }
+   },
+   "saved": {
+    "way/101": {
+     "walls": {
+      "material": "o3e.mat.asphalt"
+     },
+     "roof": {
+      "material": "o3e.mat.asphalt"
+     }
+    },
+    "way/102": {
+     "height_mm": 9100
+    }
+   },
+   "undo": 2,
+   "feat": "f-o3e-default-0000000010",
+   "title": "open3dearth edit UI"
+  },
+  "goodSame": true
+ },
+ "saveAfterReload": {
+  "before": 2,
+  "after": 3,
+  "changed": true,
+  "card": null
+ },
+ "light": {
+  "badge": "Final. Compiled world 364a4ca",
+  "counts": "0pending0saved2compiled364a4ca",
+  "hdr": "Building way/101compiled",
+  "msg": "Compiled: your saved changes are in the compiled world.",
+  "status": "Tab: next feature. Arrow keys: nudge it (Shift = 1 m). Esc twice, then Tab: leave the view",
+  "feat": [
+   "building",
+   "way/101"
+  ],
+  "chips": [
+   "compiled: way/101: height 9.2 m",
+   "compiled: way/101: material asphalt",
+   "compiled: way/102: height 9.1 m"
+  ],
+  "undo": 0,
+  "redo": 0,
+  "pending": {},
+  "active": "CANVAS",
+  "coach": null,
+  "stored": "done",
+  "storedKeys": [
+   "o3e.coach"
+  ],
+  "card": null,
+  "theme": "light",
+  "saysFinal": true
+ },
+ "lightFocus": true,
+ "lightStart": {
+  "badge": "Approximate preview. 2 changes are not in the compiled world yet",
+  "counts": "0pending2saved0compiled",
+  "hdr": "Nothing selected",
+  "msg": "",
+  "status": "Click a building, tree, road, footway, water or ground tile",
+  "feat": null,
+  "chips": [
+   "saved: way/101: height 9.2 m",
+   "saved: way/101: material asphalt",
+   "saved: way/102: height 9.1 m"
+  ],
+  "undo": 0,
+  "redo": 0,
+  "pending": {},
+  "active": "BODY",
+  "coach": "Getting started, step 1 of 3\nClick a building\n\nThen drag its white handle, or press the arrow keys (Shift for 1 m steps).\n\nSkip",
+  "stored": null,
+  "storedKeys": [],
+  "card": null,
+  "theme": "light",
+  "saysFinal": false
+ },
+ "skip": {
+  "coach": null,
+  "stored": "done"
+ },
+ "tabAll": [
+  "tabi-inspect",
+  "tabi-terrain",
+  "tabi-rules",
+  "tabi-look",
+  "SUMMARY",
+  "tlc",
+  "tlc",
+  "tlc",
+  "ed-cert",
+  "BODY",
+  "tab-3d",
+  "tab-plan",
+  "ed-before",
+  "b-theme",
+  "b-help",
+  "tool-select",
+  "tool-material",
+  "rail-place",
+  "CANVAS",
+  "feature:way/101",
+  "tabi-inspect"
+ ],
+ "afterSkipReload": null
+}

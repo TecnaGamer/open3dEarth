@@ -11,7 +11,7 @@ from compiler.ops import schema as S
 from compiler.ops.ui import server
 from compiler.tests import test_ops as TO
 from compiler.tests.test_edit10 import load_glb, semantic
-from compiler.tests.test_editor3d import ENGINE_TOKENS, STATIC
+from compiler.tests.test_editor3d import ENGINE_TOKENS, STATIC, editor_bundle
 from compiler.tests.test_ops import A, X0, Y0, _bytes, _codes
 from compiler.tests.test_ui1 import Base as UIBase, FAR_DISC
 
@@ -276,7 +276,7 @@ class TestServer(UIBase):
 
 class TestEditorHelpers(unittest.TestCase):
     def run_node(self, body):
-        js = (STATIC / "editor3d.js").read_text()
+        js = editor_bundle()
         prog = ("global.window={};global.document={getElementById:()=>null};global.THREE={Raycaster:function(){},Vector2:function(){}};" + js
                 + ";const E=window.O3E_EDITOR;const out={};" + body + ";console.log(JSON.stringify(out))")
         return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
@@ -332,7 +332,7 @@ class TestEditorHelpers(unittest.TestCase):
         self.assertIsNone(o["none"])
 
     def test_ui_has_tools_shortcuts_header_and_status(self):
-        t = (STATIC / "editor3d.js").read_text()
+        t = editor_bundle()                                   # EDIT-30: the op builders ('tree.move') live in static/core/ops.js
         for needle in ("'Escape'", "'Delete'", "id:'tool-'", "'ed-status'", "ed-selhdr", "syncOverlays", "'tree.move'", "o3e.mat"):
             if needle != "o3e.mat":
                 self.assertIn(needle, t, needle)

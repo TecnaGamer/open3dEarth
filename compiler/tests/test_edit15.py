@@ -370,7 +370,8 @@ class TestClientModel(unittest.TestCase):
     """findings 15 (explicit removal, field-level supersede keeping metadata); runs the real editor3d.js under node"""
     def run_js(self, body):
         import subprocess
-        js = (Path(__file__).resolve().parents[1] / "ops" / "ui" / "static" / "editor3d.js").read_text()
+        from compiler.tests.test_editor3d import editor_bundle
+        js = editor_bundle()                                  # EDIT-30: core files + facade, in the page's own script order
         prog = ("global.window={};global.document={getElementById:()=>null};global.THREE={Raycaster:function(){},Vector2:function(){}};" + js +
                 ";const E=window.O3E_EDITOR;" + body)
         return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)

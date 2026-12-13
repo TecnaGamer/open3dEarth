@@ -21,6 +21,18 @@ async function mutate(path,body){
   const state=now===null?'unknown':(r.intended_sha256&&now===r.intended_sha256)?'applied':(now===body.base_sha)?'not-applied':'changed';
   return {state:state,r:r};
 }
+// EDIT-30 (review EDIT-23 finding 7): ONE read of the three snapshots a page load or a manual Reload needs. Nothing is believed before ALL
+// three answers are valid: an error body (refused, unknown, half a response, a network failure) is never a snapshot, and one valid answer
+// next to a refused one is not installed either.
+function validSession(s){return !!s&&s._http===200&&s.status!=='ERROR'&&typeof s.region==='string'&&typeof s.release==='string'&&typeof s.author==='string'
+  &&Array.isArray(s.bbox_mm)&&s.bbox_mm.length===4&&s.bbox_mm.every(function(v){return typeof v==='number'&&isFinite(v);})&&s.bbox_mm[0]<s.bbox_mm[2]&&s.bbox_mm[1]<s.bbox_mm[3]
+  &&!!s.layer&&typeof s.layer==='object'&&!!s.footprint&&typeof s.footprint==='object'&&Array.isArray(s.intents)&&Array.isArray(s.confidence);}
+function validFeatures(f){return !!f&&f._http===200&&f.status!=='ERROR'&&Array.isArray(f.features)
+  &&f.features.every(function(x){return !!x&&typeof x==='object'&&typeof x.id==='string'&&typeof x.class==='string';});}
+async function readAll(){
+  let s,f,o;try{s=await api('/api/session');f=await api('/api/features');o=await api('/api/ops');}catch(e){return {ok:false,r:{status:'ERROR',code:'NETWORK',_http:0}};}
+  if(!validSession(s))return {ok:false,r:s};if(!validFeatures(f))return {ok:false,r:f};if(!validOps(o))return {ok:false,r:o};
+  return {ok:true,session:s,feats:f.features,ops:o.ops,sha:o.sha256};}
 const S={session:null,feats:[],byId:{},ops:[],sha:'',sel:null,mode:'select',view:null,drag:null,box:null,tab:'3d',three:null};
 // EDIT-24: the verbatim response stays in the ? sheet (#error); what the artist sees is a card whose text the page chooses by CODE.
 function showError(j){$('error').textContent=JSON.stringify(j,null,1);
@@ -30,16 +42,19 @@ function showResult(j){$('result').textContent=JSON.stringify(j,null,1);}
 
 // ---------- data
 async function load(){
-  S.session=await api('/api/session');
-  const f=await api('/api/features');S.feats=f.features;S.byId={};S.feats.forEach(function(x){S.byId[x.id]=x;});S.sha=f.sha256;
-  const o=await api('/api/ops');S.ops=o.ops;S.sha=o.sha256;
+  const n=await readAll();
+  if(!n.ok){$('error').textContent=JSON.stringify(n.r,null,1);if(window.O3E_EDITOR)window.O3E_EDITOR.showRefusal('READ_REFUSED');return false;}   // page state untouched
+  S.session=n.session;S.feats=n.feats;S.byId={};S.feats.forEach(function(x){S.byId[x.id]=x;});S.ops=n.ops;S.sha=n.sha;
   const bb=S.session.bbox_mm;$('place').textContent=S.session.region;$('win').textContent='window '+Math.round((bb[2]-bb[0])/1000)+' m by '+Math.round((bb[3]-bb[1])/1000)+' m';
   $('hdr').textContent=S.session.region+' | release '+S.session.release.slice(0,12)+' | layer '+S.session.layer.layer+' | author '+S.session.author+' ('+S.session.author_class+')';
   $('deferred').textContent=S.session.footprint.notice;$('fp-deferred').title=S.session.footprint.notice;$('error').textContent='';
   if(S.session.problems&&S.session.problems.length) showError({layer_problems:S.session.problems});
   if(!S.view) fit();
-  renderOps();draw();
+  renderOps();
+  if(S.sel)select(S.byId[S.sel.id]||null);else draw();          // the selection is re-bound to the feature object just read
+  syncEditor();return true;
 }
+function syncEditor(){if(window.O3E_EDITOR&&S.three&&S.three.ready&&window.O3E_EDITOR.state.root){window.O3E_EDITOR.syncSaved();window.O3E_EDITOR.refresh();}}
 function fit(){
   const b=S.session.bbox_mm,c=$('plan'),w=c.clientWidth||800,h=c.clientHeight||600;
   const sc=Math.min(w/(b[2]-b[0]),h/(b[3]-b[1]))*0.95;S.view={sc:sc,cx:(b[0]+b[2])/2,cy:(b[1]+b[3])/2};
@@ -153,8 +168,7 @@ async function submit(op){
   const m=await mutate('/api/append',op);const r=m.r;
   if(m.state==='applied'){showError('');$('error').textContent='';showResult(r);await reloadOps();}else{showError(r);}
 }
-async function reloadOps(){const o=await api('/api/ops');if(!validOps(o)){showError(o);return false;}S.ops=o.ops;S.sha=o.sha256;renderOps();const keep=S.sel;select(keep);
-  if(window.O3E_EDITOR&&S.three&&S.three.ready&&window.O3E_EDITOR.state.root){window.O3E_EDITOR.syncSaved();window.O3E_EDITOR.refresh();}}
+async function reloadOps(){const o=await api('/api/ops');if(!validOps(o)){showError(o);return false;}S.ops=o.ops;S.sha=o.sha256;renderOps();const keep=S.sel;select(keep);syncEditor();return true;}
 function renderOps(){const d=$('ops');d.textContent='';$('sha').textContent=S.sha.slice(0,12);
   S.ops.forEach(function(o){d.appendChild(el('div',{class:'op'},[el('span',{text:JSON.stringify(o)}),
     el('button',{text:'remove',onclick:async function(){const m=await mutate('/api/remove',{id:o.id,base_sha:S.sha});const r=m.r;if(m.state==='applied'){$('error').textContent='';await reloadOps();}else showError(r);}})]));});
@@ -181,7 +195,7 @@ async function init3d(){
   S.three={renderer:renderer,scene:scene,cam:cam,ready:false};
   const r=await fetch('/api/glb',{headers:{'X-O3E-Token':TOKEN}});const buf=await r.arrayBuffer();
   new THREE.GLTFLoader().parse(buf,'',function(g){scene.add(g.scene);const bb=new THREE.Box3().setFromObject(g.scene),c=bb.getCenter(new THREE.Vector3()),s=bb.getSize(new THREE.Vector3());
-    const R=Math.max(s.x,s.z);cam.position.set(c.x-R*0.5,R*0.55,c.z+R*0.75);ctl.target.copy(c);ctl.update();cam.near=R/2000;cam.far=R*20;cam.updateProjectionMatrix();S.three.ready=true;$('editor').hidden=false;window.O3E_EDITOR.init({renderer:renderer,scene:scene,cam:cam,ctl:ctl,root:g.scene,sun:sun,S:S,api:api,mutate:mutate,showError:showError,token:function(){return TOKEN;},showResult:showResult,reloadOps:reloadOps,select:select,place:function(){tab('plan');setMode('tree');},cval:function(){return $('f-conf')?cval():{confidence:'observed'};},byKey:function(){const m={};S.feats.forEach(function(x){m[x.class==='tree'?x.veg_key:x.key]=x;});return m;}});if(S.sel)window.O3E_EDITOR.onSelect(S.sel);if(Q.get('demo')==='push'&&S.sel){window.O3E_EDITOR.setHeight(26000);window.O3E_EDITOR.setRoof('#aa3322');}window.O3E_3D_READY=true;},
+    const R=Math.max(s.x,s.z);cam.position.set(c.x-R*0.5,R*0.55,c.z+R*0.75);ctl.target.copy(c);ctl.update();cam.near=R/2000;cam.far=R*20;cam.updateProjectionMatrix();S.three.ready=true;$('editor').hidden=false;window.O3E_EDITOR.init({renderer:renderer,scene:scene,cam:cam,ctl:ctl,root:g.scene,sun:sun,S:S,api:api,mutate:mutate,showError:showError,token:function(){return TOKEN;},showResult:showResult,reloadOps:reloadOps,select:select,coachStore:coachStore,place:function(){tab('plan');setMode('tree');},cval:function(){return $('f-conf')?cval():{confidence:'observed'};},byKey:function(){const m={};S.feats.forEach(function(x){m[x.class==='tree'?x.veg_key:x.key]=x;});return m;}});if(S.sel)window.O3E_EDITOR.onSelect(S.sel);if(Q.get('demo')==='push'&&S.sel){window.O3E_EDITOR.setHeight(26000);window.O3E_EDITOR.setRoof('#aa3322');}window.O3E_3D_READY=true;},
     function(e){$('hint').textContent='glb load error';});
   const ray=new THREE.Raycaster();
   renderer.domElement.addEventListener('click',function(ev){const rc=renderer.domElement.getBoundingClientRect();
@@ -200,10 +214,15 @@ $('b-help').onclick=function(){sheet($('sheet').hidden);};$('sheet-x').onclick=f
 $('sheet').addEventListener('click',function(e){if(e.target===$('sheet'))sheet(false);});
 addEventListener('keydown',function(e){const t=e.target,typing=t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT');
   if(e.key==='?'&&!typing){sheet($('sheet').hidden);e.preventDefault();}else if(e.key==='Escape'&&!$('sheet').hidden){sheet(false);e.stopImmediatePropagation();}},true);
+// EDIT-30: the ONE thing this page keeps in the browser: that the getting-started card was finished or skipped. No change, no key, no
+// place and nothing from the server is ever stored; a browser that refuses storage simply shows the card again.
+const COACH_KEY='o3e.coach';
+const coachStore={get:function(){try{return localStorage.getItem(COACH_KEY)==='done';}catch(e){return false;}},set:function(){try{localStorage.setItem(COACH_KEY,'done');}catch(e){}}};
 function pane(n){['inspect','terrain','rules','look'].forEach(function(k){$('pane-'+k).hidden=k!==n;$('tabi-'+k).setAttribute('aria-selected',k===n?'true':'false');});}
 ['inspect','terrain','rules','look'].forEach(function(k){$('tabi-'+k).onclick=function(){pane(k);};});
 // ---------- start
-load().then(function(){
+load().then(function(ok){
+  if(!ok){$('place').textContent='The session could not be read';$('hint').textContent='Nothing was loaded. If the local server was restarted, open the address it printed.';return;}
   const sel=Q.get('sel');if(sel){const f=S.feats.find(function(x){return x.key===sel||x.veg_key===sel;});if(f)select(f);}
   setMode('select');
   tab(Q.get('tab')==='plan'?'plan':'3d');          // EDIT-24: the 3D view is the page; the plan is a second view
