@@ -30,7 +30,9 @@ def delta_for(name, margin_m=8.33, tol_um=500):
     ent = D.Entry({"classes": list(SC.GROUND_CLASSES), "polygon_mm": pts}, (), "L-ZONLY",
                   {"region_mm": pts, "classes": list(SC.GROUND_CLASSES), "tol_um": tol_um, "attrs": sorted(T.HEIGHT_DERIVED), "attr_kinds": dict(sorted(T.HEIGHT_DERIVED.items()))})
     der = D.Entry({"report": "ownership.json"}, (), "L-DERIVED-OWN", {})
-    return D.Delta("layer:" + name, recipe.digest(), {"name": "test", "version": "1", "closure_digest": "n/a"}, [ent, der])
+    m1 = json.loads((Path(rp(REL[name])) / "manifest.json").read_bytes())
+    layer = [i["digest"] for i in m1["inputs"] if i["name"] == "ops"][0]          # VERIFY-5 H3: the Delta is bound to the layered build's ops input
+    return D.Delta(layer, recipe.digest(), {"name": "test", "version": "1", "closure_digest": "n/a"}, [ent, der], "none")
 
 
 if __name__ == "__main__":

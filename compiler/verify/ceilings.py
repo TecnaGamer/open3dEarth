@@ -1,0 +1,87 @@
+"""VERIFY-5 H2/H3: the checks that tie a Delta to the CAUSAL INPUTS of its producer, recomputed by the verifier (never taken from the Delta file).
+
+A Delta file can only ever say less than its ceiling. The ceiling has two parts:
+  1. static (delta.CEILINGS + laws._check_params): laws, classes, selector kinds, entry count, area, tol_um <= TOL_UM_MAX, attrs a subset of the producer's registered
+     height-derived names with their registered bound kind, L-ZONLY region inside its selector polygon;
+  2. layer-recomputed (this module, `check`): for a producer whose region is a function of the layer, the verifier recomputes that region from the LAYER OPS
+     (bytes whose digest is Delta.layer and the layered build's ops input) and the layered manifest's own config (drape cell, reach, coordinate conversion),
+     and every polygon the Delta declares must lie inside it. terrain.sculpt: the support polygon of its strokes buffered by locality_margin_m (the same
+     functions the compile uses: ops.sculpt, ops.release_diff.support_local). Producers without a layer-recomputable region (test, rules until V6) only get (1).
+Producer-parameter schema (what the verifier needs from a producer): `LAYER_PRODUCERS[name] = fn(layer_text, r1) -> shapely polygon (local ENU metres)`.
+`check` returns a list of problem strings; a non-empty list is a DELTA_INVALID refusal."""
+from __future__ import annotations
+
+import hashlib
+import json
+
+import numpy as np
+
+from .. import canon
+
+SLACK_M = 0.02                  # the declared polygon is integer millimetres and the producer's margin is rounded: 2 cm of slack, never more
+
+
+def layer_digest(layer_bytes: bytes) -> str:
+    return "sha256:" + hashlib.sha256(layer_bytes).hexdigest()
+
+
+def parse_layer(layer_bytes: bytes):
+    """-> (header line, [op dict]); strict JSON lines"""
+    lines = [ln for ln in layer_bytes.decode("utf-8").splitlines() if ln.strip()]
+    if not lines:
+        raise ValueError("empty ops document")
+    return json.loads(lines[0]), [json.loads(x) for x in lines[1:]]
+
+
+def sculpt_region(layer_bytes: bytes, r1):
+    """terrain.sculpt: the union of the stroke supports buffered by the compile's own locality margin, in the release's local ENU frame (metres)"""
+    from ..coordinates import LocalFrame
+    from ..ops import release_diff as RD, sculpt as SC
+    from ..real import geodesy, terrain as T
+    _, ops = parse_layer(layer_bytes)
+    strokes = [o for o in ops if o.get("op") == "terrain.sculpt"]
+    cfg = r1.manifest["config"]
+    P = cfg["params"]
+    cell, extra = int(P["drape_cell_mm"]), T.sculpt_reach_mm(P)
+    conv = geodesy.converter_for_region(cfg)                      # the manifest's config is the region projection the compile used (crs, vertical, profile)
+    frame = LocalFrame.from_record(r1.frame_record)
+    poly = RD.support_local(conv, frame, SC.support_polygon(strokes, cell), SC.locality_margin_m(cell, extra))
+    return poly.buffer(SLACK_M)
+
+
+LAYER_PRODUCERS = {"terrain.sculpt": sculpt_region}
+
+
+def _poly_m(poly_mm):
+    import shapely
+    return shapely.polygons(np.asarray(poly_mm, float) / 1000.0)
+
+
+def check(delta, r1, layer_bytes) -> list:
+    """problems with the Delta's ceiling that need the layer (empty list = fine)"""
+    name = delta.producer["name"]
+    probs = []
+    if layer_bytes is not None and layer_digest(layer_bytes) != delta.layer:
+        probs.append(f"the layer ops given hash to {layer_digest(layer_bytes)}, but Delta.layer is {delta.layer}")
+    fn = LAYER_PRODUCERS.get(name)
+    if fn is None or not delta.entries:
+        return probs
+    if layer_bytes is None:
+        probs.append(f"producer {name}: its ceiling is recomputed from the layer ops; give them (--layer-ops FILE): a Delta alone cannot set its own region")
+        return probs
+    try:
+        region = fn(layer_bytes, r1)
+    except Exception as e:                                          # noqa: BLE001 fail closed
+        probs.append(f"producer {name}: the region cannot be recomputed from the layer ({type(e).__name__}: {e})")
+        return probs
+    import shapely
+    for i, e in enumerate(delta.entries):
+        polys = []
+        if "polygon_mm" in e.selector:
+            polys.append(("selector polygon", e.selector["polygon_mm"]))
+        if "region_mm" in e.params:
+            polys.append(("law region", e.params["region_mm"]))
+        for what, p in polys:
+            if not shapely.covers(region, _poly_m(p)):
+                probs.append(f"entry {i}: the {what} is not inside the region recomputed from the layer ops (support of its strokes + the locality margin)")
+    return probs

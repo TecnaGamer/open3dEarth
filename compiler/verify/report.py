@@ -25,6 +25,10 @@ VOCAB = {
     "COLLISION_WELD": ("REFUSE", "the collision vertex table is not welded", "the collision file was edited"),
     "DECODER_ERROR": ("REFUSE", "a decoder failed with an unexpected error (fail closed)", "report with the release; never treat as a pass"),
     "DELTA_INVALID": ("REFUSE", "the Delta is malformed, unknown, overlapping or beyond its producer's ceiling", "fix the producer"),
+    "RECORD_ORDER": ("REFUSE", "a sidecar list is not in the order its writer produces (order carries no information and is not free)", "the sidecar was edited or written by another writer"),
+    "BASELINE": ("REJECT", "the baseline is not a flags-off build for this layer (experimental switch, or an ops input other than Delta.baseline_ops)", "rebuild the baseline with the baseline recipe"),
+    "DELTA_BINDING": ("REJECT", "the Delta is not bound to the live recipe, the live producer closure or the layer's baseline ops", "re-declare the Delta with the current producer"),
+    "CROSS_PRODUCT": ("REJECT", "the artefacts of one owner disagree (features, GLB, collision, provenance)", "a change was made in one artefact and not in the others"),
     "TIME_CAP": ("REFUSE", "the wall-clock cap was exceeded before a verdict", "re-run with a larger --time-cap or a cache"),
     # ---- REJECT: comparison ----
     "MANIFEST": ("REJECT", "a static manifest field (compiler, tools, builders, adapter, terms, region, frame) differs between the builds", "the two builds are not comparable"),

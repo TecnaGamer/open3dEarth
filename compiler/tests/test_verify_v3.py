@@ -140,7 +140,7 @@ class Workflow(ToyBase):
 
     def _verdict(self):
         d = self.sculpt_delta()
-        d = D.Delta(d.layer, RP.digest(), d.producer, d.entries)
+        d = D.Delta(d.layer, RP.digest(), d.producer, d.entries, d.baseline_ops)
         v = C.verify(self.r0, self.b1, d)
         self.assertEqual(v.status, "ACCEPT")
         return d, v
@@ -154,7 +154,7 @@ class Workflow(ToyBase):
         self.assertEqual(REC.recheck(self.b1, self.b0, d).status, "NO_BLOCK")
         # wrong delta
         e = d.entries[0]
-        d2 = D.Delta(d.layer, d.baseline_recipe, d.producer, [D.Entry(e.selector, e.products, e.law, {**e.params, "tol_um": 400})])
+        d2 = D.Delta(d.layer, d.baseline_recipe, d.producer, [D.Entry(e.selector, e.products, e.law, {**e.params, "tol_um": 400})], d.baseline_ops)
         self.assertEqual(REC.recheck(dest, self.b0, d2).status, "DELTA_MISMATCH")
         # wrong baseline
         self.assertEqual(REC.recheck(dest, self.b1, d).status, "BASELINE_MISMATCH")
@@ -257,9 +257,6 @@ class Workflow(ToyBase):
         self.assertEqual(rc, 3)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class LayeredMutants(ToyBase):
     """A5 layered mode: mutate the LAYERED build and judge (B0, mutant, Delta). Positive control first: the unmutated layered build is ACCEPT."""
@@ -276,3 +273,7 @@ class LayeredMutants(ToyBase):
                 self.assertTrue(r["ok"], r)
         self.last = res
         print("LAYERED", [(r["name"], r["status"], r.get("codes")) for r in res])
+
+
+if __name__ == "__main__":
+    unittest.main()

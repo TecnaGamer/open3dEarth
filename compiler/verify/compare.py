@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import time
+from pathlib import Path
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -18,6 +19,8 @@ from .delta import Delta, DeltaError
 from .laws import LAWS, Ctx, Violation
 
 TIME_CAP_S = 600.0
+import re
+_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 def mechanism_digest() -> str:
@@ -64,14 +67,62 @@ def manifest_violations(m0: dict, m1: dict) -> list:
     for k in sorted(set(c0) | set(c1)):
         if canon.digest_obj(c0.get(k)) != canon.digest_obj(c1.get(k)):
             add(f"config.{k}", "differs between the builds")
-    i0 = {str(i.get("name", "?" + canon.digest_obj(i))): i for i in m0["inputs"] if i.get("name") != "ops"}
-    i1 = {str(i.get("name", "?" + canon.digest_obj(i))): i for i in m1["inputs"] if i.get("name") != "ops"}
+    # names are unique per manifest (release.load_manifest refuses duplicates); entries are compared by canonical digest (True != 1), order by the name sequence
+    i0 = {i["name"]: i for i in m0["inputs"] if i["name"] != "ops"}
+    i1 = {i["name"]: i for i in m1["inputs"] if i["name"] != "ops"}
     for k in sorted(set(i0) | set(i1)):
-        if i0.get(k) != i1.get(k):
+        if (k in i0) != (k in i1) or canon.digest_obj(i0.get(k)) != canon.digest_obj(i1.get(k)):
             add(f"inputs.{k}", "input differs between the builds (different source data, or an input added/dropped)")
+    if list(i0) != list(i1):
+        add("inputs", "the input list is in another order in the two builds")
     for k in ("namespace", "selections"):
-        if m0["identity"].get(k) != m1["identity"].get(k):
+        if canon.digest_obj(m0["identity"].get(k)) != canon.digest_obj(m1["identity"].get(k)):
             add(f"identity.{k}", "differs between the builds")
+    return out
+
+
+def binding_violations(delta, r0, r1, layer_bytes=None) -> list:
+    """H3: the Delta, the baseline and the layered build are bound to ONE recipe and ONE layer, in every form of the Delta (also the empty one).
+      * Delta.layer is "none" iff the layered build has no ops input, else exactly its digest (any other string, including a label, is a violation);
+      * the baseline has no experimental switch, and its ops input equals Delta.baseline_ops ("none" = no ops input and no ops declaration);
+      * a non-empty Delta carries the live recipe digest and (for every producer with a module) the live producer closure digest;
+      * with the layer ops in hand, Delta.baseline_ops is the digest of the recipe's baseline layer."""
+    from . import admission, ceilings, recipe
+    out = []
+
+    def add(code, field, detail):
+        out.append(Violation(code, "manifest.json", ("G", "manifest"), field, detail))
+    ops1 = [i for i in r1.manifest["inputs"] if i["name"] == "ops"]
+    ops0 = [i for i in r0.manifest["inputs"] if i["name"] == "ops"]
+    if delta.layer == "none":
+        if ops1:
+            add("DELTA_LAYER", "inputs.ops", "Delta.layer is none but the layered build has an ops input")
+    elif not _DIGEST_RE.match(delta.layer) or len(ops1) != 1 or ops1[0].get("digest") != delta.layer:
+        add("DELTA_LAYER", "inputs.ops", "Delta.layer is not the digest of the layered build's ops input")
+    p0 = (r0.manifest["config"].get("params") or {}) if isinstance(r0.manifest["config"], dict) else {}
+    decl0 = (r0.manifest["config"].get("declarations") or {}) if isinstance(r0.manifest["config"], dict) else {}
+    for k in sorted(SWITCH_PARAMS & set(p0)):
+        add("BASELINE", f"config.params.{k}", "the baseline carries the experimental switch: it is not a flags-off build")
+    if delta.baseline_ops == "none":
+        if ops0 or decl0.get("ops") is not None:
+            add("BASELINE", "inputs.ops", "Delta.baseline_ops is none but the baseline has an ops input or declaration (an experiment may already be inside it)")
+    elif not _DIGEST_RE.match(delta.baseline_ops) or len(ops0) != 1 or ops0[0].get("digest") != delta.baseline_ops:
+        add("BASELINE", "inputs.ops", "the baseline's ops input is not the one Delta.baseline_ops names")
+    if delta.entries or delta.baseline_recipe != "none":
+        if delta.baseline_recipe != recipe.digest():
+            add("DELTA_BINDING", "baseline_recipe", f"Delta.baseline_recipe {delta.baseline_recipe} is not the live recipe digest {recipe.digest()}")
+    name = delta.producer["name"]
+    if name not in ("none", "test"):
+        live = admission.producer_closure_digest(name)
+        if delta.producer["closure_digest"] != live:
+            add("DELTA_BINDING", "producer.closure_digest", f"Delta.producer.closure_digest {delta.producer['closure_digest']} is not the live closure of {name} ({live})")
+    if layer_bytes is not None:
+        try:
+            want = recipe.baseline_ops_digest(layer_bytes.decode("utf-8"))
+        except Exception as e:                                                  # noqa: BLE001
+            want = f"unreadable layer ({type(e).__name__})"
+        if delta.baseline_ops != want:
+            add("DELTA_BINDING", "baseline_ops", f"Delta.baseline_ops {delta.baseline_ops} is not the recipe's baseline layer of the given layer ops ({want})")
     return out
 
 
@@ -84,6 +135,7 @@ class Verdict:
     timing_s: float = 0.0
     load_s: float = 0.0
     meta: dict = field(default_factory=dict)        # run facts that are NOT part of the verdict digest (cache hit/miss, timings)
+    bound: dict = field(default_factory=dict)       # L10: the manifest core digests the verdict was made for (part of the verdict digest)
 
     @property
     def ok(self):
@@ -91,7 +143,7 @@ class Verdict:
 
     def to_record(self, with_timing=True):
         r = {"status": self.status, "violations": [v.to_record() for v in self.violations], "stats": self.stats, "delta": self.delta_digest,
-             "mechanism": mechanism_digest()}
+             "mechanism": mechanism_digest(), "bound": self.bound}
         r["digest"] = canon.digest_obj(r)
         if with_timing:
             r["timing_s"] = round(self.timing_s, 3)
@@ -103,13 +155,13 @@ class Verdict:
         return self.to_record(False)["digest"]
 
 
-def _load(x, cache_dir=None, stats=None):
+def _load(x, cache_dir=None, stats=None, deadline=None):
     if isinstance(x, R.Release):
         return x
     if cache_dir is not None:
         from . import cache
         return cache.load(x, cache_dir, stats=stats)
-    return R.load_release(x)
+    return R.load_release(x, deadline)
 
 
 def _array_loc(rec0, rec1, f):
@@ -157,7 +209,7 @@ def _resolve(delta, r0, ctx):
     return cover
 
 
-def verify(baseline, layered, delta=None, time_cap_s: float = TIME_CAP_S, cache_dir=None) -> Verdict:
+def verify(baseline, layered, delta=None, time_cap_s: float = TIME_CAP_S, cache_dir=None, layer_ops=None) -> Verdict:
     t0 = time.time()
     delta = delta if delta is not None else Delta.empty()
     v = Verdict("REFUSE", delta_digest=delta.digest())
@@ -177,9 +229,9 @@ def verify(baseline, layered, delta=None, time_cap_s: float = TIME_CAP_S, cache_
 
     try:
         cstat = {}
-        r0 = _load(baseline, cache_dir, cstat)
+        r0 = _load(baseline, cache_dir, cstat, t0 + time_cap_s)
         c0 = cstat.pop("cache", "-")
-        r1 = _load(layered, cache_dir, cstat)
+        r1 = _load(layered, cache_dir, cstat, t0 + time_cap_s)
         v.meta["cache"] = {"baseline": c0, "layered": cstat.get("cache", "-")} if cache_dir is not None else "off"
     except R.ReleaseRefusal as e:
         viol.append(Violation(e.code, e.product, ("G", "release"), "-", e.detail))
@@ -188,6 +240,7 @@ def verify(baseline, layered, delta=None, time_cap_s: float = TIME_CAP_S, cache_
         viol.append(Violation("DECODER_ERROR", "-", ("G", "release"), "-", f"{type(e).__name__}: {e}"))
         return done("REFUSE")
     v.load_s = time.time() - t0
+    v.bound = {"baseline": r0.manifest_core_digest, "layered": r1.manifest_core_digest}
     # structure: products, frame, manifest static part
     if r0.products != r1.products:
         viol.append(Violation("PRODUCT_SET", "-", ("G", "manifest"), "products", f"{sorted(r0.products)} != {sorted(r1.products)}"))
@@ -196,12 +249,23 @@ def verify(baseline, layered, delta=None, time_cap_s: float = TIME_CAP_S, cache_
         viol.append(Violation("FRAME", "manifest.json", ("G", "manifest"), "frame", f"frame digest {r0.frame_digest} != {r1.frame_digest}"))
         return done("REJECT")
     for k in R.MANIFEST_STATIC:
-        if r0.manifest_static[k] != r1.manifest_static[k]:
+        if canon.digest_obj(r0.manifest_static[k]) != canon.digest_obj(r1.manifest_static[k]):          # digest, not ==: True == 1 == 1.0 in Python
             viol.append(Violation("MANIFEST", "manifest.json", ("G", "manifest"), k, "differs between the two builds"))
     viol += manifest_violations(r0.manifest, r1.manifest)
     v.stats["manifest_free_changed"] = sorted(k for k in r0.manifest_free if r0.manifest_free[k] != r1.manifest_free[k])
-    if delta.layer.startswith("sha256:") and not any(i.get("name") == "ops" and i.get("digest") == delta.layer for i in r1.manifest["inputs"]):
-        viol.append(Violation("DELTA_LAYER", "manifest.json", ("G", "manifest"), "inputs.ops", "Delta.layer is a digest that is not the digest of the layered build's ops input"))
+    layer_bytes = None
+    if layer_ops is not None:
+        try:
+            layer_bytes = layer_ops if isinstance(layer_ops, (bytes, bytearray)) else Path(layer_ops).read_bytes()
+        except OSError as e:
+            viol.append(Violation("DELTA_INVALID", "-", ("G", "delta"), "-", f"the layer ops cannot be read ({e})"))
+            return done("REFUSE")
+    viol += binding_violations(delta, r0, r1, layer_bytes)
+    from . import ceilings
+    probs = ceilings.check(delta, r1, layer_bytes)
+    if probs:
+        viol += [Violation("DELTA_INVALID", "-", ("G", "delta"), "-", p) for p in probs]
+        return done("REFUSE")
     try:
         ctx = Ctx(r0, r1)
         cover = _resolve(delta, r0, ctx)
@@ -212,7 +276,9 @@ def verify(baseline, layered, delta=None, time_cap_s: float = TIME_CAP_S, cache_
     changed, covered_n = 0, 0
     per_product = {}
     covered_owners = {}
-    for (product, owner) in sorted(keys, key=lambda k: (k[0], k[1])):
+    for n_seen, (product, owner) in enumerate(sorted(keys, key=lambda k: (k[0], k[1]))):
+        if n_seen % 10000 == 9999 and timeout():                              # L6: the cap also bounds the uncovered comparison
+            return done("REFUSE")
         a, b = r0.records.get((product, owner)), r1.records.get((product, owner))
         pp = per_product.setdefault(product, {"records": 0, "changed": 0, "covered": 0})
         if a is None or b is None:
@@ -245,6 +311,15 @@ def verify(baseline, layered, delta=None, time_cap_s: float = TIME_CAP_S, cache_
             viol += LAWS[e.law].post(ctx, [(o, ei) for o in sorted(set(owners))], None)
         except Exception as ex:                                              # noqa: BLE001
             viol.append(Violation("LAW_ERROR", "-", ("G", "post"), "-", f"{type(ex).__name__}: {ex}"))
+        for o in sorted(set(owners)):                                        # M2: the artefacts of every covered owner show the same geometry
+            if o[0] == "F":
+                try:
+                    viol += LAWS[e.law].cross(ctx, o, e.params)
+                except Exception as ex:                                      # noqa: BLE001
+                    viol.append(Violation("LAW_ERROR", "-", o, "-", f"cross-product: {type(ex).__name__}: {ex}"))
+    if timeout():
+        return done("REFUSE")
     v.stats.update({"records": len(keys), "changed": changed, "covered_changed": covered_n, "per_product": per_product,
-                    "roundtrip": sorted(set(r0.roundtrip) & set(r1.roundtrip)), "ledger": "exempt (workspace history, not a product; digest re-hashed)"})
+                    "roundtrip": sorted(set(r0.roundtrip) & set(r1.roundtrip)), "ledger": "exempt (workspace history, not a product; digest re-hashed)",
+                    "cross_product_skipped": sorted(R.owner_str(o) for o in ctx.skipped)})
     return done("REJECT" if viol else "ACCEPT")

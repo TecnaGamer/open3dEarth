@@ -180,8 +180,13 @@ def load_manifest(rel: Release) -> dict:
             record.check_block(m["verification"])
         except record.BlockError as e:
             refuse("manifest.json", f"malformed verification block ({e})", "MANIFEST_KEYS")
-    if m["schema"] != "o3e.manifest" or m["schema_version"] != 1:
+    if m["schema"] != "o3e.manifest" or type(m["schema_version"]) is not int or m["schema_version"] != 1:       # type(): True == 1 == 1.0 in Python
         refuse("manifest.json", "unsupported manifest schema")
+    if not isinstance(m["inputs"], list) or not all(isinstance(i, dict) and isinstance(i.get("name"), str) for i in m["inputs"]):
+        refuse("manifest.json", "inputs must be a list of named entries", "MANIFEST_KEYS")
+    names = [i["name"] for i in m["inputs"]]
+    if len(set(names)) != len(names):
+        refuse("manifest.json", f"duplicate input names {sorted({n for n in names if names.count(n) > 1})}: an input is named once", "MANIFEST_KEYS")
     fr = m["frame"]
     if not isinstance(fr, dict) or set(fr) != {"digest", "record"} or canon.digest_obj(fr["record"]) != fr["digest"]:
         refuse("manifest.json", "frame record does not match its digest", "FRAME")
@@ -290,6 +295,7 @@ def decode_features(rel: Release):
             flds[k] = rel.idmap.digest(f[k])
         vals["assertions"] = f["assertions"]
         vals["observations"] = f["observations"]
+        flds["obs_n"] = rel.idmap.digest(len(f["observations"]))                  # the COUNT is never freed; the ids are (a moved owner re-hashes its observation)
         flds["positions_q"] = adigest(f["positions_q"])
         flds["triangles"] = adigest(f["triangles"])
         vals["positions_q"], vals["triangles"] = f["positions_q"], f["triangles"]
@@ -433,12 +439,14 @@ def _decode_glb_product(rel: Release, product: str, ident):
             refuse(product, "GLB nodes are not strictly sorted by identifier (writer order)")
         prev = sortkey
         ms = meshes[nd["mesh"]]
-        flds, vals = {"name": idm.digest(nd.get("name")), "mesh_name": idm.digest(ms.get("name")),
+        flds, vals = {"name": idm.digest(nd.get("name")), "mesh_name": idm.digest(ms.get("name")), "nkeys": idm.digest(sorted(nd)),
+                      "mkeys": idm.digest(sorted(ms)),
                       "xf": idm.digest({k: nd[k] for k in ("translation", "rotation", "scale", "matrix") if k in nd}),
                       "extras": idm.digest(nd.get("extras")), "nprim": idm.digest(len(ms["primitives"]))}, {}
         for pi, p in enumerate(ms["primitives"]):
             pre = f"p{pi}."
             mat = mats[p["material"]] if p.get("material") is not None else None
+            flds[pre + "keys"] = idm.digest(sorted(p))                    # presence of defaulted keys (mode, material) is part of the bytes
             flds[pre + "mode"] = idm.digest(p.get("mode", 4))
             flds[pre + "material"] = idm.digest(mat)
             flds[pre + "attrs"] = idm.digest(sorted(p["attributes"]))
@@ -665,17 +673,23 @@ def _sidecar(rel: Release, product: str, enc):
 KEEP_TREE = frozenset({"ownership.json"})            # products whose decoded record trees a law needs (derived-report law, laws.LOwnDerived)
 
 
-def _partition(rel, product, doc, lists: dict, dicts=(), stats_keys=()):
+def _partition(rel, product, doc, lists: dict, dicts=(), order=None, fields=None):
     """lists: top-level key -> function(record) -> owner key tuple (or None = refuse); dicts: top-level keys whose entries are owned per dict key.
-    Every other top-level key is ONE global owner ("G", product-part). Returns nothing; counts every record."""
+    Every other top-level key is ONE global owner ("G", product-part). Counts every record.
+    order: list key -> function(record) -> sort key of the WRITER's rule; the list must be in that order in THIS release (RECORD_ORDER refusal otherwise),
+    so order is a function of content. A list with no writer rule (absent here) gets a global owner ("G", "<key>#order") holding the digest of its owner
+    sequence: an order change between the builds is then a change of that record (VERIFY-5 M1; a swap of two records is invisible to byte flips).
+    fields: list key -> function(record) -> {field: digest} replacing the default one-field-per-record-key split (provenance observations, H1)."""
     idm = rel.idmap
+    order = order or {}
+    fields = fields or {}
     n = 0
     for k, v in doc.items():
         if k in lists:
             fn = lists[k]
             if not isinstance(v, list):
                 refuse(product, f"{k} is not a list")
-            seen = set()
+            seen, seq = set(), []
             for i, r in enumerate(v):
                 o = fn(r)
                 if o is None:
@@ -683,11 +697,18 @@ def _partition(rel, product, doc, lists: dict, dicts=(), stats_keys=()):
                 if o in seen:
                     refuse(product, f"two {k} records share owner {owner_str(o)} (duplicate)", "DUPLICATE_RECORD")
                 seen.add(o)
+                seq.append(o)
                 if isinstance(r, dict):
-                    rel.add(product, o, {fk: idm.digest(fv) for fk, fv in r.items()}, {"tree": r} if product in KEEP_TREE else None)
+                    rel.add(product, o, fields[k](r) if k in fields else {fk: idm.digest(fv) for fk, fv in r.items()}, {"tree": r} if product in KEEP_TREE else None)
                 else:
                     rel.add(product, o, {"v": idm.digest(r)})
                 n += 1
+            if k in order:
+                keys = [order[k](r) for r in v]
+                if keys != sorted(keys):
+                    refuse(product, f"{k} is not in the writer's order (the list order carries no information and is not free)", "RECORD_ORDER")
+            else:
+                rel.add(product, ("G", f"{k}#order"), {"v": idm.digest([owner_str(o) for o in seq])})
             rel.add(product, ("G", f"{k}#set"), {"v": idm.digest(sorted(owner_str(o) for o in seen))})
         elif k in dicts:
             if not isinstance(v, dict):
@@ -707,6 +728,45 @@ def _fid_owner(rel, product, fid):
     return o
 
 
+_OBS_KEYS = {"observation_id", "role", "external_key", "provenance", "body"}
+_OBS_BODY_FREE = ("positions_q", "assertions", "attributes")
+
+
+def _prov_feature_fields(rel, r):
+    """H1: a provenance feature record split into FIELDS so that only the geometry-derived parts of an observation are freeable:
+      obs.n (count), obs.ids (observation ids = content hashes of the bodies), obs.<i>.positions_q / assertions (kinds) / attr:<name> (one per attribute),
+      and everything else of the observation (licence, attribution, source, terms, processing, role, external key, frame, topology counts) in obs.<i>.rest."""
+    idm = rel.idmap
+    obs = r.get("observations")
+    if not isinstance(obs, list) or not obs:
+        refuse("provenance.json", "a feature record has no observation list", "UNMAPPED_RECORD")
+    flds = {k: idm.digest(v) for k, v in r.items() if k != "observations"}
+    flds["obs.n"] = idm.digest(len(obs))
+    flds["obs.ids"] = idm.digest([o.get("observation_id") if isinstance(o, dict) else None for o in obs])
+    for i, o in enumerate(obs):
+        if not isinstance(o, dict) or set(o) != _OBS_KEYS or not isinstance(o["body"], dict) or not set(_OBS_BODY_FREE) <= set(o["body"]):
+            refuse("provenance.json", "an observation record has an unknown shape (exact keys required)", "UNMAPPED_RECORD")
+        body = o["body"]
+        at, asr = body["attributes"], body["assertions"]
+        if not isinstance(at, list) or not all(isinstance(a, list) and len(a) == 2 and isinstance(a[0], str) for a in at) or not isinstance(asr, list) \
+                or not all(isinstance(a, list) and len(a) == 2 for a in asr):
+            refuse("provenance.json", "an observation's attributes/assertions have an unknown shape", "UNMAPPED_RECORD")
+        p = f"obs.{i}."
+        flds[p + "positions_q"] = idm.digest(body["positions_q"])
+        flds[p + "assertion_names"] = idm.digest([a[0] for a in asr])
+        flds[p + "assertions"] = idm.digest(asr)
+        names = [a[0] for a in at]
+        if len(set(names)) != len(names):
+            flds[p + "attributes"] = idm.digest(at)                              # duplicate names: one undivided field (never freed)
+        else:
+            flds[p + "attr_order"] = idm.digest(names)
+            for k, v in at:
+                flds[p + "attr:" + k] = idm.digest(v)
+        flds[p + "rest"] = idm.digest({**{k: v for k, v in o.items() if k not in ("observation_id", "body")},
+                                       "body": {k: v for k, v in body.items() if k not in _OBS_BODY_FREE}})
+    return flds
+
+
 def decode_provenance(rel: Release):
     doc = _sidecar(rel, "provenance.json", canon.canonical_bytes)
     # note: _sidecar normalises self-digest references only; fids are normalised by the Idmap during digesting
@@ -716,11 +776,18 @@ def decode_provenance(rel: Release):
     feats = {_fid_owner(rel, "provenance.json", r["feature_id"]) for r in raw.get("features", [])}
     if feats != set(rel.feature_by_owner):
         refuse("provenance.json", "feature records are not exactly the features of features.arrow", "OWNER_SET")
+    rel.prov_obs = {rel.fid_owner[r["feature_id"]]: r["observations"] for r in raw["features"]}      # raw observation lists (laws.consistency re-hashes the bodies of covered owners)
+    for r in raw["features"]:                                                    # one observation list: features.arrow and provenance.json name the same ids
+        ids = [o.get("observation_id") if isinstance(o, dict) else None for o in r.get("observations", [])]
+        if ids != list(rel.feature_by_owner[rel.fid_owner[r["feature_id"]]]["observations"]):
+            refuse("provenance.json", f"the observation ids of {r['feature_id']} differ from features.arrow", "MANIFEST_DERIVED")
     lists = {"features": lambda r: _fid_owner(rel, "provenance.json", r["feature_id"]),
              "relations": lambda r: ("R", "relation", r["kind"], owner_str(_fid_owner(rel, "provenance.json", r["over"])),
                                      owner_str(_fid_owner(rel, "provenance.json", r["under"])), str(r["relation_id"])),
              "attribution": lambda r: ("R", "attribution", canon.digest_obj(r))}
-    _partition(rel, "provenance.json", doc, lists)
+    order = {"features": lambda r: r["feature_id"], "relations": lambda r: r["relation_id"],
+             "attribution": lambda r: (r["licence_id"], r["attribution"])}          # products.provenance_doc: sorted by fid / relation_id / (licence, attribution)
+    _partition(rel, "provenance.json", doc, lists, order=order, fields={"features": lambda r: _prov_feature_fields(rel, r)})
 
 
 def decode_ownership(rel: Release):
@@ -730,6 +797,8 @@ def decode_ownership(rel: Release):
     owners = {_fid_owner(rel, "ownership.json", f) for f in doc["owners"]}
     if len(owners) != len(doc["owners"]):
         refuse("ownership.json", "an owner is listed twice", "DUPLICATE_RECORD")
+    if doc["owners"] != sorted(doc["owners"]):
+        refuse("ownership.json", "owners is not in the writer's order (sorted)", "RECORD_ORDER")
     d2 = dict(doc)
     d2.pop("owners")
     for o in sorted(owners):
@@ -741,7 +810,9 @@ def decode_ownership(rel: Release):
         cnt[k] = cnt.get(k, 0)
         cnt[k] += 1
         return ("R", "stacked", k[0], k[1], cnt[k] - 1)
-    _partition(rel, "ownership.json", d2, {"stacked": st}, dicts=("stats",))
+    # ownership_exact.validate: claims sorted by owner, pairs visited in (ia, ib) index order -> the stacked list is sorted by the pair of fids
+    _partition(rel, "ownership.json", d2, {"stacked": st}, dicts=("stats",),
+               order={"stacked": lambda r: (min(r["upper"], r["lower"]), max(r["upper"], r["lower"]))})
     rel.counts["ownership.json"] += len(owners)
 
 
@@ -754,14 +825,16 @@ def decode_markings(rel: Release):
         refuse("markings.json", f"its own decoder refuses ({type(e).__name__}: {e})")
     lists = {"markings": lambda r: ("R", "marking", r["marking_id"]), "lane_tables": lambda r: ("R", "lane_table", r["road_key"]),
              "junction_zones": lambda r: ("R", "junction_zone", r["zone_id"], r["road_key"]), "sources": lambda r: ("R", "source", r["source_id"], r["name"])}
-    _partition(rel, "markings.json", doc, lists, dicts=("reference_lines",))
+    # markings.product.encode sorts markings by marking_id and lane_tables by road_key; junction_zones and sources have no sort: their order is digested
+    _partition(rel, "markings.json", doc, lists, dicts=("reference_lines",),
+               order={"markings": lambda r: r["marking_id"], "lane_tables": lambda r: r["road_key"]})
 
 
 def decode_bridges(rel: Release):
     from ..real.bridges import release as brr
     doc = _sidecar(rel, "bridges.json", brr.dumps)
     lists = {"records": lambda r: ("R", "bridge", r["record_id"]), "sources": lambda r: ("R", "source", r["source_id"], r["name"])}
-    _partition(rel, "bridges.json", doc, lists)
+    _partition(rel, "bridges.json", doc, lists)                                  # no sort rule in the writer: list order is digested
 
 
 def decode_materials(rel: Release):
@@ -772,7 +845,8 @@ def decode_materials(rel: Release):
     if asg != set(rel.feature_by_owner) or len(asg) != len(doc["assignments"]):
         refuse("materials.json", "assignments are not exactly one row per feature", "OWNER_SET")
     lists = {"assignments": lambda r: _fid_owner(rel, "materials.json", r[0]), "materials": lambda r: ("R", "material", r["id"])}
-    _partition(rel, "materials.json", doc, lists)
+    # materials.py: assignments sorted by feature_id; the table sorted by material id
+    _partition(rel, "materials.json", doc, lists, order={"assignments": lambda r: r[0], "materials": lambda r: r["id"]})
 
 
 DECODERS = {"features.arrow": decode_features, "visual.glb": decode_visual, "collision.o3col": decode_collision,
@@ -828,8 +902,9 @@ def check_decoder_coverage():
         raise AssertionError(f"products without a strict decoder: {missing}")
 
 
-def load_release(path) -> Release:
-    """strict decode of every product; raises ReleaseRefusal"""
+def load_release(path, deadline=None) -> Release:
+    """strict decode of every product; raises ReleaseRefusal. `deadline` (time.time() value): checked between products, then ReleaseRefusal TIME_CAP"""
+    import time
     rel = Release(path)
     if not rel.dir.is_dir():
         refuse("release", f"{path} is not a directory")
@@ -839,6 +914,8 @@ def load_release(path) -> Release:
             refuse(n, "a product without a strict decoder", "PRODUCT_SET")
     rel.prov_bytes = rel.keep_bytes.get("provenance.json")
     for n in ORDER:
+        if deadline is not None and time.time() > deadline:
+            refuse("release", f"wall-clock cap exceeded while decoding (before {n})", "TIME_CAP")
         if n in rel.products:
             DECODERS[n](rel)
     check_manifest_derived(rel)

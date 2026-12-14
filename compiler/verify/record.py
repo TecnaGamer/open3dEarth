@@ -46,23 +46,37 @@ def check_block(b) -> None:
 
 
 def attach(layered_dir, block: dict, dest_root) -> Path:
-    """write a copy of the layered release with the block in its manifest under dest_root/<new manifest digest>; products are hard-linked"""
+    """write a copy of the layered release with the block in its manifest under dest_root/<new manifest digest>; products are hard-linked.
+    The block must be the one made for THIS manifest (layered_core_digest is asserted, L5), and the release is staged in a temporary sibling and renamed into
+    place: a crash leaves a `.tmp-*` directory, never a digest-named directory without a manifest."""
     import json
+    import uuid
     src, dest_root = Path(layered_dir), Path(dest_root)
     check_block(block)
-    m = json.loads((src / "manifest.json").read_bytes())
+    mb0 = (src / "manifest.json").read_bytes()
+    m = json.loads(mb0)
+    core = canon.digest_obj({k: v for k, v in m.items() if k != "verification"})
+    if block["layered_core_digest"] != core:
+        raise BlockError(f"the block was made for another layered manifest (core {block['layered_core_digest']}, this one {core})")
     m["verification"] = block
     mb = canon.canonical_bytes(m)
     dest = dest_root / canon.hex_of(canon.digest_bytes(mb))
     if dest.exists():
         raise FileExistsError(dest)
-    dest.mkdir(parents=True)
-    for n in sorted(set(m["products"]) | {"ledger.json"}):
-        try:
-            os.link(src / n, dest / n)
-        except OSError:
-            shutil.copyfile(src / n, dest / n)
-    (dest / "manifest.json").write_bytes(mb)
+    dest_root.mkdir(parents=True, exist_ok=True)
+    tmp = dest_root / f".tmp-{uuid.uuid4().hex}"
+    tmp.mkdir()
+    try:
+        for n in sorted(set(m["products"]) | {"ledger.json"}):
+            try:
+                os.link(src / n, tmp / n)
+            except OSError:
+                shutil.copyfile(src / n, tmp / n)
+        (tmp / "manifest.json").write_bytes(mb)
+        os.rename(tmp, dest)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
     return dest
 
 
@@ -77,7 +91,7 @@ class Recheck:
         return self.status == "OK"
 
 
-def recheck(layered_dir, baseline_dir, delta: Delta, cache_dir=None) -> Recheck:
+def recheck(layered_dir, baseline_dir, delta: Delta, cache_dir=None, layer_ops=None) -> Recheck:
     """re-run the comparison offline and compare with the stored block. Order: the cheap binding checks first, then the recomputed verdict."""
     try:
         r1 = R.load_release(layered_dir) if cache_dir is None else CA.load(layered_dir, cache_dir)
@@ -99,7 +113,7 @@ def recheck(layered_dir, baseline_dir, delta: Delta, cache_dir=None) -> Recheck:
         return Recheck("RECIPE_MISMATCH", f"block recipe {b['recipe_digest']}, live recipe {recipe.digest()}, Delta recipe {delta.baseline_recipe}")
     if b["layered_core_digest"] != r1.manifest_core_digest:
         return Recheck("CORE_MISMATCH", "the layered manifest (without the block) is not the one the verdict was made for")
-    v = C.verify(r0, r1, delta)
+    v = C.verify(r0, r1, delta, layer_ops=layer_ops)
     rec = v.to_record(False)
     out = {"status": v.status, "verdict_digest": rec["digest"], "mechanism": rec["mechanism"]}
     if v.status != "ACCEPT":

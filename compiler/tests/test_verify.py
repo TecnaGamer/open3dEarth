@@ -7,6 +7,7 @@ Evidence classes (see IMPLEMENTATION_V1V2.md section 6):
 import copy
 import glob
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -20,6 +21,7 @@ from compiler.tests.test_terrain1 import fstroke
 from compiler.verify import compare as C, delta as D, laws as L, mutations as M, release as R
 
 DATA = Path("/home/tecnagamer/open3dearth-data")
+os.environ["O3E_VERIFY_TEST_PRODUCER"] = "1"          # the "test" producer exists only where this is set (REVIEW1 L3); the CLI never sets it
 
 
 def _one(p):
@@ -57,7 +59,7 @@ class Units(unittest.TestCase):
         e = dict(selector={"classes": ["terrain"], "polygon_mm": [[0, 0], [10000, 0], [10000, 10000]]}, products=[], law="L-ZONLY",
                  params={"region_mm": [[0, 0], [10000, 0], [10000, 10000]], "classes": ["terrain"]})
         e.update(kw)
-        return {"schema": "o3e.delta/1", "layer": "l", "baseline_recipe": "r", "producer": {"name": "terrain.sculpt", "version": "1", "closure_digest": "c"},
+        return {"schema": "o3e.delta/1", "layer": "l", "baseline_recipe": "r", "baseline_ops": "none", "producer": {"name": "terrain.sculpt", "version": "1", "closure_digest": "c"},
                 "entries": [e]}
 
     def test_delta_roundtrip_and_digest(self):
@@ -91,8 +93,8 @@ class Units(unittest.TestCase):
             D.Delta.loads(json.dumps(self._delta()).replace("10000, 0]", "10000.5, 0]", 1).encode())      # float in an integer-only record
 
     def test_delta_overlap_in_keys(self):
-        rec = self._delta(selector={"keys": [["building", "s", "k"]]}, law="L-OWNGEOM-Z", params={"classes": ["building"]})
-        rec["producer"]["name"] = "rules"
+        rec = self._delta(selector={"keys": [["building", "s", "k"]]}, law="L-OWNGEOM-Z", params={"classes": ["building"], "base": {"F/building/s\x1fk": [0]}})
+        rec["producer"]["name"] = "test"
         rec["entries"].append(copy.deepcopy(rec["entries"][0]))
         with self.assertRaises(D.DeltaError):
             D.Delta.from_record(rec)
@@ -124,15 +126,44 @@ class ToyBase(unittest.TestCase):
         cls.tmp.cleanup()
 
     @classmethod
-    def sculpt_delta(cls, margin_m=8.33, shrink=1.0):
+    def ops_digest(cls, b=None) -> str:
+        m = json.loads((Path(b or cls.b1) / "manifest.json").read_bytes())
+        return [i["digest"] for i in m["inputs"] if i["name"] == "ops"][0]
+
+    @classmethod
+    def sculpt_delta(cls, margin_m=None, shrink=1.0, producer="test", tol_um=500, attrs=None, region_scale=1.0):
+        """the sculpt Delta of the toy: selector polygon = the stroke support + the compile's own margin, bound to the layer digest, the live recipe and (for a
+        real producer) the live closure. Version-tolerant on purpose: test_verify_v5 runs the same probes against the pre-fix tree."""
         from compiler.real import pipeline_real as PR, terrain as T
+        from compiler.verify import recipe as RP
         conv = PR.make_converter(cls.region)
+        if margin_m is None:
+            P = json.loads((cls.b1 / "manifest.json").read_bytes())["config"]["params"]
+            margin_m = SC.locality_margin_m(int(P["drape_cell_mm"]), T.sculpt_reach_mm(P))
         poly = RD.support_local(conv, cls.r0_frame(), SC.support_polygon([cls.stroke]), margin_m)
         c = poly.centroid
         pts = [[int(round((c.x + (x - c.x) * shrink) * 1000)), int(round((c.y + (y - c.y) * shrink) * 1000))] for x, y in list(poly.exterior.coords)[:-1]]
-        ent = D.Entry({"classes": list(SC.GROUND_CLASSES), "polygon_mm": pts}, (), "L-ZONLY",
-                      {"region_mm": pts, "classes": list(SC.GROUND_CLASSES), "tol_um": 500, "attrs": sorted(T.HEIGHT_DERIVED)})
-        return D.Delta("sculpt", "flagoff", {"name": "test", "version": "1", "closure_digest": "n/a"}, [ent])
+        big = [[int(round((c.x + (x - c.x) * shrink * region_scale) * 1000)), int(round((c.y + (y - c.y) * shrink * region_scale) * 1000))] for x, y in list(poly.exterior.coords)[:-1]]
+        names = sorted(T.HEIGHT_DERIVED) if attrs is None else attrs
+        params = {"region_mm": big, "classes": list(SC.GROUND_CLASSES), "tol_um": tol_um, "attrs": names}
+        if names:
+            params["attr_kinds"] = {n: T.HEIGHT_DERIVED[n] if n in T.HEIGHT_DERIVED else "share" for n in names}
+        ent = D.Entry({"classes": list(SC.GROUND_CLASSES), "polygon_mm": pts}, (), "L-ZONLY", params)
+        closure = "n/a"
+        try:
+            from compiler.verify import admission
+            closure = admission.producer_closure_digest(producer) if producer not in ("test", "none") else "n/a"
+        except (ImportError, AttributeError, KeyError):
+            pass
+        kw = {}
+        import inspect
+        if "baseline_ops" in inspect.signature(D.Delta.__init__).parameters:
+            kw["baseline_ops"] = "none"
+        return D.Delta(cls.ops_digest(), RP.digest(), {"name": producer, "version": "1", "closure_digest": closure}, [ent], **kw)
+
+    @classmethod
+    def layer_ops_bytes(cls) -> bytes:
+        return (cls.root / "bump.ops.jsonl").read_bytes()
 
     @classmethod
     def r0_frame(cls):
@@ -180,16 +211,12 @@ class ToyRelease(ToyBase):
         self.assertTrue({"LAW_REGION", "LAW_SEAM"} & {x.code for x in v.violations}, [x.code for x in v.violations])
 
     def test_undeclared_height_derived_attribute_rejected(self):
-        d = self.sculpt_delta()
-        e = d.entries[0]
-        e2 = D.Entry(e.selector, e.products, e.law, {**e.params, "attrs": []})
-        v = C.verify(self.r0, self.b1, D.Delta(d.layer, d.baseline_recipe, d.producer, [e2]))
-        pp = v.stats["per_product"]["features.arrow"]
-        # only meaningful when the sculpt changed a height-derived attribute; then it must be a LAW_FIELD violation
+        """the genuine sculpt with NO attribute declared: ACCEPT only if it changed no height-derived attribute (the non-vacuous planted case is test_verify_v5 L8)"""
+        v = C.verify(self.r0, self.b1, self.sculpt_delta(attrs=[]))
         if any(x.code == "LAW_FIELD" for x in v.violations):
             self.assertEqual(v.status, "REJECT")
         else:
-            self.assertEqual(v.status, "ACCEPT", pp)
+            self.assertEqual(v.status, "ACCEPT", v.stats["per_product"]["features.arrow"])
 
     def test_baseline_vs_itself_flag_off_identical_path(self):
         """identical releases through the CLI-level API: ACCEPT with 0 changed records"""

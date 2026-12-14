@@ -17,7 +17,7 @@ from ..real import code_closure as cc
 
 PKG = Path(__file__).resolve().parents[1]                        # .../compiler
 
-VERIFIER_MODULES = ("verify/release.py", "verify/delta.py", "verify/laws.py", "verify/compare.py", "verify/record.py", "verify/report.py",
+VERIFIER_MODULES = ("verify/ceilings.py", "verify/release.py", "verify/delta.py", "verify/laws.py", "verify/compare.py", "verify/record.py", "verify/report.py",
                     "verify/cache.py", "verify/recipe.py", "verify/cli.py", "verify/admission.py")
 # producer name (a key of delta.CEILINGS) -> the module that owns the change and declares the Delta. Planned ports (V5/V6) are listed NOW so that editing them
 # already changes the mechanism digest and so that registering a producer without a module fails the lint.
@@ -46,6 +46,15 @@ def closure_modules() -> dict:
 
 def mechanism_digest() -> str:
     return cc.closure_digest(entry_paths(), extra=runtime_identity())
+
+
+def producer_closure_digest(name: str) -> str:
+    """the structural import-closure digest of ONE producer's module (what Delta.producer.closure_digest must equal): editing the producer or anything it
+    imports changes it. Producers without a module (none, test) have no closure."""
+    mod = PRODUCER_MODULES.get(name)
+    if not mod:
+        raise KeyError(f"producer {name!r} has no module")
+    return cc.closure_digest([PKG / mod])
 
 
 # ---- lint (test-time) -------------------------------------------------------------------------------------------------------------------

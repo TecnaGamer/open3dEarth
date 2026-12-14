@@ -30,6 +30,14 @@ def _is_int(v):
     return type(v) is int
 
 
+def _plain(e) -> bool:
+    try:
+        canon.canonical_bytes({"selector": e.selector, "products": list(e.products), "law": e.law, "params": e.params})
+        return True
+    except Exception:                                                          # noqa: BLE001 a malformed entry is refused by validate(), not here
+        return False
+
+
 def _poly(p, what):
     if not isinstance(p, list) or len(p) < 3 or not all(isinstance(v, list) and len(v) == 2 and all(_is_int(c) for c in v) for v in p):
         raise DeltaError(f"{what}: polygon_mm must be >= 3 integer [e, n] points")
@@ -45,19 +53,38 @@ def polygon_area_m2(poly) -> float:
     return abs(a) / 2.0 / 1e6
 
 
-# producer -> ceiling. A buggy producer cannot declare "everything may change": laws, classes, selector kind and size are bounded here.
 def _ground_classes():
     from ..ops import sculpt                                  # read-only import: the ONE definition of the z-only ground classes
     return frozenset(sculpt.GROUND_CLASSES)
 
 
+TOL_UM_MAX = 500                       # quantum-level horizontal tolerance ceiling (um). TERRAIN F5 measured 0.031 mm; the default is 500 um = this ceiling
+TEST_ENV = "O3E_VERIFY_TEST_PRODUCER"  # the "test" producer exists only in a process that sets this to "1" (the test modules do); the CLI never does it for you
+
+
+def test_producer_enabled() -> bool:
+    import os
+    return os.environ.get(TEST_ENV) == "1"
+
+
+def height_derived() -> dict:
+    """the producer-declared height-derived attribute names and their bound kind (terrain.HEIGHT_DERIVED; ONE definition)"""
+    from ..real import terrain
+    return dict(terrain.HEIGHT_DERIVED)
+
+
+# producer -> ceiling. `attrs`: the attribute names (and bound kinds) the producer may free at all; `tol_um_max`: the horizontal tolerance ceiling.
+# The law parameters of an entry are bounded here AND, for a producer whose causal inputs the verifier can read (ceilings.py), against the region recomputed from the layer.
 CEILINGS = {
-    "none": {"laws": frozenset(), "classes": frozenset(), "selector": (), "max_entries": 0, "max_area_m2": 0.0},
-    "terrain.sculpt": {"laws": frozenset({"L-ZONLY", "L-DERIVED-OWN"}), "classes": "GROUND", "selector": ("polygon", "report"), "max_entries": 8, "max_area_m2": 4.0e6},
-    "rules": {"laws": frozenset({"L-OWNGEOM-Z", "L-DERIVED-OWN"}), "classes": frozenset({"building"}), "selector": ("keys", "report"), "max_entries": 4096, "max_area_m2": 0.0},
-    # test producer: both laws, every selector, small bounds (used by the mutation harness and unit tests only)
+    "none": {"laws": frozenset(), "classes": frozenset(), "selector": (), "max_entries": 0, "max_area_m2": 0.0, "tol_um_max": 0, "attrs": None},
+    "terrain.sculpt": {"laws": frozenset({"L-ZONLY", "L-DERIVED-OWN"}), "classes": "GROUND", "selector": ("polygon", "report"), "max_entries": 8, "max_area_m2": 4.0e6,
+                       "tol_um_max": TOL_UM_MAX, "attrs": height_derived},
+    # rules: L-OWNGEOM-Z is NOT registered here until V6 ports the rule layer (its base-vertex parameter needs a producer-recomputed ceiling, REVIEW1 M3)
+    "rules": {"laws": frozenset({"L-DERIVED-OWN"}), "classes": frozenset({"building"}), "selector": ("report",), "max_entries": 4096, "max_area_m2": 0.0,
+              "tol_um_max": TOL_UM_MAX, "attrs": dict},
+    # test producer: both laws, every selector, small bounds (mutation harness and unit tests only; needs TEST_ENV)
     "test": {"laws": frozenset({"L-ZONLY", "L-OWNGEOM-Z", "L-DERIVED-OWN"}), "classes": "GROUND+building", "selector": ("keys", "polygon", "report"), "max_entries": 64,
-             "max_area_m2": 4.0e6},
+             "max_area_m2": 4.0e6, "tol_um_max": TOL_UM_MAX, "attrs": height_derived},
 }
 
 
@@ -69,9 +96,58 @@ def _ceiling_classes(c):
     return c
 
 
+def normalise_polygon(poly):
+    """unique encoding of a ring: counter-clockwise, starting at its lexicographically smallest vertex (same area, same permission, one digest)"""
+    if not (isinstance(poly, list) and len(poly) >= 3 and all(isinstance(v, list) and len(v) == 2 and all(_is_int(c) for c in v) for v in poly)):
+        return poly
+    pts = [list(v) for v in poly]
+    x = sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))
+    if x < 0:
+        pts.reverse()
+    k = min(range(len(pts)), key=lambda i: pts[i])
+    return pts[k:] + pts[:k]
+
+
+def _norm_params(p):
+    if not isinstance(p, dict):
+        return p
+    q = dict(p)
+    for k in ("classes", "attrs"):
+        if isinstance(q.get(k), list) and all(isinstance(a, str) for a in q[k]):
+            q[k] = sorted(set(q[k]))
+    if "region_mm" in q:
+        q["region_mm"] = normalise_polygon(q["region_mm"])
+    return q
+
+
+def _norm_entry(e):
+    """one canonical form per permission: products explicit and sorted, classes/attrs sorted, polygons ccw from the smallest vertex, keys sorted"""
+    from .laws import LAWS
+    s = e.selector
+    if isinstance(s, dict):
+        s = dict(s)
+        if isinstance(s.get("classes"), list) and all(isinstance(c, str) for c in s["classes"]):
+            s["classes"] = sorted(set(s["classes"]))
+        if "polygon_mm" in s:
+            s["polygon_mm"] = normalise_polygon(s["polygon_mm"])
+        if isinstance(s.get("keys"), list) and all(isinstance(k, list) and all(isinstance(x, str) for x in k) for k in s["keys"]):
+            s["keys"] = sorted(s["keys"])
+    prods = tuple(e.products)
+    if all(isinstance(p, str) for p in prods):
+        if not prods and e.law in LAWS:
+            prods = tuple(LAWS[e.law].free_products)
+        prods = tuple(sorted(prods)) if len(set(prods)) == len(prods) else prods
+    return Entry(s, prods, e.law, _norm_params(e.params))
+
+
 class Delta:
-    def __init__(self, layer: str, baseline_recipe: str, producer: dict, entries: list):
-        self.layer, self.baseline_recipe, self.producer, self.entries = layer, baseline_recipe, dict(producer), list(entries)
+    def __init__(self, layer: str, baseline_recipe: str, producer: dict, entries: list, baseline_ops: str = "none"):
+        self.layer, self.baseline_recipe, self.baseline_ops, self.producer = layer, baseline_recipe, baseline_ops, dict(producer)
+        ents = [_norm_entry(e) if isinstance(e, Entry) else e for e in entries]
+        if all(isinstance(e, Entry) and isinstance(e.selector, dict) for e in ents):
+            ents.sort(key=lambda e: canon.canonical_bytes({"selector": e.selector, "products": list(e.products), "law": e.law, "params": e.params})
+                      if _plain(e) else b"")
+        self.entries = ents
         self.validate()
 
     # ---- construction / serialisation -------------------------------------------------------------------------------------------
@@ -80,7 +156,7 @@ class Delta:
         return cls(layer, baseline_recipe, {"name": "none", "version": "1", "closure_digest": "none"}, [])
 
     def to_record(self) -> dict:
-        return {"schema": SCHEMA, "layer": self.layer, "baseline_recipe": self.baseline_recipe, "producer": self.producer,
+        return {"schema": SCHEMA, "layer": self.layer, "baseline_recipe": self.baseline_recipe, "baseline_ops": self.baseline_ops, "producer": self.producer,
                 "entries": [{"selector": e.selector, "products": list(e.products), "law": e.law, "params": e.params} for e in self.entries]}
 
     def canonical_bytes(self) -> bytes:
@@ -91,7 +167,7 @@ class Delta:
 
     @classmethod
     def from_record(cls, r) -> "Delta":
-        if not isinstance(r, dict) or set(r) != {"schema", "layer", "baseline_recipe", "producer", "entries"} or r["schema"] != SCHEMA:
+        if not isinstance(r, dict) or set(r) != {"schema", "layer", "baseline_recipe", "baseline_ops", "producer", "entries"} or r["schema"] != SCHEMA:
             raise DeltaError(f"not an {SCHEMA} record (exact key set required)")
         ents = []
         for i, e in enumerate(r["entries"] if isinstance(r["entries"], list) else [None]):
@@ -102,7 +178,7 @@ class Delta:
             ents.append(Entry(e["selector"], tuple(e["products"]), e["law"], e["params"]))
         if not isinstance(r["producer"], dict) or set(r["producer"]) != {"name", "version", "closure_digest"}:
             raise DeltaError("producer must be {name, version, closure_digest}")
-        return cls(r["layer"], r["baseline_recipe"], r["producer"], ents)
+        return cls(r["layer"], r["baseline_recipe"], r["producer"], ents, r["baseline_ops"])
 
     @classmethod
     def loads(cls, data: bytes) -> "Delta":
@@ -122,13 +198,15 @@ class Delta:
     # ---- validation (ceilings) ---------------------------------------------------------------------------------------------------
     def validate(self):
         from .laws import LAWS
-        for k in ("layer", "baseline_recipe"):
+        for k in ("layer", "baseline_recipe", "baseline_ops"):
             if not isinstance(getattr(self, k), str):
                 raise DeltaError(f"{k} must be a string")
         pr = self.producer
         if not all(isinstance(pr.get(k), str) for k in ("name", "version", "closure_digest")):
             raise DeltaError("producer must be {name, version, closure_digest} strings")
         ceil = CEILINGS.get(pr["name"])
+        if pr["name"] == "test" and not test_producer_enabled():
+            raise DeltaError(f"producer 'test' is registered only when {TEST_ENV}=1 (unit tests); no ceiling is registered for it in this process")
         if ceil is None:
             raise DeltaError(f"unknown producer {pr['name']!r}: no ceiling registered")
         if len(self.entries) > ceil["max_entries"]:
@@ -144,7 +222,7 @@ class Delta:
             bad = [p for p in e.products if p not in law.free_products]
             if bad or len(set(e.products)) != len(e.products):
                 raise DeltaError(f"entry {i}: products {bad or list(e.products)} are not freeable by {e.law} {sorted(law.free_products)}")
-            law.validate_params(e.params)
+            law.validate_params(e.params, ceil, e.selector)
             s = e.selector
             if not isinstance(s, dict):
                 raise DeltaError(f"entry {i}: selector must be an object")

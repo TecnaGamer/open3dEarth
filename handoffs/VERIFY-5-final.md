@@ -1,0 +1,7 @@
+# VERIFY-5 final (implementer, nothing committed)
+Details: research/places/verify1/FIX_NOTES1.md (mechanism per finding, L1-L10, fail-first evidence, R1-R8), SCORES.md (updated), sweep_results_v5.txt, probes/ (reviewer probes copied, no /tmp dependency).
+Done: H1, H2, H3, M1, M3, M4, L1-L10 fixed or justified; M2 partly closed (cross-product consistency for covered feature owners: collision, GLB, observation ids, declared attrs).
+Tests: compiler/tests/test_verify_v5.py (57). On a git archive of HEAD: 51 failed (pytest counts subtests), 20 passed, 4 skipped; 34 distinct tests fail (all probes P1, P2d, P2f, P3a-d, P4, P5, P6, P7, stale workspace, L1, L2, L4-L7, L10, M1, M3 negatives, H3). Controls and P2a/b/c/e-style
+construction-refusal tests pass on HEAD and are not counted as fail-first. Final pytest totals: see the last lines of the report.
+Limitations R1-R6 (R6 = kerb consistent-fabrication-inside-the-declared-cap, DESIGN 12.1): R1 unfinished mutants (kerb, seam drift within tolerance; L-OWNGEOM-Z now tested but excluded from the rules ceiling until V6);
+R2 pier1 sampled; R3 speed (Rotterdam 10-product cold 13.6 s vs 10 s, pier1 6.7 s); R4 pickle cache trusted local; R5 cross-product remains for uncovered owners, instances anchors, B0, crease/painted GLB, NORMAL/UV; R6 above. New: R7 provenance supporting-observation reorder is a conservative change; R8 500 um tolerance ceiling chosen not measured.

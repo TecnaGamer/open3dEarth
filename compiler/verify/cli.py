@@ -41,6 +41,7 @@ def main(argv) -> int:
     v.add_argument("--max-violations", type=int, default=50)
     v.add_argument("--cache", default=None, help="directory of cached decoded releases (trusted local path)")
     v.add_argument("--time-cap", type=float, default=600.0)
+    v.add_argument("--layer-ops", default=None, help="the layer's ops file: the verifier recomputes the producer's ceiling from it (required for terrain.sculpt Deltas)")
     v.add_argument("--recheck", default=None, metavar="LAYERED", help="re-check the verification block of LAYERED (needs --baseline and --delta)")
     v.add_argument("--baseline", default=None)
     t = sub.add_parser("attach", help="verify and, on ACCEPT, write the layered release with its verification block")
@@ -49,6 +50,7 @@ def main(argv) -> int:
     t.add_argument("--delta", required=True)
     t.add_argument("--dest", required=True)
     t.add_argument("--cache", default=None)
+    t.add_argument("--layer-ops", default=None)
     sub.add_parser("codes", help="print the refusal vocabulary")
     a = ap.parse_args(argv)
     from . import compare, record, report
@@ -67,7 +69,7 @@ def main(argv) -> int:
         except R.ReleaseRefusal as e:
             print(f"REFUSE {e.code}: {e}")
             return 4
-        verdict = compare.verify(r0, r1, d)
+        verdict = compare.verify(r0, r1, d, layer_ops=a.layer_ops)
         if verdict.status != "ACCEPT":
             print(report.format_report(verdict.to_record()))
             return _exit(verdict)
@@ -81,7 +83,7 @@ def main(argv) -> int:
         d = _delta(a)
         if d is None:
             return 2
-        r = record.recheck(a.recheck, a.baseline, d, a.cache)
+        r = record.recheck(a.recheck, a.baseline, d, a.cache, layer_ops=a.layer_ops)
         print(report.format_recheck(r))
         return 0 if r.ok else 3
     if not a.base or not a.layered:
@@ -90,7 +92,7 @@ def main(argv) -> int:
     delta = _delta(a)
     if delta is None:
         return 2
-    verdict = compare.verify(a.base, a.layered, delta, time_cap_s=a.time_cap, cache_dir=a.cache)
+    verdict = compare.verify(a.base, a.layered, delta, time_cap_s=a.time_cap, cache_dir=a.cache, layer_ops=a.layer_ops)
     rec = verdict.to_record()
     if a.out:
         Path(a.out).write_text(json.dumps(rec, sort_keys=True, indent=1))

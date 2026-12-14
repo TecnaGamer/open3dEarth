@@ -7,10 +7,12 @@ Units: every integer parameter is exact (mm / um). Positions are compared in the
 x/y at quantum level (ECEF quanta -> ENU), so horizontal equality of a MOVED vertex is "within tol_um"; an UNMOVED vertex is bit-identical."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 import numpy as np
 
+from .. import canon
 from .delta import DeltaError
 
 
@@ -33,20 +35,27 @@ FEATURE_PRODUCTS = frozenset({"features.arrow", "visual.glb", "collision.o3col",
 DEFAULT_TOL_UM = 500
 
 
-def _check_params(params, allowed, name):
+def _check_params(params, allowed, name, ceil=None):
     if not isinstance(params, dict) or set(params) - allowed:
         raise DeltaError(f"{name}: unknown params {sorted(set(params) - allowed) if isinstance(params, dict) else params}")
-    for k in ("tol_um", "base_band_mm"):
+    for k in ("tol_um",):
         if k in params and (type(params[k]) is not int or params[k] < 0):
             raise DeltaError(f"{name}: {k} must be a non-negative integer")
+    if ceil is not None and params.get("tol_um", DEFAULT_TOL_UM) > ceil["tol_um_max"]:
+        raise DeltaError(f"{name}: tol_um {params['tol_um']} exceeds the producer ceiling {ceil['tol_um_max']} um (a tolerance is a quantum-level bound, never a free parameter)")
     if "attrs" in params and (not isinstance(params["attrs"], list) or not all(isinstance(a, str) for a in params["attrs"])):
         raise DeltaError(f"{name}: attrs must be a list of attribute names")
     if "classes" in params and (not isinstance(params["classes"], list) or not all(isinstance(a, str) for a in params["classes"])):
         raise DeltaError(f"{name}: classes must be a list")
-    if "attr_kinds" in params:
-        k = params["attr_kinds"]
-        if not isinstance(k, dict) or not all(v in ("share", "max") for v in k.values()) or not set(k) <= set(params.get("attrs", [])):
-            raise DeltaError(f"{name}: attr_kinds must map names listed in attrs to 'share' or 'max'")
+    attrs = params.get("attrs", [])
+    kinds = params.get("attr_kinds", {})
+    if not isinstance(kinds, dict) or not all(v in ("share", "max") for v in kinds.values()) or set(kinds) != set(attrs):
+        raise DeltaError(f"{name}: attr_kinds must give exactly one bound kind ('share' or 'max') for every name in attrs (an attribute without a bound is never freed)")
+    if ceil is not None and attrs:
+        reg = ceil["attrs"]() if callable(ceil["attrs"]) else (ceil["attrs"] or {})
+        for a in attrs:
+            if reg.get(a) != kinds[a]:
+                raise DeltaError(f"{name}: attribute {a!r} (kind {kinds[a]!r}) is not freeable by this producer (registered height-derived names: {sorted(reg)})")
     if "region_mm" in params:
         from .delta import _poly
         _poly(params["region_mm"], name + " region_mm")
@@ -61,6 +70,7 @@ class Ctx:
         self.frame = LocalFrame.from_record(r0.frame_record)
         self._moved = {}
         self._budget = 0
+        self.skipped = set()                 # owners whose GLB the cross-product check could not compare exactly (crease-shaded)
 
     def moved(self, owner):
         """features.arrow positions of `owner` between the builds -> dict(topology=bool, m=moved vertices, n=vertices, dmax_mm=largest 3-D move,
@@ -138,16 +148,23 @@ def _position_arrays(product, rec):
     return out
 
 
+_OBS_FREE_RE = re.compile(r"^obs\.\d+\.(positions_q|assertions)$")
+_OBS_ATTR_RE = re.compile(r"^obs\.\d+\.attr:(.*)$", re.S)
+
+
 def _freed_fields(product, rec0, rec1, attrs):
     """fields the z-laws free in this product (their digests may differ)"""
+    allf = set(rec0.fields) | set(rec1.fields)
     if product == "features.arrow":
         fr = {"positions_q", "observations", "assertions"} | {"attr:" + a for a in attrs}
     elif product == "visual.glb":
-        fr = {k for k in set(rec0.fields) | set(rec1.fields) if k.endswith(".POSITION") or k.endswith(".POSITION.meta")}
+        fr = {k for k in allf if k.endswith(".POSITION") or k.endswith(".POSITION.meta")}
     elif product == "collision.o3col":
         fr = {"corners"}
     elif product == "provenance.json":
-        fr = {"observations"}
+        # H1: ONLY the geometry-derived parts of an observation: its id (a content hash), the positions digest, the assertion KINDS and the declared
+        # height-derived attribute values. Licence, attribution, source, terms, processing, role, external key, other attributes: bit-equal (obs.<i>.rest etc.)
+        fr = {k for k in allf if k == "obs.ids" or _OBS_FREE_RE.match(k) or ((m := _OBS_ATTR_RE.match(k)) is not None and m.group(1) in attrs)}
     else:
         fr = set()
     return fr
@@ -157,13 +174,64 @@ def _diff_fields(rec0, rec1):
     return sorted(k for k in set(rec0.fields) | set(rec1.fields) if rec0.fields.get(k) != rec1.fields.get(k))
 
 
+def consistency(ctx, owner, attrs=()):
+    """In the LAYERED build the artefacts of one owner are derived from the same features record, so they must agree exactly (a change made in one artefact and
+    not in the others is an inconsistency no per-product law sees):
+      collision corners == features positions_q[triangles] (int64 quanta, bit-exact; line features have no collision)
+      visual.glb POSITION == float32 of the local ENU of positions_q in glTF axes (e, u, -n), + the exporter's line lift for line features (bit-exact;
+          the writer's own arithmetic; features with shading=crease* are re-welded by the exporter and are NOT checked: listed in ctx.skipped)
+      observations: every observation id equals the content hash of its body in provenance.json (so an id changes only with its body), and the declared
+          height-derived attribute values in the geometry observation equal the feature's attribute values.
+    Not checked (remains, see FIX_NOTES1): owners that no Delta entry covers (equal to the baseline, which is assumed consistent: R2), instances anchors,
+    B0 itself, the vertex-wise correspondence of painted/crease GLBs."""
+    from ..real.products_real import LINE_VISUAL_OFFSET_M
+    r1 = ctx.r1
+    v = []
+    f = r1.records.get(("features.arrow", owner))
+    if f is None:
+        return v
+    q = f.values["positions_q"].reshape(-1, 3)
+    t = f.values["triangles"].reshape(-1, 3)
+    c = r1.records.get(("collision.o3col", owner))
+    if c is not None:
+        got = c.values["corners"].reshape(-1, 3, 3)
+        exp = q[t] if len(t) else np.zeros((0, 3, 3), np.int64)
+        if exp.shape != got.shape or not (exp == got).all():
+            v.append(Violation("CROSS_PRODUCT", "collision.o3col", owner, "corners", "the collision corners are not positions_q[triangles] of features.arrow (the artefacts disagree)"))
+    g = r1.records.get(("visual.glb", owner))
+    if g is not None and len(q):
+        pos = [a for k, a in g.values.items() if k.endswith(".POSITION")]
+        fe = r1.feature_by_owner.get(owner) if hasattr(r1, "feature_by_owner") else None
+        crease = fe is not None and any(a[0] == "shading" and str(a[1]).startswith("crease") for a in fe["attributes"])
+        if crease:
+            ctx.skipped.add(owner)
+        else:
+            e = ctx.enu("features.arrow", q)
+            if not len(t):
+                e = e + np.array([0.0, 0.0, LINE_VISUAL_OFFSET_M])
+            exp = np.stack([e[:, 0], e[:, 2], -e[:, 1]], axis=1).astype("<f4")
+            if not pos or any(p.shape != exp.shape or not (np.ascontiguousarray(p).view(np.uint32) == exp.view(np.uint32)).all() for p in pos):
+                v.append(Violation("CROSS_PRODUCT", "visual.glb", owner, "POSITION", "the GLB positions are not the float32 local ENU of features.arrow positions_q (the artefacts disagree)"))
+    obs = getattr(r1, "prov_obs", {}).get(owner)
+    if obs is not None:
+        for i, o in enumerate(obs):
+            if o["observation_id"] != "obs-" + canon.hex_of(canon.digest_obj(o["body"])):
+                v.append(Violation("CROSS_PRODUCT", "provenance.json", owner, f"obs.{i}", "an observation id is not the content hash of its body (the id and the body disagree)"))
+        fa = {a[0]: a[1] for a in r1.feature_by_owner[owner]["attributes"]} if hasattr(r1, "feature_by_owner") else {}
+        ga = {a[0]: a[1] for a in obs[0]["body"]["attributes"]}
+        for name in sorted(attrs):
+            if name in fa and name in ga and (type(fa[name]), fa[name]) != (type(ga[name]), ga[name]):
+                v.append(Violation("CROSS_PRODUCT", "provenance.json", owner, f"attr:{name}", f"the declared derived attribute {name} differs between features.arrow and the geometry observation"))
+    return v
+
+
 class Law:
     name = ""
     free_products = FEATURE_PRODUCTS
     allowed_params = frozenset()
 
-    def validate_params(self, params):
-        _check_params(params, self.allowed_params, self.name)
+    def validate_params(self, params, ceil=None, selector=None):
+        _check_params(params, self.allowed_params, self.name, ceil)
 
     def attrs(self, params):
         return set(params.get("attrs", []))
@@ -221,6 +289,10 @@ class Law:
     def post(self, ctx, covered, params_of):
         return []
 
+    def cross(self, ctx, owner, params):
+        """cross-product consistency of ONE covered owner in the layered build (VERIFY-5 M2, advances R4/R5): the artefacts show the SAME geometry"""
+        return consistency(ctx, owner, self.attrs(params))
+
 
 def _rowbits(a):
     a = np.ascontiguousarray(a)
@@ -247,14 +319,50 @@ def _horizontal_ok(ctx, product, owner, fname, a0, a1, moved, tol_m):
     return v, e0, e1
 
 
+def _seam_arrays(ctx, product, covered_owners):
+    """(arrays in B0, arrays in B1, owner of every vertex) of EVERY owner of the product that exists in both builds (L2: an uncovered owner's vertex that
+    coincides with a covered one belongs to the coincidence group; covered owners come first so that a violation names one of them)"""
+    A0, A1, own = [], [], []
+    done = set()
+    cov = set(covered_owners)
+    order = list(covered_owners) + sorted((o for (p, o) in ctx.r0.records if p == product and o[0] == "F" and o not in cov), key=lambda o: o)
+    for owner in order:
+        if owner in done:
+            continue
+        done.add(owner)
+        r0, r1 = ctx.r0.records.get((product, owner)), ctx.r1.records.get((product, owner))
+        if r0 is None or r1 is None:
+            continue
+        for slot, (fname, a0) in _position_arrays(product, r0).items():
+            a1 = _position_arrays(product, r1).get(slot)
+            if a1 is not None and a1[1].shape == a0.shape and len(a0):
+                A0.append(np.ascontiguousarray(a0))
+                A1.append(np.ascontiguousarray(a1[1]))
+                own += [owner] * len(a0)
+    return A0, A1, own
+
+
 class LZonly(Law):
     name = "L-ZONLY"
     allowed_params = frozenset({"region_mm", "classes", "tol_um", "attrs", "attr_kinds"})
 
-    def validate_params(self, params):
-        super().validate_params(params)
+    def validate_params(self, params, ceil=None, selector=None):
+        super().validate_params(params, ceil, selector)
         if "region_mm" not in params or "classes" not in params:
             raise DeltaError("L-ZONLY needs region_mm and classes")
+        from .delta import polygon_area_m2
+        import shapely
+        reg = shapely.polygons(np.asarray(params["region_mm"], float))
+        if ceil is not None and polygon_area_m2(params["region_mm"]) > ceil["max_area_m2"]:
+            raise DeltaError(f"L-ZONLY: region of {polygon_area_m2(params['region_mm']):.0f} m2 exceeds the producer ceiling {ceil['max_area_m2']:.0f} m2")
+        if selector is not None and "polygon_mm" in selector:
+            sel = shapely.polygons(np.asarray(selector["polygon_mm"], float))
+            if not shapely.covers(sel, reg):
+                raise DeltaError("L-ZONLY: region_mm is not inside the selector polygon (the law's region may be the selector's, never larger)")
+            if not set(params["classes"]) <= set(selector["classes"]):
+                raise DeltaError("L-ZONLY: the law's classes are not a subset of the selector's classes")
+        elif selector is not None:
+            raise DeltaError("L-ZONLY needs a polygon selector (its region is bound to the selector polygon)")
 
     def check(self, ctx, owner, product, rec0, rec1, params):
         v = []
@@ -280,20 +388,11 @@ class LZonly(Law):
         return v
 
     def post(self, ctx, covered, params_of):
-        """seam postcondition (per artefact): vertices coincident in B0 across the covered owners stay coincident in B1"""
+        """seam postcondition (per artefact): vertices coincident in B0 across ALL owners of the artefact stay coincident in B1 (an uncovered owner's vertex
+        that touched a covered one is part of the group: moving the covered vertex away from it opens a seam)"""
         out = []
         for product in ("features.arrow", "visual.glb", "collision.o3col"):
-            A0, A1, own = [], [], []
-            for owner, entry_i in covered:
-                r0, r1 = ctx.r0.records.get((product, owner)), ctx.r1.records.get((product, owner))
-                if r0 is None or r1 is None:
-                    continue
-                for slot, (fname, a0) in _position_arrays(product, r0).items():
-                    a1 = _position_arrays(product, r1).get(slot)
-                    if a1 is not None and a1[1].shape == a0.shape and len(a0):
-                        A0.append(np.ascontiguousarray(a0))
-                        A1.append(np.ascontiguousarray(a1[1]))
-                        own += [owner] * len(a0)
+            A0, A1, own = _seam_arrays(ctx, product, [o for o, _ in covered])
             if not A0:
                 continue
             B0, B1 = np.concatenate(A0), np.concatenate(A1)
@@ -319,17 +418,33 @@ class LZonly(Law):
 
 
 class LOwnGeomZ(Law):
+    """L-OWNGEOM-Z (tightened by VERIFY-5 M3, DESIGN 3.2): one owner's geometry. x,y of EVERY vertex equal within the quantum tolerance (no sideways
+    move: the ceiling of tol_um is TOL_UM_MAX), the BASE vertices bit-identical in x, y and z, z of the other vertices free. The base set is a DECLARED
+    producer parameter (`base`: owner string -> sorted vertex indices of the baseline feature), never inferred from heights (a sloped footprint defeats a
+    z band); the verifier only checks that the declared set contains the lowest vertex of the baseline."""
     name = "L-OWNGEOM-Z"
-    allowed_params = frozenset({"classes", "tol_um", "attrs", "base_band_mm", "attr_kinds"})
+    allowed_params = frozenset({"classes", "tol_um", "attrs", "attr_kinds", "base"})
 
-    def validate_params(self, params):
-        super().validate_params(params)
-        if "classes" not in params:
-            raise DeltaError("L-OWNGEOM-Z needs classes")
+    def validate_params(self, params, ceil=None, selector=None):
+        super().validate_params(params, ceil, selector)
+        if "classes" not in params or "base" not in params:
+            raise DeltaError("L-OWNGEOM-Z needs classes and base")
+        b = params["base"]
+        if not isinstance(b, dict) or not b or not all(isinstance(k, str) and isinstance(v, list) and v and all(type(i) is int and i >= 0 for i in v)
+                                                      and v == sorted(set(v)) for k, v in b.items()):
+            raise DeltaError("L-OWNGEOM-Z: base must map owner strings to non-empty sorted lists of distinct vertex indices")
+        if selector is not None:
+            if set(selector) != {"keys"}:
+                raise DeltaError("L-OWNGEOM-Z takes a keys selector")
+            want = {"/".join(("F", c, f"{src}\x1f{k}")) for c, src, k in selector["keys"]}
+            if set(b) != want:
+                raise DeltaError("L-OWNGEOM-Z: base must be declared for exactly the selected owners")
 
     def check(self, ctx, owner, product, rec0, rec1, params):
         if owner[0] != "F" or owner[1] not in params["classes"]:
             return [Violation("LAW_CLASS", product, owner, "-", f"owner class is not one of the law's classes {params['classes']}")]
+        if "/".join(str(x) for x in owner) not in params["base"]:
+            return [Violation("LAW_BASE", product, owner, "-", "no base vertex set is declared for this owner")]
         return super().check(ctx, owner, product, rec0, rec1, params)
 
     def positions(self, ctx, owner, product, fname, a0, a1, params):
@@ -338,12 +453,21 @@ class LOwnGeomZ(Law):
         moved = (_rowbits(a0) != _rowbits(a1)).any(axis=1)
         if not moved.any():
             return []
+        # the base set is declared for the FEATURE's vertex order (features.arrow); other artefacts are bound to it by the cross-product check (same vertices)
+        if product != "features.arrow":
+            return []
+        base_idx = params["base"]["/".join(str(x) for x in owner)]
+        if base_idx[-1] >= len(a0):
+            return [Violation("LAW_BASE", product, owner, fname, f"declared base vertex {base_idx[-1]} is out of range ({len(a0)} vertices)")]
+        base = np.zeros(len(a0), bool)
+        base[base_idx] = True
         e_all = ctx.enu(product, a0)
-        base = e_all[:, 2] <= e_all[:, 2].min() + params.get("base_band_mm", 0) / 1000.0
         v = []
+        if not base[e_all[:, 2] <= e_all[:, 2].min() + 1e-6].any():
+            v.append(Violation("LAW_BASE", product, owner, fname, "the declared base does not contain the lowest baseline vertex"))
         if (moved & base).any():
             i = _first(moved & base)
-            v.append(Violation("LAW_BASE", product, owner, fname, f"a base-level vertex moved (vertex {i}, z {e_all[i, 2]:.4f} m): the base is frozen"))
+            v.append(Violation("LAW_BASE", product, owner, fname, f"a base vertex moved (vertex {i}, z {e_all[i, 2]:.4f} m): the base is frozen"))
         hv, _, _ = _horizontal_ok(ctx, product, owner, fname, a0, a1, moved & ~base, _tol_m(params))
         return v + hv
 
@@ -361,6 +485,9 @@ class LOwnDerived(Law):
     allowed_params = frozenset()
     selector_kind = "report"
 
+    def cross(self, ctx, owner, params):
+        return []
+
     def check(self, ctx, owner, product, rec0, rec1, params):
         v = []
         if product != "ownership.json":
@@ -374,7 +501,13 @@ class LOwnDerived(Law):
             moved = [m for m in mvs if m is not None and m["m"] > 0]
             if any(m is not None and m["topology"] for m in mvs) or not moved:
                 v.append(Violation("LAW_DERIVED", product, owner, "stacked", "a stacked record changed but neither owner has a moved vertex with unchanged topology"))
-            elif "min_separation_mm_approx" in changed:
+                return v
+            if "pieces" in changed:                                          # L4: the piece count is bounded like the statistics (the budget is a cap, not a prediction)
+                budget = ctx.piece_budget()
+                p0, p1 = rec0.values["tree"].get("pieces"), rec1.values["tree"].get("pieces")
+                if budget is None or type(p0) is not int or type(p1) is not int or abs(p1 - p0) > budget:
+                    v.append(Violation("LAW_DERIVED", product, owner, "pieces", f"pieces changed {p0} -> {p1}, more than the piece budget {budget} of the moved owners allows"))
+            if "min_separation_mm_approx" in changed:
                 t0, t1 = rec0.values["tree"], rec1.values["tree"]
                 d = abs(int(t1["min_separation_mm_approx"]) - int(t0["min_separation_mm_approx"]))
                 bound = int(np.ceil(max(m["dmax_mm"] for m in moved))) + 2
