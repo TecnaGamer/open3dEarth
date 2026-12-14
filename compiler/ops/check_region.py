@@ -61,4 +61,23 @@ def run(doc, raw: bytes, region: dict, data_root: Path, keep=None) -> dict:
            "skipped": [ctx.skipped[k] for k in sorted(ctx.skipped)]}
     if ctx.rules is not None:
         out["rules"] = {"zones": len(ctx.rules.zones), "rules": len(ctx.rules.rules)}
+        out["rules"]["blocked_in_zones"] = _blocked_in_zones(ctx.rules, stub.osm.get("building", []))
     return out
+
+
+def _blocked_in_zones(rules, buildings) -> int:
+    """RULES-5 ADVISORY: how many source building footprints whose locator lies inside a zone are part of a connected block (share a wall vertex with another footprint). A zone rule
+    that CHANGES such a building is refused when the scene is built (merge.Ctx._isolation_problems, the authority: it uses the level-0 footprints the mesher uses and knows which buildings a
+    rule actually changes); `ops check --region` does not build geometry, so it can only count on the raw source footprints (same predicate, `rules.isolation.block_sizes`)."""
+    from ..rules import isolation, resolve
+    if not rules.rules:
+        return 0
+    zoned = {z for z in (r["scope"]["zone"] for r in rules.rules)}
+    recs = list(buildings)
+    sizes = isolation.block_sizes([b.geom for b in recs])
+    n = 0
+    for b, size in zip(recs, sizes):
+        pt = resolve.locator(b.geom.bounds)
+        if size > 1 and any(resolve.contains(rules.zones[z]["ring"], pt) for z in zoned):
+            n += 1
+    return n

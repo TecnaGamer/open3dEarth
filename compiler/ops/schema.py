@@ -418,24 +418,21 @@ def _check_op(op, problems, version=1):
         _check_rule(op, problems, oid)
 
 
-_KNOBS = None                                      # (signature of registry.json + registry.pin, {id: knob}); tests may replace it with None
+_KNOBS = None                                      # (content digest of the registry snapshot, {id: knob}); tests may replace it with None
 
 
 def zone_knobs() -> dict:
-    """the registry's core parameters a rule may name: {id: knob}. The registry is re-read whenever registry.json / registry.pin / constants.json change on disk
-    (stat signature) and its hash PIN is verified on every (re)load: a registry that does not match its pin is refused (fail closed, RULES-3 finding 4)."""
+    """the registry's core parameters a rule may name: {id: knob}. Keyed on the CONTENT of one snapshot read (registry.json, constants.json, registry.pin, resolve.py; RULES-5:
+    never a stat signature, and the snapshot a compile pinned when one is active, so the scene key and this validation come from the same bytes) and its hash PIN is
+    verified on every (re)load: a registry that does not match its pin is refused (fail closed)."""
     global _KNOBS
     from ..rules import registry as R
-    sig = []
-    for n in ("registry.json", "registry.pin", "constants.json"):
-        st = os.stat(R.HERE / n)
-        sig.append((st.st_mtime_ns, st.st_size, st.st_ino))
-    sig = tuple(sig)
-    if _KNOBS is None or _KNOBS[0] != sig:
-        d = R.load()
+    snap = R.snapshot()
+    if _KNOBS is None or _KNOBS[0] != snap.digest:
+        d = snap.parsed()
         if d["pin"] != R.digest(d["registry"], d["constants"]):
             raise OpsError("OPS_BAD_VALUE", "the knob registry does not match its pin (compiler/rules/registry.pin): zone rules are refused until `registry check` passes")
-        _KNOBS = (sig, {k["id"]: k for k in d["registry"].get("core", []) if k.get("kind") == "param"})
+        _KNOBS = (snap.digest, {k["id"]: k for k in d["registry"].get("core", []) if k.get("kind") == "param"})
     return _KNOBS[1]
 
 

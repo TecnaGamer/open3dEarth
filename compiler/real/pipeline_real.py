@@ -39,6 +39,7 @@ from .assets import instances as m3v_instances          # M3-V: region switch pa
 from .markings import release as mk_release              # INT-3: derived_products.markings (DESIGN_INT3.md)
 from .markings import blas                              # DET-1/2: BLAS thread count is part of a release
 from .bridges import release as br_release               # INT-3: derived_products.bridge_records
+from ..rules import registry as rules_registry         # RULES-5: one snapshot per compile
 from ..ops import merge as ops_merge                     # EDIT-3: input kind "ops" (default-off, DESIGN edit3)
 
 SCENE_MAGIC = b"O3ESCN\x00\x01"
@@ -403,6 +404,7 @@ def _sculpt_gate(region, region_path, data_root, namespace, builder, prod, manif
 
 
 @blas.pinned()                                          # DET-2: scene solves (refline, pointcloud) too
+@rules_registry.pinned_call                              # RULES-5: ONE read of the rule-defining files for this whole compile (scene key + pin validation)
 def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e-default", on_commit=None) -> dict:
     out = Path(out)
     region = load_region(region_path)

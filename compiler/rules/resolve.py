@@ -82,7 +82,7 @@ _TRAP_OPS = ("add radd sub rsub mul rmul truediv rtruediv floordiv rfloordiv mod
 
 
 class Trap:
-    """TEST-ONLY wrapper of a zone-scopable parameter value. Any use (arithmetic, comparison, indexing, iteration, truth, hashing, str, attribute)
+    """TEST-ONLY REGRESSION GUARD (not a security boundary: it covers the code paths a test executes; see FIX_NOTES2 residuals). Wrapper of a zone-scopable parameter value. Any use (arithmetic, comparison, indexing, iteration, truth, hashing, str, attribute)
     raises RawKnobRead; `unwrap` (the resolver's `base_value`, the ONLY legitimate reader) returns the value. Copies of the params dict
     (`P.copy()`, `dict(P)`, `{**P}`, an alias, `getattr(self, 'P')`) carry the trap with them, so a second raw reader cannot hide behind a copy."""
     __slots__ = ("_knob", "_value")
@@ -101,8 +101,10 @@ def _raiser(op):
     return f
 
 
-for _op in _TRAP_OPS:
+for _op in _TRAP_OPS + ["reduce", "reduce_ex", "getstate", "setstate"]:   # RULES-5: pickling / state access exposed the slot value
     setattr(Trap, f"__{_op}__", _raiser(_op))
+Trap.__copy__ = lambda self: Trap(object.__getattribute__(self, "_knob"), object.__getattribute__(self, "_value"))       # a copy keeps the wrapper (and so the trap)
+Trap.__deepcopy__ = lambda self, memo: Trap(object.__getattribute__(self, "_knob"), object.__getattribute__(self, "_value"))
 
 
 def trap_params(P: dict, knobs) -> dict:

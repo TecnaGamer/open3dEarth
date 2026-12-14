@@ -109,10 +109,22 @@ def _shape(ops) -> None:
 def _editor_channel(ops, gate) -> None:
     """RULES-3 finding 6: zone.set / rule.set are written through the CLI / API only. A write that carries a window `gate` (the sealed editor channel) may not ADD one:
     the editor's request allowlist (ops/ui/server.py REQ_KEYS) cannot express a rule (no knob / index / scope / value / order), so a half-expressible zone must not reach the
-    writer either. Removing a zone or rule through the editor stays possible (remove_op); a layer that already holds them still loads and its other ops can be edited."""
+    writer either. RULES-5: nor may it REMOVE one (`_editor_removal`, remove_op and removal-only batches included): the editor cannot see a rule's scope or effect, so deleting a rule
+    or a zone with its rules is a CLI / API action too. A layer that already holds them still loads and its other ops can be edited."""
     if gate is not None and any(isinstance(o, dict) and o.get("op") in S.V3_OPS for o in ops):
         raise S.OpsError("OPS_NOT_EDITABLE", "zone and rule ops cannot be added through the editor yet (use `ops append` / the API)", next(
             (o.get("id") for o in ops if isinstance(o, dict) and o.get("op") in S.V3_OPS and isinstance(o.get("id"), str) and S.ID_RE.match(o["id"])), None))
+
+
+def _editor_removal(doc, remove_ids, gate) -> None:
+    """RULES-5: a write carrying the window gate may not remove a zone.set / rule.set op (also as a removal-only batch)"""
+    if gate is None:
+        return
+    ids = set(remove_ids)
+    for o in doc.ops:
+        if o.get("id") in ids and o.get("op") in S.V3_OPS:
+            raise S.OpsError("OPS_NOT_EDITABLE", "zone and rule ops cannot be removed through the editor yet (use `ops remove` / the API)",
+                             o["id"] if isinstance(o.get("id"), str) and S.ID_RE.match(o["id"]) else None)
 
 
 def read_doc(path, region=None, canonical=False):
@@ -235,6 +247,7 @@ def append_ops(path, ops: list, expected_sha: str | None = None, gate=None, regi
         raw = _read_locked(dfd, path)
         _expect(raw, expected_sha)
         doc = _load_valid(raw, region)
+        _editor_removal(doc, remove_ids, gate)
         have = {o.get("id") for o in doc.ops}
         for i in remove_ids:
             if i not in have:
@@ -252,6 +265,7 @@ def remove_op(path, op_id: str, expected_sha: str | None = None, region=None, ga
         raw = _read_locked(dfd, path)
         _expect(raw, expected_sha)
         doc = _load_valid(raw, region)
+        _editor_removal(doc, [op_id], gate)
         ops = [o for o in doc.ops if o.get("id") != op_id]
         if len(ops) == len(doc.ops):
             raise S.OpsError("OPS_ORPHAN", f"no op with id {op_id!r} in the layer", op_id if S.ID_RE.match(str(op_id)) else None)

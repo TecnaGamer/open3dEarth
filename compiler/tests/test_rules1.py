@@ -327,7 +327,7 @@ class Toy(unittest.TestCase):
     def test_check_region_and_report(self):
         lay = self.root / "toy" / "ruled.ops.jsonl"
         res = api.check_layer(lay, self.region, self.root)
-        self.assertEqual(res["binding"]["rules"], {"zones": 2, "rules": 2})
+        self.assertEqual(res["binding"]["rules"], {"zones": 2, "rules": 2, "blocked_in_zones": 0})
 
     def test_zone_meeting_a_denied_area_is_refused_generically(self):
         U.write_deny(self.root, discs=[U.NEAR_DISC])

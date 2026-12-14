@@ -66,6 +66,8 @@ class TestHits(unittest.TestCase):
 
 
 # ---- minors and schema-level findings 4, 5, 6 --------------------------------------------------------------------------------
+# RULES-5: the pin / registry-reload / scene-key tests and the shared-wall tests of this file were replaced by test_rules5.py (real file changes in a scratch copy,
+# never in the checkout; deterministic isolation refusal instead of "refused or identical").
 class TestSchema(unittest.TestCase):
     Z1 = zone("z1", sq(35, 95, 60, 120))
 
@@ -102,7 +104,7 @@ class TestSchema(unittest.TestCase):
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
-    def test_editor_channel_cannot_add_zone_or_rule(self):
+    def test_editor_channel_cannot_ADD_zone_or_rule(self):
         d = Path(tempfile.mkdtemp())
         try:
             lay = d / "l.ops.jsonl"
@@ -120,44 +122,6 @@ class TestSchema(unittest.TestCase):
             api.remove_op(lay, "n1", gate=gate)
         finally:
             shutil.rmtree(d, ignore_errors=True)
-
-    def test_registry_pin_is_verified_when_the_registry_is_loaded(self):
-        real = R.load
-        try:
-            def tampered(*a, **k):
-                d = real(*a, **k)
-                d["registry"]["core"][0]["doc"] += " tampered"
-                return d
-            S._KNOBS = None
-            R.load = tampered
-            self.assertIn("OPS_BAD_VALUE", codes(doc([self.Z1, rule("r1", "z1")])))
-            S._KNOBS = None
-            with self.assertRaises(S.OpsError) as c:
-                S.zone_knobs()
-            self.assertIn("pin", str(c.exception))
-        finally:
-            R.load = real
-            S._KNOBS = None
-        self.assertEqual(codes(doc([self.Z1, rule("r1", "z1")])), [])
-
-    def test_registry_change_in_process_is_seen(self):
-        S._KNOBS = None
-        S.zone_knobs()
-        sig, k = S._KNOBS
-        S._KNOBS = (("stale",) * 3, {})                                              # an entry from an older registry is never served
-        self.assertIn("default_heights_mm", S.zone_knobs())
-
-    def test_scene_key_covers_resolver_registry_and_pin(self):
-        base = merge.code_digest()
-        for name in ("resolve.py", "registry.json", "registry.pin"):
-            p = R.HERE / name
-            orig = p.read_bytes()
-            try:
-                p.write_bytes(orig + b"\n")
-                self.assertNotEqual(merge.code_digest(), base, name)
-            finally:
-                p.write_bytes(orig)
-        self.assertEqual(merge.code_digest(), base)
 
     def test_zone_ring_is_rechecked_after_projection_and_rounding(self):
         from compiler.real import geodesy
@@ -340,23 +304,3 @@ class TestHitsEndToEnd(Rig):
         self.assertEqual(rep["b2"]["requested_height_mm"], 2 * self.region["params"]["storey_height_mm"] + 2500)      # the report resolves the same way
         self.assertNotIn("b1", rep["ra"].get("feature_keys", []))
         self.assertEqual(rep["ra"]["feature_keys"], ["way/102"])
-
-
-class TestSharedWalls(Rig):
-    NAME = "walls"
-    BUILDINGS = {"way/102": (52, 100, 64, 114)}                                      # shares the whole wall x=52 with way/101
-
-    def test_two_rule_changed_buildings_sharing_a_wall_are_refused(self):
-        p = self.pin("wall", [zone("za", sq(35, 95, 70, 120)), rule("ra", "za", value=12000)])        # both way/101 and way/102 fall in the zone
-        with self.assertRaises(S.OpsError) as c:
-            self.compile("wall", p)
-        self.assertEqual(c.exception.code, "OPS_NEIGHBOUR_CHANGED")
-
-    def test_one_rule_changed_building_and_a_non_exempt_neighbour(self):
-        p = self.pin("wall1", [zone("za", sq(35, 95, 50, 120)), rule("ra", "za", value=12000)])       # only way/101 is in the zone
-        try:
-            res = self.compile("wall1", p)
-        except S.OpsError as e:
-            self.assertEqual(e.code, "OPS_NEIGHBOUR_CHANGED")                         # the unchanged neighbour changed (shared wall levels): refused by the baseline comparison
-        else:
-            self.assertEqual(self.sig(res, "way/102"), self.sig(self.base, "way/102"))     # or it is bit-identical

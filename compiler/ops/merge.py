@@ -55,10 +55,12 @@ def tags_new(r: dict) -> set:
 
 
 def code_digest() -> str:
+    """the scene key's ops code identity: this package's sources plus the ONE registry snapshot (registry.json, constants.json, registry.pin, resolve.py).
+    Inside `compile_region` the snapshot is the one the whole compile holds (rules.registry.pinned), so the key and the pin / knob validation share their bytes."""
+    from ..rules import registry as R
     d = Path(__file__).resolve().parent
     out = [[p.name, canon.digest_bytes(p.read_bytes())] for p in sorted(d.glob("*.py"))]
-    rd = d.parent / "rules"                                   # RULES-3 finding 4: the resolver and the registry decide what a rule does: a change rebuilds every scene
-    out += [["rules/" + n, canon.digest_bytes((rd / n).read_bytes())] for n in ("resolve.py", "registry.json", "registry.pin")]
+    out.append(["rules/snapshot", R.snapshot().digest])         # RULES-5: constants.json joins the key (it is in the pin); content, not stat
     return canon.digest_obj(out)
 
 
@@ -110,6 +112,33 @@ def same_feature(a, b) -> bool:
     return (_attrs_key(a) == _attrs_key(b) and a.verts.shape == b.verts.shape and a.tris.shape == b.tris.shape
             and np.array_equal(a.verts, b.verts) and np.array_equal(a.tris, b.tris))
 
+
+
+DECLARED_PREFIXES = ("z_", "roof_", "facade_")          # attribute families derived from the height decision (z_rule, z_source_mm, z_edits, z_displacement_mm, roof_mm, roof_*, facade_storey_mm, ...)
+
+
+def own_change_only(a, b) -> bool:
+    """RULES-5: `b` (the rule-changed building) may differ from its layer-free baseline `a` ONLY in its own height-derived fields and geometry: same class, key-level
+    identity (kind, assertion names, every assertion kind but height, line flag), identical attributes outside the declared families, the same base height and the same footprint (xy of the base-level
+    vertices). Bounded and cheap; every other feature is still held to bit-identity."""
+    if a.cls != b.cls or str(a.kind) != str(b.kind) or bool(a.lines) != bool(b.lines):
+        return False
+    if [(n, str(k)) for n, k in a.assertions if n != "height"] != [(n, str(k)) for n, k in b.assertions if n != "height"] \
+            or [n for n, _ in a.assertions] != [n for n, _ in b.assertions]:        # only the HEIGHT assertion may change its kind
+        return False
+    ka, kb = dict(a.attrs), dict(b.attrs)
+    for k in set(ka) | set(kb):
+        if ka.get(k) != kb.get(k) and not k.startswith(DECLARED_PREFIXES):
+            return False
+    base = ka.get("base_mm")
+    if base is None or base != kb.get("base_mm") or not len(a.verts) or not len(b.verts):
+        return False
+
+    def foot(f):
+        at = np.rint(f.verts[:, 2] * 1000.0).astype(np.int64) == int(base)
+        return {tuple(r) for r in np.rint(f.verts[at, :2] * 1000.0).astype(np.int64).tolist()}
+    fa = foot(a)
+    return bool(fa) and fa == foot(b)
 
 
 class _Scope:
@@ -208,7 +237,8 @@ class Ctx:
         self.target_keys = set()                    # feature keys an op targets (exempt from the neighbour invariant)
         self.tree_geom_ops = []
         self.sculpt, self.sculpt_stats, self.private = [], None, None       # TERRAIN-1: strokes of this plan; stats of the final field; denied-zone hook
-        self.wall_keys = {}                         # RULES-3: building feature key -> lattice keys of its footprint vertices (rule-decided or op-targeted buildings only)
+        self.iso = None                             # RULES-5: {id(level-0 piece): block size}, computed once per scene build from builder.L0
+        self.block = {}                             # RULES-5: building feature key -> size of the mesher's connected block (1 = isolated); filled by the builder's plan hook
         self.rules = None                           # RULES-1: resolve.RuleSet when the layer holds zone.set / rule.set (apply_rules), else None (old path)
         self.scope = _scope_of(inp)                 # EDIT-21 1: the window a UI compile job may bind against (None for every ordinary compile)
 
@@ -531,17 +561,21 @@ class Ctx:
         base_feats = base_feats() if callable(base_feats) else base_feats
         base = {(f.cls, f.key): f for f in base_feats}
         geom_ops = sorted({o["id"] for o in self.doc.ops if o["op"].startswith(("tree.", "building.", "rule.")) and o["id"] not in self.skipped})
-        ruled = set(self.rules.hits) if self.rules is not None else set()          # RULES-1/3: a feature whose OWN resolved value a rule changed is a declared target; everything else is still held to the baseline
+        ruled = set(self.rules.hits) if self.rules is not None else set()          # RULES-5: a rule-hit building is held to the EXACT change below (own height-derived fields only), never skipped
         if self.rules is not None:
-            probs += self._shared_wall_problems()
+            probs += self._isolation_problems()
         for ck in sorted(set(base) | set(fmap)):
-            if ck[1] in self.target_keys or ck[1] in ruled:
+            if ck[1] in self.target_keys:
                 continue
             a, b = base.get(ck), fmap.get(ck)
             ref = a or b
             if a is not None and b is not None and same_feature(a, b):
                 continue
+            if ck[0] == "building" and ck[1] in ruled and a is not None and b is not None and own_change_only(a, b):
+                continue
             why = "missing from the edited scene" if b is None else "absent from the baseline" if a is None else "geometry changed"
+            if ck[1] in ruled:
+                why += " beyond the height-derived fields a zone rule may change"
             msg = f"feature {ck[1]} ({ck[0]}) is not targeted by any op but is {why} versus the layer-free baseline"
             if ck[0] == "terrain":
                 msg += " (Milestone A edits must leave every terrain tile byte-identical; terrain editing is deferred)"
@@ -552,20 +586,19 @@ class Ctx:
                 probs.append(bind._problem("OPS_NEIGHBOUR_CHANGED", self.ops[i], msg, group=f"{ck[0]}:{ck[1]}"))
         return probs
 
-    def _shared_wall_problems(self) -> list:
-        """RULES-3 finding 2 (shared walls). Buildings share wall levels through the weld lattice (meshing.walls `levels`): a rule-changed building A adds levels to the
-        wall columns of every building that touches it. A NON-targeted neighbour is held to the baseline by `collect` (it fails if it changed). Two changed buildings
-        (A rule-changed, B rule-changed or op-targeted) are both exempt, so their shared wall would never be compared: the smallest sound rule is to REFUSE it
-        (OPS_NEIGHBOUR_CHANGED naming the rule ops), not to guess. Narrow the zone, or set both buildings as feature ops in one layer without a zone rule."""
-        probs, hit = [], sorted(self.rules.hits)
-        for a in hit:
-            for b in sorted(self.wall_keys):
-                if b == a or (b in self.rules.hits and b < a) or not (self.wall_keys.get(a, frozenset()) & self.wall_keys[b]):
-                    continue
-                msg = (f"buildings {a} and {b} share a wall vertex and {a} is changed by a zone rule: the shared wall cannot be compared with the baseline "
-                       "(narrow the zone so only one of them changes)")
-                for o in self.rule_ops(a):
-                    probs.append(bind._problem("OPS_NEIGHBOUR_CHANGED", o, msg, group=f"wall:{a}:{b}"))
+    def _isolation_problems(self) -> list:
+        """RULES-5 (root-cause reassessment of RULES-2/4). A rule hit exempts a building only if the permitted output change is EXACTLY that building's own geometry. The
+        mesher couples buildings through shared lattice vertices (wall levels; detailed roof blocks), so that holds iff the building is ISOLATED (rules/isolation.py: the
+        mesher's own block builder). A rule-changed building that is part of a connected block is REFUSED, named by structure only (never by feature key)."""
+        probs = []
+        for key in sorted(self.rules.hits):
+            n = self.block.get(key, 1)
+            if n > 1:
+                msg = (f"a zone rule would change a building that belongs to a connected block of {n} footprints that share wall vertices (a terrace or party-wall group): "
+                       "only an isolated building can be changed by a zone rule, because the mesher builds a block jointly; narrow the zone to exclude the block or "
+                       "edit its buildings one by one with feature ops")
+                for o in self.rule_ops(key):
+                    probs.append(bind._problem("OPS_NEIGHBOUR_CHANGED", o, msg, group=f"block:{key}"))
         return probs
 
     def finalize(self, feats, report):
@@ -777,13 +810,11 @@ def wrap(base_cls, skip: dict | None = None):
             plan = self._plan_building_ops(p)
             ctx = self._ops
             key = p.rec.key
-            if ctx.rules is not None and (key in ctx.rules.hits or key in ctx.touched):      # RULES-3: the lattice vertices of every building a rule or an op changes (shared-wall check)
-                from ..real import meshing
-                ks = set()
-                for r in meshing.rings_of(p.geom):
-                    kx, ky = meshing.lattice_key(r[:, 0], r[:, 1])
-                    ks.update(zip(kx.tolist(), ky.tolist()))
-                ctx.wall_keys[key] = frozenset(ks)
+            if ctx.rules is not None:                                                # RULES-5: the mesher's block size of this building (isolation predicate)
+                if ctx.iso is None:
+                    from ..rules import isolation
+                    ctx.iso = isolation.level0(self.L0)
+                ctx.block[key] = ctx.iso.get(id(p), 1)
             return plan
 
         def _plan_building_ops(self, p):
