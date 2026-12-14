@@ -285,6 +285,47 @@ def _only(d, allowed, what):
         raise PrivacyError(f"the visual product has an unexpected {what}")
 
 
+# EDIT-31: z_rule is the compiler's rule LABEL, not free text: rule tokens joined by '+' (scene*.py, buildings_detail.py, kerbs.py),
+# e.g. "lidar_roof_p70+step_lattice+osm_roof_shape_template" or "default_height(house)+step_lattice". EDIT-30's flat TEXT_RE refused the real
+# labels that carry parentheses; widening the catch-all would also admit free text, so the label is parsed against a structure instead:
+# <= ZRULE_MAX_TOKENS tokens of [A-Za-z0-9_] names (<= 48 chars, no digit run >= 6 = no OSM-id shape), the ONLY parametrised token is
+# default_height(<OSM building=* value from the closed list below>), plus the one constant label the compiler writes with prose in it.
+ZRULE_MAX_TOKENS = 8
+ZRULE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_]{0,47}\Z")
+ZRULE_CONSTANT = frozenset({"on_deck(>50% length over elevated BGT)"})        # scene.py: centreline on an elevated deck
+ZRULE_PARAM = {"default_height": frozenset((             # OSM wiki building=* values (the compiler names the tag value it defaulted on)
+    "yes apartments barracks bungalow cabin detached annexe dormitory farm ger hotel house houseboat residential semidetached_house static_caravan "
+    "stilt_house terrace tree_house trullo commercial industrial kiosk office retail supermarket warehouse civic college fire_station government "
+    "gatehouse hospital kindergarten museum public school toilets train_station transportation university barn conservatory cowshed farm_auxiliary "
+    "greenhouse slurry_tank stable sty livestock grandstand pavilion riding_hall sports_hall stadium hangar hut carport garage garages parking "
+    "digester service tech_cab transformer_tower water_tower storage_tank silo shed roof ruins construction bridge bunker church chapel mosque "
+    "synagogue temple cathedral monastery shrine religious sports boathouse allotment_house").split())}
+_ZRULE_DIGITS = re.compile(r"[0-9]{6}")
+
+
+def zrule_ok(v) -> bool:
+    if not isinstance(v, str) or len(v) > 120:
+        return False
+    if v == "" or v in ZRULE_CONSTANT:
+        return True
+    toks = v.split("+")
+    if len(toks) > ZRULE_MAX_TOKENS:
+        return False
+    for t in toks:
+        name, par, rest = t.partition("(")
+        if not ZRULE_NAME_RE.match(name) or _ZRULE_DIGITS.search(t):
+            return False
+        if par and not (name in ZRULE_PARAM and rest.endswith(")") and rest[:-1] in ZRULE_PARAM[name]):
+            return False
+    return True
+
+
+def _zrule(v):
+    if not zrule_ok(v):
+        raise PrivacyError("the visual product has an unexpected z_rule")
+    return v
+
+
 def _text(v, what="text"):
     if not (isinstance(v, str) and TEXT_RE.match(v)):
         raise PrivacyError(f"the visual product has an unexpected {what}")
@@ -403,9 +444,10 @@ def check_glb(glb: bytes, table: dict, window: Window, deny, expected=None) -> N
             raise PrivacyError("the visual product contains a denied feature")
         seen_ids.add(ex["feature_id"])
         seen_meshes.add(mi)
-        for k in ("material", "z_rule"):
-            if k in ex:
-                _text(ex[k], k)
+        if "material" in ex:
+            _text(ex["material"], "material")
+        if "z_rule" in ex:
+            _zrule(ex["z_rule"])
         if "paint" in ex:
             _only(ex["paint"], {"walls", "roof", "surface"}, "paint")
             for x in ex["paint"].values():
