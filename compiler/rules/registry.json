@@ -232,15 +232,38 @@
   {
    "bounds": null,
    "default": null,
-   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "doc": "PROCEDURAL building height in mm by OSM building type when no height tag, no levels and no lidar roof; '*' is the fallback. Zone rules replace one entry.",
    "id": "default_heights_mm",
    "kind": "param",
-   "owner": "compiler/real/scene_no.py",
+   "owner": "compiler/real/scene_osm.py",
    "scope": [
-    "region"
+    "region",
+    "zone"
    ],
-   "status": "seeded",
-   "type": "dict"
+   "status": "curated",
+   "type": "dict",
+   "zone": {
+    "index": {
+     "keys": [
+      "*",
+      "apartments",
+      "commercial",
+      "garage",
+      "garages",
+      "house",
+      "retail",
+      "shed",
+      "terrace"
+     ]
+    },
+    "item_bounds": {
+     "max": 200000,
+     "min": 500
+    },
+    "unscoped_readers": {
+     "compiler/real/scene_no.py": "Norway profile builder; ops layers need the generic profile, so no rule can reach it"
+    }
+   }
   },
   {
    "bounds": null,
@@ -1130,17 +1153,26 @@
    "type": "int"
   },
   {
-   "bounds": null,
+   "bounds": {
+    "max": 10000,
+    "min": 0
+   },
    "default": null,
-   "doc": "seeded by R0 harvest; bounds and description not yet curated",
+   "doc": "mm added to levels x storey_height_mm for a building with building:levels and no height tag. Zone rules replace it.",
    "id": "roof_allowance_mm",
    "kind": "param",
-   "owner": "compiler/real/scene_no.py",
+   "owner": "compiler/real/scene_osm.py",
    "scope": [
-    "region"
+    "region",
+    "zone"
    ],
-   "status": "seeded",
-   "type": "int"
+   "status": "curated",
+   "type": "int",
+   "zone": {
+    "unscoped_readers": {
+     "compiler/real/scene_no.py": "Norway profile builder; ops layers need the generic profile, so no rule can reach it"
+    }
+   }
   },
   {
    "bounds": null,

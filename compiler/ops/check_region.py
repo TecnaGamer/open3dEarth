@@ -37,6 +37,7 @@ def run(doc, raw: bytes, region: dict, data_root: Path, keep=None) -> dict:
     probs = []
     try:
         ctx.apply_buildings(stub)
+        ctx.apply_rules(stub, data_root)                    # RULES-1: zone / rule refusals (denied area) are plan-time, same code as the compile
         ctx.apply_terrain(stub, data_root)                  # TERRAIN-1: flag / mode / corridor / structure / budget refusals are plan-time, same code as the compile
     except S.OpsError as e:
         probs += e.problems
@@ -56,5 +57,8 @@ def run(doc, raw: bytes, region: dict, data_root: Path, keep=None) -> dict:
     fatal = [p for p in probs if not p.get("skip")]
     if fatal:
         raise S.OpsError(fatal[0]["code"], fatal[0]["message"], fatal[0].get("op"), probs)
-    return {"entries": [ctx.entries[k] for k in sorted(ctx.entries)],
-            "skipped": [ctx.skipped[k] for k in sorted(ctx.skipped)]}
+    out = {"entries": [ctx.entries[k] for k in sorted(ctx.entries)],
+           "skipped": [ctx.skipped[k] for k in sorted(ctx.skipped)]}
+    if ctx.rules is not None:
+        out["rules"] = {"zones": len(ctx.rules.zones), "rules": len(ctx.rules.rules)}
+    return out

@@ -19,7 +19,7 @@ from . import sculpt as _sculpt
 
 OPS_SCHEMA = "o3e.ops"
 OPS_SCHEMA_VERSION = 1                          # version a NEW layer starts with, and the version of every file that uses /1 ops only
-OPS_SCHEMA_VERSIONS = (1, 2)                    # versions a reader accepts: /2 is a strict superset of /1 (EDIT-9, edit7 DESIGN 2.3)
+OPS_SCHEMA_VERSIONS = (1, 2, 3)                 # versions a reader accepts: /2 is a strict superset of /1 (EDIT-9, edit7 DESIGN 2.3), /3 of /2 (RULES-1: zone.set, rule.set)
 TERMS_REF = "local.ops@1"
 SOURCE_PREFIX = "local.ops."
 OPS_ADAPTER_STEP = "ops-document@1"
@@ -29,7 +29,7 @@ CODES = ("OPS_BAD_JSON", "OPS_BAD_HEADER", "OPS_REGION_MISMATCH", "OPS_UNKNOWN_O
          "OPS_NOT_CANONICAL", "OPS_CONFLICT", "OPS_ORPHAN", "OPS_AMBIGUOUS", "OPS_STALE",
          "OPS_NOT_REALISED", "OPS_PROFILE_UNSUPPORTED", "OPS_NOT_ENABLED",
          "OPS_GATE_ATTRIBUTED", "OPS_MULTIPLE_LAYERS", "OPS_NEIGHBOUR_CHANGED", "OPS_UNSUPPORTED_TERRAIN", "OPS_FOOTPRINT_DEFERRED",
-         "OPS_NOT_EDITABLE", "OPS_WRITE_UNCERTAIN", "OPS_TERRAIN_REFUSED", "OPS_TERRAIN_NEIGHBOUR_CHANGED")
+         "OPS_NOT_EDITABLE", "OPS_WRITE_UNCERTAIN", "OPS_TERRAIN_REFUSED", "OPS_TERRAIN_NEIGHBOUR_CHANGED", "OPS_NOT_SCOPABLE")
 
 
 class OpsError(ValueError):
@@ -67,6 +67,11 @@ V2_OPS = {"material.set": ({"target", "part", "set", "kind"}, {"target", "part",
           "tree.move": ({"target", "at"}, {"target", "at"}),                                   # EDIT-11: `at` is the NEW position, target.fp the old one
           # TERRAIN-1 (research/places/edit14/DESIGN.md 1): the ONE ground op; evaluator and limits in compiler/ops/sculpt.py
           "terrain.sculpt": (set(_sculpt.FIELDS), set(_sculpt.REQUIRED))}
+# RULES-1 (research/places/rules1/DESIGN.md 3): o3e.ops/3. A zone is a simple polygon (`geom.ring`, the field the sealed-window validator already bounds-checks);
+# a rule overrides ONE registered, zone-scopable parameter for the features whose locator lies in the zone. The registry (compiler/rules) is the only declaration of what may be set.
+V3_OPS = {"zone.set": ({"geom", "order"}, {"geom"}),
+          "rule.set": ({"knob", "index", "value", "scope"}, {"knob", "value", "scope"})}
+MAX_ZONES, MAX_RULES, MAX_ZONE_VERTICES, MAX_ZONE_ORDER = 64, 512, 256, 10000
 MATERIAL_PARTS = ("walls", "roof", "all")
 MATERIAL_SET = {"material", "tint_srgb"}
 # EDIT-11: material.set `kind` (default "building"): the class of the compiled feature the op paints. Surface kinds take part "all" only and
@@ -213,7 +218,7 @@ def _check_header(h, problems):
         if k not in HEADER_FIELDS:
             _p(problems, "OPS_UNKNOWN_FIELD", f"header field {k!r}")
     if h.get("schema") != OPS_SCHEMA or isinstance(h.get("schema_version"), bool) or h.get("schema_version") not in OPS_SCHEMA_VERSIONS:
-        _p(problems, "OPS_BAD_HEADER", f"schema must be {OPS_SCHEMA} version 1 or 2")
+        _p(problems, "OPS_BAD_HEADER", f"schema must be {OPS_SCHEMA} version 1, 2 or 3")
     if not (isinstance(h.get("layer"), str) and LAYER_RE.match(h["layer"])):
         _p(problems, "OPS_BAD_HEADER", "layer must match [a-z0-9][a-z0-9_-]{0,31}")
     if not (isinstance(h.get("region"), str) and h["region"]):
@@ -352,13 +357,16 @@ def _check_op(op, problems, version=1):
         _p(problems, "OPS_NOT_EDITABLE", f"{name}: {NOT_EDITABLE[name.split('.')[0]]}; only the appearance of a "
            "road, footway, water body or ground tile can be edited (material.set with kind), never its geometry", oid)
         return
+    if isinstance(name, str) and name in V3_OPS and version < 3:
+        _p(problems, "OPS_UNKNOWN_OP", f"op {name!r} needs an o3e.ops/3 header (this file says version {version})", oid)
+        return
     if isinstance(name, str) and name in V2_OPS and version < 2:
         _p(problems, "OPS_UNKNOWN_OP", f"op {name!r} needs an o3e.ops/2 header (this file says version {version})", oid)
         return
-    if not isinstance(name, str) or (name not in OPS and name not in V2_OPS):
-        _p(problems, "OPS_UNKNOWN_OP", f"op {str(name)[:40]!r} is not defined in o3e.ops (known: {sorted(OPS) + sorted(V2_OPS)})", oid)
+    if not isinstance(name, str) or (name not in OPS and name not in V2_OPS and name not in V3_OPS):
+        _p(problems, "OPS_UNKNOWN_OP", f"op {str(name)[:40]!r} is not defined in o3e.ops (known: {sorted(OPS) + sorted(V2_OPS) + sorted(V3_OPS)})", oid)
         return
-    allowed, required = OPS.get(name) or V2_OPS[name]
+    allowed, required = OPS.get(name) or V2_OPS.get(name) or V3_OPS[name]
     for k in sorted(op):
         if k not in COMMON and k not in allowed:
             _p(problems, "OPS_UNKNOWN_FIELD", f"field {k!r} is not defined for {name}", oid)
@@ -404,6 +412,80 @@ def _check_op(op, problems, version=1):
     if name == "terrain.sculpt":
         for code, msg in _sculpt.check_op(op):
             _p(problems, code, msg, oid)
+    if name == "zone.set":
+        _check_zone(op, problems, oid)
+    if name == "rule.set":
+        _check_rule(op, problems, oid)
+
+
+_KNOBS = None
+
+
+def zone_knobs() -> dict:
+    """the registry's core parameters a rule may name: {id: knob}. Read once (registry.json is pinned); tests may replace S._KNOBS."""
+    global _KNOBS
+    if _KNOBS is None:
+        from ..rules import registry as R
+        _KNOBS = {k["id"]: k for k in R.load()["registry"].get("core", []) if k.get("kind") == "param"}
+    return _KNOBS
+
+
+def zone_scopable(k: dict) -> bool:
+    """registered AND declared settable by a zone rule with a usable value schema (the registry check guarantees the same shape; this is the runtime fail-closed twin)"""
+    z = k.get("zone")
+    if "zone" not in k.get("scope", ()) or k.get("type") not in ("int", "dict"):
+        return False
+    if k["type"] == "int":
+        return isinstance(k.get("bounds"), dict)
+    return isinstance(z, dict) and isinstance(z.get("item_bounds"), dict) and isinstance(z.get("index"), dict)
+
+
+def knob_value_problem(k: dict, index, value) -> str | None:
+    """None when `value` (and `index`) fit the registry's value schema of a zone-scopable knob, else the reason"""
+    if k["type"] == "dict":
+        z = k["zone"]
+        if not (isinstance(index, str) and index in z["index"]["keys"]):
+            return f"index must be one of {z['index']['keys']}"
+        b = z["item_bounds"]
+    else:
+        if index is not None:
+            return "this knob is a single value: no index"
+        b = k["bounds"]
+    if not _is_int(value):
+        return "value must be an integer"
+    if not b["min"] <= value <= b["max"]:
+        return f"value must be in {b['min']}..{b['max']}"
+    return None
+
+
+def _check_zone(op, problems, oid):
+    g = op.get("geom")
+    ring = _norm_ring(g.get("ring")) if isinstance(g, dict) else None
+    if not (isinstance(g, dict) and set(g) == {"ring"} and isinstance(ring, list) and 3 <= len(ring) <= MAX_ZONE_VERTICES and all(_pt(q) for q in ring)):
+        _p(problems, "OPS_BAD_VALUE", f"geom must be {{ring: [[x_mm, y_mm], ...]}} with 3..{MAX_ZONE_VERTICES} integer vertices", oid)
+    else:
+        from ..rules import resolve
+        why = resolve.ring_problem(ring)
+        if why:
+            _p(problems, "OPS_BAD_GEOMETRY", f"zone ring is not a simple polygon: {why}", oid)
+    if "order" in op and not (_is_int(op["order"]) and 0 <= op["order"] <= MAX_ZONE_ORDER):
+        _p(problems, "OPS_BAD_VALUE", f"order must be an integer in 0..{MAX_ZONE_ORDER}", oid)
+
+
+def _check_rule(op, problems, oid):
+    sc = op.get("scope")
+    if not (isinstance(sc, dict) and set(sc) == {"kind", "zone"} and sc.get("kind") == "zone" and isinstance(sc.get("zone"), str) and ID_RE.match(sc["zone"])):
+        _p(problems, "OPS_BAD_VALUE", 'scope must be {"kind": "zone", "zone": <id of a zone.set>} (R1 has zone scope only)', oid)
+    kn = op.get("knob")
+    k = zone_knobs().get(kn) if isinstance(kn, str) else None
+    if k is None:
+        _p(problems, "OPS_UNKNOWN_FIELD", "knob is not in the registry (python -m compiler registry list)", oid)
+    elif not zone_scopable(k):
+        _p(problems, "OPS_NOT_SCOPABLE", f"knob {kn!r} is registered but cannot be set by a zone rule (its registry scope is {k['scope']})", oid)
+    else:
+        why = knob_value_problem(k, op.get("index"), op.get("value"))
+        if why:
+            _p(problems, "OPS_BAD_VALUE", f"{kn}: {why}", oid)
 
 
 def canonicalise(doc: Document) -> Document:
@@ -437,6 +519,36 @@ def _composable_shape(op) -> bool:
     return True
 
 
+def _check_rules(doc, bbox_mm, mm, problems):
+    """RULES-1 cross-op checks: header version matches content, counts, zones inside the region, rules name an existing zone, one rule per (zone, knob, index)."""
+    zones = [o for o in doc.ops if o.get("op") == "zone.set"]
+    rules = [o for o in doc.ops if o.get("op") == "rule.set"]
+    if doc.header.get("schema_version") == 3 and not zones and not rules:
+        _p(problems, "OPS_BAD_HEADER", "an o3e.ops/3 header needs a zone.set or rule.set op (writers pick the version from the content)")
+    if len(zones) > MAX_ZONES:
+        _p(problems, "OPS_BAD_VALUE", f"{len(zones)} zones in one layer, above the limit {MAX_ZONES}")
+    if len(rules) > MAX_RULES:
+        _p(problems, "OPS_BAD_VALUE", f"{len(rules)} rules in one layer, above the limit {MAX_RULES}")
+    ids = {z["id"] for z in zones if isinstance(z.get("id"), str)}
+    for z in zones:
+        g = z.get("geom")
+        ring = _norm_ring(g.get("ring")) if isinstance(g, dict) else None
+        if bbox_mm is not None and mm and isinstance(ring, list) and all(_pt(q) for q in ring):
+            if any(not (bbox_mm[0] <= x <= bbox_mm[2] and bbox_mm[1] <= y <= bbox_mm[3]) for x, y in ring):
+                _p(problems, "OPS_OUTSIDE_REGION", "zone leaves the region bbox", z.get("id"))
+    seen = {}
+    for r in rules:
+        sc = r.get("scope")
+        zid = sc.get("zone") if isinstance(sc, dict) else None
+        if isinstance(zid, str) and ID_RE.match(zid) and zid not in ids:
+            _p(problems, "OPS_ORPHAN", "rule names a zone that is not a zone.set of this layer", r.get("id"))
+        if isinstance(zid, str) and isinstance(r.get("knob"), str):
+            key = (zid, r["knob"], r.get("index") if isinstance(r.get("index"), str) else None)
+            if key in seen:
+                _p(problems, "OPS_CONFLICT", f"rules {seen[key]} and {r.get('id')} set the same knob in the same zone", r.get("id"))
+            seen[key] = r.get("id")
+
+
 def check_static(doc: Document, bbox_mm=None, region_name: str | None = None) -> list:
     """All problems that need no source data: parse-level problems, geometry, region name, conflicts between ops.
     `bbox_mm` (region CRS mm) is only meaningful for coords == region_mm."""
@@ -456,6 +568,7 @@ def check_static(doc: Document, bbox_mm=None, region_name: str | None = None) ->
             x, y = op["at"]
             if not (bbox_mm[0] <= x <= bbox_mm[2] and bbox_mm[1] <= y <= bbox_mm[3]):
                 _p(problems, "OPS_OUTSIDE_REGION", "tree leaves the region bbox", oid)
+    _check_rules(doc, bbox_mm, mm, problems)
     sculpts = [o for o in doc.ops if o.get("op") == "terrain.sculpt"]
     if len(sculpts) > _sculpt.MAX_STROKES:
         _p(problems, "OPS_BAD_VALUE", f"{len(sculpts)} terrain.sculpt strokes in one layer, above the limit {_sculpt.MAX_STROKES}")

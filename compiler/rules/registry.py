@@ -29,6 +29,9 @@ _CONST_NAME = re.compile(r"^_?[A-Z][A-Z0-9_]*$")
 # (covered by the constant PARAMS in compiler/real/bridges/params.py)
 NOT_REGION_P = ("compiler/adapters/beamng/facade.py", "compiler/real/bridges/supports.py",
                 "compiler/real/bridges/structure_type.py")
+SCOPED_ACCESSOR = "rule"                   # RULES-1: method name of the zone-aware accessor (OsmSceneBuilder.rule); scan recognises it as a read
+ITEM_TYPES = ("int",)                       # zone-scopable table knobs: dict of int
+INDEX_KEY = re.compile(r"[a-z0-9_*]{1,32}\Z")
 _PARAMLIKE = re.compile(r"(^|\.)P$|params")
 
 
@@ -160,9 +163,11 @@ def scan(root: Path = REPO) -> dict:
     """-> {"params": {key: {"readers": [relfile], "defaults": [json literal]}}, "constants": {"file:NAME": line}}"""
     params, consts, cvals = {}, {}, {}
 
-    def note(key, rel, default=None, has_default=False):
-        e = params.setdefault(key, {"readers": set(), "defaults": []})
+    def note(key, rel, default=None, has_default=False, scoped=False):
+        e = params.setdefault(key, {"readers": set(), "defaults": [], "scoped": set()})
         e["readers"].add(rel)
+        if scoped:
+            e["scoped"].add(rel)
         if has_default and default not in e["defaults"]:
             e["defaults"].append(default)
 
@@ -191,6 +196,9 @@ def scan(root: Path = REPO) -> dict:
             if isinstance(n, ast.Compare) and len(n.ops) == 1 and isinstance(n.ops[0], (ast.In, ast.NotIn)) \
                     and isinstance(n.left, ast.Constant) and isinstance(n.left.value, str) and _plike(n.comparators[0], local):
                 note(n.left.value, rel)
+            elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == SCOPED_ACCESSOR \
+                    and _str_arg(n, 0) is not None:             # RULES-1: the ONE zone-aware read: self.rule("knob", geom, key)
+                note(_str_arg(n, 0), rel, scoped=True)
             elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("get", "pop", "setdefault") \
                     and _str_arg(n, 0) is not None and _plike(n.func.value, local):
                 note(_str_arg(n, 0), rel, _lit(n.args[1]) if len(n.args) > 1 else None, len(n.args) > 1)
@@ -202,7 +210,8 @@ def scan(root: Path = REPO) -> dict:
                     if isinstance(a, (ast.Name, ast.Attribute)) and _plike(a, local) \
                             and _str_arg(n, i + 1) is not None:
                         note(_str_arg(n, i + 1), rel)
-    return {"params": {k: {"readers": sorted(v["readers"]), "defaults": v["defaults"]} for k, v in sorted(params.items())},
+    return {"params": {k: {"readers": sorted(v["readers"]), "defaults": v["defaults"], "scoped": sorted(v["scoped"])}
+                       for k, v in sorted(params.items())},
             "constants": dict(sorted(consts.items())),
             "const_values": dict(sorted(cvals.items()))}
 
@@ -269,10 +278,46 @@ def validate_schema(reg: dict) -> list:
                 v.append(f"{kid}: bad bounds")
             elif k["default"] is not None and not b["min"] <= k["default"] <= b["max"]:
                 v.append(f"{kid}: default outside bounds")
+        v += _zone_schema(kid, k)
         if k["kind"] == "constant" and not k.get("symbol"):
             v.append(f"{kid}: constant knob needs symbol file:NAME")
         if ad is None and k["id"].startswith("adapter."):
             v.append(f"{kid}: adapter-namespaced id in core section")
+    return v
+
+
+def zone_scopable(k: dict) -> bool:
+    return k.get("kind") == "param" and "zone" in k.get("scope", ())
+
+
+def _zone_schema(kid, k) -> list:
+    """RULES-1: a knob a zone rule may set declares how (value schema). Only parameters; scalar int with bounds, or a table of int with item bounds and a closed key list."""
+    sc, z = k.get("scope", ()), k.get("zone")
+    if "zone" not in sc:
+        return [f"{kid}: has a zone section but scope lacks 'zone'"] if z is not None else []
+    v = []
+    if k.get("kind") != "param":
+        return [f"{kid}: only a parameter can be zone-scopable"]
+    if k.get("type") not in ("int", "dict"):
+        return [f"{kid}: zone-scopable type must be int or dict (table of int), not {k.get('type')}"]
+    if not isinstance(z, dict) or set(z) - {"item_bounds", "index", "unscoped_readers"}:
+        return [f"{kid}: zone section must be an object with item_bounds/index/unscoped_readers only"]
+    ur = z.get("unscoped_readers", {})
+    if not (isinstance(ur, dict) and all(isinstance(a, str) and isinstance(b, str) and b for a, b in ur.items())):
+        v.append(f"{kid}: unscoped_readers must map a file to a non-empty reason")
+    if k["type"] == "int":
+        b = k.get("bounds")
+        if b is None:
+            v.append(f"{kid}: a zone-scopable int knob needs bounds")
+        if "item_bounds" in z or "index" in z:
+            v.append(f"{kid}: item_bounds/index belong to table knobs")
+    else:
+        ib, ix = z.get("item_bounds"), z.get("index")
+        if not (isinstance(ib, dict) and set(ib) == {"min", "max"} and all(type(x) is int for x in ib.values()) and ib["min"] <= ib["max"]):
+            v.append(f"{kid}: a zone-scopable table needs item_bounds {{min,max}} (integers)")
+        if not (isinstance(ix, dict) and set(ix) == {"keys"} and isinstance(ix["keys"], list) and ix["keys"] and ix["keys"] == sorted(set(ix["keys"]))
+                and all(isinstance(x, str) and INDEX_KEY.match(x) for x in ix["keys"])):
+            v.append(f"{kid}: a zone-scopable table needs index.keys, a sorted closed list of keys")
     return v
 
 
@@ -307,6 +352,17 @@ def check(root: Path = REPO, data: dict | None = None, regions: dict | None = No
     for key, k in list(core.items()) + [(i, k) for (a, i), k in adp.items()]:
         if key not in sc["params"] and k["status"] != "deprecated":
             v.append(f"DEAD knob {key!r}: no reader found in code (mark status deprecated or remove)")
+    for key, k in core.items():                                  # RULES-1: every reader of a zone-scopable knob is scoped or declared unscoped
+        if zone_scopable(k) and key in sc["params"] and isinstance(k.get("zone"), dict):
+            info, ur = sc["params"][key], k["zone"].get("unscoped_readers", {})
+            for r in info["readers"]:
+                if r not in info["scoped"] and r not in ur:
+                    v.append(f"ZONE-SCOPABLE knob {key!r} is read raw in {r} (route it through the scoped accessor .rule() or list the file in zone.unscoped_readers with a reason)")
+            for r in ur:
+                if r not in info["readers"]:
+                    v.append(f"STALE zone.unscoped_readers entry {r!r} for knob {key!r} (no such reader)")
+            if not info["scoped"]:
+                v.append(f"ZONE-SCOPABLE knob {key!r} has no scoped reader (nothing would apply a rule)")
     # constants
     for ad, k in all_knobs(reg):
         if k.get("kind") != "constant":

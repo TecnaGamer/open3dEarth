@@ -235,6 +235,17 @@ class OsmSceneBuilder(NorwaySceneBuilder):
         self._kerb_stations = (kerb_osm.load_stations(I["kerb_obs"]) if "kerb_obs" in I and
                                self.P.get("kerb_raise_mode") == "station" else None)   # GROUND-4 escalation (opt-in)
 
+    _rules = None                                  # RULES-1: resolve.RuleSet, installed by the ops wrapper only when the layer holds zone.set / rule.set
+
+    def rule(self, knob, geom, key):
+        """THE zone-aware read of a registered parameter at a feature (RULES-1, compiler/rules/resolve.py). Without zone rules this is exactly
+        `self.P[knob]` (same object, same KeyError); with them the resolver decides from the integer locator of the footprint's bounding box."""
+        base = self.P[knob]
+        if self._rules is None:
+            return base
+        from ..rules import resolve
+        return self._rules.value(knob, key, resolve.locator(geom.bounds), base)
+
     def _count(self, what, k):
         d = self.report[what]
         d[k] = d.get(k, 0) + 1
@@ -450,12 +461,13 @@ class OsmSceneBuilder(NorwaySceneBuilder):
             else:
                 lv = _num(tg.get("building:levels", ""))
                 if lv is not None and lv > 0:
-                    h = lv * self.P["storey_height_mm"] / 1000.0 + self.P["roof_allowance_mm"] / 1000.0
+                    h = lv * self.P["storey_height_mm"] / 1000.0 + self.rule("roof_allowance_mm", p.geom, p.rec.key) / 1000.0
                     rule = "osm_levels_x_storey"
                     steps.append("osm-levels-height@1")
                 else:
                     bt = tg.get("building", "yes")
-                    h = self.P["default_heights_mm"].get(bt, self.P["default_heights_mm"]["*"]) / 1000.0
+                    tab = self.rule("default_heights_mm", p.geom, p.rec.key)
+                    h = tab.get(bt, tab["*"]) / 1000.0
                     rule = f"default_height({bt})"
                     steps.append("default-height@1")
             roof = base + h

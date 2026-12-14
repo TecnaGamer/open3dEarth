@@ -192,6 +192,7 @@ class Ctx:
         self.target_keys = set()                    # feature keys an op targets (exempt from the neighbour invariant)
         self.tree_geom_ops = []
         self.sculpt, self.sculpt_stats, self.private = [], None, None       # TERRAIN-1: strokes of this plan; stats of the final field; denied-zone hook
+        self.rules = None                           # RULES-1: resolve.RuleSet when the layer holds zone.set / rule.set (apply_rules), else None (old path)
         self.scope = _scope_of(inp)                 # EDIT-21 1: the window a UI compile job may bind against (None for every ordinary compile)
 
     # ---- plan helpers ------------------------------------------------------------------------------------------------
@@ -254,6 +255,33 @@ class Ctx:
         builder.osm["building"] = [st["final"][k] for k in sorted(st["final"])]
         # EDIT-15 9: the roofs an op sets, taken from this plan (a tag of the source data can never mark a roof as edited)
         builder.roof_edit_keys = frozenset(k for k, ops in st["touched"].items() if any("roof" in (o.get("set") or {}) for o in ops))
+
+    # ---- zone rules (RULES-1) -------------------------------------------------------------------------------------------------
+    def apply_rules(self, builder, data_root=None):
+        """zone.set / rule.set -> builder._rules (the ONE resolver, compiler/rules/resolve.py, read through OsmSceneBuilder.rule). No zone/rule op:
+        nothing is installed and the builder reads `self.P` exactly as without an ops layer. Refusals (fail closed): a zone meeting a denied area
+        (GENERIC text, data_root/private/denylist.json, outward-rounded integer box). The check_static rules (knob scopable, bounds, ring, zone exists)
+        already ran when the layer was loaded against the CURRENT registry."""
+        from ..rules import resolve
+        zops = [o for o in self.doc.ops if o["op"] in ("zone.set", "rule.set") and o["id"] not in self.skipped]
+        self.rules = None
+        builder._rules = None
+        if not zops:
+            return
+        zones = [o for o in zops if o["op"] == "zone.set"]
+        private = self.private if self.private is not None else (private_hook(self.region, data_root) if data_root is not None else None)
+        if private is not None:
+            from .sculpt import GENERIC_REFUSAL
+            for z in zones:
+                xs, ys = [q[0] for q in z["geom"]["ring"]], [q[1] for q in z["geom"]["ring"]]
+                if private(min(xs) - 1, min(ys) - 1, max(xs) + 1, max(ys) + 1):
+                    raise S.OpsError("OPS_BAD_VALUE", GENERIC_REFUSAL, z["id"])
+        self.rules = resolve.RuleSet.from_ops(zops)
+        builder._rules = self.rules
+
+    def rule_ops(self, key) -> list:
+        """the rule ops that decided a value of the feature `key` (empty when none): provenance, report, neighbour exemption"""
+        return [self.ops[i] for i in sorted(self.rules.hits.get(key, ()))] if self.rules is not None else []
 
     # ---- terrain (TERRAIN-1) -----------------------------------------------------------------------------------------------
     LAYER_OK_WITH_SCULPT = ("terrain.sculpt", "note", "review-mark")
@@ -490,9 +518,10 @@ class Ctx:
             return probs
         base_feats = base_feats() if callable(base_feats) else base_feats
         base = {(f.cls, f.key): f for f in base_feats}
-        geom_ops = sorted({o["id"] for o in self.doc.ops if o["op"].startswith(("tree.", "building.")) and o["id"] not in self.skipped})
+        geom_ops = sorted({o["id"] for o in self.doc.ops if o["op"].startswith(("tree.", "building.", "rule.")) and o["id"] not in self.skipped})
+        ruled = set(self.rules.hits) if self.rules is not None else set()          # RULES-1: a feature a rule decided is a declared target; everything else is still held to the baseline
         for ck in sorted(set(base) | set(fmap)):
-            if ck[1] in self.target_keys:
+            if ck[1] in self.target_keys or ck[1] in ruled:
                 continue
             a, b = base.get(ck), fmap.get(ck)
             ref = a or b
@@ -551,6 +580,15 @@ class Ctx:
                 e["status"], e["area_bbox_mm"], e["features_in_area"] = "REVIEWED", bb, dict(sorted(counts.items()))
             elif o["op"] == "note":
                 e["status"] = "NOTE"
+            elif o["op"] == "zone.set" and self.rules is not None:
+                e["status"] = "ZONE"
+                e["rules"] = sorted(r["id"] for r in self.rules.rules if r["scope"]["zone"] == oid)
+            elif o["op"] == "rule.set" and self.rules is not None:
+                n = sorted(k for k, ids in self.rules.hits.items() if oid in ids)
+                e["status"] = "APPLIED" if n else "NO_EFFECT"
+                e["applied_to"] = len(n)
+                e["feature_keys"] = n[:50]
+                e["label"] = "AUTHORED"
             if oid in self.skipped:
                 e["status"] = "SKIPPED"
                 e["problems"] = [self.skipped[oid]["message"]]
@@ -566,7 +604,7 @@ class Ctx:
             if o["op"] == "terrain.sculpt" and oid not in self.skipped and self.sculpt_stats:
                 e["terrain"] = dict(self.sculpt_stats["per_op"].get(oid, {}))
             if oid not in self.skipped:
-                e.update(self._height_report(o, e, fmap, P))
+                e.update(self._height_report(o, e, fmap, P, self.rules))
             out.append(e)
         counts = {}
         for e in out:
@@ -579,13 +617,14 @@ class Ctx:
         return dict(report, ops_full=json.loads(canon.canonical_bytes(rep)))
 
     @staticmethod
-    def _height_report(o, e, fmap, P) -> dict:
+    def _height_report(o, e, fmap, P, rules=None) -> dict:
         """Requested vs realised height of every height-touching op and the cause class of the difference."""
         s = o.get("set") or {}
         if "height_mm" in s:
             req = s["height_mm"]
         elif "levels" in s:
-            req = s["levels"] * P["storey_height_mm"] + P["roof_allowance_mm"]
+            allow = P["roof_allowance_mm"] if rules is None else rules.peek("roof_allowance_mm", e.get("feature_key"), P["roof_allowance_mm"])
+            req = s["levels"] * P["storey_height_mm"] + allow
         else:
             return {}
         key = e.get("feature_key")
@@ -695,6 +734,7 @@ def wrap(base_cls, skip: dict | None = None):
                     and not (self.region["params"].get("instances") and "veg_obs" in self.inputs):
                 raise S.OpsError("OPS_NOT_ENABLED", "tree ops need params.instances and a veg_obs input in the region")
             self._ops.apply_buildings(self)
+            self._ops.apply_rules(self, getattr(self, "data_root", None))
             self._ops.apply_terrain(self, getattr(self, "data_root", None))
 
         def build_ground(self):
@@ -713,9 +753,14 @@ def wrap(base_cls, skip: dict | None = None):
                 snap = (copy.deepcopy(self.report.get("height_rungs")), copy.deepcopy(self.report.get("displacement")),
                         dict(self.report["dropped"]))
                 rec.tags = ctx.orig_tags[key]
+                kept = None if ctx.rules is None else set(ctx.rules.hits.get(key, ()))
                 try:
                     g = super()._plan_building_no(p)
                 finally:
+                    if ctx.rules is not None:                  # the "generated" shadow plan decides nothing: it records no rule hit
+                        ctx.rules.hits.pop(key, None)
+                        if kept:
+                            ctx.rules.hits[key] = kept
                     rec.tags = saved_tags
                     self.report["height_rungs"] = snap[0]
                     if snap[1] is None:
@@ -755,11 +800,14 @@ def wrap(base_cls, skip: dict | None = None):
                 from ..real.scene import combine_prov
                 prov = _ops_prov(ctx, combine_prov, prov, ctx.surface_ops[(cls, key)])
                 attrs.update(ctx.surfaces[(cls, key)])
-            if cls == "building" and key in ctx.touched:
+            rops = ctx.rule_ops(key) if cls == "building" else []
+            if cls == "building" and (key in ctx.touched or rops):
                 from ..real.scene import combine_prov
-                ops = ctx.touched[key]
+                ops = list(ctx.touched.get(key, ())) + rops
                 conf = _conf(ops)
                 prov = _ops_prov(ctx, combine_prov, prov, ops)
+                if rops:                                     # RULES-1: a value decided by a zone rule is AUTHORED: bounded z_rule token + the ops provenance a feature op gets
+                    attrs["z_rule"] = str(attrs.get("z_rule", "")) + "+zone_rule"
                 if key in ctx.roof_colour:
                     attrs["roof_colour"] = ctx.roof_colour[key]
                 if key in ctx.materials:                     # material.set: carried as feature attributes (the neutral appearance record)

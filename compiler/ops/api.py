@@ -160,13 +160,14 @@ def _finalize(header, ops, region=None, gate=None) -> bytes:
     """canonical bytes of header+ops, validated THE WAY A READER WILL SEE THEM: the bytes are parsed back (per-op field,
     value and id checks live in parse) and statically checked, so an op that was never parsed (a dict from a browser or an
     agent) cannot reach the file unvalidated. Raises InvalidOps."""
+    # o3e.ops/3 (RULES-1) is a strict superset of /2: written as version 3 only when it uses zone.set / rule.set.
     # o3e.ops/2 is a strict superset of /1: a file is written as version 2 only when it uses a /2 op (so old readers still read
     # every file that does not), and as version 1 otherwise (EDIT-9, edit7 DESIGN 2.3)
     if not isinstance(ops, list):
         raise _invalid([{"code": "OPS_BAD_VALUE", "op": None, "message": "ops must be a list"}])
     _shape(ops)
-    header = dict(header, schema_version=2 if any(isinstance(o, dict) and (o.get("op") in S.V2_OPS or (
-        isinstance(o.get("set"), dict) and "roof" in o["set"])) for o in ops) else 1)
+    header = dict(header, schema_version=3 if any(isinstance(o, dict) and o.get("op") in S.V3_OPS for o in ops) else 2 if any(
+        isinstance(o, dict) and (o.get("op") in S.V2_OPS or (isinstance(o.get("set"), dict) and "roof" in o["set"])) for o in ops) else 1)
     try:
         out = S.canonical_bytes(S.Document(header, ops))
         doc = S.parse(out)
