@@ -1,0 +1,11 @@
+skip  glb.vertex_negzero SKIP  no mutation site in this release
+ok    glb.padding_byte REFUSE ['ROUNDTRIP'] round trip: re-assembling the decoded container does not reproduce the bytes (padding, JSON encoding
+ok    collision.weld_split REFUSE ['COLLISION_WELD'] vertex table not welded (two rows with identical quanta)
+ok    instances.row_field REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (yaw_mdeg)
+ok    provenance.duplicate_record REFUSE ['DUPLICATE_RECORD'] two features records share owner F/streetlight/nl.ahn4.canopypole:r103c499 (duplicate)
+ok    ownership.stacked REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (min_separation_mm_approx)
+ok    markings.record REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (width_mm)
+ok    markings.global REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (v)
+ok    bridges.record REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (quality_level)
+ok    bridges.report REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (v)
+mutants 9 misses [] skipped ['glb.vertex_negzero'] wall 73 s

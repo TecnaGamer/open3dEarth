@@ -1,0 +1,57 @@
+ok    ids.consistent_renumbering ACCEPT [] 
+ok    features.position REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (positions_q: first differing index 0 (1 of 1440 rows): [150248569349, -63
+ok    features.attribute REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (attr:level)
+ok    features.observation_id REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (observations)
+ok    features.duplicate_owner REFUSE ['DUPLICATE_RECORD'] two features share one owner key (class, source key)
+ok    features.no_source_key REFUSE ['NO_IDENTITY'] a footway feature has no source key (identity is the source key)
+ok    glb.far_vertex REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (p0.POSITION: first differing index 0 (1 of 6287 rows): [-105.452468872070
+ok    glb.node_transform REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (xf)
+ok    glb.node_scale_added REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (xf)
+ok    glb.node_rename REFUSE ['ORPHAN_RECORD'] the node of building way/336305386 carries another feature_id/name than features.arrow
+ok    glb.node_names_swapped REFUSE ['ORPHAN_RECORD'] the node of building way/336305386 carries another feature_id/name than features.arrow
+ok    glb.node_extras REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (extras)
+ok    glb.orphan_node REFUSE ['ORPHAN_RECORD'] a node for building no-such-feature that is no feature (orphan)
+ok    glb.bogus_minmax REFUSE ['GLB_MINMAX'] accessor 0: stored min/max disagree with the data
+ok    glb.extra_mesh REFUSE ['RELEASE_INVALID'] a mesh is used by no node (extra element)
+ok    glb.extra_accessor_view REFUSE ['RELEASE_INVALID'] accessor not used exactly once by the primitives (unused, shared or out of range)
+ok    glb.material_edit REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (p0.material)
+ok    glb.material_negzero REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (p0.material)
+skip  glb.vertex_negzero SKIP  no mutation site in this release
+ok    glb.trailing_bytes REFUSE ['RELEASE_INVALID'] GLB length field does not match the file
+ok    glb.noncanonical_json REFUSE ['ROUNDTRIP'] round trip: re-assembling the decoded container does not reproduce the bytes (padding, JSON encoding
+ok    glb.padding_byte REFUSE ['ROUNDTRIP'] round trip: re-assembling the decoded container does not reproduce the bytes (padding, JSON encoding
+ok    collision.renumber_vertex_table ACCEPT [] 
+ok    collision.far_vertex REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (corners: first differing index 95 (6 of 175 rows): [[150217318697, -63029
+ok    collision.far_triangle_index REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (xweld)
+ok    collision.weld_split REFUSE ['COLLISION_WELD'] vertex table not welded (two rows with identical quanta)
+ok    collision.surface_meta REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (meta)
+ok    collision.orphan_surface REFUSE ['ORPHAN_RECORD'] a surface belongs to no feature (orphan) or has a wrong index
+ok    collision.header_frame REFUSE ['FRAME'] its frame differs from the manifest frame
+ok    collision.trailing_bytes REFUSE ['RELEASE_INVALID'] cannot be decoded (ProductFormatError: collision.o3col: 7922409 bytes, layout needs 7922408 (truncat
+ok    instances.row_field REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (yaw_mdeg)
+ok    instances.orphan_row REFUSE ['ORPHAN_RECORD'] a row belongs to no feature (orphan)
+ok    assets.vertex REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (p0.POSITION: first differing index 2 (1 of 72 rows): [-0.800000011920929,
+ok    assets.noncanonical_json REFUSE ['ROUNDTRIP'] round trip: re-assembling the decoded container does not reproduce the bytes (padding, JSON encoding
+ok    materials.assignment REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (v)
+ok    materials.global REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (v)
+ok    provenance.feature_kind REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (kind)
+ok    provenance.orphan_record REFUSE ['ORPHAN_RECORD'] a record names feature 'f-o3e-default-6666666666' that is not in features.arrow (orphan)
+ok    provenance.duplicate_record REFUSE ['DUPLICATE_RECORD'] two features records share owner F/water/org.osm.overpasscoastline-sea:fellspoint_place3 (duplicate
+ok    provenance.attribution REJECT ['OWNER_SET', 'UNCOVERED_CHANGE'] owner exists only in the baseline build
+ok    ownership.stacked REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (min_separation_mm_approx)
+ok    ownership.stats REJECT ['UNCOVERED_CHANGE'] changed outside the Delta (v)
+ok    ownership.orphan_owner REFUSE ['ORPHAN_RECORD'] a record names feature 'f-o3e-default-5555555555' that is not in features.arrow (orphan)
+skip  markings.record SKIP  product absent from this release
+skip  markings.global SKIP  product absent from this release
+skip  bridges.record SKIP  product absent from this release
+skip  bridges.report SKIP  product absent from this release
+ok    manifest.frame_digest REFUSE ['FRAME'] frame record does not match its digest
+ok    manifest.frame_record_self_consistent REFUSE ['FRAME'] its frame record differs from the manifest frame
+ok    manifest.compiler_field REJECT ['MANIFEST'] differs between the two builds
+ok    release.unknown_file REFUSE ['UNKNOWN_FILE'] file set ['assets.glb', 'collision.o3col', 'extra.bin', 'features.arrow', 'instances.arrow', 'ledger
+ok    release.unknown_manifest_key REFUSE ['RELEASE_INVALID'] unknown or missing manifest keys ['verification']
+ok    release.unknown_product REFUSE ['PRODUCT_SET'] product set ['assets.glb', 'collision.o3col', 'features.arrow', 'instances.arrow', 'materials.json',
+ok    release.asymmetric_drop_one REFUSE ['PRODUCT_SET'] product set ['assets.glb', 'collision.o3col', 'features.arrow', 'materials.json', 'ownership.json', 
+ok    release.drop_whole_group REJECT ['PRODUCT_SET'] ['assets.glb', 'collision.o3col', 'features.arrow', 'instances.arrow', 'materials.json', 'ownership.
+ok    release.stale_product_digest REFUSE ['MANIFEST_DIGEST'] digest/size differs from the manifest
+mutants 51 misses [] skipped ['glb.vertex_negzero', 'markings.record', 'markings.global', 'bridges.record', 'bridges.report'] wall 137 s
