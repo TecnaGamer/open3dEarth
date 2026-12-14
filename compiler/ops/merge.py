@@ -12,6 +12,7 @@ The unchanged exact ownership gate stays the authority. Nothing here runs unless
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
 import hashlib
@@ -55,7 +56,10 @@ def tags_new(r: dict) -> set:
 
 def code_digest() -> str:
     d = Path(__file__).resolve().parent
-    return canon.digest_obj([[p.name, canon.digest_bytes(p.read_bytes())] for p in sorted(d.glob("*.py"))])
+    out = [[p.name, canon.digest_bytes(p.read_bytes())] for p in sorted(d.glob("*.py"))]
+    rd = d.parent / "rules"                                   # RULES-3 finding 4: the resolver and the registry decide what a rule does: a change rebuilds every scene
+    out += [["rules/" + n, canon.digest_bytes((rd / n).read_bytes())] for n in ("resolve.py", "registry.json", "registry.pin")]
+    return canon.digest_obj(out)
 
 
 def input_name(region: dict):
@@ -161,6 +165,18 @@ def private_hook(region: dict, data_root):
     return lambda x0, y0, x1, y1: deny.bbox_denied((x0, y0, x1, y1))
 
 
+def zone_private_refusal(private, zones) -> None:
+    """THE denied-zone verdict of zone.set ops (RULES-3 finding 1): used by `Ctx.apply_rules` (plan time, `ops check --region`) and by `compile_region` on
+    EVERY compile (pipeline_real._zone_private_gate), whether or not the scene came from the cache. Generic refusal text; the zone is never named."""
+    if private is None:
+        return
+    from .sculpt import GENERIC_REFUSAL
+    for z in sorted(zones, key=lambda o: str(o["id"])):
+        xs, ys = [q[0] for q in z["geom"]["ring"]], [q[1] for q in z["geom"]["ring"]]
+        if private(min(xs) - 1, min(ys) - 1, max(xs) + 1, max(ys) + 1):
+            raise S.OpsError("OPS_BAD_VALUE", GENERIC_REFUSAL, z["id"])
+
+
 class Ctx:
     def __init__(self, region: dict, inp, name: str, skip: dict | None = None):
         self.region, self.inp, self.name = region, inp, name
@@ -192,6 +208,7 @@ class Ctx:
         self.target_keys = set()                    # feature keys an op targets (exempt from the neighbour invariant)
         self.tree_geom_ops = []
         self.sculpt, self.sculpt_stats, self.private = [], None, None       # TERRAIN-1: strokes of this plan; stats of the final field; denied-zone hook
+        self.wall_keys = {}                         # RULES-3: building feature key -> lattice keys of its footprint vertices (rule-decided or op-targeted buildings only)
         self.rules = None                           # RULES-1: resolve.RuleSet when the layer holds zone.set / rule.set (apply_rules), else None (old path)
         self.scope = _scope_of(inp)                 # EDIT-21 1: the window a UI compile job may bind against (None for every ordinary compile)
 
@@ -270,12 +287,7 @@ class Ctx:
             return
         zones = [o for o in zops if o["op"] == "zone.set"]
         private = self.private if self.private is not None else (private_hook(self.region, data_root) if data_root is not None else None)
-        if private is not None:
-            from .sculpt import GENERIC_REFUSAL
-            for z in zones:
-                xs, ys = [q[0] for q in z["geom"]["ring"]], [q[1] for q in z["geom"]["ring"]]
-                if private(min(xs) - 1, min(ys) - 1, max(xs) + 1, max(ys) + 1):
-                    raise S.OpsError("OPS_BAD_VALUE", GENERIC_REFUSAL, z["id"])
+        zone_private_refusal(private, zones)
         self.rules = resolve.RuleSet.from_ops(zops)
         builder._rules = self.rules
 
@@ -519,7 +531,9 @@ class Ctx:
         base_feats = base_feats() if callable(base_feats) else base_feats
         base = {(f.cls, f.key): f for f in base_feats}
         geom_ops = sorted({o["id"] for o in self.doc.ops if o["op"].startswith(("tree.", "building.", "rule.")) and o["id"] not in self.skipped})
-        ruled = set(self.rules.hits) if self.rules is not None else set()          # RULES-1: a feature a rule decided is a declared target; everything else is still held to the baseline
+        ruled = set(self.rules.hits) if self.rules is not None else set()          # RULES-1/3: a feature whose OWN resolved value a rule changed is a declared target; everything else is still held to the baseline
+        if self.rules is not None:
+            probs += self._shared_wall_problems()
         for ck in sorted(set(base) | set(fmap)):
             if ck[1] in self.target_keys or ck[1] in ruled:
                 continue
@@ -536,6 +550,22 @@ class Ctx:
                 ids = sorted(i for i in self.ops if self.ops[i]["op"] not in ("review-mark", "note") and i not in self.skipped)
             for i in ids:
                 probs.append(bind._problem("OPS_NEIGHBOUR_CHANGED", self.ops[i], msg, group=f"{ck[0]}:{ck[1]}"))
+        return probs
+
+    def _shared_wall_problems(self) -> list:
+        """RULES-3 finding 2 (shared walls). Buildings share wall levels through the weld lattice (meshing.walls `levels`): a rule-changed building A adds levels to the
+        wall columns of every building that touches it. A NON-targeted neighbour is held to the baseline by `collect` (it fails if it changed). Two changed buildings
+        (A rule-changed, B rule-changed or op-targeted) are both exempt, so their shared wall would never be compared: the smallest sound rule is to REFUSE it
+        (OPS_NEIGHBOUR_CHANGED naming the rule ops), not to guess. Narrow the zone, or set both buildings as feature ops in one layer without a zone rule."""
+        probs, hit = [], sorted(self.rules.hits)
+        for a in hit:
+            for b in sorted(self.wall_keys):
+                if b == a or (b in self.rules.hits and b < a) or not (self.wall_keys.get(a, frozenset()) & self.wall_keys[b]):
+                    continue
+                msg = (f"buildings {a} and {b} share a wall vertex and {a} is changed by a zone rule: the shared wall cannot be compared with the baseline "
+                       "(narrow the zone so only one of them changes)")
+                for o in self.rule_ops(a):
+                    probs.append(bind._problem("OPS_NEIGHBOUR_CHANGED", o, msg, group=f"wall:{a}:{b}"))
         return probs
 
     def finalize(self, feats, report):
@@ -612,6 +642,8 @@ class Ctx:
         rep = {"version": OPS_VERSION, "layer": self.layer, "source_id": S.SOURCE_PREFIX + self.layer,
                "input_sha256": self.digest, "region": self.region["name"], "counts": dict(sorted(counts.items())),
                "ops": out}
+        if self.rules is not None:                        # RULES-3: the zones the compile-time private gate re-tests on EVERY compile (pipeline_real._zone_private_gate)
+            rep["zone_ops"] = [dict(o) for o in sorted(self.doc.ops, key=lambda o: o["id"]) if o["op"] == "zone.set" and o["id"] not in self.skipped]
         if self.sculpt:                                   # TERRAIN-3: the strokes the released-artefact gate verifies (region mm, applied only)
             rep["sculpt_ops"] = [dict(o) for o in sorted(self.sculpt, key=lambda o: o["id"])]
         return dict(report, ops_full=json.loads(canon.canonical_bytes(rep)))
@@ -742,6 +774,19 @@ def wrap(base_cls, skip: dict | None = None):
             self._ops.sculpt_stats = getattr(self.field, "sculpt", None)
 
         def _plan_building_no(self, p):
+            plan = self._plan_building_ops(p)
+            ctx = self._ops
+            key = p.rec.key
+            if ctx.rules is not None and (key in ctx.rules.hits or key in ctx.touched):      # RULES-3: the lattice vertices of every building a rule or an op changes (shared-wall check)
+                from ..real import meshing
+                ks = set()
+                for r in meshing.rings_of(p.geom):
+                    kx, ky = meshing.lattice_key(r[:, 0], r[:, 1])
+                    ks.update(zip(kx.tolist(), ky.tolist()))
+                ctx.wall_keys[key] = frozenset(ks)
+            return plan
+
+        def _plan_building_ops(self, p):
             ctx = self._ops
             key = p.rec.key
             if key not in ctx.height_edit:
@@ -753,14 +798,10 @@ def wrap(base_cls, skip: dict | None = None):
                 snap = (copy.deepcopy(self.report.get("height_rungs")), copy.deepcopy(self.report.get("displacement")),
                         dict(self.report["dropped"]))
                 rec.tags = ctx.orig_tags[key]
-                kept = None if ctx.rules is None else set(ctx.rules.hits.get(key, ()))
                 try:
-                    g = super()._plan_building_no(p)
+                    with (ctx.rules.silent() if ctx.rules is not None else contextlib.nullcontext()):    # the "generated" shadow plan decides nothing: it records no rule hit
+                        g = super()._plan_building_no(p)
                 finally:
-                    if ctx.rules is not None:                  # the "generated" shadow plan decides nothing: it records no rule hit
-                        ctx.rules.hits.pop(key, None)
-                        if kept:
-                            ctx.rules.hits[key] = kept
                     rec.tags = saved_tags
                     self.report["height_rungs"] = snap[0]
                     if snap[1] is None:

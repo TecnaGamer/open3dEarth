@@ -144,15 +144,15 @@ class TestResolver(unittest.TestCase):
         zc = zone("zc", sq(0, 0, 100, 100), order=1)
         rs = self.rs([za, zb, zc], [rule("r1", "za", value=1000), rule("r2", "zb", value=2000), rule("r3", "zc", value=3000)])
         base = {"*": 9000, "house": 9000}
-        t = rs.value("default_heights_mm", "k", (mm(50, 50)[0], mm(50, 50)[1]), base)
-        self.assertEqual(t["house"], 2000)             # order 5 beats order 1; ids za < zb: zb is later
+        t = rs.item("default_heights_mm", "k", (mm(50, 50)[0], mm(50, 50)[1]), base, "house", "*")
+        self.assertEqual(t, 2000)                      # order 5 beats order 1; ids za < zb: zb is later
         self.assertEqual(base["house"], 9000)          # the base table object is never mutated
-        self.assertEqual(rs.hits["k"], {"r1", "r2", "r3"})
+        self.assertEqual(rs.hits["k"], {"r2"})         # RULES-3: only the rule whose value was selected is a hit; r1 and r3 were overridden
 
     def test_no_match_returns_the_base_object_and_scalar_wins_last(self):
         rs = self.rs([zone("za", sq(0, 0, 10, 10))], [rule("r1", "za", "roof_allowance_mm", 1500, None)])
         base = {"*": 1}
-        self.assertIs(rs.value("default_heights_mm", "k", (mm(50, 50)[0], mm(50, 50)[1]), base), base)
+        self.assertEqual(rs.item("default_heights_mm", "k", (mm(50, 50)[0], mm(50, 50)[1]), base, "house", "*"), 1)       # no rule matches: the base entry
         self.assertEqual(rs.value("roof_allowance_mm", "k2", (mm(5, 5)[0], mm(5, 5)[1]), 1000), 1500)
         self.assertEqual(rs.value("roof_allowance_mm", "k3", (mm(50, 50)[0], mm(50, 50)[1]), 1000), 1000)
         self.assertNotIn("k3", rs.hits)

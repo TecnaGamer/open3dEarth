@@ -29,7 +29,7 @@ _CONST_NAME = re.compile(r"^_?[A-Z][A-Z0-9_]*$")
 # (covered by the constant PARAMS in compiler/real/bridges/params.py)
 NOT_REGION_P = ("compiler/adapters/beamng/facade.py", "compiler/real/bridges/supports.py",
                 "compiler/real/bridges/structure_type.py")
-SCOPED_ACCESSOR = "rule"                   # RULES-1: method name of the zone-aware accessor (OsmSceneBuilder.rule); scan recognises it as a read
+SCOPED_ACCESSORS = ("rule", "rule_item")   # RULES-1/3: method names of the zone-aware accessors (OsmSceneBuilder.rule / rule_item); scan recognises them as scoped reads
 ITEM_TYPES = ("int",)                       # zone-scopable table knobs: dict of int
 INDEX_KEY = re.compile(r"[a-z0-9_*]{1,32}\Z")
 _PARAMLIKE = re.compile(r"(^|\.)P$|params")
@@ -164,10 +164,9 @@ def scan(root: Path = REPO) -> dict:
     params, consts, cvals = {}, {}, {}
 
     def note(key, rel, default=None, has_default=False, scoped=False):
-        e = params.setdefault(key, {"readers": set(), "defaults": [], "scoped": set()})
+        e = params.setdefault(key, {"readers": set(), "defaults": [], "scoped": set(), "raw": set()})
         e["readers"].add(rel)
-        if scoped:
-            e["scoped"].add(rel)
+        e["scoped" if scoped else "raw"].add(rel)
         if has_default and default not in e["defaults"]:
             e["defaults"].append(default)
 
@@ -196,7 +195,7 @@ def scan(root: Path = REPO) -> dict:
             if isinstance(n, ast.Compare) and len(n.ops) == 1 and isinstance(n.ops[0], (ast.In, ast.NotIn)) \
                     and isinstance(n.left, ast.Constant) and isinstance(n.left.value, str) and _plike(n.comparators[0], local):
                 note(n.left.value, rel)
-            elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == SCOPED_ACCESSOR \
+            elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in SCOPED_ACCESSORS \
                     and _str_arg(n, 0) is not None:             # RULES-1: the ONE zone-aware read: self.rule("knob", geom, key)
                 note(_str_arg(n, 0), rel, scoped=True)
             elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("get", "pop", "setdefault") \
@@ -210,7 +209,7 @@ def scan(root: Path = REPO) -> dict:
                     if isinstance(a, (ast.Name, ast.Attribute)) and _plike(a, local) \
                             and _str_arg(n, i + 1) is not None:
                         note(_str_arg(n, i + 1), rel)
-    return {"params": {k: {"readers": sorted(v["readers"]), "defaults": v["defaults"], "scoped": sorted(v["scoped"])}
+    return {"params": {k: {"readers": sorted(v["readers"]), "defaults": v["defaults"], "scoped": sorted(v["scoped"]), "raw": sorted(v["raw"])}
                        for k, v in sorted(params.items())},
             "constants": dict(sorted(consts.items())),
             "const_values": dict(sorted(cvals.items()))}
@@ -355,8 +354,8 @@ def check(root: Path = REPO, data: dict | None = None, regions: dict | None = No
     for key, k in core.items():                                  # RULES-1: every reader of a zone-scopable knob is scoped or declared unscoped
         if zone_scopable(k) and key in sc["params"] and isinstance(k.get("zone"), dict):
             info, ur = sc["params"][key], k["zone"].get("unscoped_readers", {})
-            for r in info["readers"]:
-                if r not in info["scoped"] and r not in ur:
+            for r in info["raw"]:                               # RULES-3: a raw read beside a scoped one in the SAME file is still a raw read
+                if r not in ur:
                     v.append(f"ZONE-SCOPABLE knob {key!r} is read raw in {r} (route it through the scoped accessor .rule() or list the file in zone.unscoped_readers with a reason)")
             for r in ur:
                 if r not in info["readers"]:

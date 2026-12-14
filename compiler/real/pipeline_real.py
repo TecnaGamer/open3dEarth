@@ -371,6 +371,13 @@ def _sculpt_private_gate(region, data_root, sculpt_ops):
             raise OpsError("OPS_TERRAIN_REFUSED", SC.GENERIC_REFUSAL, op["id"])
 
 
+def _zone_private_gate(region, data_root, zone_ops):
+    """RULES-3 (review RULES-2 finding 1): the denied-area verdict of zone.set ops, taken from the zone list of the ops report in `compile_region` itself, after
+    the scene (built or served from the scene cache), on EVERY compile. Same hook style and generic refusal text as `_sculpt_private_gate`; the verdict function is
+    the one `Ctx.apply_rules` uses (ops/merge.zone_private_refusal)."""
+    ops_merge.zone_private_refusal(ops_merge.private_hook(region, data_root), zone_ops)
+
+
 def _sculpt_gate(region, region_path, data_root, namespace, builder, prod, manifest, sculpt_ops, conv):
     """TERRAIN-3 (root invariant): CURRENT may advance with a terrain.sculpt layer only if the RELEASED artefacts of this compile differ from the
     layer-free build only inside the allowed set. The baseline is a compile of the SAME region without its ops input (the only difference is
@@ -433,6 +440,8 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         ops_full = report.pop("ops_full", None)               # EDIT-3: full ops report stays out of the manifest
         if ops_full is not None and ops_full.get("sculpt_ops"):
             _sculpt_private_gate(region, raw_root, ops_full["sculpt_ops"])      # TERRAIN-5: EVERY compile, whether or not the scene came from the cache
+        if ops_full is not None and ops_full.get("zone_ops"):
+            _zone_private_gate(region, raw_root, ops_full["zone_ops"])           # RULES-3: same, for zone.set
 
         terms_summary = terms_mod.gate(obs, rels, sources.terms_registry(), step_effects(region))
         ledger, _ = workspace.load_ledger(out, namespace)        # fail closed on a lost ledger

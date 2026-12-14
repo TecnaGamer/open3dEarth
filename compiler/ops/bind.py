@@ -31,6 +31,11 @@ def to_region_mm(doc: S.Document, epsg: int | None) -> S.Document:
         o = dict(o)
         if "geom" in o:
             g = {"ring": ring(o["geom"]["ring"])}
+            if o.get("op") == "zone.set":                  # RULES-3 finding 5: simplicity is re-proved on the PROJECTED, mm-rounded ring (the e7 ring was proved in lon/lat)
+                from ..rules import resolve
+                why = resolve.ring_problem(g["ring"])
+                if why:
+                    raise S.OpsError("OPS_BAD_GEOMETRY", f"zone ring is not a simple polygon after projection to region mm: {why}", o.get("id"))
             if o["geom"].get("holes"):
                 g["holes"] = [ring(h) for h in o["geom"]["holes"]]
             o["geom"] = g

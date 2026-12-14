@@ -73,9 +73,54 @@ def ring_problem(ring: list) -> str | None:
     return None
 
 
+class RawKnobRead(RuntimeError):
+    """a zone-scopable parameter was read by something other than the resolver (RULES-3 runtime enforcement; tests install `Trap` values)"""
+
+
+_TRAP_OPS = ("add radd sub rsub mul rmul truediv rtruediv floordiv rfloordiv mod rmod pow rpow neg pos abs int float index bool len iter "
+             "getitem setitem contains lt le gt ge eq ne hash str repr format round trunc ceil floor reversed call enter").split()
+
+
+class Trap:
+    """TEST-ONLY wrapper of a zone-scopable parameter value. Any use (arithmetic, comparison, indexing, iteration, truth, hashing, str, attribute)
+    raises RawKnobRead; `unwrap` (the resolver's `base_value`, the ONLY legitimate reader) returns the value. Copies of the params dict
+    (`P.copy()`, `dict(P)`, `{**P}`, an alias, `getattr(self, 'P')`) carry the trap with them, so a second raw reader cannot hide behind a copy."""
+    __slots__ = ("_knob", "_value")
+
+    def __init__(self, knob, value):
+        object.__setattr__(self, "_knob", knob)
+        object.__setattr__(self, "_value", value)
+
+    def __getattr__(self, name):
+        raise RawKnobRead(f"raw read of zone-scopable knob {object.__getattribute__(self, '_knob')!r} (attribute {name!r}); read it through OsmSceneBuilder.rule / rule_item")
+
+
+def _raiser(op):
+    def f(self, *a, **k):
+        raise RawKnobRead(f"raw read of zone-scopable knob {object.__getattribute__(self, '_knob')!r} (operation {op!r}); read it through OsmSceneBuilder.rule / rule_item")
+    return f
+
+
+for _op in _TRAP_OPS:
+    setattr(Trap, f"__{_op}__", _raiser(_op))
+
+
+def trap_params(P: dict, knobs) -> dict:
+    """a shallow copy of the region params whose zone-scopable knobs are `Trap`s (tests only)"""
+    return {k: (Trap(k, v) if k in knobs else v) for k, v in P.items()}
+
+
+def base_value(P: dict, knob: str):
+    """THE raw read of a zone-scopable parameter (everything else asks the resolver through OsmSceneBuilder.rule / rule_item). Same object and same KeyError as `P[knob]`."""
+    v = P[knob]
+    return object.__getattribute__(v, "_value") if type(v) is Trap else v
+
+
 class RuleSet:
     """zones: {id: {"ring": [[x,y]..], "order": int}}; rules: list of rule.set op dicts (already validated against the registry).
-    `hits` (feature key -> sorted list of deciding rule ids) is the observation the merge reports and exempts from the neighbour invariant."""
+    `hits` (feature key -> sorted ids of the rules whose value DECIDED the feature's value and changed it) is the observation the merge reports,
+    labels AUTHORED and exempts from the neighbour invariant. A rule that was overridden by a later rule, whose table entry the feature never
+    selected, or whose value equals the value without it is NOT a hit (RULES-3 finding 2)."""
 
     def __init__(self, zones: dict, rules: list):
         self.zones = zones
@@ -85,40 +130,71 @@ class RuleSet:
             self.by_knob.setdefault(r["knob"], []).append(r)
         self.hits = {}
         self.points = {}                                      # feature key -> locator it was last resolved at (so reports re-resolve at the same place)
+        self._silent = 0
 
     @classmethod
     def from_ops(cls, ops: list):
         zones = {o["id"]: {"ring": o["geom"]["ring"], "order": o.get("order", 0)} for o in ops if o.get("op") == "zone.set"}
         return cls(zones, [o for o in ops if o.get("op") == "rule.set"])
 
+    def silent(self):
+        """context manager: reads inside it decide nothing and record nothing (the 'generated' shadow plan of an edited feature)"""
+        rs = self
+
+        class _S:
+            def __enter__(self):
+                rs._silent += 1
+
+            def __exit__(self, *a):
+                rs._silent -= 1
+        return _S()
+
     def matching(self, knob: str, point) -> list:
         """the rules of `knob` whose zone contains `point`, in ascending precedence (last wins)"""
         return [r for r in self.by_knob.get(knob, ()) if contains(self.zones[r["scope"]["zone"]]["ring"], point)]
 
-    @staticmethod
-    def _apply(hit: list, base):
-        if isinstance(base, dict):
-            out = dict(base)
-            for r in hit:
-                out[r["index"]] = r["value"]
-            return out
-        return hit[-1]["value"]
+    def _hit(self, key, rule_id):
+        if not self._silent:
+            self.hits.setdefault(key, set()).add(rule_id)
 
     def value(self, knob: str, key: str, point, base):
-        """effective value of `knob` for the feature `key` located at `point`. `base` is the region-params value (an int or a table dict).
-        No matching rule: `base` itself (same object). Matching: scalar -> the winner's value; table -> a copy with every matching entry applied."""
-        self.points[key] = point
+        """effective value of the SCALAR `knob` for the feature `key` located at `point`; `base` is the region-params value. No matching rule:
+        `base`. Matching: the last (highest precedence) rule's value; ONLY that rule can be a hit, and only when its value differs from `base`."""
+        if isinstance(base, dict):
+            raise TypeError(f"{knob} is a table knob: read it through item()")
+        if not self._silent:
+            self.points[key] = point
         hit = self.matching(knob, point)
-        if not hit:
+        if not hit or hit[-1]["value"] == base:
             return base
-        self.hits.setdefault(key, set()).update(r["id"] for r in hit)
-        return self._apply(hit, base)
+        self._hit(key, hit[-1]["id"])
+        return hit[-1]["value"]
+
+    def item(self, knob: str, key: str, point, base: dict, index: str, fallback: str):
+        """the table entry `base.get(index, base[fallback])` after the matching rules were applied (later rule wins per entry). The entry SELECTED is the one
+        the feature uses: only the winning rule of that entry can be a hit, and only when its value differs from the entry without rules."""
+        fb = base[fallback]                                    # same eager KeyError as the old `tab.get(bt, tab["*"])`
+        plain = base.get(index, fb)
+        if not self._silent:
+            self.points[key] = point
+        win = {}
+        for r in self.matching(knob, point):
+            win[r["index"]] = r
+        if not win:
+            return plain
+        tab = dict(base)
+        tab.update({i: r["value"] for i, r in win.items()})
+        sel = index if index in tab else fallback
+        out = tab[sel]
+        if sel in win and out != plain:
+            self._hit(key, win[sel]["id"])
+        return out
 
     def peek(self, knob: str, key, base):
         """what `value` gave for `key` at its recorded locator, WITHOUT recording a hit (reports); `base` when the key was never resolved"""
         point = self.points.get(key)
         hit = self.matching(knob, point) if point is not None else []
-        return self._apply(hit, base) if hit else base
+        return hit[-1]["value"] if hit else base
 
     def explain(self, knob: str, point, base) -> list:
         """every candidate for (knob, point) in precedence order: [(source, value)], lowest first (EDIT-16 EXPLAIN, R1: text only)"""

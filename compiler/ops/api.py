@@ -106,6 +106,15 @@ def _shape(ops) -> None:
 
 
 # ---- reading -----------------------------------------------------------------------------------------------------------
+def _editor_channel(ops, gate) -> None:
+    """RULES-3 finding 6: zone.set / rule.set are written through the CLI / API only. A write that carries a window `gate` (the sealed editor channel) may not ADD one:
+    the editor's request allowlist (ops/ui/server.py REQ_KEYS) cannot express a rule (no knob / index / scope / value / order), so a half-expressible zone must not reach the
+    writer either. Removing a zone or rule through the editor stays possible (remove_op); a layer that already holds them still loads and its other ops can be edited."""
+    if gate is not None and any(isinstance(o, dict) and o.get("op") in S.V3_OPS for o in ops):
+        raise S.OpsError("OPS_NOT_EDITABLE", "zone and rule ops cannot be added through the editor yet (use `ops append` / the API)", next(
+            (o.get("id") for o in ops if isinstance(o, dict) and o.get("op") in S.V3_OPS and isinstance(o.get("id"), str) and S.ID_RE.match(o["id"])), None))
+
+
 def read_doc(path, region=None, canonical=False):
     """-> (raw bytes, Document, problems). problems = static check (with the region's bbox/name when given)."""
     raw = S.read_file(path)
@@ -189,8 +198,11 @@ def validate_op(op: dict, header: dict | None = None, existing_ops=(), region=No
     h = header or {"schema": S.OPS_SCHEMA, "schema_version": S.OPS_SCHEMA_VERSION, "layer": "validate", "region": "x",
                    "coords": "region_mm", "created": "2000-01-01", "terms": S.TERMS_REF, "authors": []}
     try:
+        _editor_channel([op], gate)
         _finalize(h, list(existing_ops) + [op], region, gate)
     except InvalidOps as e:
+        return e.problems
+    except S.OpsError as e:
         return e.problems
     return []
 
@@ -203,6 +215,7 @@ def append_op(path, op: dict, expected_sha: str | None = None, gate=None, region
         _expect(raw, expected_sha)
         doc = _load_valid(raw, region)
         _shape([op])
+        _editor_channel([op], gate)
         ops = list(doc.ops) + [op]
         out = _finalize(doc.header, ops, region, gate)
         _write_locked(dfd, path, out)
@@ -217,6 +230,7 @@ def append_ops(path, ops: list, expected_sha: str | None = None, gate=None, regi
             or len(set(remove_ids)) != len(remove_ids):
         raise S.OpsError("OPS_BAD_VALUE", "a batch adds ops or removes distinct op ids")
     _shape(ops)
+    _editor_channel(ops, gate)
     with layer_lock(path) as dfd:
         raw = _read_locked(dfd, path)
         _expect(raw, expected_sha)

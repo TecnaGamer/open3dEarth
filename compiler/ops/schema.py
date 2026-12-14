@@ -418,16 +418,25 @@ def _check_op(op, problems, version=1):
         _check_rule(op, problems, oid)
 
 
-_KNOBS = None
+_KNOBS = None                                      # (signature of registry.json + registry.pin, {id: knob}); tests may replace it with None
 
 
 def zone_knobs() -> dict:
-    """the registry's core parameters a rule may name: {id: knob}. Read once (registry.json is pinned); tests may replace S._KNOBS."""
+    """the registry's core parameters a rule may name: {id: knob}. The registry is re-read whenever registry.json / registry.pin / constants.json change on disk
+    (stat signature) and its hash PIN is verified on every (re)load: a registry that does not match its pin is refused (fail closed, RULES-3 finding 4)."""
     global _KNOBS
-    if _KNOBS is None:
-        from ..rules import registry as R
-        _KNOBS = {k["id"]: k for k in R.load()["registry"].get("core", []) if k.get("kind") == "param"}
-    return _KNOBS
+    from ..rules import registry as R
+    sig = []
+    for n in ("registry.json", "registry.pin", "constants.json"):
+        st = os.stat(R.HERE / n)
+        sig.append((st.st_mtime_ns, st.st_size, st.st_ino))
+    sig = tuple(sig)
+    if _KNOBS is None or _KNOBS[0] != sig:
+        d = R.load()
+        if d["pin"] != R.digest(d["registry"], d["constants"]):
+            raise OpsError("OPS_BAD_VALUE", "the knob registry does not match its pin (compiler/rules/registry.pin): zone rules are refused until `registry check` passes")
+        _KNOBS = (sig, {k["id"]: k for k in d["registry"].get("core", []) if k.get("kind") == "param"})
+    return _KNOBS[1]
 
 
 def zone_scopable(k: dict) -> bool:
@@ -440,7 +449,7 @@ def zone_scopable(k: dict) -> bool:
     return isinstance(z, dict) and isinstance(z.get("item_bounds"), dict) and isinstance(z.get("index"), dict)
 
 
-def knob_value_problem(k: dict, index, value) -> str | None:
+def knob_value_problem(k: dict, index, value, has_index: bool = False) -> str | None:
     """None when `value` (and `index`) fit the registry's value schema of a zone-scopable knob, else the reason"""
     if k["type"] == "dict":
         z = k["zone"]
@@ -448,7 +457,7 @@ def knob_value_problem(k: dict, index, value) -> str | None:
             return f"index must be one of {z['index']['keys']}"
         b = z["item_bounds"]
     else:
-        if index is not None:
+        if index is not None or has_index:
             return "this knob is a single value: no index"
         b = k["bounds"]
     if not _is_int(value):
@@ -483,7 +492,7 @@ def _check_rule(op, problems, oid):
     elif not zone_scopable(k):
         _p(problems, "OPS_NOT_SCOPABLE", f"knob {kn!r} is registered but cannot be set by a zone rule (its registry scope is {k['scope']})", oid)
     else:
-        why = knob_value_problem(k, op.get("index"), op.get("value"))
+        why = knob_value_problem(k, op.get("index"), op.get("value"), "index" in op)
         if why:
             _p(problems, "OPS_BAD_VALUE", f"{kn}: {why}", oid)
 
@@ -536,6 +545,10 @@ def _check_rules(doc, bbox_mm, mm, problems):
         if bbox_mm is not None and mm and isinstance(ring, list) and all(_pt(q) for q in ring):
             if any(not (bbox_mm[0] <= x <= bbox_mm[2] and bbox_mm[1] <= y <= bbox_mm[3]) for x, y in ring):
                 _p(problems, "OPS_OUTSIDE_REGION", "zone leaves the region bbox", z.get("id"))
+    if (zones or rules) and any(o.get("op") == "terrain.sculpt" for o in doc.ops):       # RULES-3: the same refusal (and code) as merge.Ctx.apply_terrain, at the writers
+        first = (zones or rules)[0]
+        _p(problems, "OPS_TERRAIN_REFUSED", "a layer with terrain.sculpt strokes may hold only strokes, notes and review marks: "
+           f"{first.get('id')} ({first.get('op')}) changes other geometry (put the sculpt strokes in their own layer)", first.get("id"))
     seen = {}
     for r in rules:
         sc = r.get("scope")

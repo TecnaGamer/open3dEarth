@@ -89,3 +89,21 @@ R-4 R2+: class/zone_class/region scope, composable scales, expression nodes, con
 - Fells pier1 (real data): baseline vs layer with ONE zone (11 m x 11 m) + ONE rule `default_heights_mm["*"]=15000`: 2947 features, exactly 1 changed (way/336291784, roof 11800 -> 17800 mm, z_rule gains `+zone_rule`); 5 of 10 release files differ (collision, features, ownership, provenance, glb) plus the manifest; the ground tiles, roads, trees and the other 2946 features are bit-identical.
   A first zone placed on two other untagged buildings was refused by the repo's private denylist (generic text), which is the intended behaviour; its place is not recorded here.
 - Flags-off identity vs a clean `git archive` of HEAD, released artefacts of Fells pier1 (10 files) and rotterdam_slice1 (7 files): every file byte-identical except manifest.json, whose ONLY difference is `adapter.version.code` (the hash of the compiler source, which this change necessarily alters).
+
+## 10. Addendum RULES-3 (first fix round on RULES-2-REVIEW; supersedes the statements it names)
+- **Hit** (replaces 5, "Hits"): a rule is a hit for a feature only if it is the WINNING rule for the value the feature actually SELECTED and that value differs from the value without
+  rules. Table knobs are read through `rule_item(knob, geom, key, index, fallback)`: the feature selects `index` if the (rule-applied) table has it, else `fallback`; a rule for another
+  entry, an overridden rule, and a rule equal to the plain value are NOT hits (status `NO_EFFECT`, no AUTHORED token). `applied_to`, the `+zone_rule` token, the ops provenance and the
+  neighbour exemption all come from the same `RuleSet.hits`. The "generated" shadow plan of an edited feature runs inside `RuleSet.silent()`.
+- **Exemption is exact**: only keys in `hits` (own resolved scoped value differs from baseline) are exempt from the baseline comparison. Explicit `height_mm` edits never read the knobs (no hit);
+  a `levels` edit reads the scoped `roof_allowance_mm` (a hit) and the report resolves it through the same locator (`peek`).
+- **Shared walls**: buildings share wall levels through the weld lattice. A non-targeted neighbour is held to the baseline (unchanged mechanism). Two exempt buildings (one rule-changed, the other
+  rule-changed or op-targeted) that share a lattice vertex would never be compared, so the smallest sound rule is REFUSAL: `OPS_NEIGHBOUR_CHANGED` naming the rule ops. R2 may replace this by
+  a baseline recomputed with the same rule set.
+- **Private areas** (replaces the R-1 residual): `merge.zone_private_refusal` is the one verdict; `Ctx.apply_rules` (plan, `ops check --region`) and `pipeline_real._zone_private_gate` (EVERY compile, after
+  the scene is built or served from the cache, from `ops_full["zone_ops"]`) call it. Generic text.
+- **Cache/registry**: `merge.code_digest()` (scene key) covers `rules/resolve.py`, `rules/registry.json`, `rules/registry.pin`. `schema.zone_knobs()` re-reads on any stat change of the registry files and refuses a registry that does not match its pin.
+- **Projection**: `bind.to_region_mm` re-proves ring simplicity on the projected, mm-rounded ring (OPS_BAD_GEOMETRY).
+- **Mixed layers**: `schema._check_rules` refuses zone/rule + `terrain.sculpt` with `OPS_TERRAIN_REFUSED` at every static writer and reader. `api._editor_channel`: a write that carries the editor's window `gate` cannot ADD zone.set / rule.set
+  (`OPS_NOT_EDITABLE`), because the editor allowlist (ops/ui/server.py REQ_KEYS: has `geom`, lacks order/knob/index/scope/value) cannot express a rule; removal stays allowed. REQ_KEYS itself is untouched (ops/ui is out of scope).
+- **Coverage**: the registry scan keeps raw and scoped readers per file (a raw read beside a scoped one fails); `resolve.Trap` / `trap_params` / `base_value` enforce at runtime that nothing but the resolver reads a zone-scopable knob (copies, aliases, getattr, `dict(P)`, `{**P}`, `.items()` all carry the trap).
