@@ -202,10 +202,10 @@ class ToyRelease(ToyBase):
         import io
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            rc = cli.main(["verify", str(self.b0), str(self.b0)])
+            rc = cli.main(["verify", str(self.b0), str(self.b0), "--json"])
         self.assertEqual((rc, json.loads(out.getvalue())["status"]), (0, "ACCEPT"))
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(cli.main(["verify", str(self.b0), str(self.b1)]), 1)
+            self.assertEqual(cli.main(["verify", str(self.b0), str(self.b1), "--json"]), 1)
 
 
 class ToyMutations(ToyBase):

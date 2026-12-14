@@ -57,9 +57,12 @@ def loads(data: bytes, what: str):
         refuse(what, f"unreadable JSON ({e})")
 
 
+_ENC = json.JSONEncoder(sort_keys=True, separators=(",", ":"), allow_nan=False, ensure_ascii=True).encode        # one encoder object (C scanner), not one per call
+
+
 def tree_text(o) -> str:
     """canonical typed text of a JSON-native tree: sorted keys, repr floats (bit-exact; -0.0 != 0.0), ints exact, NaN refused"""
-    return json.dumps(o, sort_keys=True, separators=(",", ":"), allow_nan=False, ensure_ascii=True)
+    return _ENC(o)
 
 
 class Idmap:
@@ -69,8 +72,8 @@ class Idmap:
         self._re = re.compile(r'"(f-[A-Za-z0-9_.-]+-[0-9]+)"')
 
     def text(self, o) -> str:
-        t = tree_text(o)
-        if not self.m:
+        t = _ENC(o)
+        if not self.m or '"f-' not in t:                 # cheap pre-test: no quoted feature id can occur
             return t
 
         def sub(mt):
@@ -142,6 +145,7 @@ class Release:
 
 KNOWN_MANIFEST_KEYS = {"adapter", "builders", "compiler", "config", "frame", "identity", "inputs", "observations", "products", "region",
                        "relations", "scene", "schema", "schema_version", "terms", "tools"}
+OPTIONAL_MANIFEST_KEYS = {"verification"}          # V4: the verification block (record.py); excluded from every comparison, validated by record.check_block
 # compared bit-equal between two builds; the rest of the manifest is build-specific (config pins the ops, scene/observations/identity/relations
 # follow the compiled content) and is covered by the per-product comparison; its digests are re-hashed here and reported in the verdict.
 MANIFEST_STATIC = ("schema", "schema_version", "compiler", "tools", "builders", "adapter", "terms", "region", "frame")
@@ -162,13 +166,20 @@ def load_manifest(rel: Release) -> dict:
     except OSError as e:
         refuse("manifest.json", f"unreadable ({e})")
     m = loads(mb, "manifest.json")
-    if not isinstance(m, dict) or set(m) - KNOWN_MANIFEST_KEYS or KNOWN_MANIFEST_KEYS - set(m):
-        refuse("manifest.json", f"unknown or missing manifest keys {sorted(set(m) ^ KNOWN_MANIFEST_KEYS)}" if isinstance(m, dict) else "not an object")
+    if not isinstance(m, dict) or set(m) - KNOWN_MANIFEST_KEYS - OPTIONAL_MANIFEST_KEYS or KNOWN_MANIFEST_KEYS - set(m):
+        refuse("manifest.json", f"unknown or missing manifest keys {sorted(set(m) ^ (KNOWN_MANIFEST_KEYS | (OPTIONAL_MANIFEST_KEYS & set(m))))}" if isinstance(m, dict) else "not an object",
+               "MANIFEST_KEYS")
     try:
         if canon.canonical_bytes(m) != mb:
             refuse("manifest.json", "manifest bytes are not the canonical encoding of the decoded manifest (round trip)")
     except canon.CanonicalError as e:
         refuse("manifest.json", f"not canonical JSON ({e})")
+    if "verification" in m:
+        from . import record
+        try:
+            record.check_block(m["verification"])
+        except record.BlockError as e:
+            refuse("manifest.json", f"malformed verification block ({e})", "MANIFEST_KEYS")
     if m["schema"] != "o3e.manifest" or m["schema_version"] != 1:
         refuse("manifest.json", "unsupported manifest schema")
     fr = m["frame"]
@@ -204,10 +215,22 @@ def load_manifest(rel: Release) -> dict:
     ad, tm = rel.manifest_static["adapter"], rel.manifest_static["terms"]
     rel.manifest_static["adapter"] = {**ad, "version": {k: v for k, v in (ad.get("version") or {}).items() if k != "code"}} if isinstance(ad, dict) else ad
     rel.manifest_static["terms"] = {k: v for k, v in tm.items() if k != "step_effects"} if isinstance(tm, dict) else tm
-    rel.manifest_free = {k: canon.digest_obj(m[k]) for k in sorted(set(m) - set(MANIFEST_STATIC) - {"products"})}
-    rel.manifest_free["products"] = canon.digest_obj({n: p["digest"] for n, p in sorted(prods.items())})
-    rel.manifest_free["adapter.code"] = canon.digest_obj((ad.get("version") or {}).get("code")) if isinstance(ad, dict) else ""
-    rel.manifest_free["terms.step_effects"] = canon.digest_obj(tm.get("step_effects")) if isinstance(tm, dict) else ""
+    # FREE by definition (not derivable from the products, see check_manifest_derived): reported by digest, never silently dropped
+    sc = m["scene"] if isinstance(m["scene"], dict) else {}
+    rep = dict(sc.get("report") or {})
+    rep.pop("feature_counts", None)
+    inp_ops = [i for i in m["inputs"] if isinstance(i, dict) and i.get("name") == "ops"] if isinstance(m["inputs"], list) else []
+    rel.manifest_free = {
+        "scene.digest": canon.digest_obj(sc.get("digest")), "scene.report(rest)": canon.digest_obj(rep),
+        "identity.ledger": canon.digest_obj(m["identity"].get("ledger")) if isinstance(m["identity"], dict) else "",
+        "adapter.version.code": canon.digest_obj((ad.get("version") or {}).get("code")) if isinstance(ad, dict) else "",
+        "terms.step_effects": canon.digest_obj(tm.get("step_effects")) if isinstance(tm, dict) else "",
+        "config.ops": canon.digest_obj(m["config"].get("ops")) if isinstance(m["config"], dict) else "",
+        "inputs.ops": canon.digest_obj(inp_ops),
+        "products.action_key": canon.digest_obj({k: (v.get("action_key") if isinstance(v, dict) else None) for k, v in sorted(m["products"].items())})}
+    rel.manifest_core_digest = canon.digest_obj({k: v for k, v in m.items() if k not in OPTIONAL_MANIFEST_KEYS})
+    rel.manifest_digest = _sha(mb)
+    rel.verification = m.get("verification")
     rel.ledger_bytes = (d / "ledger.json").read_bytes()
     rel.manifest = m
     return m
@@ -271,6 +294,7 @@ def decode_features(rel: Release):
         flds["triangles"] = adigest(f["triangles"])
         vals["positions_q"], vals["triangles"] = f["positions_q"], f["triangles"]
         names = [a[0] for a in f["attributes"]]
+        vals["attr_values"] = {} if len(set(names)) != len(names) else {k: v for k, v in f["attributes"]}
         if len(set(names)) != len(names):
             flds["attributes"] = rel.idmap.digest(f["attributes"])             # duplicate attribute keys: one undivided field
         else:
@@ -494,8 +518,11 @@ def decode_collision(rel: Release):
     if o3col_assemble(h, V, T, st) != data:
         refuse("collision.o3col", "round trip: re-assembling the decoded model does not reproduce the bytes", "ROUNDTRIP")
     rel.roundtrip["collision.o3col"] = True
-    if len(np.unique(V, axis=0)) != len(V):
-        refuse("collision.o3col", "vertex table not welded (two rows with identical quanta)", "COLLISION_WELD")
+    if len(V) > 1:                                                      # welded: no two rows with identical quanta (lexsort, not np.unique(axis=0))
+        o = np.lexsort(V.T[::-1])
+        Vs = V[o]
+        if (Vs[1:] == Vs[:-1]).all(axis=1).any():
+            refuse("collision.o3col", "vertex table not welded (two rows with identical quanta)", "COLLISION_WELD")
     # owners
     fid_prev = None
     surf_owner = []
@@ -510,39 +537,68 @@ def decode_collision(rel: Release):
     want = {o for o, f in rel.feature_by_owner.items() if len(f["triangles"])}
     if set(surf_owner) != want:
         refuse("collision.o3col", "surfaces are not exactly the features that have triangles", "OWNER_SET")
-    # canonical per-surface form: expanded corners + local weld pattern + cross-surface weld classes in owner terms
+    # canonical per-surface form: expanded corners + local first-use weld pattern + cross-surface weld classes in owner terms (vectorised over all surfaces)
     ranges = [(int(st[i]), int(st[i + 1])) for i in range(ns)]
     used = np.zeros(len(q), bool)
-    local, shared = [], {}
-    for i, (a, b) in enumerate(ranges):
-        t = T[a:b].ravel()
-        used[t] = True
-        if not len(t):
-            local.append((t, np.zeros(0, np.int64)))
-            continue
-        u, first, inv = np.unique(t, return_index=True, return_inverse=True)
-        order = np.argsort(first, kind="stable")
-        rank = np.empty(len(order), np.int64)
-        rank[order] = np.arange(len(order))
-        pat = rank[inv.ravel()]
-        local.append((u[order], pat))                  # first-use ordered vertex ids, per-corner local index
-        for lv, v in enumerate(u[order]):
-            shared.setdefault(int(v), []).append((i, lv))
-    so = [owner_str(o) for o in surf_owner]
-    xweld = {i: [] for i in range(ns)}
-    for v, lst in shared.items():
-        if len(lst) > 1:
-            for (i, lv) in lst:
-                xweld[i].append((lv, sorted((so[j], lj) for (j, lj) in lst if j != i)))
+    used[T.ravel()] = True
+    nT = len(T)
+    tri_sid = np.repeat(np.arange(ns, dtype=np.int64), np.diff(st).astype(np.int64)) if nT else np.zeros(0, np.int64)
+    sid = np.repeat(tri_sid, 3)                                          # surface of each corner (corner = triangle*3 + k)
+    vid = T.ravel().astype(np.int64)
+    pos = np.arange(len(vid), dtype=np.int64)
+    if len(vid):
+        o = np.lexsort((pos, vid, sid))                                  # groups of (surface, vertex), earliest corner first
+        so_, vo_, po_ = sid[o], vid[o], pos[o]
+        newg = np.ones(len(o), bool)
+        newg[1:] = (so_[1:] != so_[:-1]) | (vo_[1:] != vo_[:-1])
+        gstart = np.flatnonzero(newg)
+        gid_sorted = np.cumsum(newg) - 1
+        g_sid, g_vid, g_first = so_[gstart], vo_[gstart], po_[gstart]
+        og = np.lexsort((g_first, g_sid))                                # within a surface: by first use
+        g_rank = np.empty(len(gstart), np.int64)
+        cnt = np.bincount(g_sid, minlength=ns)
+        gbase = np.concatenate([[0], np.cumsum(cnt)])[:-1]
+        g_rank[og] = np.arange(len(gstart)) - gbase[g_sid[og]]
+        pat_all = np.empty(len(vid), np.int64)
+        pat_all[o] = g_rank[gid_sorted]
+        # cross-surface weld classes (vertices used by more than one surface): per surface, for each shared local vertex, the sorted member list
+        # [(owner hash, local index)] of its weld class, as CSR arrays (exact except for a 64-bit owner-name hash: collision p ~ 1e-10 per release)
+        vcnt = np.bincount(g_vid, minlength=len(q))
+        G = np.flatnonzero(vcnt[g_vid] > 1)
+    else:
+        pat_all = np.zeros(0, np.int64)
+        G = np.zeros(0, np.int64)
+    so = [owner_str(o_) for o_ in surf_owner]
+    oh = np.array([int.from_bytes(hashlib.sha256(x.encode()).digest()[:8], "little") for x in so], np.uint64) if ns else np.zeros(0, np.uint64)
+    xw = {}
+    if len(G):
+        gv, gs, gr = g_vid[G], g_sid[G], g_rank[G]
+        om = np.lexsort((gr, oh[gs], gv))                                # members of one class contiguous, sorted by (owner hash, local index)
+        Mh, Mj, Mv = oh[gs[om]], gr[om], gv[om]
+        cstart = np.zeros(len(q) + 1, np.int64)
+        cstart[1:] = np.cumsum(vcnt * (vcnt > 1))
+        ordg = np.lexsort((gr, gs))                                      # groups by (surface, local vertex)
+        sg, lvg, vg = gs[ordg], gr[ordg], gv[ordg]
+        clen = vcnt[vg].astype(np.int64)
+        cs = cstart[vg]
+        tot = int(clen.sum())
+        offs = np.concatenate([[0], np.cumsum(clen)])
+        idx = np.arange(tot, dtype=np.int64) - np.repeat(offs[:-1], clen) + np.repeat(cs, clen)
+        bounds = np.searchsorted(sg, np.arange(ns + 1))
+        for i in np.unique(sg).tolist():
+            ga, gb = int(bounds[i]), int(bounds[i + 1])
+            mi = idx[offs[ga]:offs[gb]]
+            xw[i] = hashlib.sha256((adigest(lvg[ga:gb]) + adigest(clen[ga:gb]) + adigest(Mh[mi]) + adigest(Mj[mi])).encode()).hexdigest()
+    xw_empty = hashlib.sha256(b"none").hexdigest()
+    corners_all = q[T] if nT else np.zeros((0, 3, 3), np.int64)
     for i, (a, b) in enumerate(ranges):
         o = surf_owner[i]
         s = h["surfaces"][i]
-        corners = q[T[a:b]] if b > a else np.zeros((0, 3, 3), np.int64)
         meta = {k: v for k, v in s.items() if k not in ("feature_id", "index")}
         rel.add("collision.o3col", o,
-                {"meta": rel.idmap.digest(meta), "corners": adigest(corners), "weld": adigest(local[i][1]),
-                 "xweld": rel.idmap.digest(sorted(xweld[i]))},
-                {"corners": corners})
+                {"meta": rel.idmap.digest(meta), "corners": adigest(corners_all[a:b]), "weld": adigest(pat_all[3 * a:3 * b]),
+                 "xweld": xw.get(i, xw_empty)},
+                {"corners": corners_all[a:b]})
     unused = np.sort(q[~used], axis=0) if (~used).any() else np.zeros((0, 3), np.int64)
     if len(unused):
         unused = unused[np.lexsort(unused.T[::-1])]
@@ -606,6 +662,9 @@ def _sidecar(rel: Release, product: str, enc):
     return _norm_selfref(rel, doc)
 
 
+KEEP_TREE = frozenset({"ownership.json"})            # products whose decoded record trees a law needs (derived-report law, laws.LOwnDerived)
+
+
 def _partition(rel, product, doc, lists: dict, dicts=(), stats_keys=()):
     """lists: top-level key -> function(record) -> owner key tuple (or None = refuse); dicts: top-level keys whose entries are owned per dict key.
     Every other top-level key is ONE global owner ("G", product-part). Returns nothing; counts every record."""
@@ -625,7 +684,7 @@ def _partition(rel, product, doc, lists: dict, dicts=(), stats_keys=()):
                     refuse(product, f"two {k} records share owner {owner_str(o)} (duplicate)", "DUPLICATE_RECORD")
                 seen.add(o)
                 if isinstance(r, dict):
-                    rel.add(product, o, {fk: idm.digest(fv) for fk, fv in r.items()})
+                    rel.add(product, o, {fk: idm.digest(fv) for fk, fv in r.items()}, {"tree": r} if product in KEEP_TREE else None)
                 else:
                     rel.add(product, o, {"v": idm.digest(r)})
                 n += 1
@@ -634,7 +693,7 @@ def _partition(rel, product, doc, lists: dict, dicts=(), stats_keys=()):
             if not isinstance(v, dict):
                 refuse(product, f"{k} is not an object")
             for dk, dv in v.items():
-                rel.add(product, ("R", k, dk), {"v": idm.digest(dv)})
+                rel.add(product, ("R", k, dk), {"v": idm.digest(dv)}, {"tree": dv} if product in KEEP_TREE else None)
                 n += 1
         else:
             rel.add(product, ("G", k), {"v": idm.digest(v)})
@@ -682,7 +741,7 @@ def decode_ownership(rel: Release):
         cnt[k] = cnt.get(k, 0)
         cnt[k] += 1
         return ("R", "stacked", k[0], k[1], cnt[k] - 1)
-    _partition(rel, "ownership.json", d2, {"stacked": st})
+    _partition(rel, "ownership.json", d2, {"stacked": st}, dicts=("stats",))
     rel.counts["ownership.json"] += len(owners)
 
 
@@ -724,6 +783,42 @@ ORDER = ("features.arrow", "visual.glb", "collision.o3col", "instances.arrow", "
          "ownership.json", "markings.json", "bridges.json")
 
 
+# ---- manifest fields that are DERIVED from the products (V3: no longer "free") --------------------------------------------------------------
+def check_manifest_derived(rel: Release):
+    """The manifest fields that are a pure function of the decoded products must EQUAL that function (per release; a build that lies is refused):
+      observations            == sorted set of every observation id of every feature
+      identity.assignment     == sorted (observation id, feature_id) pairs of the features (one feature per observation)
+      scene.report.feature_counts == feature count per class
+      relations               == sorted relation ids of provenance.json
+      config.step_effects     == terms.step_effects (one digest, two places)
+    Differences BETWEEN two builds of these fields are therefore exactly the differences of the products and are judged there (nothing is compared twice,
+    nothing is free). Not derivable, hence FREE by definition (reported by digest, see compare.MANIFEST_FREE_DOC): identity.ledger (workspace history,
+    the ledger file is re-hashed), scene.digest + the rest of scene.report (CAS key / in-memory twin of the products), adapter.version.code and
+    config.ops (code digests of the layer's own steps)."""
+    m = rel.manifest
+    pairs = sorted((o, f["feature_id"]) for f in rel.feature_list for o in f["observations"])
+    if len({o for o, _ in pairs}) != len(pairs):
+        refuse("manifest.json", "an observation id is held by two features", "MANIFEST_DERIVED")
+    if m["observations"] != [o for o, _ in pairs]:
+        refuse("manifest.json", "manifest.observations is not the set of observation ids of the features", "MANIFEST_DERIVED")
+    idn = m["identity"]
+    if not isinstance(idn, dict) or set(idn) != {"assignment", "ledger", "namespace", "selections"} or sorted(map(tuple, idn["assignment"])) != pairs:
+        refuse("manifest.json", "identity.assignment is not the (observation, feature_id) pairs of the features", "MANIFEST_DERIVED")
+    rep = (m["scene"] or {}).get("report") if isinstance(m["scene"], dict) else None
+    if isinstance(rep, dict) and "feature_counts" in rep:
+        cnt = {}
+        for f in rel.feature_list:
+            cnt[f["class"]] = cnt.get(f["class"], 0) + 1
+        if rep["feature_counts"] != cnt:
+            refuse("manifest.json", "scene.report.feature_counts is not the per-class feature count of features.arrow", "MANIFEST_DERIVED")
+    if "provenance.json" in rel.products:
+        ids = sorted(r["relation_id"] for r in loads(rel.prov_bytes, "provenance.json").get("relations", []))
+        if m["relations"] != ids:
+            refuse("manifest.json", "manifest.relations is not the relation ids of provenance.json", "MANIFEST_DERIVED")
+    if isinstance(m["config"], dict) and isinstance(m["terms"], dict) and m["config"].get("step_effects") != m["terms"].get("step_effects"):
+        refuse("manifest.json", "config.step_effects differs from terms.step_effects", "MANIFEST_DERIVED")
+
+
 def check_decoder_coverage():
     """a product the build can emit without a decoder must fail loudly (design 3.4 b)"""
     from ..build import admissible_product_sets
@@ -742,8 +837,10 @@ def load_release(path) -> Release:
     for n in rel.products:
         if n not in DECODERS:
             refuse(n, "a product without a strict decoder", "PRODUCT_SET")
+    rel.prov_bytes = rel.keep_bytes.get("provenance.json")
     for n in ORDER:
         if n in rel.products:
             DECODERS[n](rel)
-    del rel.keep_bytes
+    check_manifest_derived(rel)
+    del rel.keep_bytes, rel.prov_bytes
     return rel

@@ -43,6 +43,10 @@ def _check_params(params, allowed, name):
         raise DeltaError(f"{name}: attrs must be a list of attribute names")
     if "classes" in params and (not isinstance(params["classes"], list) or not all(isinstance(a, str) for a in params["classes"])):
         raise DeltaError(f"{name}: classes must be a list")
+    if "attr_kinds" in params:
+        k = params["attr_kinds"]
+        if not isinstance(k, dict) or not all(v in ("share", "max") for v in k.values()) or not set(k) <= set(params.get("attrs", [])):
+            raise DeltaError(f"{name}: attr_kinds must map names listed in attrs to 'share' or 'max'")
     if "region_mm" in params:
         from .delta import _poly
         _poly(params["region_mm"], name + " region_mm")
@@ -55,6 +59,61 @@ class Ctx:
         from ..coordinates import LocalFrame
         self.r0, self.r1 = r0, r1
         self.frame = LocalFrame.from_record(r0.frame_record)
+        self._moved = {}
+        self._budget = 0
+
+    def moved(self, owner):
+        """features.arrow positions of `owner` between the builds -> dict(topology=bool, m=moved vertices, n=vertices, dmax_mm=largest 3-D move,
+        dz_mm=largest vertical move) or None when the owner has no features.arrow record in both builds. Cached (laws ask per record)."""
+        c = self._moved.get(owner, 0)
+        if c != 0:
+            return c
+        a, b = self.r0.records.get(("features.arrow", owner)), self.r1.records.get(("features.arrow", owner))
+        out = None
+        if a is not None and b is not None:
+            q0, q1 = a.values["positions_q"].reshape(-1, 3), b.values["positions_q"].reshape(-1, 3)
+            same_topo = q0.shape == q1.shape and a.fields["triangles"] == b.fields["triangles"]
+            if not same_topo:
+                out = {"topology": True, "m": 0, "n": len(q0), "dmax_mm": None, "dz_mm": None}
+            else:
+                mv = (_rowbits(q0) != _rowbits(q1)).any(axis=1) if len(q0) else np.zeros(0, bool)
+                if mv.any():
+                    e0, e1 = self.enu("features.arrow", q0[mv]), self.enu("features.arrow", q1[mv])
+                    d = e1 - e0
+                    out = {"topology": False, "m": int(mv.sum()), "n": len(q0), "dmax_mm": float(np.sqrt((d * d).sum(axis=1)).max() * 1000.0),
+                           "dz_mm": float(np.abs(d[:, 2]).max() * 1000.0)}
+                else:
+                    out = {"topology": False, "m": 0, "n": len(q0), "dmax_mm": 0.0, "dz_mm": 0.0}
+        self._moved[owner] = out
+        return out
+
+    def moved_by_str(self, owner_s):
+        """moved() for an owner given as its owner_str ("F/<class>/<source>\x1f<key>")"""
+        parts = owner_s.split("/", 2)
+        return self.moved((parts[0], parts[1], parts[2])) if len(parts) == 3 else None
+
+    def piece_budget(self):
+        """cap for one statistic counter of ownership.json (see LOwnDerived); None when no owner moved or a moved owner changed topology"""
+        if self._budget != 0:
+            return self._budget
+        moved = {}
+        for (p, o) in self.r0.records:
+            if p == "features.arrow":
+                mv = self.moved(o)
+                if mv is not None and (mv["m"] > 0 or mv["topology"]):
+                    moved[o] = mv
+        out = None
+        if moved and not any(m["topology"] for m in moved.values()):
+            ntri = sum(len(self.r0.records[("features.arrow", o)].values["triangles"].reshape(-1, 3)) for o in moved)
+            ms = {"/".join(str(x) for x in o) for o in moved}
+            pieces = 0
+            for (p, o), r in self.r0.records.items():
+                if p == "ownership.json" and o[:2] == ("R", "stacked") and (o[2] in ms or o[3] in ms):
+                    r1 = self.r1.records.get((p, o))
+                    pieces += max(int(r.values["tree"].get("pieces", 0)), int(r1.values["tree"].get("pieces", 0)) if r1 else 0)
+            out = 2 * ntri + pieces
+        self._budget = out
+        return out
 
     def enu(self, product, arr):
         """raw position array -> (n, 3) local ENU metres float64. features/collision: int64 ECEF quanta; glb: float32 (x, y, z) = ENU (e, u, -n)"""
@@ -115,6 +174,31 @@ class Law:
         for f in _diff_fields(rec0, rec1):
             if f not in freed:
                 v.append(Violation("LAW_FIELD", product, owner, f, f"{self.name} does not free field {f}"))
+        derived_changed = [f for f in _diff_fields(rec0, rec1) if f in freed and not (f == "positions_q" or f.endswith(".POSITION") or f.endswith(".POSITION.meta") or f == "corners")]
+        if derived_changed:
+            mv = ctx.moved(owner)
+            if mv is None or mv["topology"] or mv["m"] == 0:
+                v.append(Violation("LAW_NOMOVE", product, owner, ",".join(derived_changed[:4]),
+                                   "assertions / observations / derived attributes changed on an owner that has no moved vertex (or changed topology): they are consequences of a move"))
+            elif product == "features.arrow":
+                kinds = params.get("attr_kinds", {})
+                for f in derived_changed:
+                    if not f.startswith("attr:") or f[5:] not in kinds:
+                        continue
+                    name, rule = f[5:], kinds[f[5:]]
+                    x0, x1 = rec0.values["attr_values"].get(name), rec1.values["attr_values"].get(name)
+                    if type(x0) is not int or type(x1) is not int:
+                        v.append(Violation("LAW_DERIVED", product, owner, f, f"{name}: a derived {rule} attribute must be an integer in both builds"))
+                        continue
+                    bound = -(-1000 * mv["m"] // mv["n"]) + 1 if rule == "share" else int(np.ceil(mv["dz_mm"])) + 1
+                    if abs(x1 - x0) > bound:
+                        v.append(Violation("LAW_DERIVED", product, owner, f, f"{name} changed by {abs(x1 - x0)}, more than the {rule} bound {bound} that {mv['m']} moved vertices "
+                                                                              f"of {mv['n']} (largest vertical move {mv['dz_mm']:.1f} mm) allow"))
+                kr1 = rec1.values["attr_values"].get("kerb_raised_vertex_permille")
+                mx1 = rec1.values["attr_values"].get("kerb_raise_max_mm")
+                if kr1 == 0 and type(mx1) is int and mx1 > 0:
+                    v.append(Violation("LAW_DERIVED", product, owner, "attr:kerb_raise_max_mm",
+                                       "kerb_raised_vertex_permille is 0 (no vertex above the field) but kerb_raise_max_mm is positive: inconsistent derived pair"))
         if "assertions" in freed and rec0.fields.get("assertions") != rec1.fields.get("assertions"):
             n0 = [a[0] for a in rec0.values["assertions"]]
             n1 = [a[0] for a in rec1.values["assertions"]]
@@ -165,7 +249,7 @@ def _horizontal_ok(ctx, product, owner, fname, a0, a1, moved, tol_m):
 
 class LZonly(Law):
     name = "L-ZONLY"
-    allowed_params = frozenset({"region_mm", "classes", "tol_um", "attrs"})
+    allowed_params = frozenset({"region_mm", "classes", "tol_um", "attrs", "attr_kinds"})
 
     def validate_params(self, params):
         super().validate_params(params)
@@ -236,7 +320,7 @@ class LZonly(Law):
 
 class LOwnGeomZ(Law):
     name = "L-OWNGEOM-Z"
-    allowed_params = frozenset({"classes", "tol_um", "attrs", "base_band_mm"})
+    allowed_params = frozenset({"classes", "tol_um", "attrs", "base_band_mm", "attr_kinds"})
 
     def validate_params(self, params):
         super().validate_params(params)
@@ -264,4 +348,53 @@ class LOwnGeomZ(Law):
         return v + hv
 
 
-LAWS = {"L-ZONLY": LZonly(), "L-OWNGEOM-Z": LOwnGeomZ()}
+class LOwnDerived(Law):
+    """L-DERIVED-OWN (V3): ownership.json is a REPORT derived from the released geometry by ownership-exact (stacked pairs, piece counts, separation,
+    statistics). It is the ONE declared derived-attribute law. A stacked record may differ only in `min_separation_mm_approx` and `pieces`, and only when one
+    of its two owners has a moved vertex (same topology) in features.arrow; the separation of two surfaces changes by at most the largest 3-D vertex move of
+    either owner (+ 2 mm rounding). A statistic counter may differ only when some owner moved; `triangles` never; each counter by at most
+    B = 2 * (triangles of the moved owners) + sum(max(pieces0, pieces1)) over the stacked records that touch a moved owner (premise, HYPOTHESIS: every
+    counter counts pieces or triangles, and only pieces of moved owners' triangles can change status; the bound is a cap, not a prediction).
+    Record sets, matrix, policy, status, validator, coverage and the owner membership stay bit-equal (they are not freed by this law)."""
+    name = "L-DERIVED-OWN"
+    free_products = frozenset({"ownership.json"})
+    allowed_params = frozenset()
+    selector_kind = "report"
+
+    def check(self, ctx, owner, product, rec0, rec1, params):
+        v = []
+        if product != "ownership.json":
+            return [Violation("LAW_CLASS", product, owner, "-", "L-DERIVED-OWN frees only ownership.json")]
+        if owner[:2] == ("R", "stacked"):
+            changed = _diff_fields(rec0, rec1)
+            bad = [f for f in changed if f not in ("min_separation_mm_approx", "pieces")]
+            if bad:
+                v.append(Violation("LAW_FIELD", product, owner, ",".join(bad), "L-DERIVED-OWN frees only min_separation_mm_approx and pieces of a stacked record"))
+            mvs = [ctx.moved_by_str(x) for x in (owner[2], owner[3])]
+            moved = [m for m in mvs if m is not None and m["m"] > 0]
+            if any(m is not None and m["topology"] for m in mvs) or not moved:
+                v.append(Violation("LAW_DERIVED", product, owner, "stacked", "a stacked record changed but neither owner has a moved vertex with unchanged topology"))
+            elif "min_separation_mm_approx" in changed:
+                t0, t1 = rec0.values["tree"], rec1.values["tree"]
+                d = abs(int(t1["min_separation_mm_approx"]) - int(t0["min_separation_mm_approx"]))
+                bound = int(np.ceil(max(m["dmax_mm"] for m in moved))) + 2
+                if d > bound:
+                    v.append(Violation("LAW_DERIVED", product, owner, "min_separation_mm_approx",
+                                       f"separation changed by {d} mm, more than the largest vertex move {bound - 2} mm (+2) of the owners allows"))
+            return v
+        if owner[:2] == ("R", "stats"):
+            if owner[2] == "triangles":
+                return [Violation("LAW_DERIVED", product, owner, "stats", "the triangle count is topology and may never change")]
+            budget = ctx.piece_budget()
+            if budget is None:
+                return [Violation("LAW_DERIVED", product, owner, "stats", "a statistic changed but no owner moved (or a moved owner changed topology)")]
+            t0, t1 = rec0.values["tree"], rec1.values["tree"]
+            if type(t0) is not int or type(t1) is not int:
+                return [Violation("LAW_DERIVED", product, owner, "stats", "a statistic must be an integer in both builds")]
+            if abs(t1 - t0) > budget:
+                v.append(Violation("LAW_DERIVED", product, owner, "stats", f"{owner[2]} changed by {abs(t1 - t0)}, more than the piece budget {budget} of the moved owners"))
+            return v
+        return [Violation("LAW_FIELD", product, owner, "-", "L-DERIVED-OWN covers stacked and stats records only")]
+
+
+LAWS = {"L-ZONLY": LZonly(), "L-OWNGEOM-Z": LOwnGeomZ(), "L-DERIVED-OWN": LOwnDerived()}

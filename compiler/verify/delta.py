@@ -53,10 +53,10 @@ def _ground_classes():
 
 CEILINGS = {
     "none": {"laws": frozenset(), "classes": frozenset(), "selector": (), "max_entries": 0, "max_area_m2": 0.0},
-    "terrain.sculpt": {"laws": frozenset({"L-ZONLY"}), "classes": "GROUND", "selector": ("polygon",), "max_entries": 8, "max_area_m2": 4.0e6},
-    "rules": {"laws": frozenset({"L-OWNGEOM-Z"}), "classes": frozenset({"building"}), "selector": ("keys",), "max_entries": 4096, "max_area_m2": 0.0},
+    "terrain.sculpt": {"laws": frozenset({"L-ZONLY", "L-DERIVED-OWN"}), "classes": "GROUND", "selector": ("polygon", "report"), "max_entries": 8, "max_area_m2": 4.0e6},
+    "rules": {"laws": frozenset({"L-OWNGEOM-Z", "L-DERIVED-OWN"}), "classes": frozenset({"building"}), "selector": ("keys", "report"), "max_entries": 4096, "max_area_m2": 0.0},
     # test producer: both laws, every selector, small bounds (used by the mutation harness and unit tests only)
-    "test": {"laws": frozenset({"L-ZONLY", "L-OWNGEOM-Z"}), "classes": "GROUND+building", "selector": ("keys", "polygon"), "max_entries": 64,
+    "test": {"laws": frozenset({"L-ZONLY", "L-OWNGEOM-Z", "L-DERIVED-OWN"}), "classes": "GROUND+building", "selector": ("keys", "polygon", "report"), "max_entries": 64,
              "max_area_m2": 4.0e6},
 }
 
@@ -158,6 +158,10 @@ class Delta:
                     if tuple(k) in seen_keys:
                         raise DeltaError(f"entry {i}: owner {k} is declared by two entries (overlap)")
                     seen_keys.add(tuple(k))
+            elif set(s) == {"report"}:
+                kind = "report"
+                if s["report"] not in law.free_products or getattr(law, "selector_kind", None) != "report":
+                    raise DeltaError(f"entry {i}: the report selector names a derived report a derived-report law frees (got law {e.law}, report {s['report']!r})")
             elif set(s) == {"classes", "polygon_mm"}:
                 kind = "polygon"
                 if not isinstance(s["classes"], list) or not s["classes"] or not all(isinstance(c, str) for c in s["classes"]):
@@ -169,10 +173,22 @@ class Delta:
                 if polygon_area_m2(s["polygon_mm"]) > ceil["max_area_m2"]:
                     raise DeltaError(f"entry {i}: region of {polygon_area_m2(s['polygon_mm']):.0f} m2 exceeds the ceiling {ceil['max_area_m2']:.0f} m2")
             else:
-                raise DeltaError(f"entry {i}: selector must be exactly {{keys}} or {{classes, polygon_mm}}")
+                raise DeltaError(f"entry {i}: selector must be exactly {{keys}}, {{classes, polygon_mm}} or {{report}}")
+            if kind != "report" and getattr(law, "selector_kind", None) == "report":
+                raise DeltaError(f"entry {i}: law {e.law} takes the report selector only")
             if kind not in ceil["selector"]:
                 raise DeltaError(f"entry {i}: producer {pr['name']} may not use a {kind} selector")
         # two polygon entries over the same class and overlapping region are caught at resolution (owner covered twice)
+
+
+class DeltaProducer:
+    """Base class of every producer (V5/V6 port terrain.sculpt and the rule layer onto it). The stage that OWNS a change declares its Delta from the layer's
+    causal inputs ONLY: `declare` has no release argument and a producer module may not import the verifier's release/compare machinery (admission.lint).
+    Registering a producer = a CEILINGS entry + a PRODUCER_MODULES entry (admission.py) + a registry law + a mutation test."""
+    name = ""
+
+    def declare(self, layer_ops, resolved, params) -> "Delta":
+        raise NotImplementedError
 
 
 def _nodup(pairs):

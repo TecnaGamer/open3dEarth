@@ -25,9 +25,12 @@ def delta_for(name, margin_m=8.33, tol_um=500):
     fr = LocalFrame.from_record(rel0.frame_record)
     poly = RD.support_local(conv, fr, SC.support_polygon(ops), margin_m)
     pts = [[int(round(x * 1000)), int(round(y * 1000))] for x, y in list(poly.exterior.coords)[:-1]]
+    from compiler.real import terrain as T
+    from compiler.verify import recipe
     ent = D.Entry({"classes": list(SC.GROUND_CLASSES), "polygon_mm": pts}, (), "L-ZONLY",
-                  {"region_mm": pts, "classes": list(SC.GROUND_CLASSES), "tol_um": tol_um, "attrs": sorted(__import__("compiler.real.terrain", fromlist=["x"]).HEIGHT_DERIVED)})
-    return D.Delta("layer:" + name, "recipe:flagoff", {"name": "test", "version": "1", "closure_digest": "n/a"}, [ent])
+                  {"region_mm": pts, "classes": list(SC.GROUND_CLASSES), "tol_um": tol_um, "attrs": sorted(T.HEIGHT_DERIVED), "attr_kinds": dict(sorted(T.HEIGHT_DERIVED.items()))})
+    der = D.Entry({"report": "ownership.json"}, (), "L-DERIVED-OWN", {})
+    return D.Delta("layer:" + name, recipe.digest(), {"name": "test", "version": "1", "closure_digest": "n/a"}, [ent, der])
 
 
 if __name__ == "__main__":

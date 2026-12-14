@@ -415,6 +415,7 @@ def m_reid(f, info):
     """POSITIVE control: every feature id of the release renumbered consistently in EVERY product (a different ledger history, same source keys).
     Identity is the source key, so the verifier must ACCEPT."""
     man = f.man["products"]
+    f.man["identity"]["assignment"] = [[o, _shift(fid)] for o, fid in f.man["identity"]["assignment"]]      # the manifest's derived pairs follow
     fa, _ = _features(f)
     recs = _recs(fa)
     for r in recs:
@@ -519,7 +520,7 @@ def s_unknown_file(f, info):
 
 
 def s_unknown_manifest_key(f, info):
-    f.man["verification"] = {"x": 1}
+    f.man["mystery"] = {"x": 1}
     return True
 
 
@@ -631,5 +632,119 @@ def fuzz(base_dir, workdir, product, n=12, seed=1, base_release=None):
         write_mutant(f, dest)
         v = C.verify(r0, dest)
         out.append((off, v.status, sorted({x.code for x in v.violations})[:2]))
+        shutil.rmtree(dest)
+    return out
+
+
+# ---- LAYERED mode (VERIFY-3 A5): mutate the LAYERED build B1 and judge (B0, mutant, Delta). Every mutant must be NOT_ACCEPT while the unmutated
+# (B0, B1, Delta) is ACCEPT (the test asserts that positive control first). `info["base"]` = the B0 directory.
+def _changed_ground(f, info):
+    """-> (fa, recs, indices of terrain-class records whose positions differ between B0 and B1 (the covered owners), indices of unchanged ones)"""
+    fa, _ = _features(f)
+    recs = _recs(fa)
+    f0 = Files(info["base"])
+    old = {r["feature_id"]: r for r in _recs(pf.read_features_arrow(f0.get("features.arrow")))}
+    ch, same = [], []
+    for i, r in enumerate(recs):
+        if r["class"] in ("terrain", "ground") or r["class"] in info.get("ground", ()):
+            o = old.get(r["feature_id"])
+            (ch if o is not None and o["positions_q"] != r["positions_q"] else same).append(i)
+    return fa, recs, ch, same
+
+
+def lm_undeclared_attr(f, info):
+    fa, recs, ch, same = _changed_ground(f, info)
+    for i in ch:
+        for a in recs[i]["attributes"]:
+            if type(a[1]) is int and a[0] not in info.get("declared_attrs", ()):
+                a[1] += 1
+                _write_features(f, fa, recs)
+                return True
+    return False
+
+
+def lm_xy_drift(f, info):
+    fa, recs, ch, same = _changed_ground(f, info)
+    if not ch:
+        return False
+    recs[ch[0]]["positions_q"][0] += 3000                      # ~3 m sideways on a covered owner: beyond any declared tolerance
+    _write_features(f, fa, recs)
+    return True
+
+
+def lm_outside_region(f, info):
+    fa, recs, ch, same = _changed_ground(f, info)
+    if not same:
+        return False
+    recs[same[0]]["positions_q"][2] += 5                       # a ground owner outside the Delta changes: UNCOVERED
+    _write_features(f, fa, recs)
+    return True
+
+
+def lm_covered_topology(f, info):
+    fa, recs, ch, same = _changed_ground(f, info)
+    if not ch:
+        return False
+    t = recs[ch[0]]["triangles"]
+    if len(t) < 6:
+        return False
+    t[0], t[1] = t[1], t[0]                                    # a covered owner's triangle order changes (topology): LAW_TOPOLOGY
+    _write_features(f, fa, recs)
+    return True
+
+
+def lm_covered_collision_meta(f, info):
+    h, V, T, st = _col(f)
+    for s in h["surfaces"]:
+        if s.get("class") in ("terrain", "ground") or "ground" in str(s.get("name", "")):
+            s["material"] = str(s.get("material", "")) + "x"
+            _put_col(f, h, V, T, st)
+            return True
+    return False
+
+
+def lm_building_vertex(f, info):
+    fa, recs, ch, same = _changed_ground(f, info)
+    r = recs[_far_feature(recs)]
+    r["positions_q"][2] += 1
+    _write_features(f, fa, recs)
+    return True
+
+
+LAYERED = [
+    Mutation("lay.undeclared_attr", "features.arrow", "NOT_ACCEPT", lm_undeclared_attr, "a non-declared attribute changes on a covered ground owner (LAW_FIELD)"),
+    Mutation("lay.xy_drift", "features.arrow", "NOT_ACCEPT", lm_xy_drift, "3 m horizontal drift on a covered owner (LAW_XY / LAW_SEAM)"),
+    Mutation("lay.outside_region", "features.arrow", "NOT_ACCEPT", lm_outside_region, "an unchanged ground owner outside the Delta changes (UNCOVERED_CHANGE)"),
+    Mutation("lay.covered_topology", "features.arrow", "NOT_ACCEPT", lm_covered_topology, "triangle order of a covered owner (LAW_TOPOLOGY)"),
+    Mutation("lay.covered_collision_meta", "collision.o3col", "NOT_ACCEPT", lm_covered_collision_meta, "collision surface metadata of a ground owner (LAW_FIELD)"),
+    Mutation("lay.building_vertex", "features.arrow", "NOT_ACCEPT", lm_building_vertex, "a building vertex changes in the layered build (UNCOVERED_CHANGE)"),
+]
+
+
+def run_layered(b0_dir, b1_dir, workdir, delta, r0=None, info_extra=None, names=None):
+    """-> list of result dicts; the mutated products are rewritten into a copy of B1 (manifest rehashed) and judged against B0 under `delta`"""
+    b1_dir, workdir = Path(b1_dir), Path(workdir)
+    workdir.mkdir(parents=True, exist_ok=True)
+    r0 = r0 or R.load_release(b0_dir)
+    out = []
+    for m in LAYERED + list(info_extra or ()):
+        if names and m.name not in names:
+            continue
+        f = Files(b1_dir)
+        info = {"rehash": True, "base": Path(b0_dir)}
+        try:
+            applied = m.fn(f, info)
+        except StopIteration:
+            applied = False
+        if not applied:
+            out.append({"name": m.name, "product": m.product, "status": "SKIP", "reason": "no mutation site"})
+            continue
+        dest = workdir / ("lay_" + m.name.replace(".", "_"))
+        if dest.exists():
+            shutil.rmtree(dest)
+        write_mutant(f, dest, True)
+        v = C.verify(r0, dest, delta)
+        out.append({"name": m.name, "product": m.product, "expect": m.expect, "status": v.status, "codes": sorted({x.code for x in v.violations})[:4],
+                    "ok": v.status != "ACCEPT"})
         shutil.rmtree(dest)
     return out

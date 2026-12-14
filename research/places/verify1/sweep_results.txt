@@ -1,0 +1,18 @@
+A1 byte-flip sweep (compiler/verify/sweep.py). columns: product bytes flips regions refuse changed free SAME(survivors) uncovered-regions crashes. LOCAL-MEASURED 2026-12-13
+pier1_assets.glb 52548 3332 257 2653 679 0 0 0 0
+pier1_collision.o3col 7922408 1399 140 1160 239 0 0 0 0
+pier1_features.arrow 12778618 1574 39 1075 499 0 0 0 0
+pier1_instances.arrow 163442 1958 29 1224 734 0 0 0 0
+pier1_materials.json 255387 4457 127 2657 1800 0 0 0 0
+pier1_ownership.json 728581 4066 175 3244 822 0 0 0 0
+pier1_provenance.json 8273021 5276 253 3850 1426 0 0 0 0
+pier1_visual.glb 12621256 4328 302 3843 485 0 0 0 0
+toy_assets.glb 52548 5820 257 4544 1276 0 0 0 0
+toy_collision.o3col 832296 1934 140 1418 516 0 0 0 0
+toy_features.arrow 866306 1885 37 1288 597 0 0 0 0
+toy_instances.arrow 10954 813 29 534 279 0 0 0 0
+toy_manifest 14934 9905 1374 5295 3254 1356 0 0 0
+toy_materials.json 9584 3270 127 2039 1231 0 0 0 0
+toy_ownership.json 4082 1856 171 1248 608 0 0 0 0
+toy_provenance.json 47747 8506 250 5664 2842 0 0 0 0
+toy_visual.glb 863652 6626 301 5812 814 0 0 0 0
