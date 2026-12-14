@@ -223,7 +223,9 @@ def test_pin_covers_the_new_fields():
 
 
 def test_sculpt_layers_cannot_mix_with_zones():
-    assert "zone.set" not in merge.Ctx.LAYER_OK_WITH_SCULPT and "rule.set" not in merge.Ctx.LAYER_OK_WITH_SCULPT
+    sc = {"op": "terrain.sculpt", "id": "s1"}                          # RULES-7: the ONE exclusivity helper (schema.experimental_exclusive) replaced the Ctx tuple
+    for z in ("zone.set", "rule.set"):
+        assert S.experimental_exclusive([sc, {"op": z, "id": "z1"}])[0] == "OPS_TERRAIN_REFUSED"
 
 
 # ---- the real compile on the toy region -------------------------------------------------------------------------------------------

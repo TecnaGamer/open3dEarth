@@ -74,28 +74,44 @@ class Snapshot:
 _ACTIVE = threading.local()
 
 
+class _Lazy:
+    """a pinned snapshot that is read on first use (RULES-7: the compile_region decorator must not open the rule files of a flags-off compile)"""
+    __slots__ = ("snap",)
+
+    def __init__(self):
+        self.snap = None
+
+    def get(self) -> Snapshot:
+        if self.snap is None:
+            self.snap = Snapshot()
+        return self.snap
+
+
 def snapshot() -> Snapshot:
     """the snapshot of the compile in progress (`pinned()`), else a fresh read"""
     st = getattr(_ACTIVE, "stack", None)
-    return st[-1] if st else Snapshot()
+    if not st:
+        return Snapshot()
+    return st[-1].get() if isinstance(st[-1], _Lazy) else st[-1]
 
 
 @contextlib.contextmanager
-def pinned():
-    """compile_region holds ONE Snapshot for its whole duration: the scene key (merge.code_digest) and the knob validation (schema.zone_knobs) both read it"""
+def pinned(lazy: bool = False):
+    """compile_region holds ONE Snapshot for its whole duration: the scene key (merge.code_digest) and the knob validation (schema.zone_knobs) both read it.
+    lazy=True (the decorator): the files are read on the first snapshot() call, never when nothing asks (flags off)."""
     st = _ACTIVE.__dict__.setdefault("stack", [])
-    st.append(st[-1] if st else Snapshot())
+    st.append(st[-1] if st else (_Lazy() if lazy else Snapshot()))
     try:
-        yield st[-1]
+        yield st[-1].get() if (isinstance(st[-1], _Lazy) and not lazy) else st[-1]
     finally:
         st.pop()
 
 
 def pinned_call(fn):
-    """decorator form of `pinned()` (keeps the function's own source for the tests that inspect it)"""
+    """decorator form of `pinned()` (keeps the function's own source for the tests that inspect it); lazy: see pinned()"""
     @functools.wraps(fn)
     def wrapper(*a, **k):
-        with pinned():
+        with pinned(lazy=True):
             return fn(*a, **k)
     return wrapper
 

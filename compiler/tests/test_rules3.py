@@ -291,16 +291,12 @@ class TestHitsEndToEnd(Rig):
         st = {x["op"]: (x["status"], x["applied_to"]) for x in self.ops_report("over")["ops"] if x["op"] in ("ra", "rb")}
         self.assertEqual(st, {"ra": ("NO_EFFECT", 0), "rb": ("APPLIED", 1)})
 
-    def test_height_edit_wins_over_a_rule_levels_edit_uses_the_scoped_allowance(self):
-        ops = [zone("za", sq(35, 95, 70, 120)), rule("ra", "za", "roof_allowance_mm", 2500, None),
-               dict(A, id="b1", op="building.set", target={"key": "way/101"}, set={"height_mm": 15000}),
-               dict(A, id="b2", op="building.set", target={"key": "way/102"}, set={"levels": 2})]
+    def test_an_allowance_rule_over_buildings_without_levels_changes_nothing(self):
+        # RULES-7: rule layers hold no explicit feature ops (a height/levels op beside a rule is refused at the writers, see test_rules7); the rule alone
+        ops = [zone("za", sq(35, 95, 70, 120)), rule("ra", "za", "roof_allowance_mm", 2500, None)]
         res = self.compile("edits", self.pin("edits", ops))
-        self.assertAlmostEqual(self.height(res, "way/101"), 15000, delta=100)       # explicit height_mm: the rule is not used (not a hit, no zone token)
-        self.assertNotIn("zone_rule", self.z_rule(res, "way/101"))
-        self.assertAlmostEqual(self.height(res, "way/102"), 2 * self.region["params"]["storey_height_mm"] + 2500, delta=100)
-        self.assertIn("zone_rule", self.z_rule(res, "way/102"))
+        for k in ("way/101", "way/102"):                                           # no levels rung: the allowance is not read, not a hit
+            self.assertEqual(self.sig(res, k), self.sig(self.base, k))
+            self.assertNotIn("zone_rule", self.z_rule(res, k))
         rep = {x["op"]: x for x in self.ops_report("edits")["ops"]}
-        self.assertEqual(rep["b2"]["requested_height_mm"], 2 * self.region["params"]["storey_height_mm"] + 2500)      # the report resolves the same way
-        self.assertNotIn("b1", rep["ra"].get("feature_keys", []))
-        self.assertEqual(rep["ra"]["feature_keys"], ["way/102"])
+        self.assertEqual((rep["ra"]["status"], rep["ra"]["applied_to"]), ("NO_EFFECT", 0))

@@ -29,7 +29,7 @@ CODES = ("OPS_BAD_JSON", "OPS_BAD_HEADER", "OPS_REGION_MISMATCH", "OPS_UNKNOWN_O
          "OPS_NOT_CANONICAL", "OPS_CONFLICT", "OPS_ORPHAN", "OPS_AMBIGUOUS", "OPS_STALE",
          "OPS_NOT_REALISED", "OPS_PROFILE_UNSUPPORTED", "OPS_NOT_ENABLED",
          "OPS_GATE_ATTRIBUTED", "OPS_MULTIPLE_LAYERS", "OPS_NEIGHBOUR_CHANGED", "OPS_UNSUPPORTED_TERRAIN", "OPS_FOOTPRINT_DEFERRED",
-         "OPS_NOT_EDITABLE", "OPS_WRITE_UNCERTAIN", "OPS_TERRAIN_REFUSED", "OPS_TERRAIN_NEIGHBOUR_CHANGED", "OPS_NOT_SCOPABLE")
+         "OPS_NOT_EDITABLE", "OPS_WRITE_UNCERTAIN", "OPS_TERRAIN_REFUSED", "OPS_TERRAIN_NEIGHBOUR_CHANGED", "OPS_NOT_SCOPABLE", "OPS_RULES_REFUSED")
 
 
 class OpsError(ValueError):
@@ -525,6 +525,36 @@ def _composable_shape(op) -> bool:
     return True
 
 
+# RULES-7 (research/places/rules1/FIX_NOTES3.md): terrain.sculpt and zone/rule layers are EXPERIMENTAL until the general released-product verifier (VERIFY-1)
+# exists. Each family is EXCLUSIVE: its layer may hold only its own ops plus notes and review marks, so the layer-free baseline of its gate can hold every
+# other edit fixed by construction (there are none). ONE table, ONE helper; used by check_static (writers, validate) and by merge.Ctx.apply_terrain.
+NEUTRAL_OPS = ("note", "review-mark")
+EXPERIMENTAL_FAMILIES = (("terrain", "OPS_TERRAIN_REFUSED", ("terrain.sculpt",), "strokes"),
+                         ("rules", "OPS_RULES_REFUSED", ("zone.set", "rule.set"), "zones and rules"))
+
+
+def experimental_exclusive(ops, skipped=(), static=False):
+    """None, or (code, offending op, message): the first op (document order) that shares a layer with an experimental family it does not belong to.
+    `skipped` = op ids dropped from the plan (warn_skip), which do not count. `static=True` (check_static, the writers): the terrain family is judged there only against zone/rule
+    ops (the pre-RULES-7 writer behaviour; terrain + feature ops stay a plan-time refusal of Ctx.apply_terrain, unchanged)."""
+    live = [o for o in ops if isinstance(o, dict) and o.get("id") not in skipped]
+    for fam, code, own, what in EXPERIMENTAL_FAMILIES:
+        if not any(o.get("op") in own for o in live):
+            continue
+        if static and fam == "terrain":
+            o = next((o for o in live if o.get("op") in EXPERIMENTAL_FAMILIES[1][2]), None)
+            if o is not None:
+                return (code, o, f"a layer with terrain ops (strokes) may hold only strokes, notes and review marks: {o.get('id')} ({o.get('op')}) is another kind of edit, "
+                                 "so the layer-free baseline of the release check could not hold it fixed (put the strokes in their own layer)")
+            continue
+        for o in live:
+            if o.get("op") not in own and o.get("op") not in NEUTRAL_OPS:
+                return (code, o, f"a layer with {fam} ops ({what}) may hold only {what}, notes and review marks: {o.get('id')} ({o.get('op')}) is another kind of edit, "
+                                 f"so the layer-free baseline of the release check could not hold it fixed (put the {what} in their own layer)")
+    return None
+
+
+
 def _check_rules(doc, bbox_mm, mm, problems):
     """RULES-1 cross-op checks: header version matches content, counts, zones inside the region, rules name an existing zone, one rule per (zone, knob, index)."""
     zones = [o for o in doc.ops if o.get("op") == "zone.set"]
@@ -542,10 +572,9 @@ def _check_rules(doc, bbox_mm, mm, problems):
         if bbox_mm is not None and mm and isinstance(ring, list) and all(_pt(q) for q in ring):
             if any(not (bbox_mm[0] <= x <= bbox_mm[2] and bbox_mm[1] <= y <= bbox_mm[3]) for x, y in ring):
                 _p(problems, "OPS_OUTSIDE_REGION", "zone leaves the region bbox", z.get("id"))
-    if (zones or rules) and any(o.get("op") == "terrain.sculpt" for o in doc.ops):       # RULES-3: the same refusal (and code) as merge.Ctx.apply_terrain, at the writers
-        first = (zones or rules)[0]
-        _p(problems, "OPS_TERRAIN_REFUSED", "a layer with terrain.sculpt strokes may hold only strokes, notes and review marks: "
-           f"{first.get('id')} ({first.get('op')}) changes other geometry (put the sculpt strokes in their own layer)", first.get("id"))
+    bad = experimental_exclusive(doc.ops, static=True)                  # RULES-7: ONE helper for terrain.sculpt and zone/rule layers (same refusal at the writers and at the plan)
+    if bad is not None:
+        _p(problems, bad[0], bad[2], bad[1].get("id"))
     seen = {}
     for r in rules:
         sc = r.get("scope")

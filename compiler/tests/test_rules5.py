@@ -143,8 +143,8 @@ class TestTerraceRefusal(TerraceRig):
 
     def test_the_9m_to_12m_shared_level_case_is_an_explicit_refusal_not_a_comparison(self):
         # a neighbour whose own top stays 15 m still gets a split wall when the shared level moves 9 -> 12 m; RULES-3 compared (false refuse or luck), RULES-5 refuses by rule
-        ops = [zone("za", sq(35, 95, 50, 120)), rule("ra", "za", value=12000),
-               dict(A, id="b2", op="building.set", target={"key": "way/102"}, set={"height_mm": 15000})]
+        # RULES-7: the neighbour's explicit height edit can no longer share the layer (refused at the writers, test_rules7); the rule alone is the refusal case
+        ops = [zone("za", sq(35, 95, 50, 120)), rule("ra", "za", value=12000)]
         self.assertIn("connected block of 2", self.refused("nb15", ops))
 
     def test_check_region_reports_the_blocked_buildings_in_zones_as_an_advisory(self):

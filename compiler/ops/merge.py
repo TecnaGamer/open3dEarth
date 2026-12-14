@@ -54,12 +54,17 @@ def tags_new(r: dict) -> set:
     return set(roof_tags(r))
 
 
+ADMISSION_MODULES = ("isolation.py",)           # rules/*.py outside the registry snapshot that decide admission of a rule hit
+
+
 def code_digest() -> str:
     """the scene key's ops code identity: this package's sources plus the ONE registry snapshot (registry.json, constants.json, registry.pin, resolve.py).
     Inside `compile_region` the snapshot is the one the whole compile holds (rules.registry.pinned), so the key and the pin / knob validation share their bytes."""
     from ..rules import registry as R
     d = Path(__file__).resolve().parent
     out = [[p.name, canon.digest_bytes(p.read_bytes())] for p in sorted(d.glob("*.py"))]
+    for n in ADMISSION_MODULES:                                   # RULES-7: the admission mechanism (which rule-changed buildings may change) is part of the key
+        out.append(["rules/" + n, canon.digest_bytes((d.parent / "rules" / n).read_bytes())])
     out.append(["rules/snapshot", R.snapshot().digest])         # RULES-5: constants.json joins the key (it is in the pin); content, not stat
     return canon.digest_obj(out)
 
@@ -114,13 +119,24 @@ def same_feature(a, b) -> bool:
 
 
 
-DECLARED_PREFIXES = ("z_", "roof_", "facade_")          # attribute families derived from the height decision (z_rule, z_source_mm, z_edits, z_displacement_mm, roof_mm, roof_*, facade_storey_mm, ...)
+# RULES-7: the attributes a zone rule's height knobs (default_heights_mm, roof_allowance_mm) may change on the rule-hit building, EXACT names (no prefix family:
+# appearance fields such as roof_colour, roof_template or facade_kind are not on the list, so a change there is refused). LOCAL-MEASURED on the real Fells hit:
+# z_rule, z_source_mm, roof_mm. z_edits / z_displacement_mm are the lattice-step bookkeeping of the same height decision; facade_storey_mm is height // storeys.
+DECLARED_FIELDS = frozenset({"z_rule", "z_source_mm", "z_edits", "z_displacement_mm", "roof_mm", "facade_storey_mm"})
+
+
+def _bits(x) -> bytes:
+    """the bytes of an array (so +0.0 and -0.0, and every NaN payload, differ)"""
+    return np.ascontiguousarray(x).tobytes()
 
 
 def own_change_only(a, b) -> bool:
-    """RULES-5: `b` (the rule-changed building) may differ from its layer-free baseline `a` ONLY in its own height-derived fields and geometry: same class, key-level
-    identity (kind, assertion names, every assertion kind but height, line flag), identical attributes outside the declared families, the same base height and the same footprint (xy of the base-level
-    vertices). Bounded and cheap; every other feature is still held to bit-identity."""
+    """RULES-7 (supersedes RULES-5): `b` (the rule-changed building) may differ from its layer-free baseline `a` ONLY in the EXACT attributes of DECLARED_FIELDS and in the HEIGHT
+    of its non-base vertices. Chosen sound rule (the simplest): same class, key-level identity (kind, assertion names, every assertion kind but height, line flag), every
+    other attribute equal, the same base height, the same vertex and triangle counts, the triangle connectivity bit-identical, the XY of EVERY vertex bit-identical
+    (so the footprint and base ring cannot move, and no upper vertex can leave the footprint), the base-level vertices (and which vertices they are) bit-identical in x, y
+    and z. +0.0 and -0.0 differ. A change that needs a different roof topology (template eligibility, demotion, roof blocks) is therefore REFUSED, not judged. Bounded
+    and cheap; every other feature is still held to bit-identity."""
     if a.cls != b.cls or str(a.kind) != str(b.kind) or bool(a.lines) != bool(b.lines):
         return False
     if [(n, str(k)) for n, k in a.assertions if n != "height"] != [(n, str(k)) for n, k in b.assertions if n != "height"] \
@@ -128,17 +144,20 @@ def own_change_only(a, b) -> bool:
         return False
     ka, kb = dict(a.attrs), dict(b.attrs)
     for k in set(ka) | set(kb):
-        if ka.get(k) != kb.get(k) and not k.startswith(DECLARED_PREFIXES):
+        if ka.get(k) != kb.get(k) and k not in DECLARED_FIELDS:
             return False
     base = ka.get("base_mm")
     if base is None or base != kb.get("base_mm") or not len(a.verts) or not len(b.verts):
         return False
-
-    def foot(f):
-        at = np.rint(f.verts[:, 2] * 1000.0).astype(np.int64) == int(base)
-        return {tuple(r) for r in np.rint(f.verts[at, :2] * 1000.0).astype(np.int64).tolist()}
-    fa = foot(a)
-    return bool(fa) and fa == foot(b)
+    if a.verts.shape != b.verts.shape or a.verts.dtype != b.verts.dtype or a.tris.shape != b.tris.shape or _bits(a.tris) != _bits(b.tris):
+        return False
+    if _bits(a.verts[:, :2]) != _bits(b.verts[:, :2]):
+        return False
+    ma = np.rint(a.verts[:, 2].astype(np.float64) * 1000.0).astype(np.int64) == int(base)
+    mb = np.rint(b.verts[:, 2].astype(np.float64) * 1000.0).astype(np.int64) == int(base)
+    if not bool(ma.any()) or not np.array_equal(ma, mb):
+        return False
+    return _bits(a.verts[ma]) == _bits(b.verts[mb])
 
 
 class _Scope:
@@ -315,6 +334,9 @@ class Ctx:
         builder._rules = None
         if not zops:
             return
+        bad = S.experimental_exclusive(self.doc.ops, self.skipped)             # RULES-7: a rule layer holds zones, rules, notes and review marks only
+        if bad is not None:
+            raise S.OpsError(bad[0], bad[2], zops[0]["id"])
         zones = [o for o in zops if o["op"] == "zone.set"]
         private = self.private if self.private is not None else (private_hook(self.region, data_root) if data_root is not None else None)
         zone_private_refusal(private, zones)
@@ -326,8 +348,6 @@ class Ctx:
         return [self.ops[i] for i in sorted(self.rules.hits.get(key, ()))] if self.rules is not None else []
 
     # ---- terrain (TERRAIN-1) -----------------------------------------------------------------------------------------------
-    LAYER_OK_WITH_SCULPT = ("terrain.sculpt", "note", "review-mark")
-
     def apply_terrain(self, builder, data_root=None):
         """terrain.sculpt ops -> builder.sculpt_ops (read by terrain.finish_field, the ONE place a Field becomes final). Refusals are
         fail closed: flag off, terrain_mode != grid, corridor_v1, a MIXED layer (a stroke next to any geometry-changing op: the baseline of the
@@ -350,11 +370,9 @@ class Ctx:
         if self.region.get("params", {}).get("corridor_v1"):
             raise S.OpsError("OPS_NOT_ENABLED", "terrain.sculpt cannot be combined with corridor_v1 zones (the corridor replaces ground_z inside zones)",
                              ops[0]["id"])
-        mixed = [o for o in self.doc.ops if o["op"] not in self.LAYER_OK_WITH_SCULPT and o["id"] not in self.skipped]
-        if mixed:
-            raise S.OpsError("OPS_TERRAIN_REFUSED", "a layer with terrain.sculpt strokes may hold only strokes, notes and review marks: "
-                             f"{mixed[0]['id']} ({mixed[0]['op']}) changes other geometry, so the layer-free baseline of the release check "
-                             "could not hold it fixed (put the sculpt strokes in their own layer)", ops[0]["id"])
+        bad = S.experimental_exclusive(self.doc.ops, self.skipped)             # RULES-7: the shared helper (also run by check_static at the writers)
+        if bad is not None:
+            raise S.OpsError(bad[0], bad[2], ops[0]["id"])
         cell = int(P["drape_cell_mm"])
         probs = []
         geoms, unlocated, inp = [], 0, None
@@ -565,7 +583,7 @@ class Ctx:
         if self.rules is not None:
             probs += self._isolation_problems()
         for ck in sorted(set(base) | set(fmap)):
-            if ck[1] in self.target_keys:
+            if ck[1] in self.target_keys and self.rules is None:        # RULES-7: no target exemption in a rule layer (it cannot hold feature ops; fail closed if one ever did)
                 continue
             a, b = base.get(ck), fmap.get(ck)
             ref = a or b
