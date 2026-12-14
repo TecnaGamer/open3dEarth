@@ -176,6 +176,10 @@ class FreedField:
 FREED = (
     FreedField("features.arrow", r"positions_q", "D_FEAT_POSITIONS", "law"),
     FreedField("features.arrow", r"observations", "D_OBS_IDS"),
+    FreedField("features.arrow", r"kind", "D_KIND_MEET"),                                  # VERIFY-11 M1: the feature kind is the meet of its assertions (the writer's invariant)
+    FreedField("visual.glb", r"extras\.kind", "D_KIND_MEET"),
+    FreedField("provenance.json", r"kind", "D_KIND_MEET"),
+    FreedField("provenance.json", r"obs\.0\.kind", "D_KIND_MEET"),
     FreedField("features.arrow", r"assertions", "D_ASSERTIONS_AGREE"),
     FreedField("features.arrow", r"attr:{attr}", "D_FEAT_ATTR_BOUND", "law"),
     FreedField("visual.glb", r".*\.POSITION", "D_GLB_FROM_FEATURES"),
@@ -339,7 +343,34 @@ def d_prov_attr(ctx, owner, params):
     return v
 
 
-DERIVATIONS = {"D_COLLISION_FROM_FEATURES": d_collision_from_features, "D_GLB_FROM_FEATURES": d_glb_from_features, "D_OBS_IDS": d_obs_ids,
+def d_kind_meet(ctx, owner, params):
+    """VERIFY-11 M1 (REVIEW4): recomputed from the layered release, never a bare permission: the evidence kind of a feature is the MEET of its assertion kinds (the
+    writer's own invariant, SceneFeature._add / observations._assertions). The kind carried by features.arrow, by the provenance.json feature record, by its geometry
+    observation (obs.0 body) and by the visual.glb node extras must all equal that meet."""
+    from ..observations import meet
+    fe = getattr(ctx.r1, "feature_by_owner", {}).get(owner)
+    if fe is None:
+        return []
+    try:
+        want = meet(_kind(a) for a in fe["assertions"]).value
+    except (ValueError, KeyError):
+        return [Violation("CROSS_PRODUCT", "features.arrow", owner, "kind", "the feature's assertions do not name evidence kinds, so its kind cannot be recomputed")]
+    v = []
+    if fe["kind"] != want:
+        v.append(Violation("CROSS_PRODUCT", "features.arrow", owner, "kind", f"the feature kind {fe['kind']!r} is not the meet {want!r} of its assertions"))
+    _, g = _geom_obs(ctx, owner)
+    pk = getattr(ctx.r1, "prov_kind", {}).get(owner)
+    if pk is not None and pk != want:
+        v.append(Violation("CROSS_PRODUCT", "provenance.json", owner, "kind", f"the provenance feature kind {pk!r} is not the meet {want!r} of the feature's assertions"))
+    if g is not None and g["body"].get("kind") != want:
+        v.append(Violation("CROSS_PRODUCT", "provenance.json", owner, "obs.0.kind", f"the geometry observation's kind {g['body'].get('kind')!r} is not the meet {want!r} of the feature's assertions"))
+    gk = getattr(ctx.r1, "glb_kind", {}).get(owner)
+    if gk is not None and gk != want:
+        v.append(Violation("CROSS_PRODUCT", "visual.glb", owner, "extras.kind", f"the GLB node kind {gk!r} is not the meet {want!r} of the feature's assertions"))
+    return v
+
+
+DERIVATIONS = {"D_KIND_MEET": d_kind_meet, "D_COLLISION_FROM_FEATURES": d_collision_from_features, "D_GLB_FROM_FEATURES": d_glb_from_features, "D_OBS_IDS": d_obs_ids,
                "D_PROV_POSITIONS": d_prov_positions, "D_ASSERTIONS_AGREE": d_assertions_agree, "D_PROV_ATTR": d_prov_attr}
 assert not registry_problems(), registry_problems()
 

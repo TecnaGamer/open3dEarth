@@ -245,6 +245,11 @@ class ToyMutations(ToyBase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.setUpVerdicts()
+
+    @classmethod
+    def setUpVerdicts(cls):
+        """the verdicts of the whole mutation corpus, computed at CLASS level (VERIFY-11 H1: the inventory traces this hook and re-runs it inside site_off)"""
         cls.results = M.run(cls.b0, cls.root / "mut", base_release=cls.r0)
 
     def test_every_mutant_judged_as_expected(self):

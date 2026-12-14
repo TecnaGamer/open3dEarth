@@ -132,6 +132,8 @@ class Release:
         self.idmap = Idmap()
         self.self_digests: dict = {}       # sha256 digest string of a sibling product -> "@ref:<product>"
         self.keep_bytes: dict = {}
+        self.glb_kind: dict = {}           # owner -> extras kind of its visual.glb node (D_KIND_MEET)
+        self.prov_kind: dict = {}          # owner -> kind of its provenance.json feature record (D_KIND_MEET)
 
     def add(self, product, owner, fields, values=None):
         k = (product, owner)
@@ -433,6 +435,15 @@ def parse_glb(data: bytes, what: str):
     return j, vb, arrs, mats
 
 
+def _extras_without_kind(ex):
+    """VERIFY-11 M1: the node extras `kind` is the feature's evidence kind (a recomputed derivation, D_KIND_MEET); every other extras key stays one bit-equal field"""
+    return {k: v for k, v in ex.items() if k != "kind"} if isinstance(ex, dict) else ex
+
+
+def _extras_kind(ex):
+    return ex.get("kind", "<absent>") if isinstance(ex, dict) else "<no extras dict>"
+
+
 def _decode_glb_product(rel: Release, product: str, ident):
     """ident(node) -> (owner, check_info). visual.glb: feature owner; assets.glb: asset owner."""
     data = rel.keep_bytes[product]
@@ -450,7 +461,8 @@ def _decode_glb_product(rel: Release, product: str, ident):
         flds, vals = {"name": idm.digest(nd.get("name")), "mesh_name": idm.digest(ms.get("name")), "nkeys": idm.digest(sorted(nd)),
                       "mkeys": idm.digest(sorted(ms)),
                       "xf": idm.digest({k: nd[k] for k in ("translation", "rotation", "scale", "matrix") if k in nd}),
-                      "extras": idm.digest(nd.get("extras")), "nprim": idm.digest(len(ms["primitives"]))}, {}
+                      "extras": idm.digest(_extras_without_kind(nd.get("extras"))), "extras.kind": idm.digest(_extras_kind(nd.get("extras"))),
+                      "nprim": idm.digest(len(ms["primitives"]))}, {}
         for pi, p in enumerate(ms["primitives"]):
             pre = f"p{pi}."
             mat = mats[p["material"]] if p.get("material") is not None else None
@@ -481,6 +493,7 @@ def decode_visual(rel: Release):
                 or not isinstance(ex.get("source"), str) or not isinstance(ex.get("feature_id"), str):
             refuse("visual.glb", "a node does not name its feature (extras class/source/key/feature_id)")
         o = ("F", ex["class"], f"{ex['source']}\x1f{ex['key']}")
+        rel.glb_kind[o] = ex.get("kind", "<absent>")
         if o not in rel.feature_by_owner:
             refuse("visual.glb", f"a node for {ex['class']} {ex['key']} that is no feature (orphan)", "ORPHAN_RECORD")
         f = rel.feature_by_owner[o]
@@ -782,6 +795,7 @@ def _prov_feature_fields(rel, r):
             refuse("provenance.json", "an observation's attributes/assertions have an unknown shape", "UNMAPPED_RECORD")
         p = f"obs.{i}."
         flds[p + "positions_q"] = idm.digest(body["positions_q"])
+        flds[p + "kind"] = idm.digest(body.get("kind", "<absent>"))                    # VERIFY-11 M1: split out of `rest` (a recomputed derivation, D_KIND_MEET)
         flds[p + "assertion_names"] = idm.digest([a[0] for a in asr])
         flds[p + "assertions"] = idm.digest(asr)
         names = [a[0] for a in at]
@@ -792,7 +806,7 @@ def _prov_feature_fields(rel, r):
             for k, v in at:
                 flds[p + "attr:" + k] = idm.digest(v)
         flds[p + "rest"] = idm.digest({**{k: v for k, v in o.items() if k not in ("observation_id", "body")},
-                                       "body": {k: v for k, v in body.items() if k not in _OBS_BODY_FREE}})
+                                       "body": {k: v for k, v in body.items() if k not in _OBS_BODY_FREE and k != "kind"}})
     return flds
 
 
@@ -805,7 +819,8 @@ def decode_provenance(rel: Release):
     feats = {_fid_owner(rel, "provenance.json", r["feature_id"]) for r in raw.get("features", [])}
     if feats != set(rel.feature_by_owner):
         refuse("provenance.json", "feature records are not exactly the features of features.arrow", "OWNER_SET")
-    rel.prov_obs = {rel.fid_owner[r["feature_id"]]: r["observations"] for r in raw["features"]}      # raw observation lists (laws.consistency re-hashes the bodies of covered owners)
+    rel.prov_obs = {rel.fid_owner[r["feature_id"]]: r["observations"] for r in raw["features"]}
+    rel.prov_kind = {rel.fid_owner[r["feature_id"]]: r.get("kind", "<absent>") for r in raw["features"]}      # raw observation lists (laws.consistency re-hashes the bodies of covered owners)
     for r in raw["features"]:                                                    # one observation list: features.arrow and provenance.json name the same ids
         ids = [o.get("observation_id") if isinstance(o, dict) else None for o in r.get("observations", [])]
         if ids != list(rel.feature_by_owner[rel.fid_owner[r["feature_id"]]]["observations"]):

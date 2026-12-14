@@ -100,8 +100,8 @@ class _Scan(ast.NodeVisitor):
         self.generic_visit(n)
 
 
-def scan(rel):
-    src = (ROOT / rel).read_text()
+def scan(rel, src=None):
+    src = (ROOT / rel).read_text() if src is None else src
     tree = ast.parse(src)
     sc = _Scan(SOURCES[rel])
     sc.visit(tree)
@@ -111,6 +111,32 @@ def scan(rel):
         seen[base] = seen.get(base, -1) + 1
         out.append((f"{base}:{seen[base]}", node))
     return tree, out
+
+
+def site_keys(rel, src=None) -> dict:
+    """VERIFY-11 M2: site id -> CONTENT key = sha256(file | enclosing function | kind | normalised source of the emission) + "#k" (k = rank among sites of the same
+    function with identical text). A waiver is carried only while its key is unchanged, so it cannot slide onto another site when sites are added or renumbered."""
+    import hashlib
+    _, sites = scan(rel, src)
+    seen, out = {}, {}
+    for sid, node in sites:
+        _, qual, kind = sid.split(":")[:3]
+        h = hashlib.sha256("|".join((rel, qual, kind, ast.unparse(node))).encode()).hexdigest()[:16]
+        seen[h] = seen.get(h, -1) + 1
+        out[sid] = f"{h}#{seen[h]}"
+    return out
+
+
+def all_keys() -> dict:
+    out = {}
+    for rel in SOURCES:
+        out.update(site_keys(rel))
+    return out
+
+
+def carry_waivers(old: dict, keys: dict) -> dict:
+    """the waivers of `old` ({id: {reason, kind, key, ...}}) that still describe the SAME site: id exists AND content key unchanged"""
+    return {i: w for i, w in old.items() if i in keys and isinstance(w, dict) and w.get("key") == keys[i]}
 
 
 def inventory() -> list:
@@ -170,11 +196,14 @@ class _Rewrite(ast.NodeTransformer):
 
 
 class _Swap:
-    """swap the code objects of the production functions of ONE source file for the rewritten ones; restore on exit"""
+    """swap the code objects of the production functions of ONE source file for the rewritten ones; restore on exit. VERIFY-11 H1: classmethod, staticmethod and
+    property members are unwrapped (`__func__`, `fget`); `.swapped` lists the qualified names swapped, and a caller that needs a function swapped checks it
+    (a function that could not be swapped is an error, never silently skipped)"""
 
     def __init__(self, rel, mode, target=None):
         self.rel, self.mode, self.target = rel, mode, target
         self.saved = []
+        self.swapped = set()
 
     def __enter__(self):
         tree, sites = scan(self.rel)
@@ -192,19 +221,35 @@ class _Swap:
         ns = dict(mod.__dict__)
         exec(compile(ast.Module(defs, []), str(ROOT / self.rel), "exec"), ns)
         for d in defs:
-            self._copy(getattr(mod, d.name), ns[d.name])
+            self._copy(getattr(mod, d.name), ns[d.name], d.name)
         return self
 
-    def _copy(self, old, new):
+    @staticmethod
+    def _fn(x):
+        """the plain function behind a class member (function | classmethod | staticmethod | property), or None"""
+        if isinstance(x, (classmethod, staticmethod)):
+            x = x.__func__
+        elif isinstance(x, property):
+            x = x.fget
+        return x if hasattr(x, "__code__") else None
+
+    def _swap_fn(self, o, v, qual):
+        if o is not None and v is not None and o.__code__.co_freevars == v.__code__.co_freevars:
+            self.saved.append((o, o.__code__))
+            o.__code__ = v.__code__
+            self.swapped.add(qual)
+
+    def _copy(self, old, new, qual):
         if isinstance(old, type):
             for k, v in vars(new).items():
                 o = old.__dict__.get(k)
-                if hasattr(o, "__code__") and hasattr(v, "__code__") and o.__code__.co_freevars == v.__code__.co_freevars:
-                    self.saved.append((o, o.__code__))
-                    o.__code__ = v.__code__
-        elif hasattr(old, "__code__") and old.__code__.co_freevars == new.__code__.co_freevars:
-            self.saved.append((old, old.__code__))
-            old.__code__ = new.__code__
+                if isinstance(v, property) and isinstance(o, property):
+                    for part in ("fget", "fset", "fdel"):
+                        self._swap_fn(getattr(o, part), getattr(v, part), f"{qual}.{k}") if getattr(o, part) and getattr(v, part) else None
+                    continue
+                self._swap_fn(self._fn(old.__dict__.get(k)), self._fn(v), f"{qual}.{k}")
+        elif hasattr(old, "__code__"):
+            self._swap_fn(old, new, qual)
 
     def __exit__(self, *a):
         for f, c in reversed(self.saved):
@@ -212,6 +257,10 @@ class _Swap:
         mod = importlib.import_module(modname(self.rel))
         mod.__dict__.pop("_o3e_hit", None)
         mod.__dict__.pop("_o3e_ghost", None)
+
+
+def swapped_covers(swapped, qual) -> bool:
+    return any(qual == s or qual.startswith(s + ".") for s in swapped)
 
 
 class site_off:
@@ -224,6 +273,10 @@ class site_off:
     def __enter__(self):
         from compiler.verify import compare as C
         self.swap = _Swap(self.rel, "off", self.sid).__enter__()
+        qual = self.sid.split(":")[1]
+        if not swapped_covers(self.swap.swapped, qual):
+            self.swap.__exit__()
+            raise RuntimeError(f"site_off({self.sid}): the function {qual} could not be swapped, so the site is NOT switched off (never a silent no-op)")
         self.real = C.verify
 
         def verify(*a, **k):
@@ -253,10 +306,20 @@ class trace_all:
             s.__exit__()
 
 
+def run_class_level(c):
+    """class-level verdicts (H1): set the class up again (only its `setUpVerdicts` hook if it has one)"""
+    hook = getattr(c, "setUpVerdicts", None)
+    if hook is not None:
+        hook()
+    else:
+        c.tearDownClass()
+        c.setUpClass()
+
+
 # ---- running detectors -----------------------------------------------------------------------------------------------------------------------------------
 FRESH = {"compiler.tests.test_terrain3.Toy3"}           # classes whose tests cache a compile: set up again for every site (a cached compile would hide the switch)
 TEST_FILES = ["compiler.tests.test_verify", "compiler.tests.test_verify_v3", "compiler.tests.test_verify_v5", "compiler.tests.test_verify_v7",
-              "compiler.tests.test_verify_v9", "compiler.tests.test_terrain3"]
+              "compiler.tests.test_verify_v9", "compiler.tests.test_verify_v11", "compiler.tests.test_terrain3"]
 SKIP_CLASSES = {"MechanismOff", "MechanismOffGate", "Inventory"}
 
 
@@ -276,13 +339,41 @@ def run_one(cls, name) -> bool:
     return res.wasSuccessful()
 
 
-def regenerate(files=None, waivers=None):
-    """re-trace every test of TEST_FILES under instrumentation: site -> [tests that execute it]"""
-    old = json.loads(REGISTRY.read_text()) if REGISTRY.exists() else {"waivers": {}}
-    hits_by = {}
+def class_level_only(files=None) -> dict:
+    """{class: sites executed in its setUpClass}: the cheap half of `regenerate` (no test is run)"""
+    out = {}
     with trace_all():
         for f, n, c in test_classes(files):
+            HITS.clear()
             c.setUpClass()
+            try:
+                out[f"{f}.{n}"] = set(HITS)
+            finally:
+                c.tearDownClass()
+    return out
+
+
+def merge_class_level(files=None):
+    """add the class-level detector entries to the existing registry without re-running the tests"""
+    reg = json.loads(REGISTRY.read_text())
+    for cname, hs in class_level_only(files).items():
+        for sid in hs:
+            if sid in reg["detectors"] and cname + ".*" not in reg["detectors"][sid]:
+                reg["detectors"][sid].append(cname + ".*")
+    REGISTRY.write_text(json.dumps(reg, indent=1, sort_keys=True) + "\n")
+
+
+def regenerate(files=None):
+    """re-trace every test of TEST_FILES under instrumentation: site -> [tests that execute it]. VERIFY-11 H1: the verdicts a class computes in `setUpClass` are
+    traced too: a site executed there (and by no test of its own) is attributed to the whole class ("<module>.<Class>.*": all its tests are its detectors, and the
+    switch-off test sets the class up AGAIN inside `site_off`; a class with a `setUpVerdicts` hook re-runs only that hook)."""
+    old = json.loads(REGISTRY.read_text()) if REGISTRY.exists() else {"waivers": {}}
+    hits_by, cls_hits = {}, {}
+    with trace_all() as tr:
+        for f, n, c in test_classes(files):
+            HITS.clear()
+            c.setUpClass()
+            cls_hits[f"{f}.{n}"] = set(HITS)
             try:
                 for t in sorted(x for x in dir(c) if x.startswith("test")):
                     HITS.clear()
@@ -291,9 +382,16 @@ def regenerate(files=None, waivers=None):
                         hits_by.setdefault(sid, []).append(f"{f}.{n}.{t}")
             finally:
                 c.tearDownClass()
+        swapped = {rel: s.swapped for rel, s in zip(SOURCES, tr.swaps)}
     ids = inventory()
+    for i in ids:                                                     # a site whose function could not be swapped would be traced as "never executed": refuse
+        if not swapped_covers(swapped[i.split(":")[0]], i.split(":")[1]):
+            raise RuntimeError(f"trace: the function of site {i} could not be instrumented")
+    for cname, hs in cls_hits.items():
+        for sid in hs:
+            hits_by.setdefault(sid, []).append(cname + ".*")          # executed at class level (a per-test hit elsewhere does not replace it)
     det = {i: hits_by.get(i, [])[:40] for i in ids}
-    wv = {k: v for k, v in old.get("waivers", {}).items() if k in det}
+    wv = carry_waivers(old.get("waivers", {}), all_keys())
     REGISTRY.write_text(json.dumps({"detectors": {i: det[i] for i in ids}, "waivers": wv}, indent=1, sort_keys=True) + "\n")
     return det
 

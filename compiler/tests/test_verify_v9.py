@@ -487,12 +487,51 @@ class Inventory(unittest.TestCase):
         self.assertEqual(stale, [], "registry entries for sites that no longer exist: regenerate")
         self.assertTrue(set(wv) <= set(det))
 
+    KINDS = {"unreached": "no test executes this refusal: 'fails closed' is read from the code, NOT shown",
+             "unreached_out_of_scope": "no test executes it and no producer ceiling can reach it (rule layer, not registered): V6 must add detectors",
+             "reached_unasserted": "a test executes this refusal, but no test fails when it is deleted: 'fails closed' is NOT shown",
+             "fail_closed_proved": "with the site deleted the proof test still ends in a non-ACCEPT verdict (checked by test_each_fail_closed_proof_holds)"}
+
     def test_every_site_has_a_detector_or_a_reasoned_waiver(self):
         det, wv = self.reg["detectors"], self.reg["waivers"]
         bare = sorted(i for i in self.ids if not det.get(i) and not wv.get(i))
         self.assertEqual(bare, [], "emission sites that no test executes and that have no waiver reason")
-        for i, why in wv.items():
-            self.assertTrue(isinstance(why, str) and len(why) > 20, i)
+        for i, w in wv.items():
+            self.assertTrue(isinstance(w, dict) and set(w) >= {"reason", "kind", "key"}, i)
+            self.assertTrue(isinstance(w["reason"], str) and len(w["reason"]) > 20, i)
+            self.assertIn(w["kind"], self.KINDS, i)
+
+    def test_a_waiver_is_keyed_by_the_content_of_its_site(self):
+        """M2: the key (function + normalised source of the emission) of every waiver is the CURRENT key of its site"""
+        keys = self.VS.all_keys()
+        stale = sorted(i for i, w in self.reg["waivers"].items() if w["key"] != keys.get(i))
+        self.assertEqual(stale, [], "waivers whose site text changed (re-judge them; regenerate drops them)")
+
+    def test_a_site_added_above_a_waived_one_does_not_inherit_its_waiver(self):
+        """REVIEW4 M2 scenario: a new Violation("LAW_FIELD", ...) at the top of Law.check renumbers the old LAW_FIELD:0 to :1; the old :1 waiver must NOT land on the
+        central rule, and the new site has no waiver"""
+        VS = self.VS
+        rel = "compiler/verify/laws.py"
+        src = (VS.ROOT / rel).read_text()
+        anchor = "    def check(self, ctx, owner, product, rec0, rec1, params):\n        v = []\n        freed, other = _freed_changed("
+        self.assertEqual(src.count(anchor), 1)
+        new_src = src.replace(anchor, anchor.replace("        v = []\n", '        v = [Violation("LAW_FIELD", product, owner, "-", "a new first check")]\n', 1))
+        new_keys = VS.site_keys(rel, new_src)
+        old = {i: {"reason": "x" * 30, "kind": "unreached", "key": k} for i, k in VS.site_keys(rel).items()}
+        carried = VS.carry_waivers(old, new_keys)
+        self.assertNotIn("compiler/verify/laws.py:Law.check:V:LAW_FIELD:0", carried)          # the new site: its old id carried a different text
+        self.assertNotIn("compiler/verify/laws.py:Law.check:V:LAW_FIELD:1", carried)          # the old central rule, now :1, must not inherit the old :1 waiver
+        self.assertIn("compiler/verify/laws.py:Law.check:V:LAW_FIELD:2", set(new_keys))
+        self.assertEqual({i for i in old if i not in carried and "Law.check:V:LAW_FIELD" not in i and i in new_keys}, set(), "an unrelated waiver was dropped")
+
+    def test_waiver_kinds_agree_with_what_the_tests_do(self):
+        """an 'unreached' waiver is executed by no test; 'reached_unasserted' by at least one (checked against the traced registry)"""
+        det = self.reg["detectors"]
+        for i, w in self.reg["waivers"].items():
+            if w["kind"].startswith("unreached"):
+                self.assertEqual(det.get(i), [], f"{i} is executed by {det.get(i)}: its waiver says 'unreached'")
+            else:
+                self.assertTrue(det.get(i), f"{i} is executed by no test: its waiver says {w['kind']!r}")
 
     def test_the_scan_finds_the_known_sites(self):
         """the scan itself is not blind: sites of every kind exist, including the ones this task named"""
@@ -515,7 +554,19 @@ class Inventory(unittest.TestCase):
         self.assertIs(L.LZonly.positions.__code__, before)
         self.assertEqual([x.code for x in L.LZonly.positions(L.LAWS["L-ZONLY"], *args)], ["LAW_TOPOLOGY"])
 
+    def _prepare(self, tests, classes, ready):
+        for t in tests:
+            cname = t.rsplit(".", 1)[0]
+            if cname in ready and cname not in self.VS.FRESH:
+                continue
+            if cname in ready:
+                classes[cname].tearDownClass()
+            classes[cname].setUpClass()
+            ready.add(cname)
+
     def test_each_site_off_is_noticed_by_a_detector(self):
+        """H1 (REVIEW4): a detector entry "<module>.<Class>.*" is a CLASS-LEVEL verdict (computed in setUpClass): the class is set up again INSIDE site_off (only its
+        setUpVerdicts hook if it has one) and every test of the class is a detector"""
         VS = self.VS
         det = self.reg["detectors"]
         classes = {f"{f}.{n}": c for f, n, c in VS.test_classes()}
@@ -526,19 +577,29 @@ class Inventory(unittest.TestCase):
                 if not tests:
                     continue
                 noticed = False
-                for t in tests:                                                                # set the classes up BEFORE the site is deleted
-                    cname = t.rsplit(".", 1)[0]
-                    if cname not in ready or cname in VS.FRESH:
-                        if cname in ready:
-                            classes[cname].tearDownClass()
+                cl = {t.rsplit(".", 1)[0] for t in tests if t.endswith(".*")}
+                self._prepare([t for t in tests if not t.endswith(".*")], classes, ready)
+                for cname in cl:
+                    if cname not in ready:
                         classes[cname].setUpClass()
                         ready.add(cname)
                 with VS.site_off(sid):
-                    for t in tests:
-                        cname, tname = t.rsplit(".", 1)
-                        if not VS.run_one(classes[cname], tname):
+                    for cname in sorted(cl):
+                        VS.run_class_level(classes[cname])
+                        names = sorted(x for x in dir(classes[cname]) if x.startswith("test"))
+                        if any(not VS.run_one(classes[cname], x) for x in names):
                             noticed = True
                             break
+                    if not noticed:
+                        for t in tests:
+                            if t.endswith(".*"):
+                                continue
+                            cname, tname = t.rsplit(".", 1)
+                            if not VS.run_one(classes[cname], tname):
+                                noticed = True
+                                break
+                for cname in cl:                                                              # the verdicts of the class are the unswitched ones again
+                    VS.run_class_level(classes[cname])
                 if not noticed:
                     silent.append(sid)
         finally:
@@ -547,6 +608,36 @@ class Inventory(unittest.TestCase):
                     classes[cname].tearDownClass()
                 except Exception:                                                              # noqa: BLE001
                     pass
-        waived = set(self.reg["waivers"])
-        left = sorted(set(silent) - waived)
+        waived = self.reg["waivers"]
+        left = sorted(set(silent) - set(waived))
         self.assertEqual(left, [], "emission sites that no detector notices when they are deleted (executed by a test, asserted by none): " + json.dumps(left))
+        if os.environ.get("O3E_SILENT_OUT"):
+            Path(os.environ["O3E_SILENT_OUT"]).write_text(json.dumps(sorted(silent)))
+        wrong = sorted(i for i, w in waived.items() if w["kind"] == "reached_unasserted" and i not in silent)
+        self.assertEqual(wrong, [], "waived as 'reached_unasserted' but a detector DOES notice them now: drop the waiver, it is a detector: " + json.dumps(wrong))
+        # a site every one of whose detectors is silent must carry a waiver of the kind that says so
+        self.assertEqual(sorted(i for i in silent if waived[i]["kind"] not in ("reached_unasserted", "fail_closed_proved")), [])
+
+    def test_each_fail_closed_proof_holds(self):
+        """a 'fail_closed_proved' waiver names a proof test: it executes the site (normally) and still passes with the site deleted (its verdict is not ACCEPT)"""
+        VS = self.VS
+        classes = {f"{f}.{n}": c for f, n, c in VS.test_classes()}
+        done = 0
+        for sid, w in sorted(self.reg["waivers"].items()):
+            if w["kind"] != "fail_closed_proved":
+                continue
+            cname, tname = w["proof"].rsplit(".", 1)
+            c = classes[cname]
+            c.setUpClass()
+            try:
+                VS.HITS.clear()
+                with VS.trace_all():
+                    self.assertTrue(VS.run_one(c, tname), w["proof"])
+                    hit = set(VS.HITS)
+                self.assertIn(sid, hit, f"the proof {w['proof']} does not execute {sid}")
+                with VS.site_off(sid):
+                    self.assertTrue(VS.run_one(c, tname), f"with {sid} deleted the proof {w['proof']} no longer ends in a non-ACCEPT verdict")
+                done += 1
+            finally:
+                c.tearDownClass()
+        self.assertEqual(done, sum(1 for w in self.reg["waivers"].values() if w["kind"] == "fail_closed_proved"))
