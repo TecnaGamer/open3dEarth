@@ -251,9 +251,11 @@ class V5(V5Base):
     def _scaled_sculpt_delta(self, k):
         d = self.sculpt_delta(producer="terrain.sculpt")
         e = d.entries[0]
-        pts = np.asarray(e.selector["polygon_mm"], float)
-        c = pts.mean(axis=0)
-        big = [[int(round(x)), int(round(y))] for x, y in (c + (pts - c) * k)]
+        mp = e.selector["polygon_mm"]                                        # VERIFY-9: a ring (this toy helper) or a multipolygon (parts -> rings -> points)
+        mp = [[mp]] if isinstance(mp[0][0], int) else mp
+        allp = np.asarray([pt for part in mp for ring in part for pt in ring], float)
+        c = allp.mean(axis=0)
+        big = [[[[int(round(x)), int(round(y))] for x, y in (c + (np.asarray(ring, float) - c) * k)] for ring in part] for part in mp]
         ent = D.Entry({**e.selector, "polygon_mm": big}, e.products, e.law, {**e.params, "region_mm": big})
         return D.Delta(d.layer, d.baseline_recipe, d.producer, [ent], *(["none"] if hasattr(d, "baseline_ops") else []))
 
@@ -571,9 +573,14 @@ class V5(V5Base):
         d = self.sculpt_delta()
         e = d.entries[0]
         explicit = D.Entry(e.selector, tuple(sorted(L.LAWS[e.law].free_products)), e.law, e.params)
-        rot = list(e.selector["polygon_mm"])
+        mp = e.selector["polygon_mm"]
+        was_ring = isinstance(mp[0][0], int)
+        mp = [[mp]] if was_ring else mp
+        rot = list(mp[0][0])
         rot = rot[2:] + rot[:2]
-        rev = D.Entry({**e.selector, "polygon_mm": rot[::-1]}, (), e.law, {**e.params, "region_mm": rot[::-1], "classes": list(reversed(e.params["classes"]))})
+        rmp = [[rot[::-1]] + mp[0][1:]] + mp[1:]                          # the first exterior rotated and reversed (a clockwise ring from another start)
+        rmp = rmp[0][0] if was_ring else rmp
+        rev = D.Entry({**e.selector, "polygon_mm": rmp}, (), e.law, {**e.params, "region_mm": rmp, "classes": list(reversed(e.params["classes"]))})
         a = D.Delta(d.layer, d.baseline_recipe, d.producer, [e]).digest()
         self.assertEqual(a, D.Delta(d.layer, d.baseline_recipe, d.producer, [explicit]).digest())
         self.assertEqual(a, D.Delta(d.layer, d.baseline_recipe, d.producer, [rev]).digest())

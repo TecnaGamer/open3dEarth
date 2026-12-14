@@ -45,21 +45,55 @@ def _ring_ok(g) -> bool:
     return bool(shapely.is_valid(g)) and g.area > 0.0
 
 
-def _poly(p, what):
-    if not isinstance(p, list) or len(p) < 3 or not all(isinstance(v, list) and len(v) == 2 and all(_is_int(c) for c in v) for v in p):
-        raise DeltaError(f"{what}: polygon_mm must be >= 3 integer [e, n] points")
+def _is_ring(r) -> bool:
+    return isinstance(r, list) and len(r) >= 3 and all(isinstance(v, list) and len(v) == 2 and all(_is_int(c) for c in v) for v in r)
+
+
+def _is_multi(p) -> bool:
+    """the multipolygon form: a non-empty list of polygons, a polygon being a non-empty list of rings (the first is the exterior, the others are holes)"""
+    return (isinstance(p, list) and len(p) >= 1 and all(isinstance(q, list) and len(q) >= 1 and all(_is_ring(r) for r in q) for q in p))
+
+
+MAX_PARTS_HARD = 4096                                             # no region has more polygons than this (a malformed-input guard; the producer ceiling is lower)
+
+
+def geom_mm(p, what="region"):
+    """the shapely geometry (integer millimetres as floats) of a region: EITHER one ring (a list of >= 3 integer [e, n]: a simple polygon) OR a multipolygon
+    (a list of polygons, each a list of rings, exterior first then holes). Valid and of positive area, or DeltaError (a bow-tie, a hole outside its exterior,
+    two parts that overlap, a repeated or collinear ring have no honest area)."""
     import shapely
-    g = shapely.polygons(np.asarray(p, float))
+    if _is_ring(p):
+        g = shapely.polygons(np.asarray(p, float))
+    elif _is_multi(p):
+        if len(p) > MAX_PARTS_HARD:
+            raise DeltaError(f"{what}: {len(p)} polygons exceed {MAX_PARTS_HARD}")
+        g = shapely.multipolygons([shapely.polygons(np.asarray(q[0], float), [np.asarray(r, float) for r in q[1:]] or None) for q in p])
+    else:
+        raise DeltaError(f"{what}: a region is one ring of >= 3 integer [e, n] points or a list of polygons (a list of rings: exterior first, then holes)")
     if not _ring_ok(g):
-        raise DeltaError(f"{what}: the ring must be a simple polygon with a positive area (a bow-tie, a repeated or collinear ring has no honest area): "
-                         f"{shapely.is_valid_reason(g)}")
+        raise DeltaError(f"{what}: the region must be a simple polygon (valid, with a positive area: a bow-tie, a repeated or collinear ring, a hole outside its exterior or overlapping "
+                         f"parts have no honest area): {shapely.is_valid_reason(g)}")
+    return g
+
+
+def geom_m(p, what="region"):
+    """geom_mm in metres"""
+    import shapely
+    return shapely.transform(geom_mm(p, what), lambda a: a / 1000.0)
+
+
+def n_parts(p) -> int:
+    return len(p) if _is_multi(p) else 1
+
+
+def _poly(p, what):
+    geom_mm(p, what)
     return p
 
 
 def polygon_area_m2(poly) -> float:
-    """area of a SIMPLE ring (shapely, exact on the integer mm vertices); a ring that is not simple has no area here (see _poly, which refuses it)"""
-    import shapely
-    return float(shapely.polygons(np.asarray(poly, float)).area) / 1e6
+    """area of a valid region (shapely, exact on the integer mm vertices; holes subtract); a region that is not valid has no area here (see geom_mm)"""
+    return float(geom_mm(poly).area) / 1e6
 
 
 def _ground_classes():
@@ -84,10 +118,14 @@ def height_derived() -> dict:
 # producer -> ceiling. `attrs`: the attribute names (and bound kinds) the producer may free at all; `aspects`: the assertion aspects whose kind it may change.
 # There is no tolerance ceiling: the horizontal displacement of a vertical move is the model laws.horizontal_allowed_m (VERIFY-7 M-B).
 # The law parameters of an entry are bounded here AND, for a producer whose causal inputs the verifier can read (ceilings.py), against the region recomputed from the layer.
+MAX_PARTS = 512        # VERIFY-9 H2/M1: separate polygons (stroke areas) of ONE multipolygon entry the terrain.sculpt producer may declare; beyond it the compile is refused (typed)
 CEILINGS = {
     "none": {"laws": frozenset(), "classes": frozenset(), "selector": (), "max_entries": 0, "max_area_m2": 0.0, "attrs": None, "aspects": frozenset()},
     "terrain.sculpt": {"laws": frozenset({"L-ZONLY", "L-DERIVED-OWN"}), "classes": "GROUND", "selector": ("polygon", "report"), "max_entries": 8, "max_area_m2": 4.0e6,
-                       "attrs": height_derived, "aspects": frozenset({"height"})},
+                       "max_parts": MAX_PARTS, "attrs": height_derived, "aspects": frozenset({"height"}),
+                       # H1 (VERIFY-9): the writer scene_osm.py gives an OSM car-road centreline footprint/height/surface the SAME kind (z_kind of its draped z), so a
+                       # stroke that makes the z inferred flips all three; laws.TIED_ASPECTS binds them by a recomputed rule. No other class may change any other aspect.
+                       "class_aspects": {"road_centerline": frozenset({"footprint", "height", "surface"})}},
     # rules: L-OWNGEOM-Z is NOT registered here until V6 ports the rule layer (its base-vertex parameter needs a producer-recomputed ceiling, REVIEW1 M3)
     "rules": {"laws": frozenset({"L-DERIVED-OWN"}), "classes": frozenset({"building"}), "selector": ("report",), "max_entries": 4096, "max_area_m2": 0.0,
               "attrs": dict, "aspects": frozenset()},
@@ -105,16 +143,23 @@ def _ceiling_classes(c):
     return c
 
 
-def normalise_polygon(poly):
-    """unique encoding of a ring: counter-clockwise, starting at its lexicographically smallest vertex (same area, same permission, one digest)"""
-    if not (isinstance(poly, list) and len(poly) >= 3 and all(isinstance(v, list) and len(v) == 2 and all(_is_int(c) for c in v) for v in poly)):
-        return poly
-    pts = [list(v) for v in poly]
+def _norm_ring(pts, ccw=True):
+    pts = [list(v) for v in pts]
     x = sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))
-    if x < 0:
+    if (x < 0) == ccw:
         pts.reverse()
     k = min(range(len(pts)), key=lambda i: pts[i])
     return pts[k:] + pts[:k]
+
+
+def normalise_polygon(poly):
+    """unique encoding of a region: a ring is counter-clockwise from its lexicographically smallest vertex; a multipolygon has every exterior so, every hole
+    clockwise from its smallest vertex, the holes of a polygon sorted, the polygons sorted (same area, same permission, one digest)"""
+    if _is_ring(poly):
+        return _norm_ring(poly)
+    if _is_multi(poly):
+        return sorted([_norm_ring(q[0])] + sorted(_norm_ring(r, ccw=False) for r in q[1:]) for q in poly)
+    return poly
 
 
 def _norm_params(p):
@@ -124,6 +169,8 @@ def _norm_params(p):
     for k in ("classes", "attrs", "assertion_aspects"):
         if isinstance(q.get(k), list) and all(isinstance(a, str) for a in q[k]):
             q[k] = sorted(set(q[k]))
+    if isinstance(q.get("class_aspects"), dict):
+        q["class_aspects"] = {c: (sorted(set(a)) if isinstance(a, list) and all(isinstance(x, str) for x in a) else a) for c, a in sorted(q["class_aspects"].items())}
     if "region_mm" in q:
         q["region_mm"] = normalise_polygon(q["region_mm"])
     return q
@@ -257,6 +304,8 @@ class Delta:
                 if out:
                     raise DeltaError(f"entry {i}: classes {out} are outside the {pr['name']} ceiling")
                 _poly(s["polygon_mm"], f"entry {i}")
+                if n_parts(s["polygon_mm"]) > ceil.get("max_parts", 1):
+                    raise DeltaError(f"entry {i}: {n_parts(s['polygon_mm'])} polygons exceed the producer ceiling {ceil.get('max_parts', 1)}")
                 if polygon_area_m2(s["polygon_mm"]) > ceil["max_area_m2"]:
                     raise DeltaError(f"entry {i}: region of {polygon_area_m2(s['polygon_mm']):.0f} m2 exceeds the ceiling {ceil['max_area_m2']:.0f} m2")
             else:

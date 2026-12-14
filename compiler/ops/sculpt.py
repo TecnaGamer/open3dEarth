@@ -39,6 +39,7 @@ DEFAULT_CELL_MM = 2000                      # the compile's drape_cell_mm defaul
 DEFAULT_CLEAR_MM = 20000                    # == the registered default of the region param terrain_sculpt_clear_mm
 PPM = 1_000_000
 COORD_LIMIT = 1 << 36                       # absolute |coordinate| (mm); only DIFFERENCES enter products (extent bound above)
+TIED_CLASS_ASPECTS = {"road_centerline": ("footprint", "height", "surface")}     # H1: the aspects of a draped car-road centreline that follow its z kind (verify.laws.TIED_ASPECTS)
 GROUND_CLASSES = ("terrain", "road", "footway", "kerb", "road_centerline")      # z-only classes (design 2.4 item 4)
 Z_ONLY_TOL_M = 1e-4                         # |dx|, |dy| of a ground vertex: measured max 0.031 mm (design F5); 0.1 mm bound
 
@@ -431,13 +432,12 @@ class SculptProducer(DeltaProducer):
         poly = support_local(resolved["conv"], resolved["frame"], support_polygon(strokes, cell), locality_margin_m(cell, extra))
         attrs = sorted(T.HEIGHT_DERIVED)
         entries = []
-        for part in shapely.get_parts(poly):
-            if part.is_empty:
-                continue
-            ring = [[int(round(x * 1000)), int(round(y * 1000))] for x, y in list(part.exterior.coords)[:-1]]
-            entries.append(Entry({"classes": list(GROUND_CLASSES), "polygon_mm": ring}, (), "L-ZONLY",
-                                 {"region_mm": ring, "classes": list(GROUND_CLASSES), "assertion_aspects": ["height"], "attrs": attrs,
-                                  "attr_kinds": dict(sorted(T.HEIGHT_DERIVED.items()))}))
+        q = lambda ring: [[int(round(x * 1000)), int(round(y * 1000))] for x, y in list(ring.coords)[:-1]]
+        multi = [[q(part.exterior)] + [q(r) for r in part.interiors] for part in shapely.get_parts(poly) if not part.is_empty]
+        if multi:                         # VERIFY-9 H2: ONE multipolygon entry for the whole support (disjoint parts, holes), never one entry per part
+            entries.append(Entry({"classes": list(GROUND_CLASSES), "polygon_mm": multi}, (), "L-ZONLY",
+                                 {"region_mm": multi, "classes": list(GROUND_CLASSES), "assertion_aspects": ["height"], "attrs": attrs,
+                                  "attr_kinds": dict(sorted(T.HEIGHT_DERIVED.items())), "class_aspects": {c: list(a) for c, a in TIED_CLASS_ASPECTS.items()}}))
         entries.append(Entry({"report": "ownership.json"}, (), "L-DERIVED-OWN", {}))
         layer = "sha256:" + __import__("hashlib").sha256(layer_ops).hexdigest()
         return Delta(layer, recipe.digest(), {"name": self.name, "version": "1", "closure_digest": admission.producer_closure_digest(self.name)}, entries,

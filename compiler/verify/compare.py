@@ -200,7 +200,9 @@ def _resolve(delta, r0, ctx, deadline=None):
             owners = {o for o in owners if ("features.arrow", o) in r0.records}
         else:
             import shapely
-            poly = shapely.polygons(np.asarray(s["polygon_mm"], float) / 1000.0)
+            from .delta import geom_m
+            poly = geom_m(s["polygon_mm"])
+            shapely.prepare(poly)
             owners = set()
             for n_o, o in enumerate(r0.owners("features.arrow")):
                 if deadline is not None and n_o % 500 == 499 and time.time() > deadline:

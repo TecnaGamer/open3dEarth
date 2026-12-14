@@ -383,7 +383,32 @@ def _zone_private_gate(region, data_root, zone_ops):
 SCULPT_CODE = "OPS_TERRAIN_NEIGHBOUR_CHANGED"          # the typed refusal of a layer whose released products leave its declared allowance (kept from TERRAIN-3)
 
 
-def _sculpt_gate(region, region_path, out, data_root, namespace, builder, prod, manifest, ledger, sculpt_ops, conv, frame) -> dict:
+from ..verify.recipe import GC_KEEP_BASELINES      # VERIFY-9 M3: newest baseline generations kept in `<out>.verify/baseline` (a storage policy, defined with the verifier)
+
+
+def _gc_verify_workspace(ws: Path, keep_universes, base_dir: Path) -> None:
+    """M3: bound the private workspace. Removes (the `stage-*` leftovers of a killed compile are purged at the gate's start) (2) cached universes other than
+    the CURRENT pair, (3) baseline generations beyond the newest GC_KEEP_BASELINES (the current one is always kept). Best effort: a failure to delete never affects the
+    verdict (a stale file is never trusted: the baseline is keyed by the digest of region + recipe + namespace, the cache by manifest + mechanism)."""
+    import shutil
+    try:
+        cdir = ws / "cache"
+        if cdir.is_dir():
+            for f in cdir.iterdir():
+                if f.name.endswith(".universe") and f.name[:-len(".universe")] in keep_universes:
+                    continue
+                f.unlink(missing_ok=True)
+        bl = ws / "baseline"
+        if bl.is_dir():
+            cur = bl / Path(base_dir).resolve().relative_to(bl.resolve()).parts[0]
+            gens = sorted((d for d in bl.iterdir() if d.is_dir() and d != cur), key=lambda d: d.stat().st_mtime, reverse=True)
+            for d in gens[max(GC_KEEP_BASELINES - 1, 0):]:
+                shutil.rmtree(d, ignore_errors=True)
+    except Exception:                                                      # noqa: BLE001 housekeeping only
+        pass
+
+
+def _sculpt_gate(region, region_path, out, data_root, namespace, builder, prod, manifest, ledger, sculpt_ops, conv, frame, snap_root=None) -> dict:
     """VERIFY-7 (V5): THE gate of a terrain.sculpt layer. CURRENT may advance only if the verifier (compiler/verify) accepts the pair
     (baseline B0, staged layered release B1) under the Delta the producer declares from its causal inputs (ops/sculpt.SculptProducer).
       * B0 = verify.recipe.build_baseline: the SAME region minus the experimental ops and switches (layer-free when the layer holds only strokes), compiled by
@@ -399,7 +424,7 @@ def _sculpt_gate(region, region_path, out, data_root, namespace, builder, prod, 
     from ..verify import cache as vcache, compare as vcompare, record as vrecord, recipe as vrecipe
     name = ops_merge.input_name(region)
     spec = region["inputs"][name]
-    layer = sources.open_input(name, spec, data_root)                      # the compile's ONE read of the layer (snapshot)
+    layer = sources.open_input(name, spec, snap_root if snap_root is not None else data_root)   # the compile's ONE read of the layer: the SNAPSHOT root (VERIFY-9 L5)
     raw = layer.raw
     if raw is None:
         raise OpsError(SCULPT_CODE, "the layer bytes of this compile are not available to the verification gate (fail closed)")
@@ -409,6 +434,8 @@ def _sculpt_gate(region, region_path, out, data_root, namespace, builder, prod, 
     ws = Path(str(Path(out)) + ".verify")
     lbytes = stage_ledger_identity(manifest, ledger)
     ws.mkdir(parents=True, exist_ok=True)
+    for d in ws.glob("stage-*"):                                           # M3: leftovers of a killed compile (the output lock is held: none is live)
+        __import__("shutil").rmtree(d, ignore_errors=True)
     with tempfile.TemporaryDirectory(prefix="stage-", dir=ws) as td:
         staged = Path(td) / canon.hex_of(canon.digest_bytes(canon.canonical_bytes(manifest)))
         staged.mkdir()
@@ -423,15 +450,31 @@ def _sculpt_gate(region, region_path, out, data_root, namespace, builder, prod, 
             raise
         except Exception as e:                                             # noqa: BLE001 fail closed: no baseline, no verdict, no commit
             raise OpsError(SCULPT_CODE, f"the layer-free baseline could not be built ({type(e).__name__}: {e}); nothing is published") from None
-        delta = SC.SculptProducer().declare(raw, {"conv": conv, "frame": frame}, region["params"])
+        # VERIFY-9 M1: EVERY failure of the producer, the verifier or the cache on this path is a typed refusal (nothing is published); only the verdict is judged below
+        try:
+            delta = SC.SculptProducer().declare(raw, {"conv": conv, "frame": frame}, region["params"])
+        except Exception as e:                                             # noqa: BLE001 fail closed: a declaration beyond the producer's ceiling (DeltaError) is refused by design
+            raise OpsError(SCULPT_CODE, f"the sculpt allowance cannot be declared within the producer's ceilings ({type(e).__name__}: {e}); the layer is refused by design "
+                                        "(limits: compiler.verify.delta.CEILINGS terrain.sculpt); nothing is published") from None
         cdir = ws / "cache"
-        verdict = vcompare.verify(base_dir, staged, delta, cache_dir=cdir, layer_ops=raw)
+        try:
+            verdict = vcompare.verify(base_dir, staged, delta, cache_dir=cdir, layer_ops=raw)
+        except Exception as e:                                             # noqa: BLE001
+            raise OpsError(SCULPT_CODE, f"the verification gate failed ({type(e).__name__}: {e}); fail closed, nothing is published") from None
         if verdict.status != "ACCEPT":
             vs = verdict.violations
             raise OpsError(SCULPT_CODE, f"{vs[0].detail if vs else verdict.status} ({len(vs)} violation(s), verdict {verdict.status}; fail closed, no override)", None,
                            [{"code": x.code, "op": None, "message": f"{x.product} {x.owner[1:]} {x.field}: {x.detail}"[:400]} for x in vs[:50]])
-        r0, r1 = vcache.load(base_dir, cdir), vcache.load(staged, cdir)
-        return vrecord.make_block(verdict, delta, r0, r1)
+        try:
+            r0, r1 = vcache.load(base_dir, cdir), vcache.load(staged, cdir)
+            block = vrecord.make_block(verdict, delta, r0, r1)
+            from ..verify import admission
+            mech = admission.mechanism_digest()
+            keep = {vcache.key_for(base_dir, mech), vcache.key_for(staged, mech)}
+            _gc_verify_workspace(ws, keep, base_dir)
+            return block
+        except Exception as e:                                             # noqa: BLE001
+            raise OpsError(SCULPT_CODE, f"the verification record could not be made ({type(e).__name__}: {e}); fail closed, nothing is published") from None
 
 
 @blas.pinned()                                          # DET-2: scene solves (refline, pointcloud) too
@@ -618,7 +661,7 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         })
         assert frozenset(manifest["products"]) in admissible_product_sets()
         if ops_full is not None and ops_full.get("sculpt_ops"):    # TERRAIN-3: the released-artefact locality gate, BEFORE anything is published
-            manifest["verification"] = _sculpt_gate(region, region_path, out, raw_root, namespace, b, prod, manifest, ledger, ops_full["sculpt_ops"], conv, frame)
+            manifest["verification"] = _sculpt_gate(region, region_path, out, raw_root, namespace, b, prod, manifest, ledger, ops_full["sculpt_ops"], conv, frame, snap_root=data_root)
         if ops_full is not None:                              # EDIT-3: side output next to the release, BEFORE CURRENT advances
             ops_merge.S.write_atomic_under(Path(out), ("ops_reports",), scene_d.split(":")[-1] + ".json",
                                            canon.canonical_bytes(ops_full) + b"\n")

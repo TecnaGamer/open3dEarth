@@ -45,6 +45,14 @@ def _check_params(params, allowed, name, ceil=None):
     asp = params.get("assertion_aspects", [])
     if not isinstance(asp, list) or not all(isinstance(a, str) for a in asp):
         raise DeltaError(f"{name}: assertion_aspects must be a list of aspect names")
+    ca = params.get("class_aspects", {})
+    if not isinstance(ca, dict) or not all(isinstance(c, str) and isinstance(a, list) and all(isinstance(x, str) for x in a) for c, a in ca.items()):
+        raise DeltaError(f"{name}: class_aspects must map a class name to a list of aspect names")
+    if ceil is not None:
+        reg = ceil.get("class_aspects", {})
+        for c, a in ca.items():
+            if not set(a) <= set(reg.get(c, ())):
+                raise DeltaError(f"{name}: assertion aspects {sorted(set(a) - set(reg.get(c, ())))} of class {c!r} are not freeable by this producer (registered {sorted(reg.get(c, ()))})")
     if ceil is not None and not set(asp) <= set(ceil.get("aspects", ())):
         raise DeltaError(f"{name}: assertion aspects {sorted(set(asp) - set(ceil.get('aspects', ())))} are not freeable by this producer (registered {sorted(ceil.get('aspects', ()))})")
     attrs = params.get("attrs", [])
@@ -352,18 +360,39 @@ def unrun_derivations(ctx) -> list:
             for n in sorted(names) if (o, n) not in ctx.ran]
 
 
+# the writer's rule for a line feature that is draped on the field (scene_osm.py, OSM car-road centreline): footprint, height and surface carry ONE kind, the
+# z kind of the draped vertices (`zk`); width has its own. A producer that declares class_aspects for the class may change them only TOGETHER, and only to INFERRED.
+TIED_ASPECTS = {"road_centerline": ("footprint", "height", "surface")}
+
+
+def _kind(a):
+    return getattr(a[1], "value", a[1])
+
+
 def _aspect_violations(owner, product, rec0, rec1, params):
-    """L-A: only the aspect KINDS the producer declares (sculpt: height) may change; the aspect names never"""
+    """L-A: only the aspect KINDS the producer declares (sculpt: height; per class, class_aspects) may change; the aspect names never. L3: a changed kind may only
+    become INFERRED (a sculpt never adds evidence). H1: aspects the writer ties to one kind (TIED_ASPECTS) are recomputed: after a change they all carry the
+    same kind in the layered build, as the writer makes them"""
     n0 = [a[0] for a in rec0.values["assertions"]]
     n1 = [a[0] for a in rec1.values["assertions"]]
     if n0 != n1:
         return [Violation("LAW_FIELD", product, owner, "assertions", "assertion aspect names differ (only kinds are freed)")]
     changed = sorted({a[0] for a, b in zip(rec0.values["assertions"], rec1.values["assertions"]) if canon.digest_obj(list(a)) != canon.digest_obj(list(b))})
-    extra = sorted(set(changed) - set(params.get("assertion_aspects", [])))
+    allowed = set(params.get("assertion_aspects", [])) | set(params.get("class_aspects", {}).get(owner[1], []))
+    extra = sorted(set(changed) - allowed)
     if extra:
-        return [Violation("LAW_FIELD", product, owner, "assertions", f"the assertion kind of aspect {extra} changed, but the producer declares only "
-                                                                      f"{sorted(params.get('assertion_aspects', []))}")]
-    return []
+        return [Violation("LAW_FIELD", product, owner, "assertions", f"the assertion kind of aspect {extra} changed, but the producer declares only {sorted(allowed)}")]
+    v = []
+    kinds1 = {a[0]: _kind(a) for a in rec1.values["assertions"]}
+    for asp in changed:
+        if kinds1[asp] != "INFERRED":
+            v.append(Violation("LAW_FIELD", product, owner, "assertions", f"the assertion kind of aspect {asp} became {kinds1[asp]}: a sculpt may only make it INFERRED"))
+    tied = TIED_ASPECTS.get(owner[1])
+    if tied and set(changed) & set(tied):
+        ks = {a: kinds1.get(a) for a in tied}
+        if len(set(ks.values())) != 1:
+            v.append(Violation("LAW_FIELD", product, owner, "assertions", f"the aspects {list(tied)} of a {owner[1]} carry one kind in the writer (the z kind of the draped line); the layered kinds {ks} disagree"))
+    return v
 
 
 class Law:
@@ -471,8 +500,19 @@ def horizontal_allowed_m(product, e0, e1):
     return tol
 
 
-def _horizontal_ok(ctx, product, owner, fname, a0, a1, moved):
-    """moved vertices: |de|, |dn| <= horizontal_allowed_m (z free). -> (violations, enu0 of moved, enu1 of moved)"""
+DIRECTION_SPREAD = 0.02          # the ellipsoid's radius of curvature (6.335e6 .. 6.399e6 m) and its anisotropy move the tilt of the vertical by < 1% of dz * r / R; 2% is the allowance
+
+
+def horizontal_expected_m(e0, e1):
+    """VERIFY-9 L2: a move along the vertical of the reference system shifts a vertex, in the frame's horizontal plane, by dz * (e0, n0) / R (the vertical at a
+    point r from the frame origin is tilted by r / R, radially outwards). R is the mid radius of curvature; the spread is allowed in `_horizontal_ok`"""
+    return (e1[:, 2] - e0[:, 2])[:, None] * e0[:, :2] / (0.5 * (R_MIN_M + 6.399e6))
+
+
+def _horizontal_ok(ctx, product, owner, fname, a0, a1, moved, directional=False):
+    """moved vertices: |de|, |dn| <= horizontal_allowed_m (z free). `directional` (a sculpt: its z moves along the vertical of the reference system): the horizontal
+    shift must also be the one that vertical move causes, horizontal_expected_m, to within DIRECTION_SPREAD of it (+ the quantum terms), so a sideways move of a
+    vertex that also moves vertically is refused in ANY direction. -> (violations, enu0 of moved, enu1 of moved)"""
     e0, e1 = ctx.enu(product, a0[moved]), ctx.enu(product, a1[moved])
     d = np.abs(e1[:, :2] - e0[:, :2]).max(axis=1)
     tol = horizontal_allowed_m(product, e0, e1)
@@ -482,6 +522,19 @@ def _horizontal_ok(ctx, product, owner, fname, a0, a1, moved):
         v.append(Violation("LAW_XY", product, owner, fname, f"a moved vertex changes horizontally by {d[i] * 1000:.4f} mm (> {tol[i] * 1000:.4f} mm, the displacement a "
                                                         f"vertical move of {abs(e1[i, 2] - e0[i, 2]) * 1000:.1f} mm at {np.hypot(*e0[i, :2]):.0f} m from the frame origin can cause): "
                                                         f"{np.round(e0[i], 6).tolist()} -> {np.round(e1[i], 6).tolist()}"))
+    elif directional and len(e0):
+        from ..coordinates import Q, ENU_TOL
+        dz = np.abs(e1[:, 2] - e0[:, 2])
+        r = np.hypot(e0[:, 0], e0[:, 1])
+        dd = np.abs(e1[:, :2] - e0[:, :2] - horizontal_expected_m(e0, e1)).max(axis=1)
+        tol2 = 2.0 * Q + dz * (r / R_MIN_M * DIRECTION_SPREAD + ENU_TOL)
+        if product == "visual.glb":
+            tol2 = tol2 + 2.0 * np.spacing(np.maximum(np.abs(e0[:, :2]).max(axis=1), np.abs(e1[:, :2]).max(axis=1)).astype(np.float32)).astype(np.float64)
+        if (dd > tol2).any():
+            i = _first(dd > tol2)
+            v.append(Violation("LAW_XY", product, owner, fname, f"a moved vertex does not move along the vertical: its horizontal shift differs by {dd[i] * 1000:.4f} mm from the "
+                                                            f"{np.round(horizontal_expected_m(e0, e1)[i] * 1000, 4).tolist()} mm that a vertical move of {dz[i] * 1000:.1f} mm at "
+                                                            f"{r[i]:.0f} m from the frame origin causes (> {tol2[i] * 1000:.4f} mm)"))
     return v, e0, e1
 
 
@@ -516,19 +569,21 @@ def _outside_region(poly, e):
 
 class LZonly(Law):
     name = "L-ZONLY"
-    allowed_params = frozenset({"region_mm", "classes", "attrs", "attr_kinds", "assertion_aspects"})
+    allowed_params = frozenset({"region_mm", "classes", "attrs", "attr_kinds", "assertion_aspects", "class_aspects"})
 
     def validate_params(self, params, ceil=None, selector=None):
         super().validate_params(params, ceil, selector)
         if "region_mm" not in params or "classes" not in params:
             raise DeltaError("L-ZONLY needs region_mm and classes")
-        from .delta import polygon_area_m2
+        from .delta import polygon_area_m2, geom_mm, n_parts
         import shapely
-        reg = shapely.polygons(np.asarray(params["region_mm"], float))
+        reg = geom_mm(params["region_mm"], "L-ZONLY region_mm")
+        if ceil is not None and n_parts(params["region_mm"]) > ceil.get("max_parts", 1):
+            raise DeltaError(f"L-ZONLY: {n_parts(params['region_mm'])} polygons exceed the producer ceiling {ceil.get('max_parts', 1)}")
         if ceil is not None and polygon_area_m2(params["region_mm"]) > ceil["max_area_m2"]:
             raise DeltaError(f"L-ZONLY: region of {polygon_area_m2(params['region_mm']):.0f} m2 exceeds the producer ceiling {ceil['max_area_m2']:.0f} m2")
         if selector is not None and "polygon_mm" in selector:
-            sel = shapely.polygons(np.asarray(selector["polygon_mm"], float))
+            sel = geom_mm(selector["polygon_mm"], "L-ZONLY selector polygon")
             if not shapely.covers(sel, reg):
                 raise DeltaError("L-ZONLY: region_mm is not inside the selector polygon (the law's region may be the selector's, never larger)")
             if not set(params["classes"]) <= set(selector["classes"]):
@@ -548,9 +603,11 @@ class LZonly(Law):
         moved = (_rowbits(a0) != _rowbits(a1)).any(axis=1)
         if not moved.any():
             return []
-        v, e0, e1 = _horizontal_ok(ctx, product, owner, fname, a0, a1, moved)
+        v, e0, e1 = _horizontal_ok(ctx, product, owner, fname, a0, a1, moved, directional=True)
         import shapely
-        poly = shapely.polygons(np.asarray(params["region_mm"], float) / 1000.0)
+        from .delta import geom_m
+        poly = geom_m(params["region_mm"])
+        shapely.prepare(poly)
         for tag, e in (("baseline", e0), ("layered", e1)):
             outside = _outside_region(poly, e)
             if outside.any():
@@ -667,23 +724,26 @@ class LOwnDerived(Law):
         if owner[:2] == ("R", "stacked"):
             changed = _diff_fields(rec0, rec1)
             bad = [f for f in changed if freed_match(product, owner, f) is None]
+            marks = []
             for f in changed:
                 ff = freed_match(product, owner, f)
                 if ff is not None:
                     ctx.pending.setdefault(owner, set()).add(ff.derivation)
-                    ctx.ran.add((owner, ff.derivation))                       # performed below (bounds recomputed from the moved owners of features.arrow)
+                    marks.append(ff.derivation)                               # L1: marked "ran" only AFTER the check below has been performed
             if bad:
                 v.append(Violation("LAW_FIELD", product, owner, ",".join(bad), "L-DERIVED-OWN frees only min_separation_mm_approx and pieces of a stacked record"))
             mvs = [ctx.moved_by_str(x) for x in (owner[2], owner[3])]
             moved = [m for m in mvs if m is not None and m["m"] > 0]
             if any(m is not None and m["topology"] for m in mvs) or not moved:
                 v.append(Violation("LAW_DERIVED", product, owner, "stacked", "a stacked record changed but neither owner has a moved vertex with unchanged topology"))
+                ctx.ran.update((owner, d) for d in marks)                    # decided (refused)
                 return v
             if "pieces" in changed:                                          # L4: the piece count is bounded like the statistics (the budget is a cap, not a prediction)
                 budget = ctx.piece_budget()
                 p0, p1 = rec0.values["tree"].get("pieces"), rec1.values["tree"].get("pieces")
                 if budget is None or type(p0) is not int or type(p1) is not int or abs(p1 - p0) > budget:
                     v.append(Violation("LAW_DERIVED", product, owner, "pieces", f"pieces changed {p0} -> {p1}, more than the piece budget {budget} of the moved owners allows"))
+                ctx.ran.add((owner, "D_OWN_PIECES"))
             if "min_separation_mm_approx" in changed:
                 t0, t1 = rec0.values["tree"], rec1.values["tree"]
                 d = abs(int(t1["min_separation_mm_approx"]) - int(t0["min_separation_mm_approx"]))
@@ -691,20 +751,23 @@ class LOwnDerived(Law):
                 if d > bound:
                     v.append(Violation("LAW_DERIVED", product, owner, "min_separation_mm_approx",
                                        f"separation changed by {d} mm, more than the largest vertex move {bound - 2} mm (+2) of the owners allows"))
+                ctx.ran.add((owner, "D_OWN_SEPARATION"))
             return v
         if owner[:2] == ("R", "stats"):
             if owner[2] == "triangles":
                 return [Violation("LAW_DERIVED", product, owner, "stats", "the triangle count is topology and may never change")]
             ctx.pending.setdefault(owner, set()).add("D_OWN_STAT")
-            ctx.ran.add((owner, "D_OWN_STAT"))
             budget = ctx.piece_budget()
             if budget is None:
+                ctx.ran.add((owner, "D_OWN_STAT"))                            # decided (refused)
                 return [Violation("LAW_DERIVED", product, owner, "stats", "a statistic changed but no owner moved (or a moved owner changed topology)")]
             t0, t1 = rec0.values["tree"], rec1.values["tree"]
             if type(t0) is not int or type(t1) is not int:
+                ctx.ran.add((owner, "D_OWN_STAT"))
                 return [Violation("LAW_DERIVED", product, owner, "stats", "a statistic must be an integer in both builds")]
             if abs(t1 - t0) > budget:
                 v.append(Violation("LAW_DERIVED", product, owner, "stats", f"{owner[2]} changed by {abs(t1 - t0)}, more than the piece budget {budget} of the moved owners"))
+            ctx.ran.add((owner, "D_OWN_STAT"))                                # L1: marked after the bound was checked
             return v
         return [Violation("LAW_FIELD", product, owner, "-", "L-DERIVED-OWN covers stacked and stats records only")]
 

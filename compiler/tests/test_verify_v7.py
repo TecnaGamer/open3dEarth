@@ -321,6 +321,13 @@ class V7(V5Base):
             v = self._law_xy(q0, np.asarray(q1b, np.int64).reshape(1, 3))
             self.assertEqual([x.code for x in v], ["LAW_XY"], extra)
 
+    def test_l2_a_sideways_move_inside_the_magnitude_bound_is_rejected(self):
+        q0, q1 = self._normal_move(8000.0, 0.0, 50.0)                      # the magnitude allowance there is about 63 mm
+        self.assertEqual([x.code for x in self._law_xy(q0, q1)], [])
+        e1 = self.frame.ecef_q_to_local(q1)
+        q1b = np.asarray(self.frame.local_to_ecef_q(e1 + np.array([[-0.03, 0.0, 0.0]])), np.int64).reshape(1, 3)      # back toward the origin: inside the magnitude bound, off the vertical
+        self.assertEqual([x.code for x in self._law_xy(q0, q1b)], ["LAW_XY"])
+
     def test_mb_allowed_displacement_is_a_function_of_dz_and_distance(self):
         e0 = np.array([[0.0, 0.0, 0.0], [1000.0, 0.0, 0.0], [1000.0, 0.0, 0.0], [4000.0, 0.0, 0.0]])
         e1 = e0 + np.array([[0, 0, 1.0], [0, 0, 1.0], [0, 0, 5.0], [0, 0, 5.0]])
@@ -636,7 +643,16 @@ def _p_region_recompute_law():
 
 
 def _p_xy_model():
-    return mock.patch.object(L, "horizontal_allowed_m", lambda product, e0, e1: np.full(len(e0), 1e9))
+    """the whole XY model: the magnitude bound AND the VERIFY-9 L2 direction check (both off)"""
+    st = ExitStack()
+    st.enter_context(mock.patch.object(L, "horizontal_allowed_m", lambda product, e0, e1: np.full(len(e0), 1e9)))
+    st.enter_context(mock.patch.object(L, "horizontal_expected_m", lambda e0, e1: (e1 - e0)[:, :2]))
+    return st
+
+
+def _p_xy_direction():
+    """VERIFY-9 L2 only: the direction check off, the magnitude bound stays"""
+    return mock.patch.object(L, "horizontal_expected_m", lambda e0, e1: (e1 - e0)[:, :2])
 
 
 def _p_aspects():
@@ -688,6 +704,7 @@ MECHANISMS = {
     "law.assertion_aspects": (_p_aspects, ["V7.test_a3_assertion_kind_of_an_undeclared_aspect_changes_consistently"]),
     "law.region": (_p_region_recompute_law, ["V7.test_region_a_moved_vertex_outside_the_declared_region_is_rejected"]),
     "law.horizontal_model": (_p_xy_model, ["V7.test_mb_a_lateral_move_beyond_the_derived_bound_is_rejected"]),
+    "law.horizontal_direction": (_p_xy_direction, ["V7.test_l2_a_sideways_move_inside_the_magnitude_bound_is_rejected"]),
     "law.seam": (_p_seam, ["V7.test_seam_opened_by_a_moved_vertex_is_rejected"]),
     "order.writer_order": (_p_order_writer, ["V5.test_m1_p3a_provenance_features_order", "V5.test_m1_p3d_ownership_stacked_order"]),
     "order.tied_runs": (_p_order_ties, ["V7.test_lc_tied_sort_keys_get_an_order_record"]),

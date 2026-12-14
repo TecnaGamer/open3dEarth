@@ -13,9 +13,12 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 
 from .. import canon
+
+GC_KEEP_BASELINES = 2           # VERIFY-9 M3: the newest baseline generations kept in `<out>.verify/baseline` (the current one + one previous: an edit loop alternates)
 
 SCHEMA = "o3e.baseline_recipe/1"
 EXPERIMENTAL_OPS = ("terrain.sculpt", "zone.set", "rule.set")            # == union of ops.schema.EXPERIMENTAL_FAMILIES (checked by a test)
@@ -107,9 +110,13 @@ def build_baseline(region_path, layer_path, workspace, data_root, name: str = "o
     base = baseline_region(region, name)
     if text is not None:
         lay = Path(str(layer_path) + ".baseline.ops.jsonl")
-        lay.write_text(text)
+        tmp = lay.with_name(lay.name + f".{os.getpid()}.tmp")           # VERIFY-9 L5: atomic (a reader never sees half a layer)
+        tmp.write_text(text)
+        os.replace(tmp, lay)
         base, side, _ = ops_cli.pin_region(base, lay, Path(data_root), name)
-        Path(str(lay) + ".provenance.json").write_text(json.dumps(side, sort_keys=True))
+        tmp = Path(str(lay) + f".provenance.json.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(side, sort_keys=True))
+        os.replace(tmp, Path(str(lay) + ".provenance.json"))
     key = canon.hex_of(canon.digest_obj({"region": base, "recipe": digest(), "namespace": namespace}))[:32]
     ws = Path(workspace) / key
     ws.mkdir(parents=True, exist_ok=True)

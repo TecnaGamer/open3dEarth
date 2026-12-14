@@ -1,0 +1,798 @@
+{
+ "detectors": {
+  "compiler/real/pipeline_real.py:_sculpt_gate:X:OpsError:0": [],
+  "compiler/real/pipeline_real.py:_sculpt_gate:X:OpsError:1": [
+   "compiler.tests.test_verify_v9.Gate.test_w_layer_bytes_must_be_the_manifests_ops_input"
+  ],
+  "compiler/real/pipeline_real.py:_sculpt_gate:X:OpsError:2": [
+   "compiler.tests.test_verify_v9.Gate.test_w_a_baseline_that_cannot_be_built_is_a_typed_refusal"
+  ],
+  "compiler/real/pipeline_real.py:_sculpt_gate:X:OpsError:3": [
+   "compiler.tests.test_verify_v9.Gate.test_m1_beyond_the_limits_the_refusal_is_typed_not_raw"
+  ],
+  "compiler/real/pipeline_real.py:_sculpt_gate:X:OpsError:4": [
+   "compiler.tests.test_verify_v9.Gate.test_m1_any_verifier_or_cache_failure_is_typed"
+  ],
+  "compiler/real/pipeline_real.py:_sculpt_gate:X:OpsError:5": [
+   "compiler.tests.test_terrain3.Toy3.test_f1_a_failed_verdict_prevents_current_from_advancing",
+   "compiler.tests.test_terrain3.Toy3.test_t5_a_building_that_would_change_is_refused_with_no_distance_policy",
+   "compiler.tests.test_terrain3.Toy3.test_t5_a_failed_gate_leaves_an_existing_current_untouched"
+  ],
+  "compiler/real/pipeline_real.py:_sculpt_gate:X:OpsError:6": [
+   "compiler.tests.test_verify_v9.Gate.test_m1_any_verifier_or_cache_failure_is_typed"
+  ],
+  "compiler/verify/admission.py:producer_closure_digest:X:KeyError:0": [],
+  "compiler/verify/cache.py:_rehash:R:MANIFEST_DIGEST:0": [
+   "compiler.tests.test_verify_v3.Workflow.test_cache_hit_miss_tamper_and_key"
+  ],
+  "compiler/verify/cache.py:_rehash:R:UNKNOWN_FILE:0": [],
+  "compiler/verify/cache.py:load:R:TIME_CAP:0": [
+   "compiler.tests.test_verify_v7.V7.test_ld_cached_load_honours_the_time_cap"
+  ],
+  "compiler/verify/ceilings.py:check:P:problem:0": [
+   "compiler.tests.test_verify_v7.V7.test_a_substituted_wider_layer_is_refused_by_the_region",
+   "compiler.tests.test_verify_v7.V7.test_layer_ops_with_the_same_region_but_other_bytes_are_refused"
+  ],
+  "compiler/verify/ceilings.py:check:P:problem:1": [
+   "compiler.tests.test_verify_v5.V5.test_h2_real_producer_without_layer_ops_is_refused",
+   "compiler.tests.test_verify_v7.V7.test_lf_a_nonempty_delta_without_layer_bytes_is_refused_for_every_real_producer"
+  ],
+  "compiler/verify/ceilings.py:check:P:problem:2": [],
+  "compiler/verify/ceilings.py:check:P:problem:3": [
+   "compiler.tests.test_verify_v7.V7.test_le_the_layer_region_needs_the_switch_the_compile_needs"
+  ],
+  "compiler/verify/ceilings.py:parse_layer:X:ValueError:0": [],
+  "compiler/verify/compare.py:_resolve:X:DeltaError:0": [],
+  "compiler/verify/compare.py:_resolve:X:TimeCap:0": [],
+  "compiler/verify/compare.py:binding_violations.add:V:dyn:0": [
+   "compiler.tests.test_verify.ToyRelease.test_cli",
+   "compiler.tests.test_verify.ToyRelease.test_same_sculpt_with_empty_delta_rejected",
+   "compiler.tests.test_verify_v3.Workflow.test_attach_recheck_ok_and_failures",
+   "compiler.tests.test_verify_v3.Workflow.test_cli_report_codes_recheck_attach",
+   "compiler.tests.test_verify_v5.V5.test_h3_baseline_ops_is_checked",
+   "compiler.tests.test_verify_v5.V5.test_h3_closure_digest_is_checked_for_a_real_producer",
+   "compiler.tests.test_verify_v5.V5.test_h3_empty_delta_with_layer_none_but_layered_build_has_ops",
+   "compiler.tests.test_verify_v5.V5.test_h3_layer_digest_of_another_layer",
+   "compiler.tests.test_verify_v5.V5.test_h3_layer_label_instead_of_digest",
+   "compiler.tests.test_verify_v5.V5.test_h3_p4_baseline_that_already_contains_the_experiment_is_not_accepted",
+   "compiler.tests.test_verify_v5.V5.test_h3_recipe_digest_is_checked",
+   "compiler.tests.test_verify_v7.V7.test_layer_ops_with_the_same_region_but_other_bytes_are_refused",
+   "compiler.tests.test_verify_v7.V7.test_lf_baseline_ops_is_checked_against_the_recipe_when_layer_bytes_are_given",
+   "compiler.tests.test_verify_v9.Zonly.test_m2c_baseline_ops_must_be_the_recipes_baseline_layer_of_the_layer_given"
+  ],
+  "compiler/verify/compare.py:manifest_violations.add:V:MANIFEST_CONFIG:0": [
+   "compiler.tests.test_verify_v5.V5.test_m4_static_manifest_keys_compared_by_type"
+  ],
+  "compiler/verify/compare.py:verify.timeout:V:TIME_CAP:0": [],
+  "compiler/verify/compare.py:verify:V:DECODER_ERROR:0": [],
+  "compiler/verify/compare.py:verify:V:DELTA_INVALID:0": [],
+  "compiler/verify/compare.py:verify:V:DELTA_INVALID:1": [
+   "compiler.tests.test_verify_v5.V5.test_h2_real_producer_without_layer_ops_is_refused",
+   "compiler.tests.test_verify_v7.V7.test_layer_ops_with_the_same_region_but_other_bytes_are_refused",
+   "compiler.tests.test_verify_v7.V7.test_lf_a_nonempty_delta_without_layer_bytes_is_refused_for_every_real_producer"
+  ],
+  "compiler/verify/compare.py:verify:V:DELTA_INVALID:2": [],
+  "compiler/verify/compare.py:verify:V:FRAME:0": [],
+  "compiler/verify/compare.py:verify:V:FREED_REGISTRY:0": [
+   "compiler.tests.test_verify_v7.V7.test_s1_freed_field_without_a_derivation_is_refused"
+  ],
+  "compiler/verify/compare.py:verify:V:LAW_ERROR:0": [],
+  "compiler/verify/compare.py:verify:V:LAW_ERROR:1": [],
+  "compiler/verify/compare.py:verify:V:LAW_ERROR:2": [],
+  "compiler/verify/compare.py:verify:V:MANIFEST:0": [],
+  "compiler/verify/compare.py:verify:V:OWNER_SET:0": [],
+  "compiler/verify/compare.py:verify:V:PRODUCT_SET:0": [],
+  "compiler/verify/compare.py:verify:V:TIME_CAP:0": [],
+  "compiler/verify/compare.py:verify:V:UNCOVERED_CHANGE:0": [
+   "compiler.tests.test_verify.ToyRelease.test_cli",
+   "compiler.tests.test_verify.ToyRelease.test_same_sculpt_with_empty_delta_rejected",
+   "compiler.tests.test_verify.ToyMutations.test_fuzz_sample_never_accepts",
+   "compiler.tests.test_verify.ToyMutations.test_negative_zero_far_vertex",
+   "compiler.tests.test_verify.RealFells.test_roundtrip_and_sculpts",
+   "compiler.tests.test_verify_v3.SweepUnits.test_local_classifier_agrees_with_full_verify",
+   "compiler.tests.test_verify_v3.Workflow.test_attach_recheck_ok_and_failures",
+   "compiler.tests.test_verify_v3.Workflow.test_cli_report_codes_recheck_attach",
+   "compiler.tests.test_verify_v3.LayeredMutants.test_layered_mutants_not_accepted",
+   "compiler.tests.test_verify_v5.V5.test_h3_empty_delta_with_layer_none_but_layered_build_has_ops",
+   "compiler.tests.test_verify_v5.V5.test_l1_p7_glb_defaulted_key_removed",
+   "compiler.tests.test_verify_v5.V5.test_m2_collision_only_z_change_is_not_accepted",
+   "compiler.tests.test_verify_v7.V7.test_lf_baseline_ops_is_checked_against_the_recipe_when_layer_bytes_are_given",
+   "compiler.tests.test_verify_v7.V7.test_retired_gate_no_non_ground_feature_may_change_at_any_distance",
+   "compiler.tests.test_verify_v7.V7.test_t5_an_attribute_that_follows_no_moved_vertex_is_refused",
+   "compiler.tests.test_verify_v7.RealFells.test_the_15_m_bump_is_rejected",
+   "compiler.tests.test_terrain3.Toy3.test_f1_a_failed_verdict_prevents_current_from_advancing",
+   "compiler.tests.test_terrain3.Toy3.test_f2_collision_physics_material_on_a_far_surface",
+   "compiler.tests.test_terrain3.Toy3.test_f2_features_roundtrip_control_one_quantum_and_duplicates",
+   "compiler.tests.test_terrain3.Toy3.test_f2_glb_node_transform_on_a_far_feature",
+   "compiler.tests.test_terrain3.Toy3.test_f2_instances_asset_metadata_and_row_fields_and_duplicates",
+   "compiler.tests.test_terrain3.Toy3.test_t5_a_building_that_would_change_is_refused_with_no_distance_policy",
+   "compiler.tests.test_terrain3.Toy3.test_t5_a_failed_gate_leaves_an_existing_current_untouched"
+  ],
+  "compiler/verify/compare.py:verify:V:dyn:0": [
+   "compiler.tests.test_verify.ToyMutations.test_fuzz_sample_never_accepts",
+   "compiler.tests.test_verify_v3.SweepUnits.test_local_classifier_agrees_with_full_verify",
+   "compiler.tests.test_verify_v5.V5.test_h1_observation_id_is_the_hash_of_its_body",
+   "compiler.tests.test_verify_v5.V5.test_l6_time_cap_applies_to_decoding",
+   "compiler.tests.test_verify_v5.V5.test_m1_p3a_provenance_features_order",
+   "compiler.tests.test_verify_v5.V5.test_m1_p3b_ownership_owners_order",
+   "compiler.tests.test_verify_v5.V5.test_m1_p3c_materials_assignments_order",
+   "compiler.tests.test_verify_v5.V5.test_m1_p3d_ownership_stacked_order",
+   "compiler.tests.test_verify_v5.V5.test_m4_p5_schema_version_true",
+   "compiler.tests.test_verify_v5.V5.test_m4_p6_duplicate_conflicting_input",
+   "compiler.tests.test_verify_v7.V7.test_ld_cached_load_honours_the_time_cap",
+   "compiler.tests.test_terrain3.Toy3.test_f1_product_set_mismatch_is_a_violation",
+   "compiler.tests.test_terrain3.Toy3.test_f2_collision_duplicate_and_orphan_surface_ids",
+   "compiler.tests.test_terrain3.Toy3.test_f2_features_roundtrip_control_one_quantum_and_duplicates",
+   "compiler.tests.test_terrain3.Toy3.test_f2_glb_duplicate_and_orphan_nodes_are_refused",
+   "compiler.tests.test_terrain3.Toy3.test_f2_glb_unsupported_structure_is_refused",
+   "compiler.tests.test_terrain3.Toy3.test_f2_instances_asset_metadata_and_row_fields_and_duplicates",
+   "compiler.tests.test_terrain3.Toy3.test_f2_manifest_frame_and_product_frame",
+   "compiler.tests.test_terrain3.Toy3.test_t5_glb_bytestride_on_a_building_position_view_is_refused",
+   "compiler.tests.test_terrain3.Toy3.test_t5_glb_feature_id_is_reconciled_with_arrow",
+   "compiler.tests.test_terrain3.Toy3.test_t5_instance_row_must_match_its_feature_asset",
+   "compiler.tests.test_terrain3.Toy3.test_t5_instance_rows_are_exactly_the_asset_features"
+  ],
+  "compiler/verify/delta.py:Delta.from_record:X:DeltaError:0": [],
+  "compiler/verify/delta.py:Delta.from_record:X:DeltaError:1": [],
+  "compiler/verify/delta.py:Delta.from_record:X:DeltaError:2": [],
+  "compiler/verify/delta.py:Delta.from_record:X:DeltaError:3": [],
+  "compiler/verify/delta.py:Delta.loads:X:DeltaError:0": [],
+  "compiler/verify/delta.py:Delta.loads:X:DeltaError:1": [],
+  "compiler/verify/delta.py:Delta.loads:X:DeltaError:2": [],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:0": [],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:1": [],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:10": [],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:11": [
+   "compiler.tests.test_verify.Units.test_delta_overlap_in_keys"
+  ],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:12": [],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:13": [],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:14": [
+   "compiler.tests.test_verify_v7.V7.test_retired_gate_no_non_ground_feature_may_change_at_any_distance"
+  ],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:15": [],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:16": [
+   "compiler.tests.test_verify.Units.test_delta_refusals"
+  ],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:17": [],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:18": [],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:19": [],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:2": [
+   "compiler.tests.test_verify_v5.V5.test_h2_test_producer_needs_the_environment_guard"
+  ],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:3": [
+   "compiler.tests.test_verify.Units.test_delta_refusals"
+  ],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:4": [],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:5": [
+   "compiler.tests.test_verify.Units.test_delta_refusals"
+  ],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:6": [
+   "compiler.tests.test_verify_v5.V5.test_m3_rules_producer_cannot_declare_the_law_yet"
+  ],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:7": [
+   "compiler.tests.test_verify.Units.test_delta_refusals"
+  ],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:8": [],
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:9": [],
+  "compiler/verify/delta.py:_nodup:X:ValueError:0": [
+   "compiler.tests.test_verify.Units.test_delta_refusals"
+  ],
+  "compiler/verify/delta.py:geom_mm:X:DeltaError:0": [],
+  "compiler/verify/delta.py:geom_mm:X:DeltaError:1": [
+   "compiler.tests.test_verify.Units.test_delta_refusals",
+   "compiler.tests.test_verify_v9.Geom.test_invalid_regions_are_refused"
+  ],
+  "compiler/verify/delta.py:geom_mm:X:DeltaError:2": [
+   "compiler.tests.test_verify_v7.V7.test_lb_bow_tie_ring_is_refused",
+   "compiler.tests.test_verify_v9.Geom.test_invalid_regions_are_refused"
+  ],
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_CLASS:0": [],
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_DERIVED:0": [],
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_DERIVED:1": [
+   "compiler.tests.test_verify_v5.V5.test_l4_stacked_pieces_are_bounded"
+  ],
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_DERIVED:2": [],
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_DERIVED:3": [],
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_DERIVED:4": [],
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_DERIVED:5": [],
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_DERIVED:6": [
+   "compiler.tests.test_verify_v9.Zonly.test_l1_ownership_derivations_are_marked_after_the_bound_check"
+  ],
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_FIELD:0": [],
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_FIELD:1": [],
+  "compiler/verify/laws.py:LOwnGeomZ.check:V:LAW_BASE:0": [
+   "compiler.tests.test_verify_v5.V5.test_m3_negative_no_declared_base_for_the_owner"
+  ],
+  "compiler/verify/laws.py:LOwnGeomZ.check:V:LAW_CLASS:0": [],
+  "compiler/verify/laws.py:LOwnGeomZ.positions:V:LAW_BASE:0": [],
+  "compiler/verify/laws.py:LOwnGeomZ.positions:V:LAW_BASE:1": [
+   "compiler.tests.test_verify_v5.V5.test_m3_negative_declared_base_misses_the_lowest_vertex"
+  ],
+  "compiler/verify/laws.py:LOwnGeomZ.positions:V:LAW_BASE:2": [
+   "compiler.tests.test_verify_v5.V5.test_m3_negative_base_vertex_moved",
+   "compiler.tests.test_verify_v5.V5.test_m3_negative_declared_base_misses_the_lowest_vertex",
+   "compiler.tests.test_verify_v5.V5.test_m3_negative_one_sided_wall"
+  ],
+  "compiler/verify/laws.py:LOwnGeomZ.positions:V:LAW_TOPOLOGY:0": [],
+  "compiler/verify/laws.py:LOwnGeomZ.validate_params:X:DeltaError:0": [],
+  "compiler/verify/laws.py:LOwnGeomZ.validate_params:X:DeltaError:1": [],
+  "compiler/verify/laws.py:LOwnGeomZ.validate_params:X:DeltaError:2": [],
+  "compiler/verify/laws.py:LOwnGeomZ.validate_params:X:DeltaError:3": [],
+  "compiler/verify/laws.py:LZonly.check:V:LAW_CLASS:0": [],
+  "compiler/verify/laws.py:LZonly.positions:V:LAW_REGION:0": [
+   "compiler.tests.test_verify.ToyRelease.test_law_that_frees_too_little_rejected",
+   "compiler.tests.test_verify_v3.LayeredMutants.test_layered_mutants_not_accepted",
+   "compiler.tests.test_verify_v5.V5.test_h2_control_p2a_sideways_move_with_default_tolerance_rejected",
+   "compiler.tests.test_verify_v5.V5.test_h2_p2d_far_vertex_with_widened_region_never_accepted",
+   "compiler.tests.test_verify_v5.V5.test_m2_collision_only_z_change_is_not_accepted",
+   "compiler.tests.test_verify_v5.V5.test_m2_features_only_z_change_is_not_accepted",
+   "compiler.tests.test_verify_v5.V5.test_m2_glb_only_z_change_is_not_accepted",
+   "compiler.tests.test_verify_v7.V7.test_region_a_moved_vertex_outside_the_declared_region_is_rejected",
+   "compiler.tests.test_verify_v7.V7.test_retired_gate_ground_class_is_judged_per_vertex",
+   "compiler.tests.test_verify_v7.V7.test_retired_gate_ground_near_passes_ground_far_fails",
+   "compiler.tests.test_verify_v7.V7.test_retired_gate_the_region_boundary_is_refused",
+   "compiler.tests.test_verify_v9.Zonly.test_h2_a_vertex_in_either_part_passes_and_one_between_them_fails",
+   "compiler.tests.test_verify_v9.Zonly.test_r3_a_vertex_inside_the_hole_of_a_loop_is_outside_the_region",
+   "compiler.tests.test_terrain3.Toy3.test_f3_far_collision_change_on_a_feature_with_a_near_arrow_change",
+   "compiler.tests.test_terrain3.Toy3.test_f3_far_glb_change_on_a_feature_with_a_near_arrow_change"
+  ],
+  "compiler/verify/laws.py:LZonly.positions:V:LAW_TOPOLOGY:0": [],
+  "compiler/verify/laws.py:LZonly.post:V:LAW_SEAM:0": [
+   "compiler.tests.test_verify.RealFells.test_roundtrip_and_sculpts",
+   "compiler.tests.test_verify_v3.LayeredMutants.test_layered_mutants_not_accepted",
+   "compiler.tests.test_verify_v5.V5.test_h2_p2d_far_vertex_with_widened_region_never_accepted",
+   "compiler.tests.test_verify_v5.V5.test_l2_seam_counts_uncovered_owners",
+   "compiler.tests.test_verify_v5.V5.test_m2_glb_only_z_change_is_not_accepted",
+   "compiler.tests.test_verify_v7.V7.test_retired_gate_no_non_ground_feature_may_change_at_any_distance",
+   "compiler.tests.test_verify_v7.V7.test_seam_opened_by_a_moved_vertex_is_rejected",
+   "compiler.tests.test_verify_v7.RealFells.test_the_15_m_bump_is_rejected",
+   "compiler.tests.test_terrain3.Toy3.test_f2_features_roundtrip_control_one_quantum_and_duplicates",
+   "compiler.tests.test_terrain3.Toy3.test_f3_far_glb_change_on_a_feature_with_a_near_arrow_change",
+   "compiler.tests.test_terrain3.Toy3.test_t5_a_building_that_would_change_is_refused_with_no_distance_policy",
+   "compiler.tests.test_terrain3.Toy3.test_t5_glb_only_seam_crack_is_detected_on_real_bytes"
+  ],
+  "compiler/verify/laws.py:LZonly.validate_params:X:DeltaError:0": [],
+  "compiler/verify/laws.py:LZonly.validate_params:X:DeltaError:1": [
+   "compiler.tests.test_verify_v9.Geom.test_the_part_and_area_ceilings_refuse_a_multipolygon",
+   "compiler.tests.test_verify_v9.Producer.test_m1_beyond_the_part_limit_is_a_delta_error_the_gate_types",
+   "compiler.tests.test_verify_v9.Gate.test_m1_beyond_the_limits_the_refusal_is_typed_not_raw"
+  ],
+  "compiler/verify/laws.py:LZonly.validate_params:X:DeltaError:2": [
+   "compiler.tests.test_verify_v5.V5.test_h2_p2d_far_vertex_with_widened_region_never_accepted",
+   "compiler.tests.test_verify_v9.Geom.test_the_part_and_area_ceilings_refuse_a_multipolygon",
+   "compiler.tests.test_verify_v9.Gate.test_m1_beyond_the_limits_the_refusal_is_typed_not_raw"
+  ],
+  "compiler/verify/laws.py:LZonly.validate_params:X:DeltaError:3": [
+   "compiler.tests.test_verify.Units.test_delta_refusals",
+   "compiler.tests.test_verify_v5.V5.test_h2_region_larger_than_the_selector_is_refused",
+   "compiler.tests.test_verify_v9.Geom.test_the_region_law_params_are_bound_to_the_selector_for_a_multipolygon"
+  ],
+  "compiler/verify/laws.py:LZonly.validate_params:X:DeltaError:4": [],
+  "compiler/verify/laws.py:LZonly.validate_params:X:DeltaError:5": [
+   "compiler.tests.test_verify.Units.test_delta_refusals"
+  ],
+  "compiler/verify/laws.py:Law.check:V:LAW_DERIVED:0": [],
+  "compiler/verify/laws.py:Law.check:V:LAW_DERIVED:1": [
+   "compiler.tests.test_verify_v5.V5.test_l8_height_derived_attribute_change_is_judged",
+   "compiler.tests.test_verify_v7.V7.test_t5_attribute_bounds_share_max_no_vertex_and_attribute_set",
+   "compiler.tests.test_verify_v9.Zonly.test_l1_a_law_derivation_is_marked_run_only_after_its_check"
+  ],
+  "compiler/verify/laws.py:Law.check:V:LAW_DERIVED:2": [
+   "compiler.tests.test_verify_v9.Zonly.test_m2a_the_kerb_pair_rule"
+  ],
+  "compiler/verify/laws.py:Law.check:V:LAW_FIELD:0": [
+   "compiler.tests.test_verify.ToyRelease.test_undeclared_height_derived_attribute_rejected",
+   "compiler.tests.test_verify.RealFells.test_roundtrip_and_sculpts",
+   "compiler.tests.test_verify_v3.LayeredMutants.test_layered_mutants_not_accepted",
+   "compiler.tests.test_verify_v5.V5.test_h1_each_non_geometry_field_of_an_observation_is_not_free",
+   "compiler.tests.test_verify_v5.V5.test_h1_p1_licence_laundering_sculpt_producer",
+   "compiler.tests.test_verify_v5.V5.test_h1_p1_licence_laundering_test_producer",
+   "compiler.tests.test_verify_v5.V5.test_h2_p2f_material_change_on_a_covered_owner_never_accepted",
+   "compiler.tests.test_verify_v5.V5.test_l8_height_derived_attribute_change_is_judged",
+   "compiler.tests.test_verify_v7.V7.test_h1_a1_licence_laundering_with_a_consistent_rehash",
+   "compiler.tests.test_verify_v7.V7.test_h1_a1b_declared_looking_but_undeclared_attribute_with_a_consistent_rehash",
+   "compiler.tests.test_verify_v7.RealFells.test_the_15_m_bump_is_rejected",
+   "compiler.tests.test_terrain3.Toy3.test_t5_a_building_that_would_change_is_refused_with_no_distance_policy",
+   "compiler.tests.test_terrain3.Toy3.test_t5_undeclared_attribute_on_a_moved_ground_feature_is_refused"
+  ],
+  "compiler/verify/laws.py:Law.check:V:LAW_FIELD:1": [],
+  "compiler/verify/laws.py:Law.check:V:LAW_NOMOVE:0": [
+   "compiler.tests.test_verify_v3.LayeredMutants.test_layered_mutants_not_accepted",
+   "compiler.tests.test_verify_v9.Zonly.test_m2b_an_attribute_that_follows_no_moved_vertex_is_law_nomove"
+  ],
+  "compiler/verify/laws.py:_aspect_violations:V:LAW_FIELD:0": [
+   "compiler.tests.test_verify_v9.AspectRule.test_h1_the_names_still_never_change"
+  ],
+  "compiler/verify/laws.py:_aspect_violations:V:LAW_FIELD:1": [
+   "compiler.tests.test_verify.RealFells.test_roundtrip_and_sculpts",
+   "compiler.tests.test_verify_v7.V7.test_a3_assertion_kind_of_an_undeclared_aspect_changes_consistently",
+   "compiler.tests.test_verify_v7.V7.test_a3_the_producer_must_declare_the_aspect",
+   "compiler.tests.test_verify_v9.AspectRule.test_h1_no_other_field_and_no_other_class_gets_the_allowance"
+  ],
+  "compiler/verify/laws.py:_aspect_violations:V:LAW_FIELD:2": [
+   "compiler.tests.test_verify_v9.AspectRule.test_l3_a_sculpt_never_adds_evidence"
+  ],
+  "compiler/verify/laws.py:_aspect_violations:V:LAW_FIELD:3": [
+   "compiler.tests.test_verify_v9.AspectRule.test_h1_the_footprint_alone_or_one_of_the_tied_aspects_is_refused"
+  ],
+  "compiler/verify/laws.py:_check_params:X:DeltaError:0": [
+   "compiler.tests.test_verify.Units.test_delta_refusals",
+   "compiler.tests.test_verify_v5.V5.test_h2_p2b_sideways_move_with_huge_tolerance_never_accepted",
+   "compiler.tests.test_verify_v5.V5.test_h2_tolerance_beyond_the_ceiling_is_refused_by_the_delta",
+   "compiler.tests.test_verify_v5.V5.test_m3_negative_sideways_even_when_a_big_tolerance_is_declared",
+   "compiler.tests.test_verify_v7.V7.test_mb_there_is_no_tolerance_parameter"
+  ],
+  "compiler/verify/laws.py:_check_params:X:DeltaError:1": [],
+  "compiler/verify/laws.py:_check_params:X:DeltaError:2": [],
+  "compiler/verify/laws.py:_check_params:X:DeltaError:3": [],
+  "compiler/verify/laws.py:_check_params:X:DeltaError:4": [
+   "compiler.tests.test_verify_v9.AspectRule.test_h1_the_ceiling_binds_class_aspects"
+  ],
+  "compiler/verify/laws.py:_check_params:X:DeltaError:5": [
+   "compiler.tests.test_verify_v9.AspectRule.test_h1_the_ceiling_binds_class_aspects"
+  ],
+  "compiler/verify/laws.py:_check_params:X:DeltaError:6": [
+   "compiler.tests.test_verify_v7.V7.test_a3_the_producer_must_declare_the_aspect"
+  ],
+  "compiler/verify/laws.py:_check_params:X:DeltaError:7": [
+   "compiler.tests.test_verify_v5.V5.test_h2_attrs_without_a_bound_kind_are_refused"
+  ],
+  "compiler/verify/laws.py:_check_params:X:DeltaError:8": [
+   "compiler.tests.test_verify_v5.V5.test_h2_attrs_without_a_bound_kind_are_refused",
+   "compiler.tests.test_verify_v5.V5.test_h2_freeing_attributes_that_are_not_height_derived_is_refused",
+   "compiler.tests.test_verify_v5.V5.test_h2_p2f_material_change_on_a_covered_owner_never_accepted"
+  ],
+  "compiler/verify/laws.py:_horizontal_ok:V:LAW_XY:0": [
+   "compiler.tests.test_verify_v3.LayeredMutants.test_layered_mutants_not_accepted",
+   "compiler.tests.test_verify_v5.V5.test_h2_control_p2a_sideways_move_with_default_tolerance_rejected",
+   "compiler.tests.test_verify_v5.V5.test_m2_collision_only_z_change_is_not_accepted",
+   "compiler.tests.test_verify_v5.V5.test_m3_negative_upper_vertex_sideways",
+   "compiler.tests.test_verify_v7.V7.test_m2_collision_only_z_change_on_a_moved_vertex",
+   "compiler.tests.test_verify_v7.V7.test_mb_a_lateral_move_beyond_the_derived_bound_is_rejected",
+   "compiler.tests.test_verify_v9.Zonly.test_l2_a_sideways_move_inside_the_old_magnitude_bound_is_refused_in_any_direction",
+   "compiler.tests.test_terrain3.Toy3.test_f3_far_collision_change_on_a_feature_with_a_near_arrow_change"
+  ],
+  "compiler/verify/laws.py:_horizontal_ok:V:LAW_XY:1": [
+   "compiler.tests.test_verify_v5.V5.test_h2_p2d_far_vertex_with_widened_region_never_accepted",
+   "compiler.tests.test_verify_v9.Zonly.test_l2_a_sideways_move_inside_the_old_magnitude_bound_is_refused_in_any_direction"
+  ],
+  "compiler/verify/laws.py:d_assertions_agree:V:CROSS_PRODUCT:0": [
+   "compiler.tests.test_verify_v7.V7.test_a3c_feature_assertions_differ_from_the_observation"
+  ],
+  "compiler/verify/laws.py:d_collision_from_features:V:CROSS_PRODUCT:0": [
+   "compiler.tests.test_verify_v3.LayeredMutants.test_layered_mutants_not_accepted",
+   "compiler.tests.test_verify_v5.V5.test_h2_control_p2a_sideways_move_with_default_tolerance_rejected",
+   "compiler.tests.test_verify_v5.V5.test_h2_p2d_far_vertex_with_widened_region_never_accepted",
+   "compiler.tests.test_verify_v5.V5.test_m2_collision_only_z_change_is_not_accepted",
+   "compiler.tests.test_verify_v5.V5.test_m2_features_only_z_change_is_not_accepted",
+   "compiler.tests.test_verify_v7.V7.test_m2_collision_only_z_change_on_a_moved_vertex",
+   "compiler.tests.test_verify_v7.V7.test_m2_features_only_z_change_on_a_moved_vertex",
+   "compiler.tests.test_terrain3.Toy3.test_f3_far_collision_change_on_a_feature_with_a_near_arrow_change"
+  ],
+  "compiler/verify/laws.py:d_glb_from_features:V:CROSS_PRODUCT:0": [
+   "compiler.tests.test_verify_v3.LayeredMutants.test_layered_mutants_not_accepted",
+   "compiler.tests.test_verify_v5.V5.test_h2_control_p2a_sideways_move_with_default_tolerance_rejected",
+   "compiler.tests.test_verify_v5.V5.test_h2_p2d_far_vertex_with_widened_region_never_accepted",
+   "compiler.tests.test_verify_v5.V5.test_m2_features_only_z_change_is_not_accepted",
+   "compiler.tests.test_verify_v5.V5.test_m2_glb_only_z_change_is_not_accepted",
+   "compiler.tests.test_verify_v7.V7.test_m2_features_only_z_change_on_a_moved_vertex",
+   "compiler.tests.test_verify_v7.V7.test_m2_glb_only_z_change_on_a_moved_vertex",
+   "compiler.tests.test_terrain3.Toy3.test_f3_far_glb_change_on_a_feature_with_a_near_arrow_change",
+   "compiler.tests.test_terrain3.Toy3.test_t5_glb_only_seam_crack_is_detected_on_real_bytes"
+  ],
+  "compiler/verify/laws.py:d_obs_ids:V:CROSS_PRODUCT:0": [
+   "compiler.tests.test_verify_v5.V5.test_h1_declared_attr_in_provenance_must_equal_the_feature",
+   "compiler.tests.test_verify_v5.V5.test_h1_each_non_geometry_field_of_an_observation_is_not_free",
+   "compiler.tests.test_verify_v5.V5.test_h1_p1_licence_laundering_sculpt_producer",
+   "compiler.tests.test_verify_v5.V5.test_h1_p1_licence_laundering_test_producer",
+   "compiler.tests.test_verify_v7.V7.test_h1_id_that_is_not_the_hash_of_its_body_even_when_every_list_agrees"
+  ],
+  "compiler/verify/laws.py:d_obs_ids:V:CROSS_PRODUCT:1": [],
+  "compiler/verify/laws.py:d_prov_attr:V:CROSS_PRODUCT:0": [
+   "compiler.tests.test_verify_v5.V5.test_h1_declared_attr_in_provenance_must_equal_the_feature",
+   "compiler.tests.test_verify_v5.V5.test_l8_height_derived_attribute_change_is_judged",
+   "compiler.tests.test_verify_v7.V7.test_h1_declared_attribute_in_provenance_differs_from_the_feature"
+  ],
+  "compiler/verify/laws.py:d_prov_positions:V:CROSS_PRODUCT:0": [
+   "compiler.tests.test_verify_v3.LayeredMutants.test_layered_mutants_not_accepted",
+   "compiler.tests.test_verify_v5.V5.test_h2_control_p2a_sideways_move_with_default_tolerance_rejected",
+   "compiler.tests.test_verify_v5.V5.test_h2_p2d_far_vertex_with_widened_region_never_accepted",
+   "compiler.tests.test_verify_v5.V5.test_m2_features_only_z_change_is_not_accepted",
+   "compiler.tests.test_verify_v7.V7.test_a2_provenance_positions_claim_the_baseline_geometry",
+   "compiler.tests.test_verify_v7.V7.test_a2b_provenance_positions_arbitrary_digest",
+   "compiler.tests.test_verify_v7.V7.test_m2_features_only_z_change_on_a_moved_vertex"
+  ],
+  "compiler/verify/laws.py:unrun_derivations:V:FREED_NOT_DERIVED:0": [
+   "compiler.tests.test_verify_v7.V7.test_s1_a_freed_derivation_that_did_not_run_is_flagged"
+  ],
+  "compiler/verify/recipe.py:assert_baseline:X:AssertionError:0": [
+   "compiler.tests.test_verify_v3.Admission.test_baseline_ops_text"
+  ],
+  "compiler/verify/recipe.py:baseline_ops_text:X:ValueError:0": [],
+  "compiler/verify/recipe.py:build_baseline:X:StaleBaseline:0": [],
+  "compiler/verify/recipe.py:check_baseline_release:X:StaleBaseline:0": [
+   "compiler.tests.test_verify_v5.V5.test_h3_a_stale_release_is_refused_by_the_recipe_check",
+   "compiler.tests.test_verify_v9.Gate.test_w_a_stale_baseline_release_is_refused_by_the_recipe_check"
+  ],
+  "compiler/verify/recipe.py:check_baseline_release:X:StaleBaseline:1": [
+   "compiler.tests.test_verify_v5.V5.test_h3_a_stale_release_is_refused_by_the_recipe_check"
+  ],
+  "compiler/verify/recipe.py:check_baseline_release:X:StaleBaseline:2": [
+   "compiler.tests.test_verify_v9.Gate.test_w_a_stale_baseline_release_is_refused_by_the_recipe_check"
+  ],
+  "compiler/verify/record.py:attach:X:BlockError:0": [
+   "compiler.tests.test_verify_v5.V5.test_l5_attach_asserts_the_core_digest_and_never_leaves_a_half_directory"
+  ],
+  "compiler/verify/record.py:attach:X:FileExistsError:0": [],
+  "compiler/verify/record.py:check_block:X:BlockError:0": [
+   "compiler.tests.test_verify_v3.Workflow.test_tampered_block_and_manifest_refused"
+  ],
+  "compiler/verify/record.py:check_block:X:BlockError:1": [
+   "compiler.tests.test_verify_v3.Workflow.test_tampered_block_and_manifest_refused"
+  ],
+  "compiler/verify/record.py:check_block:X:BlockError:2": [],
+  "compiler/verify/record.py:make_block:X:BlockError:0": [
+   "compiler.tests.test_verify_v3.Workflow.test_attach_recheck_ok_and_failures"
+  ],
+  "compiler/verify/release.py:Release.add:R:DUPLICATE_RECORD:0": [],
+  "compiler/verify/release.py:_bad_const:X:ValueError:0": [
+   "compiler.tests.test_verify.Units.test_strict_json_rejects_duplicates_and_nan"
+  ],
+  "compiler/verify/release.py:_decode_glb_product:R:RELEASE_INVALID:0": [],
+  "compiler/verify/release.py:_fid_owner:R:ORPHAN_RECORD:0": [
+   "compiler.tests.test_verify_v3.SweepUnits.test_sweep_no_survivor_on_small_products"
+  ],
+  "compiler/verify/release.py:_no_dups:X:ValueError:0": [
+   "compiler.tests.test_verify.Units.test_strict_json_rejects_duplicates_and_nan"
+  ],
+  "compiler/verify/release.py:_partition:R:DUPLICATE_RECORD:0": [],
+  "compiler/verify/release.py:_partition:R:RELEASE_INVALID:0": [],
+  "compiler/verify/release.py:_partition:R:RELEASE_INVALID:1": [],
+  "compiler/verify/release.py:_partition:R:UNMAPPED_RECORD:0": [],
+  "compiler/verify/release.py:_prov_feature_fields:R:UNMAPPED_RECORD:0": [],
+  "compiler/verify/release.py:_prov_feature_fields:R:UNMAPPED_RECORD:1": [],
+  "compiler/verify/release.py:_prov_feature_fields:R:UNMAPPED_RECORD:2": [],
+  "compiler/verify/release.py:_sidecar:R:RELEASE_INVALID:0": [],
+  "compiler/verify/release.py:_sidecar:R:RELEASE_INVALID:1": [
+   "compiler.tests.test_verify_v3.SweepUnits.test_sweep_no_survivor_on_small_products"
+  ],
+  "compiler/verify/release.py:_sidecar:R:ROUNDTRIP:0": [
+   "compiler.tests.test_verify_v3.SweepUnits.test_sweep_no_survivor_on_small_products"
+  ],
+  "compiler/verify/release.py:check_decoder_coverage:X:AssertionError:0": [],
+  "compiler/verify/release.py:check_manifest_derived:R:MANIFEST_DERIVED:0": [],
+  "compiler/verify/release.py:check_manifest_derived:R:MANIFEST_DERIVED:1": [],
+  "compiler/verify/release.py:check_manifest_derived:R:MANIFEST_DERIVED:2": [],
+  "compiler/verify/release.py:check_manifest_derived:R:MANIFEST_DERIVED:3": [],
+  "compiler/verify/release.py:check_manifest_derived:R:MANIFEST_DERIVED:4": [],
+  "compiler/verify/release.py:check_manifest_derived:R:MANIFEST_DERIVED:5": [],
+  "compiler/verify/release.py:check_order:R:RECORD_ORDER:0": [
+   "compiler.tests.test_verify_v3.SweepUnits.test_sweep_no_survivor_on_small_products",
+   "compiler.tests.test_verify_v5.V5.test_m1_p3a_provenance_features_order",
+   "compiler.tests.test_verify_v5.V5.test_m1_p3c_materials_assignments_order",
+   "compiler.tests.test_verify_v5.V5.test_m1_p3d_ownership_stacked_order"
+  ],
+  "compiler/verify/release.py:decode_assets.ident:R:RELEASE_INVALID:0": [],
+  "compiler/verify/release.py:decode_collision:R:COLLISION_WELD:0": [],
+  "compiler/verify/release.py:decode_collision:R:DUPLICATE_RECORD:0": [
+   "compiler.tests.test_terrain3.Toy3.test_f2_collision_duplicate_and_orphan_surface_ids"
+  ],
+  "compiler/verify/release.py:decode_collision:R:FRAME:0": [
+   "compiler.tests.test_terrain3.Toy3.test_f2_manifest_frame_and_product_frame"
+  ],
+  "compiler/verify/release.py:decode_collision:R:ORPHAN_RECORD:0": [
+   "compiler.tests.test_terrain3.Toy3.test_f2_collision_duplicate_and_orphan_surface_ids"
+  ],
+  "compiler/verify/release.py:decode_collision:R:OWNER_SET:0": [],
+  "compiler/verify/release.py:decode_collision:R:RELEASE_INVALID:0": [
+   "compiler.tests.test_verify.ToyMutations.test_fuzz_sample_never_accepts"
+  ],
+  "compiler/verify/release.py:decode_collision:R:RELEASE_INVALID:1": [],
+  "compiler/verify/release.py:decode_collision:R:ROUNDTRIP:0": [],
+  "compiler/verify/release.py:decode_features:R:DUPLICATE_RECORD:0": [],
+  "compiler/verify/release.py:decode_features:R:DUPLICATE_RECORD:1": [
+   "compiler.tests.test_terrain3.Toy3.test_f2_features_roundtrip_control_one_quantum_and_duplicates"
+  ],
+  "compiler/verify/release.py:decode_features:R:FRAME:0": [],
+  "compiler/verify/release.py:decode_features:R:RELEASE_INVALID:0": [
+   "compiler.tests.test_verify.ToyMutations.test_fuzz_sample_never_accepts"
+  ],
+  "compiler/verify/release.py:decode_features:R:RELEASE_INVALID:1": [],
+  "compiler/verify/release.py:decode_features:R:ROUNDTRIP:0": [],
+  "compiler/verify/release.py:decode_instances:R:DUPLICATE_RECORD:0": [],
+  "compiler/verify/release.py:decode_instances:R:FRAME:0": [],
+  "compiler/verify/release.py:decode_instances:R:ORPHAN_RECORD:0": [
+   "compiler.tests.test_verify_v3.SweepUnits.test_sweep_no_survivor_on_small_products"
+  ],
+  "compiler/verify/release.py:decode_instances:R:OWNER_SET:0": [
+   "compiler.tests.test_verify_v3.SweepUnits.test_local_classifier_agrees_with_full_verify",
+   "compiler.tests.test_verify_v3.SweepUnits.test_sweep_no_survivor_on_small_products",
+   "compiler.tests.test_terrain3.Toy3.test_t5_instance_row_must_match_its_feature_asset"
+  ],
+  "compiler/verify/release.py:decode_instances:R:OWNER_SET:1": [],
+  "compiler/verify/release.py:decode_instances:R:RELEASE_INVALID:0": [
+   "compiler.tests.test_verify.ToyMutations.test_fuzz_sample_never_accepts",
+   "compiler.tests.test_verify_v3.SweepUnits.test_local_classifier_agrees_with_full_verify",
+   "compiler.tests.test_verify_v3.SweepUnits.test_sweep_no_survivor_on_small_products",
+   "compiler.tests.test_terrain3.Toy3.test_f2_instances_asset_metadata_and_row_fields_and_duplicates"
+  ],
+  "compiler/verify/release.py:decode_instances:R:RELEASE_INVALID:1": [
+   "compiler.tests.test_verify_v3.SweepUnits.test_local_classifier_agrees_with_full_verify",
+   "compiler.tests.test_verify_v3.SweepUnits.test_sweep_no_survivor_on_small_products"
+  ],
+  "compiler/verify/release.py:decode_instances:R:ROUNDTRIP:0": [
+   "compiler.tests.test_verify.ToyMutations.test_fuzz_sample_never_accepts",
+   "compiler.tests.test_verify_v3.SweepUnits.test_sweep_no_survivor_on_small_products",
+   "compiler.tests.test_terrain3.Toy3.test_t5_instance_rows_are_exactly_the_asset_features"
+  ],
+  "compiler/verify/release.py:decode_markings:R:RELEASE_INVALID:0": [],
+  "compiler/verify/release.py:decode_materials:R:OWNER_SET:0": [],
+  "compiler/verify/release.py:decode_materials:R:RELEASE_INVALID:0": [
+   "compiler.tests.test_verify_v3.SweepUnits.test_sweep_no_survivor_on_small_products"
+  ],
+  "compiler/verify/release.py:decode_ownership:R:DUPLICATE_RECORD:0": [],
+  "compiler/verify/release.py:decode_ownership:R:RECORD_ORDER:0": [
+   "compiler.tests.test_verify_v5.V5.test_m1_p3b_ownership_owners_order"
+  ],
+  "compiler/verify/release.py:decode_ownership:R:RELEASE_INVALID:0": [
+   "compiler.tests.test_verify_v3.SweepUnits.test_sweep_no_survivor_on_small_products"
+  ],
+  "compiler/verify/release.py:decode_provenance:R:MANIFEST_DERIVED:0": [
+   "compiler.tests.test_verify_v5.V5.test_h1_observation_id_is_the_hash_of_its_body"
+  ],
+  "compiler/verify/release.py:decode_provenance:R:OWNER_SET:0": [],
+  "compiler/verify/release.py:decode_provenance:R:RELEASE_INVALID:0": [],
+  "compiler/verify/release.py:decode_visual.ident:R:ORPHAN_RECORD:0": [],
+  "compiler/verify/release.py:decode_visual.ident:R:ORPHAN_RECORD:1": [
+   "compiler.tests.test_terrain3.Toy3.test_t5_glb_feature_id_is_reconciled_with_arrow"
+  ],
+  "compiler/verify/release.py:decode_visual.ident:R:RELEASE_INVALID:0": [],
+  "compiler/verify/release.py:decode_visual:R:FRAME:0": [],
+  "compiler/verify/release.py:decode_visual:R:OWNER_SET:0": [],
+  "compiler/verify/release.py:load_manifest:R:FRAME:0": [],
+  "compiler/verify/release.py:load_manifest:R:MANIFEST_DIGEST:0": [],
+  "compiler/verify/release.py:load_manifest:R:MANIFEST_KEYS:0": [],
+  "compiler/verify/release.py:load_manifest:R:MANIFEST_KEYS:1": [],
+  "compiler/verify/release.py:load_manifest:R:MANIFEST_KEYS:2": [],
+  "compiler/verify/release.py:load_manifest:R:MANIFEST_KEYS:3": [
+   "compiler.tests.test_verify_v5.V5.test_m4_p6_duplicate_conflicting_input"
+  ],
+  "compiler/verify/release.py:load_manifest:R:PRODUCT_SET:0": [
+   "compiler.tests.test_terrain3.Toy3.test_f1_product_set_mismatch_is_a_violation"
+  ],
+  "compiler/verify/release.py:load_manifest:R:RELEASE_INVALID:0": [],
+  "compiler/verify/release.py:load_manifest:R:RELEASE_INVALID:1": [],
+  "compiler/verify/release.py:load_manifest:R:RELEASE_INVALID:2": [],
+  "compiler/verify/release.py:load_manifest:R:RELEASE_INVALID:3": [
+   "compiler.tests.test_verify_v5.V5.test_m4_p5_schema_version_true",
+   "compiler.tests.test_verify_v7.V7.test_schema_version_true_is_refused_at_load"
+  ],
+  "compiler/verify/release.py:load_manifest:R:RELEASE_INVALID:4": [],
+  "compiler/verify/release.py:load_manifest:R:RELEASE_INVALID:5": [],
+  "compiler/verify/release.py:load_manifest:R:RELEASE_INVALID:6": [
+   "compiler.tests.test_verify_v3.Workflow.test_tampered_block_and_manifest_refused"
+  ],
+  "compiler/verify/release.py:load_manifest:R:UNKNOWN_FILE:0": [],
+  "compiler/verify/release.py:load_release:R:PRODUCT_SET:0": [],
+  "compiler/verify/release.py:load_release:R:RELEASE_INVALID:0": [],
+  "compiler/verify/release.py:load_release:R:TIME_CAP:0": [
+   "compiler.tests.test_verify_v5.V5.test_l6_time_cap_applies_to_decoding"
+  ],
+  "compiler/verify/release.py:loads:R:RELEASE_INVALID:0": [
+   "compiler.tests.test_verify.Units.test_strict_json_rejects_duplicates_and_nan",
+   "compiler.tests.test_verify_v3.SweepUnits.test_sweep_no_survivor_on_small_products"
+  ],
+  "compiler/verify/release.py:owner_key:R:NO_IDENTITY:0": [],
+  "compiler/verify/release.py:parse_glb:R:GLB_MINMAX:0": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:0": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:1": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:10": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:11": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:12": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:13": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:14": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:15": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:16": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:17": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:18": [
+   "compiler.tests.test_terrain3.Toy3.test_f2_glb_unsupported_structure_is_refused"
+  ],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:19": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:2": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:20": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:21": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:22": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:23": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:24": [
+   "compiler.tests.test_terrain3.Toy3.test_f2_glb_duplicate_and_orphan_nodes_are_refused"
+  ],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:3": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:4": [
+   "compiler.tests.test_terrain3.Toy3.test_f2_glb_unsupported_structure_is_refused"
+  ],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:5": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:6": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:7": [
+   "compiler.tests.test_terrain3.Toy3.test_t5_glb_bytestride_on_a_building_position_view_is_refused"
+  ],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:8": [],
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:9": [],
+  "compiler/verify/release.py:parse_glb:R:ROUNDTRIP:0": []
+ },
+ "waivers": {
+  "compiler/real/pipeline_real.py:_sculpt_gate:X:OpsError:0": "KNOWN GAP (recipe/record/admission/ceiling/gate guard): defensive refusal, fail closed, no dedicated negative test.",
+  "compiler/verify/admission.py:producer_closure_digest:X:KeyError:0": "KNOWN GAP (recipe/record/admission/ceiling/gate guard): defensive refusal, fail closed, no dedicated negative test.",
+  "compiler/verify/cache.py:_rehash:R:UNKNOWN_FILE:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/ceilings.py:check:P:problem:2": "KNOWN GAP (recipe/record/admission/ceiling/gate guard): defensive refusal, fail closed, no dedicated negative test.",
+  "compiler/verify/ceilings.py:parse_layer:X:ValueError:0": "KNOWN GAP (recipe/record/admission/ceiling/gate guard): defensive refusal, fail closed, no dedicated negative test.",
+  "compiler/verify/compare.py:_resolve:X:DeltaError:0": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/compare.py:_resolve:X:TimeCap:0": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/compare.py:verify.timeout:V:TIME_CAP:0": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/compare.py:verify:V:DECODER_ERROR:0": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/compare.py:verify:V:DELTA_INVALID:0": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/compare.py:verify:V:DELTA_INVALID:2": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/compare.py:verify:V:FRAME:0": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/compare.py:verify:V:LAW_ERROR:0": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/compare.py:verify:V:LAW_ERROR:1": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/compare.py:verify:V:LAW_ERROR:2": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/compare.py:verify:V:MANIFEST:0": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/compare.py:verify:V:OWNER_SET:0": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/compare.py:verify:V:PRODUCT_SET:0": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/compare.py:verify:V:TIME_CAP:0": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/delta.py:Delta.from_record:X:DeltaError:0": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.from_record:X:DeltaError:1": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.from_record:X:DeltaError:2": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.from_record:X:DeltaError:3": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.loads:X:DeltaError:0": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.loads:X:DeltaError:1": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.loads:X:DeltaError:2": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:0": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:1": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:10": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:12": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:13": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:15": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:17": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:18": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:19": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:4": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:5": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; a second guard refuses the same condition (redundant) or no test asserts this branch.",
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:6": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; a second guard refuses the same condition (redundant) or no test asserts this branch.",
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:8": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:Delta.validate:X:DeltaError:9": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/delta.py:_nodup:X:ValueError:0": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; a second guard refuses the same condition (redundant) or no test asserts this branch.",
+  "compiler/verify/delta.py:geom_mm:X:DeltaError:0": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_CLASS:0": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_DERIVED:0": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_DERIVED:2": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_DERIVED:3": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_DERIVED:4": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_DERIVED:5": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_FIELD:0": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnDerived.check:V:LAW_FIELD:1": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnGeomZ.check:V:LAW_CLASS:0": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnGeomZ.positions:V:LAW_BASE:0": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnGeomZ.positions:V:LAW_BASE:1": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnGeomZ.positions:V:LAW_TOPOLOGY:0": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnGeomZ.validate_params:X:DeltaError:0": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnGeomZ.validate_params:X:DeltaError:1": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnGeomZ.validate_params:X:DeltaError:2": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LOwnGeomZ.validate_params:X:DeltaError:3": "KNOWN GAP (rule-layer law): L-OWNGEOM-Z / L-DERIVED-OWN branch not asserted by this suite; rule layer out of VERIFY-9 scope, the V6 port must add detectors.",
+  "compiler/verify/laws.py:LZonly.check:V:LAW_CLASS:0": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/laws.py:LZonly.positions:V:LAW_TOPOLOGY:0": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/laws.py:LZonly.validate_params:X:DeltaError:0": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/laws.py:LZonly.validate_params:X:DeltaError:1": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; a second guard refuses the same condition (redundant) or no test asserts this branch.",
+  "compiler/verify/laws.py:LZonly.validate_params:X:DeltaError:2": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; a second guard refuses the same condition (redundant) or no test asserts this branch.",
+  "compiler/verify/laws.py:LZonly.validate_params:X:DeltaError:4": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/laws.py:LZonly.validate_params:X:DeltaError:5": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; a second guard refuses the same condition (redundant) or no test asserts this branch.",
+  "compiler/verify/laws.py:Law.check:V:LAW_DERIVED:0": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/laws.py:Law.check:V:LAW_FIELD:1": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/laws.py:_check_params:X:DeltaError:1": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/laws.py:_check_params:X:DeltaError:2": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/laws.py:_check_params:X:DeltaError:3": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; no test builds that malformed Delta.",
+  "compiler/verify/laws.py:_check_params:X:DeltaError:4": "KNOWN GAP (static Delta/param validation): DeltaError at construction, fail closed; a second guard refuses the same condition (redundant) or no test asserts this branch.",
+  "compiler/verify/laws.py:d_obs_ids:V:CROSS_PRODUCT:1": "KNOWN GAP (verifier defensive refusal: time cap, decoder/law error, owner/product-set or frame mismatch): fail closed, no dedicated negative test.",
+  "compiler/verify/recipe.py:baseline_ops_text:X:ValueError:0": "KNOWN GAP (recipe/record/admission/ceiling/gate guard): defensive refusal, fail closed, no dedicated negative test.",
+  "compiler/verify/recipe.py:build_baseline:X:StaleBaseline:0": "KNOWN GAP (recipe/record/admission/ceiling/gate guard): defensive refusal, fail closed, no dedicated negative test.",
+  "compiler/verify/recipe.py:check_baseline_release:X:StaleBaseline:1": "KNOWN GAP (recipe/record/admission/ceiling/gate guard): defensive refusal, fail closed, no dedicated negative test.",
+  "compiler/verify/record.py:attach:X:FileExistsError:0": "KNOWN GAP (recipe/record/admission/ceiling/gate guard): defensive refusal, fail closed, no dedicated negative test.",
+  "compiler/verify/record.py:check_block:X:BlockError:2": "KNOWN GAP (recipe/record/admission/ceiling/gate guard): defensive refusal, fail closed, no dedicated negative test.",
+  "compiler/verify/release.py:Release.add:R:DUPLICATE_RECORD:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:_decode_glb_product:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:_fid_owner:R:ORPHAN_RECORD:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:_partition:R:DUPLICATE_RECORD:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:_partition:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:_partition:R:RELEASE_INVALID:1": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:_partition:R:UNMAPPED_RECORD:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:_prov_feature_fields:R:UNMAPPED_RECORD:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:_prov_feature_fields:R:UNMAPPED_RECORD:1": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:_prov_feature_fields:R:UNMAPPED_RECORD:2": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:_sidecar:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:_sidecar:R:RELEASE_INVALID:1": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:_sidecar:R:ROUNDTRIP:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:check_decoder_coverage:X:AssertionError:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:check_manifest_derived:R:MANIFEST_DERIVED:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:check_manifest_derived:R:MANIFEST_DERIVED:1": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:check_manifest_derived:R:MANIFEST_DERIVED:2": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:check_manifest_derived:R:MANIFEST_DERIVED:3": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:check_manifest_derived:R:MANIFEST_DERIVED:4": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:check_manifest_derived:R:MANIFEST_DERIVED:5": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_assets.ident:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_collision:R:COLLISION_WELD:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_collision:R:DUPLICATE_RECORD:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_collision:R:FRAME:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_collision:R:ORPHAN_RECORD:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_collision:R:OWNER_SET:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_collision:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_collision:R:RELEASE_INVALID:1": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_collision:R:ROUNDTRIP:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_features:R:DUPLICATE_RECORD:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_features:R:DUPLICATE_RECORD:1": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_features:R:FRAME:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_features:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_features:R:RELEASE_INVALID:1": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_features:R:ROUNDTRIP:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_instances:R:DUPLICATE_RECORD:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_instances:R:FRAME:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_instances:R:ORPHAN_RECORD:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_instances:R:OWNER_SET:1": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_instances:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_instances:R:RELEASE_INVALID:1": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_markings:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_materials:R:OWNER_SET:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_materials:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_ownership:R:DUPLICATE_RECORD:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_ownership:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_provenance:R:MANIFEST_DERIVED:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_provenance:R:OWNER_SET:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_provenance:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_visual.ident:R:ORPHAN_RECORD:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_visual.ident:R:ORPHAN_RECORD:1": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_visual.ident:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_visual:R:FRAME:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:decode_visual:R:OWNER_SET:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_manifest:R:FRAME:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_manifest:R:MANIFEST_DIGEST:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_manifest:R:MANIFEST_KEYS:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_manifest:R:MANIFEST_KEYS:1": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_manifest:R:MANIFEST_KEYS:2": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_manifest:R:PRODUCT_SET:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_manifest:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_manifest:R:RELEASE_INVALID:1": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_manifest:R:RELEASE_INVALID:2": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_manifest:R:RELEASE_INVALID:4": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_manifest:R:RELEASE_INVALID:5": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_manifest:R:RELEASE_INVALID:6": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_manifest:R:UNKNOWN_FILE:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_release:R:PRODUCT_SET:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_release:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:load_release:R:TIME_CAP:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:owner_key:R:NO_IDENTITY:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:GLB_MINMAX:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:1": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:10": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:11": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:12": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:13": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:14": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:15": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:16": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:17": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:18": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:19": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:2": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:20": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:21": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:22": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:23": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:24": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). Executed by tests but no assertion depends on it. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:3": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:5": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:6": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:8": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:RELEASE_INVALID:9": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard.",
+  "compiler/verify/release.py:parse_glb:R:ROUNDTRIP:0": "KNOWN GAP (decoder): guard on malformed release/cache bytes; raises ReleaseRefusal (REFUSE, fail closed). No unit test builds that malformed input. Needs a named mutant per guard."
+ }
+}

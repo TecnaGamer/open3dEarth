@@ -6,7 +6,7 @@ A Delta file can only ever say less than its ceiling. The ceiling has two parts:
   2. layer-recomputed (this module, `check`): for a producer whose region is a function of the layer, the verifier recomputes that region from the LAYER OPS
      (bytes whose digest is Delta.layer and the layered build's ops input) and the layered manifest's own config (drape cell, reach, coordinate conversion),
      and every polygon the Delta declares must lie inside it. terrain.sculpt: the support polygon of its strokes buffered by locality_margin_m (the same
-     functions the compile uses: ops.sculpt, ops.release_diff.support_local). Producers without a layer-recomputable region (test, rules until V6) only get (1).
+     functions the compile uses: ops.sculpt, ops.sculpt.support_local). Producers without a layer-recomputable region (test, rules until V6) only get (1).
 Producer-parameter schema (what the verifier needs from a producer): `LAYER_PRODUCERS[name] = fn(layer_text, r1) -> shapely polygon (local ENU metres)`.
 `check` returns a list of problem strings; a non-empty list is a DELTA_INVALID refusal."""
 from __future__ import annotations
@@ -60,8 +60,8 @@ LAYER_PRODUCERS = {"terrain.sculpt": sculpt_region}
 
 
 def _poly_m(poly_mm):
-    import shapely
-    return shapely.polygons(np.asarray(poly_mm, float) / 1000.0)
+    from .delta import geom_m
+    return geom_m(poly_mm)
 
 
 def check(delta, r1, layer_bytes) -> list:

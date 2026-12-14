@@ -656,13 +656,14 @@ class Toy3(unittest.TestCase):
         kerbs = dict(plain, kerbs_osm=True, kerb_band_mm=2500, kerb_blend_mm=2000)
         area = lambda P: list(e for e in SC.SculptProducer().declare(raw, {"conv": conv, "frame": frame}, P).entries if e.law == "L-ZONLY")[0].params["region_mm"]
         import shapely
-        a_plain, a_kerb = (shapely.polygons(np.asarray(area(P), float) / 1000.0).area for P in (plain, kerbs))
+        from compiler.verify import delta as D9
+        a_plain, a_kerb = (D9.geom_m(area(P)).area for P in (plain, kerbs))
         self.assertGreater(a_kerb, a_plain)
         want = shapely.union_all([SC.support_local(conv, frame, SC.support_polygon([fstroke()]), SC.locality_margin_m(int(P["drape_cell_mm"]), T.sculpt_reach_mm(P)))
                                   for P in (kerbs,)])
         self.assertAlmostEqual(a_kerb, want.area, delta=0.02 * want.length + 1.0)
         self.assertAlmostEqual(SC.locality_margin_m(int(kerbs["drape_cell_mm"]), T.sculpt_reach_mm(kerbs)), 2 * 2 ** 0.5 + 1 + 4.5)
-        self.assertTrue(CE.sculpt_region(raw, r1).covers(shapely.polygons(np.asarray(area(plain), float) / 1000.0)))
+        self.assertTrue(CE.sculpt_region(raw, r1).covers(D9.geom_m(area(plain))))
 
     def test_f6_allowed_set_boundary_is_conservative(self):
         import shapely
