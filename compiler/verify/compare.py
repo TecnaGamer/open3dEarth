@@ -16,7 +16,7 @@ import numpy as np
 from .. import canon
 from . import release as R
 from .delta import Delta, DeltaError
-from .laws import LAWS, Ctx, Violation
+from .laws import LAWS, Ctx, Violation, registry_problems, unrun_derivations
 
 TIME_CAP_S = 600.0
 import re
@@ -46,6 +46,11 @@ MANIFEST_FREE_DOC = {
 }
 
 
+def _same(a, b) -> bool:
+    """equality by canonical digest (type-exact: True != 1 != 1.0)"""
+    return canon.digest_obj(a) == canon.digest_obj(b)
+
+
 def manifest_violations(m0: dict, m1: dict) -> list:
     """config / inputs / identity.namespace+selections of the two builds: every key equal except the declared by-construction set."""
     out = []
@@ -62,21 +67,21 @@ def manifest_violations(m0: dict, m1: dict) -> list:
             d0.pop(k, None)
             d1.pop(k, None)
         for k in sorted(set(d0) | set(d1)):
-            if (k in d0) != (k in d1) or canon.digest_obj(d0.get(k)) != canon.digest_obj(d1.get(k)):
+            if (k in d0) != (k in d1) or not _same(d0.get(k), d1.get(k)):
                 add(f"config.{part}.{k}", "differs between the builds (only the experimental switches and the ops entry may differ)")
     for k in sorted(set(c0) | set(c1)):
-        if canon.digest_obj(c0.get(k)) != canon.digest_obj(c1.get(k)):
+        if not _same(c0.get(k), c1.get(k)):
             add(f"config.{k}", "differs between the builds")
     # names are unique per manifest (release.load_manifest refuses duplicates); entries are compared by canonical digest (True != 1), order by the name sequence
     i0 = {i["name"]: i for i in m0["inputs"] if i["name"] != "ops"}
     i1 = {i["name"]: i for i in m1["inputs"] if i["name"] != "ops"}
     for k in sorted(set(i0) | set(i1)):
-        if (k in i0) != (k in i1) or canon.digest_obj(i0.get(k)) != canon.digest_obj(i1.get(k)):
+        if (k in i0) != (k in i1) or not _same(i0.get(k), i1.get(k)):
             add(f"inputs.{k}", "input differs between the builds (different source data, or an input added/dropped)")
     if list(i0) != list(i1):
         add("inputs", "the input list is in another order in the two builds")
     for k in ("namespace", "selections"):
-        if canon.digest_obj(m0["identity"].get(k)) != canon.digest_obj(m1["identity"].get(k)):
+        if not _same(m0["identity"].get(k), m1["identity"].get(k)):
             add(f"identity.{k}", "differs between the builds")
     return out
 
@@ -160,7 +165,7 @@ def _load(x, cache_dir=None, stats=None, deadline=None):
         return x
     if cache_dir is not None:
         from . import cache
-        return cache.load(x, cache_dir, stats=stats)
+        return cache.load(x, cache_dir, stats=stats, deadline=deadline)
     return R.load_release(x, deadline)
 
 
@@ -177,7 +182,11 @@ def _array_loc(rec0, rec1, f):
     return ""
 
 
-def _resolve(delta, r0, ctx):
+class TimeCap(Exception):
+    pass
+
+
+def _resolve(delta, r0, ctx, deadline=None):
     """-> {(product, owner): entry index}; refuses (DeltaError) when two entries cover one (owner, product)"""
     cover = {}
     for i, e in enumerate(delta.entries):
@@ -193,7 +202,9 @@ def _resolve(delta, r0, ctx):
             import shapely
             poly = shapely.polygons(np.asarray(s["polygon_mm"], float) / 1000.0)
             owners = set()
-            for o in r0.owners("features.arrow"):
+            for n_o, o in enumerate(r0.owners("features.arrow")):
+                if deadline is not None and n_o % 500 == 499 and time.time() > deadline:
+                    raise TimeCap()
                 if o[1] not in s["classes"]:
                     continue
                 q = r0.records[("features.arrow", o)].values["positions_q"].reshape(-1, 3)
@@ -240,6 +251,10 @@ def verify(baseline, layered, delta=None, time_cap_s: float = TIME_CAP_S, cache_
         viol.append(Violation("DECODER_ERROR", "-", ("G", "release"), "-", f"{type(e).__name__}: {e}"))
         return done("REFUSE")
     v.load_s = time.time() - t0
+    probs = registry_problems()
+    if probs:                                                                # S1: a freed field without a derivation is a refusal, never a pass
+        viol += [Violation("FREED_REGISTRY", "-", ("G", "laws"), "-", p) for p in probs]
+        return done("REFUSE")
     v.bound = {"baseline": r0.manifest_core_digest, "layered": r1.manifest_core_digest}
     # structure: products, frame, manifest static part
     if r0.products != r1.products:
@@ -249,7 +264,7 @@ def verify(baseline, layered, delta=None, time_cap_s: float = TIME_CAP_S, cache_
         viol.append(Violation("FRAME", "manifest.json", ("G", "manifest"), "frame", f"frame digest {r0.frame_digest} != {r1.frame_digest}"))
         return done("REJECT")
     for k in R.MANIFEST_STATIC:
-        if canon.digest_obj(r0.manifest_static[k]) != canon.digest_obj(r1.manifest_static[k]):          # digest, not ==: True == 1 == 1.0 in Python
+        if not _same(r0.manifest_static[k], r1.manifest_static[k]):          # digest, not ==: True == 1 == 1.0 in Python
             viol.append(Violation("MANIFEST", "manifest.json", ("G", "manifest"), k, "differs between the two builds"))
     viol += manifest_violations(r0.manifest, r1.manifest)
     v.stats["manifest_free_changed"] = sorted(k for k in r0.manifest_free if r0.manifest_free[k] != r1.manifest_free[k])
@@ -268,7 +283,10 @@ def verify(baseline, layered, delta=None, time_cap_s: float = TIME_CAP_S, cache_
         return done("REFUSE")
     try:
         ctx = Ctx(r0, r1)
-        cover = _resolve(delta, r0, ctx)
+        cover = _resolve(delta, r0, ctx, t0 + time_cap_s)
+    except TimeCap:
+        viol.append(Violation("TIME_CAP", "-", ("G", "verify"), "-", f"wall-clock cap {time_cap_s}s exceeded while resolving the Delta"))
+        return done("REFUSE")
     except DeltaError as e:
         viol.append(Violation("DELTA_INVALID", "-", ("G", "delta"), "-", str(e)))
         return done("REFUSE")
@@ -313,13 +331,17 @@ def verify(baseline, layered, delta=None, time_cap_s: float = TIME_CAP_S, cache_
             viol.append(Violation("LAW_ERROR", "-", ("G", "post"), "-", f"{type(ex).__name__}: {ex}"))
         for o in sorted(set(owners)):                                        # M2: the artefacts of every covered owner show the same geometry
             if o[0] == "F":
+                if timeout():
+                    return done("REFUSE")
                 try:
                     viol += LAWS[e.law].cross(ctx, o, e.params)
                 except Exception as ex:                                      # noqa: BLE001
                     viol.append(Violation("LAW_ERROR", "-", o, "-", f"cross-product: {type(ex).__name__}: {ex}"))
+    viol += unrun_derivations(ctx)                                           # S1: a freed field that changed must have had its derivation performed
     if timeout():
         return done("REFUSE")
     v.stats.update({"records": len(keys), "changed": changed, "covered_changed": covered_n, "per_product": per_product,
                     "roundtrip": sorted(set(r0.roundtrip) & set(r1.roundtrip)), "ledger": "exempt (workspace history, not a product; digest re-hashed)",
-                    "cross_product_skipped": sorted(R.owner_str(o) for o in ctx.skipped)})
+                    "cross_product_skipped": sorted(R.owner_str(o) for o in ctx.skipped),
+                    "derivations": sorted({n for _, n in ctx.ran})})
     return done("REJECT" if viol else "ACCEPT")

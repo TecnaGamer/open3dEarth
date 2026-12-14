@@ -4,7 +4,7 @@ seam postcondition and declared height-derived attributes) and L-OWNGEOM-Z (one 
 free-form law: a new law needs a producer, a registry test and a mutation test.
 
 Units: every integer parameter is exact (mm / um). Positions are compared in the local ENU frame of the (shared) release frame; a z change perturbs
-x/y at quantum level (ECEF quanta -> ENU), so horizontal equality of a MOVED vertex is "within tol_um"; an UNMOVED vertex is bit-identical."""
+x/y at quantum level (ECEF quanta -> ENU), so horizontal equality of a MOVED vertex is "within horizontal_allowed_m" (a function of dz and the distance from the frame origin, VERIFY-7 M-B; there is no tolerance parameter); an UNMOVED vertex is bit-identical."""
 from __future__ import annotations
 
 import re
@@ -32,21 +32,21 @@ class Violation:
 
 
 FEATURE_PRODUCTS = frozenset({"features.arrow", "visual.glb", "collision.o3col", "provenance.json"})
-DEFAULT_TOL_UM = 500
 
 
 def _check_params(params, allowed, name, ceil=None):
     if not isinstance(params, dict) or set(params) - allowed:
-        raise DeltaError(f"{name}: unknown params {sorted(set(params) - allowed) if isinstance(params, dict) else params}")
-    for k in ("tol_um",):
-        if k in params and (type(params[k]) is not int or params[k] < 0):
-            raise DeltaError(f"{name}: {k} must be a non-negative integer")
-    if ceil is not None and params.get("tol_um", DEFAULT_TOL_UM) > ceil["tol_um_max"]:
-        raise DeltaError(f"{name}: tol_um {params['tol_um']} exceeds the producer ceiling {ceil['tol_um_max']} um (a tolerance is a quantum-level bound, never a free parameter)")
+        raise DeltaError(f"{name}: unknown params {sorted(set(params) - allowed) if isinstance(params, dict) else params} (there is no tolerance parameter: the horizontal "
+                         f"displacement allowed for a vertical move is the function laws.horizontal_allowed_m)")
     if "attrs" in params and (not isinstance(params["attrs"], list) or not all(isinstance(a, str) for a in params["attrs"])):
         raise DeltaError(f"{name}: attrs must be a list of attribute names")
     if "classes" in params and (not isinstance(params["classes"], list) or not all(isinstance(a, str) for a in params["classes"])):
         raise DeltaError(f"{name}: classes must be a list")
+    asp = params.get("assertion_aspects", [])
+    if not isinstance(asp, list) or not all(isinstance(a, str) for a in asp):
+        raise DeltaError(f"{name}: assertion_aspects must be a list of aspect names")
+    if ceil is not None and not set(asp) <= set(ceil.get("aspects", ())):
+        raise DeltaError(f"{name}: assertion aspects {sorted(set(asp) - set(ceil.get('aspects', ())))} are not freeable by this producer (registered {sorted(ceil.get('aspects', ()))})")
     attrs = params.get("attrs", [])
     kinds = params.get("attr_kinds", {})
     if not isinstance(kinds, dict) or not all(v in ("share", "max") for v in kinds.values()) or set(kinds) != set(attrs):
@@ -71,6 +71,8 @@ class Ctx:
         self._moved = {}
         self._budget = 0
         self.skipped = set()                 # owners whose GLB the cross-product check could not compare exactly (crease-shaded)
+        self.pending = {}                    # owner -> {derivation names} of freed fields that CHANGED (S1)
+        self.ran = set()                     # (owner, derivation) that were performed
 
     def moved(self, owner):
         """features.arrow positions of `owner` between the builds -> dict(topology=bool, m=moved vertices, n=vertices, dmax_mm=largest 3-D move,
@@ -148,81 +150,220 @@ def _position_arrays(product, rec):
     return out
 
 
-_OBS_FREE_RE = re.compile(r"^obs\.\d+\.(positions_q|assertions)$")
-_OBS_ATTR_RE = re.compile(r"^obs\.\d+\.attr:(.*)$", re.S)
+# ---- the FREED-FIELD REGISTRY (VERIFY-7 S1) ----------------------------------------------------------------------------------------------
+# A law may free a field ONLY by listing it here, and every entry NAMES the derivation that fixes the freed value: a function recomputed from the layered
+# release's own features.arrow record (or from the layered release) and compared with the freed artefact ("recomputed"), or a check of the freed value against
+# the baseline inside the law itself ("law": region/tolerance for positions, the bound formula for a derived attribute). `freed_match` is the ONE path by which
+# a field becomes free; `registry_problems` (run by every verify and by a test) refuses an entry without a derivation; the engine refuses a covered owner whose
+# freed field changed and whose derivation did not run (FREED_NOT_DERIVED). A new freed field is therefore impossible without a derivation.
+@dataclass(frozen=True)
+class FreedField:
+    product: str
+    pattern: str                 # fullmatch regex over the record's field names; "{attr}" = one of the declared attribute names
+    derivation: str
+    kind: str = "recomputed"     # "recomputed" (derivations run by cross()) | "law" (performed inside Law.check against the baseline)
+    owner_prefix: tuple = ()     # restricts to owners whose key starts with this (ownership.json records)
 
 
-def _freed_fields(product, rec0, rec1, attrs):
-    """fields the z-laws free in this product (their digests may differ)"""
-    allf = set(rec0.fields) | set(rec1.fields)
-    if product == "features.arrow":
-        fr = {"positions_q", "observations", "assertions"} | {"attr:" + a for a in attrs}
-    elif product == "visual.glb":
-        fr = {k for k in allf if k.endswith(".POSITION") or k.endswith(".POSITION.meta")}
-    elif product == "collision.o3col":
-        fr = {"corners"}
-    elif product == "provenance.json":
-        # H1: ONLY the geometry-derived parts of an observation: its id (a content hash), the positions digest, the assertion KINDS and the declared
-        # height-derived attribute values. Licence, attribution, source, terms, processing, role, external key, other attributes: bit-equal (obs.<i>.rest etc.)
-        fr = {k for k in allf if k == "obs.ids" or _OBS_FREE_RE.match(k) or ((m := _OBS_ATTR_RE.match(k)) is not None and m.group(1) in attrs)}
-    else:
-        fr = set()
-    return fr
+FREED = (
+    FreedField("features.arrow", r"positions_q", "D_FEAT_POSITIONS", "law"),
+    FreedField("features.arrow", r"observations", "D_OBS_IDS"),
+    FreedField("features.arrow", r"assertions", "D_ASSERTIONS_AGREE"),
+    FreedField("features.arrow", r"attr:{attr}", "D_FEAT_ATTR_BOUND", "law"),
+    FreedField("visual.glb", r".*\.POSITION", "D_GLB_FROM_FEATURES"),
+    FreedField("visual.glb", r".*\.POSITION\.meta", "D_GLB_FROM_FEATURES"),
+    FreedField("collision.o3col", r"corners", "D_COLLISION_FROM_FEATURES"),
+    FreedField("provenance.json", r"obs\.ids", "D_OBS_IDS"),
+    FreedField("provenance.json", r"obs\.0\.positions_q", "D_PROV_POSITIONS"),        # ONLY the geometry observation (index 0); supporting observations are bit-equal
+    FreedField("provenance.json", r"obs\.0\.assertions", "D_ASSERTIONS_AGREE"),
+    FreedField("provenance.json", r"obs\.0\.attr:{attr}", "D_PROV_ATTR"),
+    FreedField("ownership.json", r"min_separation_mm_approx", "D_OWN_SEPARATION", "law", ("R", "stacked")),
+    FreedField("ownership.json", r"pieces", "D_OWN_PIECES", "law", ("R", "stacked")),
+    FreedField("ownership.json", r"v", "D_OWN_STAT", "law", ("R", "stats")),
+)
+LAW_DERIVATIONS = frozenset({"D_FEAT_POSITIONS", "D_FEAT_ATTR_BOUND", "D_OWN_SEPARATION", "D_OWN_PIECES", "D_OWN_STAT"})     # performed inside the law's own check
+
+
+def freed_match(product, owner, field, attrs=()):
+    """-> the FreedField that frees `field` of this record, or None (not free). The ONE freeing path."""
+    for ff in FREED:
+        if ff.product != product or (ff.owner_prefix and tuple(owner[:len(ff.owner_prefix)]) != ff.owner_prefix):
+            continue
+        pat = ff.pattern
+        if "{attr}" in pat:
+            if not attrs:
+                continue
+            pat = pat.replace("{attr}", "(?:" + "|".join(re.escape(a) for a in sorted(attrs)) + ")")
+        if re.fullmatch(pat, field, re.S):
+            return ff
+    return None
+
+
+def registry_problems(registry=None) -> list:
+    """every freed field names a derivation that exists (a function in DERIVATIONS, or a law-performed one in LAW_DERIVATIONS) and its kind agrees"""
+    out = []
+    for ff in (FREED if registry is None else registry):
+        try:
+            re.compile(ff.pattern.replace("{attr}", "x"))
+        except re.error as e:
+            out.append(f"{ff.product}:{ff.pattern}: invalid pattern ({e})")
+        if ff.kind == "recomputed" and ff.derivation not in DERIVATIONS:
+            out.append(f"{ff.product}:{ff.pattern} frees a field with no derivation ({ff.derivation!r} is not registered)")
+        elif ff.kind == "law" and ff.derivation not in LAW_DERIVATIONS:
+            out.append(f"{ff.product}:{ff.pattern}: law-checked derivation {ff.derivation!r} is not declared in LAW_DERIVATIONS")
+        elif ff.kind not in ("recomputed", "law"):
+            out.append(f"{ff.product}:{ff.pattern}: unknown derivation kind {ff.kind!r}")
+    return out
+
+
+def _freed_changed(product, owner, rec0, rec1, attrs):
+    """-> (freed field names that differ, other differing field names)"""
+    fr, other = [], []
+    for f in _diff_fields(rec0, rec1):
+        (fr if freed_match(product, owner, f, attrs) is not None else other).append(f)
+    return fr, other
 
 
 def _diff_fields(rec0, rec1):
     return sorted(k for k in set(rec0.fields) | set(rec1.fields) if rec0.fields.get(k) != rec1.fields.get(k))
 
 
-def consistency(ctx, owner, attrs=()):
-    """In the LAYERED build the artefacts of one owner are derived from the same features record, so they must agree exactly (a change made in one artefact and
-    not in the others is an inconsistency no per-product law sees):
-      collision corners == features positions_q[triangles] (int64 quanta, bit-exact; line features have no collision)
-      visual.glb POSITION == float32 of the local ENU of positions_q in glTF axes (e, u, -n), + the exporter's line lift for line features (bit-exact;
-          the writer's own arithmetic; features with shading=crease* are re-welded by the exporter and are NOT checked: listed in ctx.skipped)
-      observations: every observation id equals the content hash of its body in provenance.json (so an id changes only with its body), and the declared
-          height-derived attribute values in the geometry observation equal the feature's attribute values.
-    Not checked (remains, see FIX_NOTES1): owners that no Delta entry covers (equal to the baseline, which is assumed consistent: R2), instances anchors,
-    B0 itself, the vertex-wise correspondence of painted/crease GLBs."""
-    from ..real.products_real import LINE_VISUAL_OFFSET_M
-    r1 = ctx.r1
-    v = []
-    f = r1.records.get(("features.arrow", owner))
+# ---- derivations: recomputed from the layered release and compared --------------------------------------------------------------------------
+def _feature(ctx, owner):
+    f = ctx.r1.records.get(("features.arrow", owner))
     if f is None:
+        return None, None, None
+    return f, f.values["positions_q"].reshape(-1, 3), f.values["triangles"].reshape(-1, 3)
+
+
+def d_collision_from_features(ctx, owner, params):
+    """collision corners == features positions_q[triangles] (int64 quanta, bit-exact; line features have no collision)"""
+    f, q, t = _feature(ctx, owner)
+    c = ctx.r1.records.get(("collision.o3col", owner))
+    if f is None or c is None:
+        return []
+    got = c.values["corners"].reshape(-1, 3, 3)
+    exp = q[t] if len(t) else np.zeros((0, 3, 3), np.int64)
+    if exp.shape != got.shape or not (exp == got).all():
+        return [Violation("CROSS_PRODUCT", "collision.o3col", owner, "corners", "the collision corners are not positions_q[triangles] of features.arrow (the artefacts disagree)")]
+    return []
+
+
+def d_glb_from_features(ctx, owner, params):
+    """visual.glb POSITION == the float32 local ENU of features positions_q in glTF axes (e, u, -n), + the exporter's line lift for line features (bit-exact; the
+    writer's own arithmetic); features with shading=crease* are re-welded by the exporter and are not checked (listed in ctx.skipped)"""
+    from ..real.products_real import LINE_VISUAL_OFFSET_M
+    f, q, t = _feature(ctx, owner)
+    g = ctx.r1.records.get(("visual.glb", owner))
+    if f is None or g is None or not len(q):
+        return []
+    pos = [a for k, a in g.values.items() if k.endswith(".POSITION")]
+    fe = ctx.r1.feature_by_owner.get(owner) if hasattr(ctx.r1, "feature_by_owner") else None
+    if fe is not None and any(a[0] == "shading" and str(a[1]).startswith("crease") for a in fe["attributes"]):
+        ctx.skipped.add(owner)
+        return []
+    e = ctx.enu("features.arrow", q)
+    if not len(t):
+        e = e + np.array([0.0, 0.0, LINE_VISUAL_OFFSET_M])
+    exp = np.stack([e[:, 0], e[:, 2], -e[:, 1]], axis=1).astype("<f4")
+    if not pos or any(p.shape != exp.shape or not (np.ascontiguousarray(p).view(np.uint32) == exp.view(np.uint32)).all() for p in pos):
+        return [Violation("CROSS_PRODUCT", "visual.glb", owner, "POSITION", "the GLB positions are not the float32 local ENU of features.arrow positions_q (the artefacts disagree)")]
+    return []
+
+
+def _geom_obs(ctx, owner):
+    obs = getattr(ctx.r1, "prov_obs", {}).get(owner)
+    return obs, (obs[0] if obs else None)
+
+
+def d_obs_ids(ctx, owner, params):
+    """every observation id is the content hash of its body (so an id changes only with its body) and the features.arrow observation list names exactly them"""
+    v = []
+    obs, _ = _geom_obs(ctx, owner)
+    if obs is None:
         return v
-    q = f.values["positions_q"].reshape(-1, 3)
-    t = f.values["triangles"].reshape(-1, 3)
-    c = r1.records.get(("collision.o3col", owner))
-    if c is not None:
-        got = c.values["corners"].reshape(-1, 3, 3)
-        exp = q[t] if len(t) else np.zeros((0, 3, 3), np.int64)
-        if exp.shape != got.shape or not (exp == got).all():
-            v.append(Violation("CROSS_PRODUCT", "collision.o3col", owner, "corners", "the collision corners are not positions_q[triangles] of features.arrow (the artefacts disagree)"))
-    g = r1.records.get(("visual.glb", owner))
-    if g is not None and len(q):
-        pos = [a for k, a in g.values.items() if k.endswith(".POSITION")]
-        fe = r1.feature_by_owner.get(owner) if hasattr(r1, "feature_by_owner") else None
-        crease = fe is not None and any(a[0] == "shading" and str(a[1]).startswith("crease") for a in fe["attributes"])
-        if crease:
-            ctx.skipped.add(owner)
-        else:
-            e = ctx.enu("features.arrow", q)
-            if not len(t):
-                e = e + np.array([0.0, 0.0, LINE_VISUAL_OFFSET_M])
-            exp = np.stack([e[:, 0], e[:, 2], -e[:, 1]], axis=1).astype("<f4")
-            if not pos or any(p.shape != exp.shape or not (np.ascontiguousarray(p).view(np.uint32) == exp.view(np.uint32)).all() for p in pos):
-                v.append(Violation("CROSS_PRODUCT", "visual.glb", owner, "POSITION", "the GLB positions are not the float32 local ENU of features.arrow positions_q (the artefacts disagree)"))
-    obs = getattr(r1, "prov_obs", {}).get(owner)
-    if obs is not None:
-        for i, o in enumerate(obs):
-            if o["observation_id"] != "obs-" + canon.hex_of(canon.digest_obj(o["body"])):
-                v.append(Violation("CROSS_PRODUCT", "provenance.json", owner, f"obs.{i}", "an observation id is not the content hash of its body (the id and the body disagree)"))
-        fa = {a[0]: a[1] for a in r1.feature_by_owner[owner]["attributes"]} if hasattr(r1, "feature_by_owner") else {}
-        ga = {a[0]: a[1] for a in obs[0]["body"]["attributes"]}
-        for name in sorted(attrs):
-            if name in fa and name in ga and (type(fa[name]), fa[name]) != (type(ga[name]), ga[name]):
-                v.append(Violation("CROSS_PRODUCT", "provenance.json", owner, f"attr:{name}", f"the declared derived attribute {name} differs between features.arrow and the geometry observation"))
+    for i, o in enumerate(obs):
+        if o["observation_id"] != "obs-" + canon.hex_of(canon.digest_obj(o["body"])):
+            v.append(Violation("CROSS_PRODUCT", "provenance.json", owner, f"obs.{i}", "an observation id is not the content hash of its body (the id and the body disagree)"))
+    fe = ctx.r1.feature_by_owner.get(owner)
+    if fe is not None and [o["observation_id"] for o in obs] != list(fe["observations"]):
+        v.append(Violation("CROSS_PRODUCT", "provenance.json", owner, "obs.ids", "the observation ids of provenance.json differ from the features.arrow observation list"))
     return v
+
+
+def d_prov_positions(ctx, owner, params):
+    """VERIFY-7 M-A: the geometry observation's positions_q digest equals the array digest of the feature's positions (the writer's own definition, observations.body)"""
+    f, q, _ = _feature(ctx, owner)
+    _, g = _geom_obs(ctx, owner)
+    if f is None or g is None:
+        return []
+    want = canon.array_digest(np.ascontiguousarray(f.values["positions_q"].reshape(-1, 3).astype(np.int64)))
+    if g["body"].get("positions_q") != want:
+        return [Violation("CROSS_PRODUCT", "provenance.json", owner, "obs.0.positions_q", "the geometry observation's positions_q digest is not the digest of the feature's positions_q")]
+    return []
+
+
+def d_assertions_agree(ctx, owner, params):
+    """VERIFY-7 L-A: the feature's assertions (aspect, kind) equal the geometry observation's"""
+    fe = getattr(ctx.r1, "feature_by_owner", {}).get(owner)
+    _, g = _geom_obs(ctx, owner)
+    if fe is None or g is None:
+        return []
+    fa = [[a[0], getattr(a[1], "value", a[1])] for a in fe["assertions"]]
+    ga = [[a[0], a[1]] for a in g["body"]["assertions"]]
+    if canon.digest_obj(fa) != canon.digest_obj(ga):
+        return [Violation("CROSS_PRODUCT", "provenance.json", owner, "obs.0.assertions", "the feature's assertions differ from the geometry observation's")]
+    return []
+
+
+def d_prov_attr(ctx, owner, params):
+    """the declared height-derived attribute values of the geometry observation equal the feature's (presence included)"""
+    fe = getattr(ctx.r1, "feature_by_owner", {}).get(owner)
+    _, g = _geom_obs(ctx, owner)
+    if fe is None or g is None:
+        return []
+    fa = {a[0]: a[1] for a in fe["attributes"]}
+    ga = {a[0]: a[1] for a in g["body"]["attributes"]}
+    v = []
+    for name in sorted(set(params.get("attrs", []))):
+        if (name in fa) != (name in ga) or (name in fa and (type(fa[name]), fa[name]) != (type(ga[name]), ga[name])):
+            v.append(Violation("CROSS_PRODUCT", "provenance.json", owner, f"attr:{name}", f"the declared derived attribute {name} differs between features.arrow and the geometry observation"))
+    return v
+
+
+DERIVATIONS = {"D_COLLISION_FROM_FEATURES": d_collision_from_features, "D_GLB_FROM_FEATURES": d_glb_from_features, "D_OBS_IDS": d_obs_ids,
+               "D_PROV_POSITIONS": d_prov_positions, "D_ASSERTIONS_AGREE": d_assertions_agree, "D_PROV_ATTR": d_prov_attr}
+assert not registry_problems(), registry_problems()
+
+
+def run_derivations(ctx, owner, params):
+    """run EVERY recomputed derivation for a covered owner (a change in ONE artefact must be visible against the others whether or not they changed) and record
+    that it ran; the freed-and-changed fields' derivations (ctx.pending) are a subset, and unrun_derivations() refuses any that did not run"""
+    v = []
+    for name in sorted(DERIVATIONS):
+        v += DERIVATIONS[name](ctx, owner, params)
+        ctx.ran.add((owner, name))
+    return v
+
+
+def unrun_derivations(ctx) -> list:
+    """freed-and-changed fields whose derivation never ran (law-performed ones mark themselves in Law.check)"""
+    return [Violation("FREED_NOT_DERIVED", "-", o, n, f"a freed field changed and its derivation {n} was not performed") for o, names in sorted(ctx.pending.items())
+            for n in sorted(names) if (o, n) not in ctx.ran]
+
+
+def _aspect_violations(owner, product, rec0, rec1, params):
+    """L-A: only the aspect KINDS the producer declares (sculpt: height) may change; the aspect names never"""
+    n0 = [a[0] for a in rec0.values["assertions"]]
+    n1 = [a[0] for a in rec1.values["assertions"]]
+    if n0 != n1:
+        return [Violation("LAW_FIELD", product, owner, "assertions", "assertion aspect names differ (only kinds are freed)")]
+    changed = sorted({a[0] for a, b in zip(rec0.values["assertions"], rec1.values["assertions"]) if canon.digest_obj(list(a)) != canon.digest_obj(list(b))})
+    extra = sorted(set(changed) - set(params.get("assertion_aspects", [])))
+    if extra:
+        return [Violation("LAW_FIELD", product, owner, "assertions", f"the assertion kind of aspect {extra} changed, but the producer declares only "
+                                                                      f"{sorted(params.get('assertion_aspects', []))}")]
+    return []
 
 
 class Law:
@@ -238,11 +379,12 @@ class Law:
 
     def check(self, ctx, owner, product, rec0, rec1, params):
         v = []
-        freed = _freed_fields(product, rec0, rec1, self.attrs(params))
-        for f in _diff_fields(rec0, rec1):
-            if f not in freed:
-                v.append(Violation("LAW_FIELD", product, owner, f, f"{self.name} does not free field {f}"))
-        derived_changed = [f for f in _diff_fields(rec0, rec1) if f in freed and not (f == "positions_q" or f.endswith(".POSITION") or f.endswith(".POSITION.meta") or f == "corners")]
+        freed, other = _freed_changed(product, owner, rec0, rec1, self.attrs(params))
+        for f in other:
+            v.append(Violation("LAW_FIELD", product, owner, f, f"{self.name} does not free field {f}"))
+        for f in freed:
+            ctx.pending.setdefault(owner, set()).add(freed_match(product, owner, f, self.attrs(params)).derivation)
+        derived_changed = [f for f in freed if f not in ("positions_q", "corners") and not f.endswith(".POSITION") and not f.endswith(".POSITION.meta")]
         if derived_changed:
             mv = ctx.moved(owner)
             if mv is None or mv["topology"] or mv["m"] == 0:
@@ -267,11 +409,10 @@ class Law:
                 if kr1 == 0 and type(mx1) is int and mx1 > 0:
                     v.append(Violation("LAW_DERIVED", product, owner, "attr:kerb_raise_max_mm",
                                        "kerb_raised_vertex_permille is 0 (no vertex above the field) but kerb_raise_max_mm is positive: inconsistent derived pair"))
-        if "assertions" in freed and rec0.fields.get("assertions") != rec1.fields.get("assertions"):
-            n0 = [a[0] for a in rec0.values["assertions"]]
-            n1 = [a[0] for a in rec1.values["assertions"]]
-            if n0 != n1:
-                v.append(Violation("LAW_FIELD", product, owner, "assertions", "assertion aspect names differ (only kinds are freed)"))
+        if product == "features.arrow" and any(f.startswith("attr:") for f in freed):      # the bound loop above (or the LAW_NOMOVE refusal) decided them
+            ctx.ran.add((owner, "D_FEAT_ATTR_BOUND"))
+        if "assertions" in freed:
+            v += _aspect_violations(owner, product, rec0, rec1, params)
         if product in ("features.arrow", "visual.glb", "collision.o3col"):
             for slot, (fname, a0) in _position_arrays(product, rec0).items():
                 a1 = _position_arrays(product, rec1).get(slot)
@@ -281,6 +422,8 @@ class Law:
                 if rec0.fields.get(fname) == rec1.fields.get(fname):
                     continue
                 v += self.positions(ctx, owner, product, fname, a0, a1[1], params)
+                if product == "features.arrow":
+                    ctx.ran.add((owner, "D_FEAT_POSITIONS"))
         return v
 
     def positions(self, ctx, owner, product, fname, a0, a1, params):
@@ -290,8 +433,9 @@ class Law:
         return []
 
     def cross(self, ctx, owner, params):
-        """cross-product consistency of ONE covered owner in the layered build (VERIFY-5 M2, advances R4/R5): the artefacts show the SAME geometry"""
-        return consistency(ctx, owner, self.attrs(params))
+        """cross-product consistency of ONE covered owner in the layered build (VERIFY-5 M2; VERIFY-7 S1): every derivation a changed freed field depends on is
+        recomputed from the layered release and compared. Which derivations run is a function of the registry and the observed change, never of the Delta."""
+        return run_derivations(ctx, owner, params)
 
 
 def _rowbits(a):
@@ -303,18 +447,40 @@ def _first(mask):
     return int(np.flatnonzero(mask)[0])
 
 
-def _tol_m(params):
-    return params.get("tol_um", DEFAULT_TOL_UM) / 1e6
+# ---- the horizontal displacement model (VERIFY-7 M-B) --------------------------------------------------------------------------------------
+# A z-only move is a move along the vertical of the region's reference system (the ellipsoid normal at the vertex). The release frame is a tangent plane at its
+# origin, so at distance r from the origin the vertex normal is tilted by about r/R from the frame's up axis: a vertical move of dz shifts the vertex by about
+# dz * r / R in the frame's horizontal plane (LOCAL-MEASURED against pyproj, REVIEW2 M-B: 21 um for dz 1 m at 100 m; the table of REVIEW2 inspect6.py).
+# The model is a FUNCTION of the vertex, never a chosen constant:
+#     allowed per-axis horizontal change = 2 quanta (ECEF rounding of both endpoints seen through the ENU rotation, <= sqrt(3) quanta)
+#                                          + |dz| * (hypot(e0, n0) / R_MIN * (1 + 1e-3) + ENU_TOL)   (ENU_TOL: the frame basis is the ENU basis only to that tolerance)         (R_MIN = 6.335e6 m: the smallest radius of curvature of the Earth)
+#                                          + for visual.glb: the float32 spacing of both endpoint coordinates (the GLB stores float32).
+R_MIN_M = 6.335e6
+MODEL_MARGIN = 1.0 + 1e-3
 
 
-def _horizontal_ok(ctx, product, owner, fname, a0, a1, moved, tol_m):
-    """moved vertices: |de|, |dn| <= tol (z free). -> (violations, enu0 of moved, enu1 of moved)"""
+def horizontal_allowed_m(product, e0, e1):
+    """per moved vertex: the largest |de|, |dn| the model above allows (metres), given the baseline and layered local ENU (n, 3)"""
+    from ..coordinates import Q, ENU_TOL
+    dz = np.abs(e1[:, 2] - e0[:, 2])
+    r = np.hypot(e0[:, 0], e0[:, 1])
+    tol = 2.0 * Q + dz * (r / R_MIN_M * MODEL_MARGIN + ENU_TOL)
+    if product == "visual.glb":
+        m = np.maximum(np.abs(e0[:, :2]).max(axis=1), np.abs(e1[:, :2]).max(axis=1)).astype(np.float32)
+        tol = tol + 2.0 * np.spacing(m).astype(np.float64)
+    return tol
+
+
+def _horizontal_ok(ctx, product, owner, fname, a0, a1, moved):
+    """moved vertices: |de|, |dn| <= horizontal_allowed_m (z free). -> (violations, enu0 of moved, enu1 of moved)"""
     e0, e1 = ctx.enu(product, a0[moved]), ctx.enu(product, a1[moved])
     d = np.abs(e1[:, :2] - e0[:, :2]).max(axis=1)
+    tol = horizontal_allowed_m(product, e0, e1)
     v = []
-    if (d > tol_m).any():
-        i = _first(d > tol_m)
-        v.append(Violation("LAW_XY", product, owner, fname, f"a moved vertex changes horizontally by {d[i] * 1000:.4f} mm (> {tol_m * 1000:.4f} mm): "
+    if (d > tol).any():
+        i = _first(d > tol)
+        v.append(Violation("LAW_XY", product, owner, fname, f"a moved vertex changes horizontally by {d[i] * 1000:.4f} mm (> {tol[i] * 1000:.4f} mm, the displacement a "
+                                                        f"vertical move of {abs(e1[i, 2] - e0[i, 2]) * 1000:.1f} mm at {np.hypot(*e0[i, :2]):.0f} m from the frame origin can cause): "
                                                         f"{np.round(e0[i], 6).tolist()} -> {np.round(e1[i], 6).tolist()}"))
     return v, e0, e1
 
@@ -342,9 +508,15 @@ def _seam_arrays(ctx, product, covered_owners):
     return A0, A1, own
 
 
+def _outside_region(poly, e):
+    """moved-vertex endpoints (n, 3 local ENU) not inside the region polygon"""
+    import shapely
+    return ~shapely.intersects_xy(poly, e[:, 0], e[:, 1])
+
+
 class LZonly(Law):
     name = "L-ZONLY"
-    allowed_params = frozenset({"region_mm", "classes", "tol_um", "attrs", "attr_kinds"})
+    allowed_params = frozenset({"region_mm", "classes", "attrs", "attr_kinds", "assertion_aspects"})
 
     def validate_params(self, params, ceil=None, selector=None):
         super().validate_params(params, ceil, selector)
@@ -376,11 +548,11 @@ class LZonly(Law):
         moved = (_rowbits(a0) != _rowbits(a1)).any(axis=1)
         if not moved.any():
             return []
-        v, e0, e1 = _horizontal_ok(ctx, product, owner, fname, a0, a1, moved, _tol_m(params))
+        v, e0, e1 = _horizontal_ok(ctx, product, owner, fname, a0, a1, moved)
         import shapely
         poly = shapely.polygons(np.asarray(params["region_mm"], float) / 1000.0)
         for tag, e in (("baseline", e0), ("layered", e1)):
-            outside = ~shapely.intersects_xy(poly, e[:, 0], e[:, 1])
+            outside = _outside_region(poly, e)
             if outside.any():
                 i = _first(outside)
                 v.append(Violation("LAW_REGION", product, owner, fname, f"a moved vertex lies outside the declared region at its {tag} endpoint "
@@ -419,11 +591,11 @@ class LZonly(Law):
 
 class LOwnGeomZ(Law):
     """L-OWNGEOM-Z (tightened by VERIFY-5 M3, DESIGN 3.2): one owner's geometry. x,y of EVERY vertex equal within the quantum tolerance (no sideways
-    move: the ceiling of tol_um is TOL_UM_MAX), the BASE vertices bit-identical in x, y and z, z of the other vertices free. The base set is a DECLARED
+    move beyond horizontal_allowed_m), the BASE vertices bit-identical in x, y and z, z of the other vertices free. The base set is a DECLARED
     producer parameter (`base`: owner string -> sorted vertex indices of the baseline feature), never inferred from heights (a sloped footprint defeats a
     z band); the verifier only checks that the declared set contains the lowest vertex of the baseline."""
     name = "L-OWNGEOM-Z"
-    allowed_params = frozenset({"classes", "tol_um", "attrs", "attr_kinds", "base"})
+    allowed_params = frozenset({"classes", "attrs", "attr_kinds", "base", "assertion_aspects"})
 
     def validate_params(self, params, ceil=None, selector=None):
         super().validate_params(params, ceil, selector)
@@ -468,7 +640,7 @@ class LOwnGeomZ(Law):
         if (moved & base).any():
             i = _first(moved & base)
             v.append(Violation("LAW_BASE", product, owner, fname, f"a base vertex moved (vertex {i}, z {e_all[i, 2]:.4f} m): the base is frozen"))
-        hv, _, _ = _horizontal_ok(ctx, product, owner, fname, a0, a1, moved & ~base, _tol_m(params))
+        hv, _, _ = _horizontal_ok(ctx, product, owner, fname, a0, a1, moved & ~base)
         return v + hv
 
 
@@ -494,7 +666,12 @@ class LOwnDerived(Law):
             return [Violation("LAW_CLASS", product, owner, "-", "L-DERIVED-OWN frees only ownership.json")]
         if owner[:2] == ("R", "stacked"):
             changed = _diff_fields(rec0, rec1)
-            bad = [f for f in changed if f not in ("min_separation_mm_approx", "pieces")]
+            bad = [f for f in changed if freed_match(product, owner, f) is None]
+            for f in changed:
+                ff = freed_match(product, owner, f)
+                if ff is not None:
+                    ctx.pending.setdefault(owner, set()).add(ff.derivation)
+                    ctx.ran.add((owner, ff.derivation))                       # performed below (bounds recomputed from the moved owners of features.arrow)
             if bad:
                 v.append(Violation("LAW_FIELD", product, owner, ",".join(bad), "L-DERIVED-OWN frees only min_separation_mm_approx and pieces of a stacked record"))
             mvs = [ctx.moved_by_str(x) for x in (owner[2], owner[3])]
@@ -518,6 +695,8 @@ class LOwnDerived(Law):
         if owner[:2] == ("R", "stats"):
             if owner[2] == "triangles":
                 return [Violation("LAW_DERIVED", product, owner, "stats", "the triangle count is topology and may never change")]
+            ctx.pending.setdefault(owner, set()).add("D_OWN_STAT")
+            ctx.ran.add((owner, "D_OWN_STAT"))
             budget = ctx.piece_budget()
             if budget is None:
                 return [Violation("LAW_DERIVED", product, owner, "stats", "a statistic changed but no owner moved (or a moved owner changed topology)")]

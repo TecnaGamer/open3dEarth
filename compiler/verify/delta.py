@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
 from .. import canon
 
 SCHEMA = "o3e.delta/1"
@@ -38,19 +40,26 @@ def _plain(e) -> bool:
         return False
 
 
+def _ring_ok(g) -> bool:
+    import shapely
+    return bool(shapely.is_valid(g)) and g.area > 0.0
+
+
 def _poly(p, what):
     if not isinstance(p, list) or len(p) < 3 or not all(isinstance(v, list) and len(v) == 2 and all(_is_int(c) for c in v) for v in p):
         raise DeltaError(f"{what}: polygon_mm must be >= 3 integer [e, n] points")
+    import shapely
+    g = shapely.polygons(np.asarray(p, float))
+    if not _ring_ok(g):
+        raise DeltaError(f"{what}: the ring must be a simple polygon with a positive area (a bow-tie, a repeated or collinear ring has no honest area): "
+                         f"{shapely.is_valid_reason(g)}")
     return p
 
 
 def polygon_area_m2(poly) -> float:
-    a = 0.0
-    for i in range(len(poly)):
-        x0, y0 = poly[i]
-        x1, y1 = poly[(i + 1) % len(poly)]
-        a += x0 * y1 - x1 * y0
-    return abs(a) / 2.0 / 1e6
+    """area of a SIMPLE ring (shapely, exact on the integer mm vertices); a ring that is not simple has no area here (see _poly, which refuses it)"""
+    import shapely
+    return float(shapely.polygons(np.asarray(poly, float)).area) / 1e6
 
 
 def _ground_classes():
@@ -58,7 +67,6 @@ def _ground_classes():
     return frozenset(sculpt.GROUND_CLASSES)
 
 
-TOL_UM_MAX = 500                       # quantum-level horizontal tolerance ceiling (um). TERRAIN F5 measured 0.031 mm; the default is 500 um = this ceiling
 TEST_ENV = "O3E_VERIFY_TEST_PRODUCER"  # the "test" producer exists only in a process that sets this to "1" (the test modules do); the CLI never does it for you
 
 
@@ -73,18 +81,19 @@ def height_derived() -> dict:
     return dict(terrain.HEIGHT_DERIVED)
 
 
-# producer -> ceiling. `attrs`: the attribute names (and bound kinds) the producer may free at all; `tol_um_max`: the horizontal tolerance ceiling.
+# producer -> ceiling. `attrs`: the attribute names (and bound kinds) the producer may free at all; `aspects`: the assertion aspects whose kind it may change.
+# There is no tolerance ceiling: the horizontal displacement of a vertical move is the model laws.horizontal_allowed_m (VERIFY-7 M-B).
 # The law parameters of an entry are bounded here AND, for a producer whose causal inputs the verifier can read (ceilings.py), against the region recomputed from the layer.
 CEILINGS = {
-    "none": {"laws": frozenset(), "classes": frozenset(), "selector": (), "max_entries": 0, "max_area_m2": 0.0, "tol_um_max": 0, "attrs": None},
+    "none": {"laws": frozenset(), "classes": frozenset(), "selector": (), "max_entries": 0, "max_area_m2": 0.0, "attrs": None, "aspects": frozenset()},
     "terrain.sculpt": {"laws": frozenset({"L-ZONLY", "L-DERIVED-OWN"}), "classes": "GROUND", "selector": ("polygon", "report"), "max_entries": 8, "max_area_m2": 4.0e6,
-                       "tol_um_max": TOL_UM_MAX, "attrs": height_derived},
+                       "attrs": height_derived, "aspects": frozenset({"height"})},
     # rules: L-OWNGEOM-Z is NOT registered here until V6 ports the rule layer (its base-vertex parameter needs a producer-recomputed ceiling, REVIEW1 M3)
     "rules": {"laws": frozenset({"L-DERIVED-OWN"}), "classes": frozenset({"building"}), "selector": ("report",), "max_entries": 4096, "max_area_m2": 0.0,
-              "tol_um_max": TOL_UM_MAX, "attrs": dict},
+              "attrs": dict, "aspects": frozenset()},
     # test producer: both laws, every selector, small bounds (mutation harness and unit tests only; needs TEST_ENV)
     "test": {"laws": frozenset({"L-ZONLY", "L-OWNGEOM-Z", "L-DERIVED-OWN"}), "classes": "GROUND+building", "selector": ("keys", "polygon", "report"), "max_entries": 64,
-             "max_area_m2": 4.0e6, "tol_um_max": TOL_UM_MAX, "attrs": height_derived},
+             "max_area_m2": 4.0e6, "attrs": height_derived, "aspects": frozenset({"height"})},
 }
 
 
@@ -112,7 +121,7 @@ def _norm_params(p):
     if not isinstance(p, dict):
         return p
     q = dict(p)
-    for k in ("classes", "attrs"):
+    for k in ("classes", "attrs", "assertion_aspects"):
         if isinstance(q.get(k), list) and all(isinstance(a, str) for a in q[k]):
             q[k] = sorted(set(q[k]))
     if "region_mm" in q:

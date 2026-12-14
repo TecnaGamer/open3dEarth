@@ -13,10 +13,15 @@ from __future__ import annotations
 import hashlib
 import os
 import pickle
+import time
 from pathlib import Path
 
 from .. import canon
 from . import release as R
+
+
+def _expired(deadline) -> bool:
+    return deadline is not None and time.time() > deadline
 
 
 def key_for(release_dir, mech: str) -> str:
@@ -36,11 +41,13 @@ def _rehash(rel: R.Release):
         R.refuse("release", "file set differs from the manifest (cached universe refused)", "UNKNOWN_FILE")
 
 
-def load(release_dir, cache_dir, mech: str | None = None, stats: dict | None = None) -> R.Release:
+def load(release_dir, cache_dir, mech: str | None = None, stats: dict | None = None, deadline: float | None = None) -> R.Release:
     from . import admission
     mech = mech or admission.mechanism_digest()
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
+    if _expired(deadline):
+        R.refuse("release", "wall-clock cap exceeded before the cached load", "TIME_CAP")
     key = key_for(release_dir, mech)
     f = cache_dir / f"{key}.universe"
     if f.is_file():
@@ -59,7 +66,7 @@ def load(release_dir, cache_dir, mech: str | None = None, stats: dict | None = N
             raise
         except Exception:                                                  # noqa: BLE001 unreadable entry = miss
             pass
-    rel = R.load_release(release_dir)
+    rel = R.load_release(release_dir, deadline)                           # L-D: a miss decodes under the same wall-clock cap
     payload = pickle.dumps(rel, protocol=pickle.HIGHEST_PROTOCOL)
     tmp = cache_dir / f".{key}.{os.getpid()}.tmp"
     tmp.write_bytes(hashlib.sha256(payload).hexdigest().encode() + b"\n" + payload)

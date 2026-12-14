@@ -101,6 +101,14 @@ def _crash_point(name: str):
         _CRASH_HOOK(name)
 
 
+def stage_ledger_identity(manifest: dict, ledger) -> bytes:
+    """set manifest.identity.ledger from the ledger snapshot (what commit_generation publishes) and return the snapshot bytes; idempotent. The V5 verification
+    gate calls it BEFORE the commit so that the manifest it verifies is byte-for-byte the manifest the commit publishes (plus the verification block)."""
+    lbytes = ledger.canonical_bytes()
+    manifest["identity"]["ledger"] = {"digest": canon.digest_bytes(lbytes), "size": len(lbytes), "head": ledger.head, "next_serial": ledger.next_serial}
+    return lbytes
+
+
 def commit_generation(builder: Builder, manifest: dict, ledger, parent=...) -> str:
     """Publish products + manifest + ledger snapshot as one release directory, then store an immutable commit object
     and switch CURRENT to it (THE commit point; compiler/ADR-reassessment.md section 2). Returns the manifest hex.
@@ -111,10 +119,7 @@ def commit_generation(builder: Builder, manifest: dict, ledger, parent=...) -> s
     root = builder.root
     if parent is ...:
         parent = read_ref(root)
-    lbytes = ledger.canonical_bytes()
-    ldig = canon.digest_bytes(lbytes)
-    manifest["identity"]["ledger"] = {"digest": ldig, "size": len(lbytes), "head": ledger.head,
-                                      "next_serial": ledger.next_serial}
+    lbytes = stage_ledger_identity(manifest, ledger)
     mbytes = canon.canonical_bytes(manifest)
     mhex = canon.hex_of(canon.digest_bytes(mbytes))
     rels = root / "releases"

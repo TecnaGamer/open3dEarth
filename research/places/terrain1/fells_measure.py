@@ -1,3 +1,4 @@
+# HISTORICAL (VERIFY-7): compiler/ops/release_diff.py was deleted; this script needs git revision fbdfce9 and no longer runs on HEAD. Kept as the record of the old differ.
 """TERRAIN-1 Fells public-window measurement. usage: python -B fells_measure.py prep|verify   (compile commands are printed by prep; run them
 one at a time under nice). Bump: offset +2 m, R 15 m, hardness 300, centred 95 m east / 375 m north of the window origin."""
 import json, os, sys, time

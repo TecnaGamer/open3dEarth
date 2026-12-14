@@ -38,12 +38,14 @@ VOCAB = {
     "LAW_FIELD": ("REJECT", "a field changed that the covering law does not free", "the layer changed something it may not"),
     "LAW_CLASS": ("REJECT", "an owner of another class is covered by the law", "the Delta selects the wrong owners"),
     "LAW_TOPOLOGY": ("REJECT", "vertex count or connectivity changed where only positions may move", "the change altered mesh topology"),
-    "LAW_XY": ("REJECT", "a moved vertex changed horizontally beyond the tolerance", "the change moved geometry sideways"),
+    "LAW_XY": ("REJECT", "a moved vertex changed horizontally beyond what its vertical move can cause (laws.horizontal_allowed_m)", "the change moved geometry sideways"),
     "LAW_REGION": ("REJECT", "a moved vertex lies outside the declared region", "the change reached beyond its region"),
     "LAW_BASE": ("REJECT", "a frozen base-level vertex moved", "the change moved a building's footing"),
     "LAW_SEAM": ("REJECT", "vertices coincident in the baseline are no longer coincident (a seam opened)", "a tile/feature seam broke"),
     "LAW_NOMOVE": ("REJECT", "a derived field changed on an owner with no moved vertex", "a derived value was changed without cause"),
     "LAW_DERIVED": ("REJECT", "a derived value changed beyond the bound its cause allows", "a derived value is not explained by the move"),
+    "FREED_NOT_DERIVED": ("REJECT", "a field a law frees changed and the derivation that fixes its value was not performed", "report with the release (verifier defect)"),
+    "FREED_REGISTRY": ("REFUSE", "the freed-field registry names a field with no derivation", "report this (verifier defect)"),
     "LAW_ERROR": ("REJECT", "a law could not decide (fail closed)", "report with the release"),
 }
 

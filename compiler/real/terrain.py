@@ -182,7 +182,7 @@ def build_field(dtm, bbox, cell: float, road_geom=None, grading_window: int = 3)
 
 
 # TERRAIN-5: the height-derived METADATA of ground features, declared by the compiler (the only attributes a sculpt may change on a ground feature that
-# owns a moved vertex; ops/release_diff.py checks the change against the rule's bound and refuses every other attribute change).
+# owns a moved vertex; the verifier (verify/laws.py) checks the change against the rule's bound and refuses every other attribute change).
 #   "share": permille of the feature's vertices (one vertex changes it by at most 1/n)       producers: scene_no tile z_inferred_permille,
 #                                                                                              kerbs kerb_raised_vertex_permille
 #   "max":   a maximum over per-vertex terms each of which moves by at most the vertex's height change   producers: z_shore_lift_max_mm, kerb_raise_max_mm

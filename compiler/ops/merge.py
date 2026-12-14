@@ -574,7 +574,7 @@ class Ctx:
             if ck not in fmap:
                 probs.append(bind._problem("OPS_NOT_REALISED", ops[0], f"{ck[0]} {ck[1]} is not a feature of the built scene "
                                            "(wrong key or kind, or the source no longer has it)"))
-        if self.sculpt:                                   # TERRAIN-5: the ONE verdict is release_diff.verify on the staged products (compile_region)
+        if self.sculpt:                                   # TERRAIN-5: the ONE verdict is the verifier (compiler/verify) on the staged products (compile_region)
             return probs
         base_feats = base_feats() if callable(base_feats) else base_feats
         base = {(f.cls, f.key): f for f in base_feats}

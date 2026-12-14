@@ -145,16 +145,30 @@ class Workflow(ToyBase):
         self.assertEqual(v.status, "ACCEPT")
         return d, v
 
+    def unblocked(self):
+        """b1 without its verification block (the compile publishes one since VERIFY-7): a valid release re-hashed without the key"""
+        from compiler import canon
+        m = json.loads((self.b1 / "manifest.json").read_bytes())
+        m.pop("verification", None)
+        mb = canon.canonical_bytes(m)
+        d = self.root / "unblocked" / canon.hex_of(canon.digest_bytes(mb))
+        if not d.exists():
+            d.mkdir(parents=True)
+            for n in set(m["products"]) | {"ledger.json"}:
+                shutil.copyfile(self.b1 / n, d / n)
+            (d / "manifest.json").write_bytes(mb)
+        return d
+
     def test_attach_recheck_ok_and_failures(self):
         d, v = self._verdict()
         r1 = R.load_release(self.b1)
         blk = REC.make_block(v, d, self.r0, r1)
         dest = REC.attach(self.b1, blk, self.root / "att")
         self.assertTrue(REC.recheck(dest, self.b0, d).ok)
-        self.assertEqual(REC.recheck(self.b1, self.b0, d).status, "NO_BLOCK")
+        self.assertEqual(REC.recheck(self.unblocked(), self.b0, d).status, "NO_BLOCK")      # (VERIFY-7: the compile's own b1 now carries the gate's block)
         # wrong delta
         e = d.entries[0]
-        d2 = D.Delta(d.layer, d.baseline_recipe, d.producer, [D.Entry(e.selector, e.products, e.law, {**e.params, "tol_um": 400})], d.baseline_ops)
+        d2 = D.Delta(d.layer, d.baseline_recipe, d.producer, [D.Entry(e.selector, e.products, e.law, {**e.params, "assertion_aspects": []})], d.baseline_ops)
         self.assertEqual(REC.recheck(dest, self.b0, d2).status, "DELTA_MISMATCH")
         # wrong baseline
         self.assertEqual(REC.recheck(dest, self.b1, d).status, "BASELINE_MISMATCH")

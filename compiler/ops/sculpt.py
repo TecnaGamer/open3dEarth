@@ -1,8 +1,8 @@
 """TERRAIN-1 + TERRAIN-3 (design: research/places/edit14/DESIGN.md sections 1, 2.1, 2.4): the `terrain.sculpt` op.
 
 ONE evaluator. The op log is the truth; the height delta is DERIVED here and added to the compile's Field nodes (never to the DEM,
-never to source data). Pure functions: no I/O, no compiler import (the schema validates with `check_op`, the compile calls
-`evaluate`, `support_polygon`, `refusals`; the released-artefact differ shares `locality_violations`).
+never to source data). Pure functions: no I/O (the schema validates with `check_op`, the compile calls `evaluate`, `support_polygon`, `refusals`;
+the DeltaProducer at the end declares the ground-z-only allowance the verifier (compiler/verify) judges the released products against).
 
 Determinism: every height is an integer millimetre, every weight an integer ppm; the only floating operations are IEEE-754
 correctly rounded +, -, *, /, sqrt on exactly representable integers (no trig/exp/pow/hypot), so the result is bit-identical on any
@@ -12,9 +12,12 @@ The limits below are schema limits of the op (like schema.MAX_RADIUS_MM): they a
 feature, the refusal clearance around bridges and tunnels, is the region param `terrain_sculpt_clear_mm` (knob registry)."""
 from __future__ import annotations
 
+import json
 import math
 
 import numpy as np
+
+from ..verify.delta import Delta, DeltaProducer, Entry
 
 MODES = ("offset", "level", "smooth", "ramp")
 FIELDS = {"mode", "path", "radius_mm", "hardness_permille", "dz_mm", "z_mm", "passes", "z0_mm", "z1_mm"}
@@ -321,6 +324,27 @@ def support_polygon(ops: list, cell_mm: int = DEFAULT_CELL_MM, outer: bool = Fal
     return shapely.union_all(geoms) if geoms else shapely.Polygon()
 
 
+BOUNDARY_SLACK_M = 0.01                # the allowed set is shrunk by this much (converter float error + tessellation): a vertex ON the boundary is refused
+
+
+def support_local(conv, frame, support, margin_m: float):
+    """the sculpt support buffered by the margin MINUS the boundary slack, region metres -> the release's local ENU frame (every ring vertex
+    through the build's own converter and frame; no rotation/convergence is assumed). The polygon is inscribed (never larger than the
+    ideal buffer): a vertex on the boundary is refused."""
+    import shapely
+    poly = shapely.segmentize(shapely.buffer(support, max(margin_m - BOUNDARY_SLACK_M, 0.0), quad_segs=QUAD_SEGS), 5.0)
+
+    def tr(coords):
+        c = np.asarray(coords, np.float64)
+        q = conv.to_ecef_q(np.column_stack([c[:, 0], c[:, 1], np.zeros(len(c))]))
+        return frame.ecef_q_to_local(q)[:, :2]
+
+    parts = []
+    for g in shapely.get_parts(poly):
+        parts.append(shapely.Polygon(tr(g.exterior.coords), [tr(r.coords) for r in g.interiors]))
+    return shapely.union_all(parts) if parts else shapely.Polygon()
+
+
 def locality_margin_m(cell_mm: int = DEFAULT_CELL_MM, extra_mm: int = 0) -> float:
     """design 2.4 item 2: m = sqrt(2) * cell + 1 m (a draped triangle reads nodes of its cell: one cell diagonal beyond the support), PLUS
     `extra_mm` = the reach of ground readers that look further than their own cell. LOCAL-MEASURED (Fells window, TERRAIN-1): with kerbs on, a
@@ -384,56 +408,37 @@ def refusals(ops: list, structure_geoms=(), clear_mm: int = DEFAULT_CLEAR_MM, pr
     return out
 
 
-# ---- the locality gate (shared by the scene-level check and the released-artefact differ) -----------------------------------
-class FeatureDelta:
-    """What differs for ONE feature (class, key) between the layer-free build B0 and the sculpted build B1.
-    present_a / present_b: the feature exists in B0 / B1. changed: any compared record differs. topo: vertex count or indices differ.
-    moved_xy: (k, 2) horizontal positions (metres, one frame) of the vertices that moved (all vertices when topo or not comparable).
-    all_xy: (n, 2) every vertex of B0 and B1. artefacts: names of the artefacts that differ (for the message)."""
-    def __init__(self, cls, key, present_a, present_b, changed, topo=False, moved_xy=None, all_xy=None, artefacts=()):
-        self.cls, self.key, self.present_a, self.present_b, self.changed, self.topo = cls, key, present_a, present_b, changed, topo
-        z2 = np.zeros((0, 2))
-        self.moved_xy = z2 if moved_xy is None else np.asarray(moved_xy, np.float64).reshape(-1, 2)
-        self.all_xy = z2 if all_xy is None else np.asarray(all_xy, np.float64).reshape(-1, 2)
-        self.artefacts = tuple(artefacts)
+# (VERIFY-7: the released-artefact locality verdict is the verifier's, compiler/verify; FeatureDelta and locality_violations are gone)
 
 
-def locality_violations(deltas: list, support, margin_m: float, ground=GROUND_CLASSES, shown_m=None) -> list:
-    """Invariant E (research/places/terrain1/REDESIGN.md): -> [{"code", "feature": (cls, key), "message"}], [] = holds.
-      * a feature present in only one build is a violation (the sculpt never adds or removes a feature);
-      * GROUND classes: every MOVED vertex (both endpoints, every artefact) must lie within `margin_m` of the support (vertex level: a long road
-        cannot hide a far change); the test is strict (a vertex ON the boundary is refused);
-      * EVERY OTHER CLASS: any difference at all is a violation. There is no allowed set, no distance policy and no neighbour hop: the compiler
-        does not declare which non-ground features read the ground, so the verifier does not guess; a non-ground feature is bit-identical or the
-        stroke is refused (fail closed)."""
-    import shapely
-    out = []
-    shown = margin_m if shown_m is None else shown_m                  # the margin named in messages (the support may already be buffered)
-    changed = [d for d in deltas if d.changed or d.present_a != d.present_b]
-    if support is None or support.is_empty:
-        near_poly = None
-    else:
-        near_poly = support.buffer(margin_m)
-        shapely.prepare(near_poly)
+# ---- VERIFY-7 (V5): the DeltaProducer of terrain.sculpt -------------------------------------------------------------------------------------
+class SculptProducer(DeltaProducer):
+    """declares the Delta of a terrain.sculpt layer from its CAUSAL INPUTS only (the layer's stroke ops, the compile's region params, converter and local
+    frame), never from a release: the support of the strokes buffered by locality_margin_m (support_local) as ONE ground-z-only entry per connected part,
+    plus the derived-ownership entry. The verifier recomputes the same region from the layer bytes (verify/ceilings.sculpt_region) and refuses a declared
+    polygon that is not inside it; this declaration is therefore an upper bound the verifier does not trust."""
+    name = "terrain.sculpt"
 
-    def within(xy) -> np.ndarray:
-        if near_poly is None or not len(xy):
-            return np.zeros(len(xy), bool)
-        return shapely.contains_xy(near_poly, xy[:, 0], xy[:, 1])
-
-    for d in changed:
-        if d.present_a != d.present_b:
-            out.append({"code": "OPS_TERRAIN_NEIGHBOUR_CHANGED", "feature": (d.cls, d.key),
-                        "message": f"{d.cls} {d.key} exists in only one of the two builds"})
-        elif d.cls in ground:
-            xy = d.moved_xy if len(d.moved_xy) else d.all_xy
-            ok = within(xy)
-            if not ok.all():
-                out.append({"code": "OPS_TERRAIN_NEIGHBOUR_CHANGED", "feature": (d.cls, d.key),
-                            "message": f"{d.cls} {d.key} changed {int((~ok).sum())} vertices beyond {shown:.2f} m of the sculpted area "
-                                       f"({', '.join(d.artefacts) or 'geometry'})"})
-        else:
-            out.append({"code": "OPS_TERRAIN_NEIGHBOUR_CHANGED", "feature": (d.cls, d.key),
-                        "message": f"{d.cls} {d.key} would change ({', '.join(d.artefacts) or 'geometry'}): this version of terrain.sculpt "
-                                   "cannot change anything except ground surfaces; the stroke reaches ground that this feature depends on"})
-    return sorted(out, key=lambda v: (v["feature"][0], str(v["feature"][1])))
+    def declare(self, layer_ops, resolved, params) -> Delta:
+        """layer_ops: the layer's bytes; resolved: {"conv": region converter, "frame": the release LocalFrame}; params: the compile's pinned region params"""
+        import shapely
+        from ..real import terrain as T
+        from ..verify import admission, recipe
+        text = layer_ops.decode("utf-8")
+        lines = [ln for ln in text.splitlines() if ln.strip()]
+        strokes = [o for o in (json.loads(x) for x in lines[1:]) if o.get("op") == "terrain.sculpt"]
+        cell, extra = int(params["drape_cell_mm"]), T.sculpt_reach_mm(params)
+        poly = support_local(resolved["conv"], resolved["frame"], support_polygon(strokes, cell), locality_margin_m(cell, extra))
+        attrs = sorted(T.HEIGHT_DERIVED)
+        entries = []
+        for part in shapely.get_parts(poly):
+            if part.is_empty:
+                continue
+            ring = [[int(round(x * 1000)), int(round(y * 1000))] for x, y in list(part.exterior.coords)[:-1]]
+            entries.append(Entry({"classes": list(GROUND_CLASSES), "polygon_mm": ring}, (), "L-ZONLY",
+                                 {"region_mm": ring, "classes": list(GROUND_CLASSES), "assertion_aspects": ["height"], "attrs": attrs,
+                                  "attr_kinds": dict(sorted(T.HEIGHT_DERIVED.items()))}))
+        entries.append(Entry({"report": "ownership.json"}, (), "L-DERIVED-OWN", {}))
+        layer = "sha256:" + __import__("hashlib").sha256(layer_ops).hexdigest()
+        return Delta(layer, recipe.digest(), {"name": self.name, "version": "1", "closure_digest": admission.producer_closure_digest(self.name)}, entries,
+                     recipe.baseline_ops_digest(text))

@@ -158,6 +158,14 @@ def _sha(data: bytes) -> str:
 
 
 # ---- manifest ----------------------------------------------------------------------------------------------------------------------
+def _schema_ok(m) -> bool:
+    return m["schema"] == "o3e.manifest" and type(m["schema_version"]) is int and m["schema_version"] == 1       # type(): True == 1 == 1.0 in Python
+
+
+def _duplicate_names(names) -> list:
+    return sorted({n for n in names if names.count(n) > 1})
+
+
 def load_manifest(rel: Release) -> dict:
     from ..build import admissible_product_sets
     d = rel.dir
@@ -180,13 +188,13 @@ def load_manifest(rel: Release) -> dict:
             record.check_block(m["verification"])
         except record.BlockError as e:
             refuse("manifest.json", f"malformed verification block ({e})", "MANIFEST_KEYS")
-    if m["schema"] != "o3e.manifest" or type(m["schema_version"]) is not int or m["schema_version"] != 1:       # type(): True == 1 == 1.0 in Python
+    if not _schema_ok(m):
         refuse("manifest.json", "unsupported manifest schema")
     if not isinstance(m["inputs"], list) or not all(isinstance(i, dict) and isinstance(i.get("name"), str) for i in m["inputs"]):
         refuse("manifest.json", "inputs must be a list of named entries", "MANIFEST_KEYS")
-    names = [i["name"] for i in m["inputs"]]
-    if len(set(names)) != len(names):
-        refuse("manifest.json", f"duplicate input names {sorted({n for n in names if names.count(n) > 1})}: an input is named once", "MANIFEST_KEYS")
+    dup = _duplicate_names([i["name"] for i in m["inputs"]])
+    if dup:
+        refuse("manifest.json", f"duplicate input names {dup}: an input is named once", "MANIFEST_KEYS")
     fr = m["frame"]
     if not isinstance(fr, dict) or set(fr) != {"digest", "record"} or canon.digest_obj(fr["record"]) != fr["digest"]:
         refuse("manifest.json", "frame record does not match its digest", "FRAME")
@@ -673,6 +681,25 @@ def _sidecar(rel: Release, product: str, enc):
 KEEP_TREE = frozenset({"ownership.json"})            # products whose decoded record trees a law needs (derived-report law, laws.LOwnDerived)
 
 
+def check_order(product, k, keys):
+    """the list is in the WRITER's order in this release (the order carries no information and is not free)"""
+    if keys != sorted(keys):
+        refuse(product, f"{k} is not in the writer's order (the list order carries no information and is not free)", "RECORD_ORDER")
+
+
+def tied_runs(keys, seq) -> list:
+    """L-C: records whose writer sort keys TIE have no content-determined order: the owner sequence of each tied run (a compared record)"""
+    runs, cur = [], [0]
+    for i in range(1, len(keys)):
+        if keys[i] == keys[i - 1]:
+            cur.append(i)
+        else:
+            runs.append(cur)
+            cur = [i]
+    runs.append(cur)
+    return [[owner_str(seq[i]) for i in run] for run in runs if len(run) > 1]
+
+
 def _partition(rel, product, doc, lists: dict, dicts=(), order=None, fields=None):
     """lists: top-level key -> function(record) -> owner key tuple (or None = refuse); dicts: top-level keys whose entries are owned per dict key.
     Every other top-level key is ONE global owner ("G", product-part). Counts every record.
@@ -705,8 +732,10 @@ def _partition(rel, product, doc, lists: dict, dicts=(), order=None, fields=None
                 n += 1
             if k in order:
                 keys = [order[k](r) for r in v]
-                if keys != sorted(keys):
-                    refuse(product, f"{k} is not in the writer's order (the list order carries no information and is not free)", "RECORD_ORDER")
+                check_order(product, k, keys)
+                ties = tied_runs(keys, seq)
+                if ties:
+                    rel.add(product, ("G", f"{k}#tied-order"), {"v": idm.digest(ties)})
             else:
                 rel.add(product, ("G", f"{k}#order"), {"v": idm.digest([owner_str(o) for o in seq])})
             rel.add(product, ("G", f"{k}#set"), {"v": idm.digest(sorted(owner_str(o) for o in seen))})

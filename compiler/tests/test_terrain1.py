@@ -4,6 +4,7 @@ Fail-first: every refusal has a fixture; the gate is shown to detect planted far
 proves the mutant is killed by the real code, not by accident) when an artefact is skipped."""
 import ast
 import copy
+import hashlib
 import json
 import shutil
 import struct
@@ -14,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from compiler import canon
-from compiler.ops import release_diff as RD, schema as S, sculpt as SC, toy
+from compiler.ops import schema as S, sculpt as SC, toy
 from compiler.real import terrain as T
 
 REPO = Path(__file__).resolve().parents[2]
@@ -262,43 +263,75 @@ class Refusals(unittest.TestCase):
         self.assertEqual(SC.refusals([stroke(path=[[X0 + 50000, Y0 + 50000]])], [], 20000, private), [])
 
 
-class Gate(unittest.TestCase):
-    """invariant L on synthetic deltas (the shape is what the decoders produce), then on released artefacts below"""
-    def sup(self):
-        import shapely
-        return shapely.Point(0, 0).buffer(15.0)
+# RETIRED (VERIFY-7), class Gate (invariant L on synthetic deltas: sculpt.locality_violations / FeatureDelta are deleted). Replacements, all in test_verify_v7.V7 (retired_gate_* tests):
+#   test_ground_near_passes_ground_far_fails                               -> V7.test_retired_gate_ground_near_passes_ground_far_fails
+#   test_ground_class_is_judged_per_vertex                                 -> V7.test_retired_gate_ground_class_is_judged_per_vertex
+#   test_no_non_ground_feature_may_change_at_any_distance_and_nothing_hops -> V7.test_retired_gate_no_non_ground_feature_may_change_at_any_distance
+#   test_margin_zero_rejects_the_boundary_case                             -> V7.test_retired_gate_the_region_boundary_is_refused  (and test_terrain3.test_f6_allowed_set_boundary_is_conservative)
 
-    def d(self, cls, key, xy, topo=False, present=(True, True), arts=("features",)):
-        xy = np.asarray(xy, float).reshape(-1, 2)
-        return SC.FeatureDelta(cls, key, present[0], present[1], True, topo, xy, xy, arts)
 
-    def test_ground_near_passes_ground_far_fails(self):
-        ok = [self.d("terrain", "t1", [[10, 0], [17, 0]]), self.d("road", "r1", [[18, 0], [12, 3]])]
-        self.assertEqual(SC.locality_violations(ok, self.sup(), 3.83), [])
-        far = ok + [self.d("terrain", "t9", [[60, 0]])]
-        v = SC.locality_violations(far, self.sup(), 3.83)
-        self.assertEqual([x["feature"] for x in v], [("terrain", "t9")])
+def rehash_release(src, dst_root, tag):
+    """a VALID release directory from a (possibly byte-mutated) copy: product digests/sizes of the manifest recomputed, directory named by the manifest digest
+    (the verifier refuses any release whose bytes do not hash to its manifest, so a mutant must be re-hashed to test what comes AFTER that check)"""
+    src = Path(src)
+    m = json.loads((src / "manifest.json").read_bytes())
+    for n, p in m["products"].items():
+        if (src / n).exists():
+            data = (src / n).read_bytes()
+            p["digest"], p["size"] = canon.digest_bytes(data), len(data)
+    mb = canon.canonical_bytes(m)
+    d = Path(dst_root) / f"rh_{tag}_{canon.hex_of(canon.digest_bytes(mb))}"
+    if d.exists():
+        shutil.rmtree(d)
+    d.mkdir(parents=True)
+    for n in set(m["products"]) | {"ledger.json"}:
+        if (src / n).exists():
+            shutil.copyfile(src / n, d / n)
+    (d / "manifest.json").write_bytes(mb)
+    return d
 
-    def test_ground_class_is_judged_per_vertex(self):
-        long_road = self.d("road", "r1", [[10, 0], [90, 0]])                       # one vertex near, one 90 m away
-        v = SC.locality_violations([long_road], self.sup(), 3.83)
-        self.assertEqual(len(v), 1)
-        self.assertIn("beyond", v[0]["message"])
 
-    def test_no_non_ground_feature_may_change_at_any_distance_and_nothing_hops(self):
-        # TERRAIN-5: there is no allowed set for non-ground features (no margin, no wall hop): ANY change is a violation
-        for cls in ("building", "tree", "quay", "bridge_deck", "water"):
-            near = self.d(cls, "x", [[1, 0]])                                      # inside the support itself
-            self.assertEqual(len(SC.locality_violations([near], self.sup(), 3.83)), 1, cls)
-        far = self.d("building", "b3", [[200, 0], [210, 0]])
-        self.assertEqual(len(SC.locality_violations([far], self.sup(), 3.83)), 1)
-        self.assertEqual(len(SC.locality_violations([self.d("building", "b", [[5, 5]], present=(True, False))], self.sup(), 3.83)), 1)
-        self.assertFalse(hasattr(SC, "wall_pairs"))                                # the hop evidence is gone with the policy
+def run_verify(b0, b1, root, tmp=None):
+    """THE judge: the verifier (compiler/verify) on (baseline, layered) with the Delta the terrain.sculpt PRODUCER declares from the layered build's ops input.
+    Both directories are re-hashed first (a byte mutant is only a mutant of the RELEASE once its manifest says so). -> {"ok", "status", "violations", "verdict"}"""
+    from compiler.coordinates import LocalFrame
+    from compiler.real import geodesy
+    from compiler.verify import compare as C
+    tmp = Path(tmp or root)
+    d0, d1 = rehash_release(b0, tmp, "b0"), rehash_release(b1, tmp, "b1")
+    m1 = json.loads((d1 / "manifest.json").read_bytes())
+    ops_in = [i for i in m1["inputs"] if i["name"] == "ops"]
+    raw = _layer_bytes(root, ops_in[0]["digest"])
+    try:
+        delta = SC.SculptProducer().declare(raw, {"conv": geodesy.converter_for_region(m1["config"]), "frame": LocalFrame.from_record(m1["frame"]["record"])},
+                                            m1["config"]["params"])
+        v = C.verify(d0, d1, delta, layer_ops=raw)
+    except Exception as e:                                             # noqa: BLE001
+        return {"ok": False, "status": "ERROR", "violations": [{"code": type(e).__name__, "message": str(e)}], "error": e, "verdict": None}
+    return {"ok": v.status == "ACCEPT", "status": v.status, "verdict": v,
+            "violations": [{"code": x.code, "message": f"{x.product} {x.owner[1:]} {x.field}: {x.detail}"} for x in v.violations]}
 
-    def test_margin_zero_rejects_the_boundary_case(self):
-        edge = self.d("terrain", "t1", [[17.5, 0], [18.5, 0]])
-        self.assertEqual(SC.locality_violations([edge], self.sup(), 3.83), [])
-        self.assertEqual(len(SC.locality_violations([edge], self.sup(), 0.0)), 1)
+
+def _layer_bytes(root, digest):
+    for p in Path(root).glob("*.ops.jsonl"):
+        if "sha256:" + hashlib.sha256(p.read_bytes()).hexdigest() == digest:
+            return p.read_bytes()
+    raise AssertionError(f"no layer under {root} hashes to {digest}")
+
+
+class Loc:
+    """test-side locator over the verifier's own release model: feats[(class, key)] = {id, q (ECEF quanta), enu}, frame. No verdict logic."""
+
+    def __init__(self, rel_dir):
+        from compiler.coordinates import LocalFrame
+        from compiler.verify import release as R
+        r = R.load_release(rel_dir)
+        self.frame = LocalFrame.from_record(r.frame_record)
+        self.feats = {}
+        for (p, o), rec in r.records.items():
+            if p == "features.arrow" and o[0] == "F":
+                q = np.asarray(rec.values["positions_q"], np.int64).reshape(-1, 3)
+                self.feats[(o[1], o[2].split("\x1f", 1)[1])] = {"id": r.feature_by_owner[o]["feature_id"], "q": q, "enu": self.frame.ecef_q_to_local(q)}
 
 
 class Margin(unittest.TestCase):
@@ -446,10 +479,12 @@ class Toy(unittest.TestCase):
 
     # -- tests
     def test_a_gate_holds_on_real_released_artefacts_and_matches_the_design(self):
-        res = RD.verify(self.b0(), self.b1(), self.conv(), [fstroke()], self.region["params"])
+        res = run_verify(self.b0(), self.b1(), self.root)
         self.assertTrue(res["ok"], res["violations"])
-        self.assertEqual(res["features"], 21)
-        self.assertEqual(res["by_class"], {"terrain": 1})                           # TERRAIN-5 toy: flat open ground, one tile changes and nothing else
+        a, b = Loc(self.b0()), Loc(self.b1())
+        self.assertEqual(len(a.feats), 21)
+        moved = sorted(k for k in a.feats if not np.array_equal(a.feats[k]["q"], b.feats[k]["q"]))
+        self.assertEqual([k[0] for k in moved], ["terrain"])                        # TERRAIN-5 toy: flat open ground, one tile changes and nothing else
 
     def test_b_the_dem_is_never_touched_and_flag_off_ops_are_refused(self):
         dem = self.root / "toy/o3e_toy/dem.tif"
@@ -552,7 +587,7 @@ class Toy(unittest.TestCase):
         finally:
             scene_no.finish_field = real
         self.assertEqual(cm.exception.code, "OPS_TERRAIN_NEIGHBOUR_CHANGED")
-        self.assertIn("beyond", str(cm.exception) + json.dumps(cm.exception.problems))     # the verdict names the far features (the gate sees released bytes, not strokes)
+        self.assertIn("UNCOVERED_CHANGE", {x["code"] for x in cm.exception.problems})       # VERIFY-7: the verdict names the far features (the gate sees released bytes, not strokes)
 
     def test_j_release_is_deterministic(self):
         self.b1()
@@ -567,9 +602,9 @@ class Toy(unittest.TestCase):
             shutil.rmtree(dst)
         shutil.copytree(self.b1(), dst)
         (dst / "collision.o3col").write_bytes(b"junk")
-        with self.assertRaises(S.OpsError) as cm:
-            RD.Release(dst)
-        self.assertEqual(cm.exception.code, "OPS_TERRAIN_NEIGHBOUR_CHANGED")
+        res = run_verify(self.b0(), dst, self.root)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["status"], "REFUSE")                                  # a product that does not decode is a refusal, never a pass
 
 
 if __name__ == "__main__":

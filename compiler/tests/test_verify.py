@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from compiler import canon
-from compiler.ops import release_diff as RD, sculpt as SC, toy
+from compiler.ops import sculpt as SC, toy
 from compiler.tests.test_terrain1 import fstroke
 from compiler.verify import compare as C, delta as D, laws as L, mutations as M, release as R
 
@@ -131,7 +131,7 @@ class ToyBase(unittest.TestCase):
         return [i["digest"] for i in m["inputs"] if i["name"] == "ops"][0]
 
     @classmethod
-    def sculpt_delta(cls, margin_m=None, shrink=1.0, producer="test", tol_um=500, attrs=None, region_scale=1.0):
+    def sculpt_delta(cls, margin_m=None, shrink=1.0, producer="test", tol_um=None, attrs=None, region_scale=1.0, aspects=("height",)):
         """the sculpt Delta of the toy: selector polygon = the stroke support + the compile's own margin, bound to the layer digest, the live recipe and (for a
         real producer) the live closure. Version-tolerant on purpose: test_verify_v5 runs the same probes against the pre-fix tree."""
         from compiler.real import pipeline_real as PR, terrain as T
@@ -140,12 +140,16 @@ class ToyBase(unittest.TestCase):
         if margin_m is None:
             P = json.loads((cls.b1 / "manifest.json").read_bytes())["config"]["params"]
             margin_m = SC.locality_margin_m(int(P["drape_cell_mm"]), T.sculpt_reach_mm(P))
-        poly = RD.support_local(conv, cls.r0_frame(), SC.support_polygon([cls.stroke]), margin_m)
+        poly = SC.support_local(conv, cls.r0_frame(), SC.support_polygon([cls.stroke]), margin_m)
         c = poly.centroid
         pts = [[int(round((c.x + (x - c.x) * shrink) * 1000)), int(round((c.y + (y - c.y) * shrink) * 1000))] for x, y in list(poly.exterior.coords)[:-1]]
         big = [[int(round((c.x + (x - c.x) * shrink * region_scale) * 1000)), int(round((c.y + (y - c.y) * shrink * region_scale) * 1000))] for x, y in list(poly.exterior.coords)[:-1]]
         names = sorted(T.HEIGHT_DERIVED) if attrs is None else attrs
-        params = {"region_mm": big, "classes": list(SC.GROUND_CLASSES), "tol_um": tol_um, "attrs": names}
+        params = {"region_mm": big, "classes": list(SC.GROUND_CLASSES), "attrs": names}
+        if tol_um is not None:                  # there is no tolerance parameter any more (VERIFY-7 M-B): a Delta that carries one is refused
+            params["tol_um"] = tol_um
+        if aspects:
+            params["assertion_aspects"] = sorted(aspects)
         if names:
             params["attr_kinds"] = {n: T.HEIGHT_DERIVED[n] if n in T.HEIGHT_DERIVED else "share" for n in names}
         ent = D.Entry({"classes": list(SC.GROUND_CLASSES), "polygon_mm": pts}, (), "L-ZONLY", params)

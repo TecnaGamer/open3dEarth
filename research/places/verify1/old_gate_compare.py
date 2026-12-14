@@ -1,3 +1,4 @@
+# HISTORICAL (VERIFY-7): compiler/ops/release_diff.py was deleted; this script needs git revision fbdfce9 and no longer runs on HEAD. Kept as the record of the OLD gate.
 """fail-first evidence: judge every mutant of the harness (toy region) with the OLD gate (compiler/ops/release_diff.verify, stroke = test_terrain1.fstroke)
 and with the new verifier. Prints which mutants the old gate ACCEPTS (a false accept) vs the new verifier's verdict. usage: python -B old_gate_compare.py"""
 import json, sys, unittest

@@ -13,8 +13,8 @@ rp = lambda o: glob.glob(str(W / o / "releases" / "*"))[0]
 REL = {"bump15": "out_b1", "flat6": "out_t5_flat6", "flata": "out_t5_flata", "flatb": "out_t5_flatb"}
 
 
-def delta_for(name, margin_m=8.33, tol_um=500):
-    from compiler.ops import release_diff as RD, sculpt as SC
+def delta_for(name, margin_m=8.33):
+    from compiler.ops import sculpt as SC
     from compiler.real import pipeline_real as PR
     region = json.loads((W / "bump15.region.json").read_text())
     conv = PR.make_converter(region)
@@ -23,12 +23,12 @@ def delta_for(name, margin_m=8.33, tol_um=500):
     rel0 = R.load_release(rp("out_b0"))
     from compiler.coordinates import LocalFrame
     fr = LocalFrame.from_record(rel0.frame_record)
-    poly = RD.support_local(conv, fr, SC.support_polygon(ops), margin_m)
+    poly = SC.support_local(conv, fr, SC.support_polygon(ops), margin_m)
     pts = [[int(round(x * 1000)), int(round(y * 1000))] for x, y in list(poly.exterior.coords)[:-1]]
     from compiler.real import terrain as T
     from compiler.verify import recipe
     ent = D.Entry({"classes": list(SC.GROUND_CLASSES), "polygon_mm": pts}, (), "L-ZONLY",
-                  {"region_mm": pts, "classes": list(SC.GROUND_CLASSES), "tol_um": tol_um, "attrs": sorted(T.HEIGHT_DERIVED), "attr_kinds": dict(sorted(T.HEIGHT_DERIVED.items()))})
+                  {"region_mm": pts, "classes": list(SC.GROUND_CLASSES), "assertion_aspects": ["height"], "attrs": sorted(T.HEIGHT_DERIVED), "attr_kinds": dict(sorted(T.HEIGHT_DERIVED.items()))})
     der = D.Entry({"report": "ownership.json"}, (), "L-DERIVED-OWN", {})
     m1 = json.loads((Path(rp(REL[name])) / "manifest.json").read_bytes())
     layer = [i["digest"] for i in m1["inputs"] if i["name"] == "ops"][0]          # VERIFY-5 H3: the Delta is bound to the layered build's ops input

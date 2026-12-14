@@ -8,6 +8,7 @@ re-runs the scene action; downstream per-feature actions re-execute only for fea
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import shutil
 import struct
@@ -21,7 +22,7 @@ from .. import COMPILER_VERSION, canon, products
 from .. import product_formats as pf
 from .. import terms as terms_mod
 from .. import workspace
-from ..build import Builder, RELEASE_FILES, admissible_product_sets, check_stale, commit_generation, verify_release
+from ..build import Builder, RELEASE_FILES, admissible_product_sets, check_stale, commit_generation, stage_ledger_identity, verify_release
 from ..identity import IdentityError
 from ..observations import Kind, Observation, Provenance, Relation
 from .. import native_bridge, ownership_exact
@@ -379,28 +380,58 @@ def _zone_private_gate(region, data_root, zone_ops):
     ops_merge.zone_private_refusal(ops_merge.private_hook(region, data_root), zone_ops)
 
 
-def _sculpt_gate(region, region_path, data_root, namespace, builder, prod, manifest, sculpt_ops, conv):
-    """TERRAIN-3 (root invariant): CURRENT may advance with a terrain.sculpt layer only if the RELEASED artefacts of this compile differ from the
-    layer-free build only inside the allowed set. The baseline is a compile of the SAME region without its ops input (the only difference is
-    the layer; a layer that holds other geometry ops is refused earlier, merge.Ctx.apply_terrain, so nothing else needs holding fixed) into a
-    private temporary output. The sculpted side is the STAGED products (bytes of the content-addressed store named by `prod`), written to a
-    private directory with the manifest's frame and product list; `release_diff.verify` decides. Any failure, including a baseline that cannot
-    be built, refuses the commit (fail closed, no override)."""
-    from ..ops import release_diff as RD
-    with tempfile.TemporaryDirectory(prefix="o3e-sculpt-gate-") as td:
-        td = Path(td)
-        base_region = copy.deepcopy(region)
-        base_region["inputs"] = {n: s for n, s in region["inputs"].items() if n != ops_merge.input_name(region)}
-        rp = td / "baseline.region.json"
-        rp.write_bytes(json.dumps(base_region, sort_keys=True).encode())
-        base = compile_region(rp, td / "baseline", data_root, namespace)
-        staged = td / "staged"
+SCULPT_CODE = "OPS_TERRAIN_NEIGHBOUR_CHANGED"          # the typed refusal of a layer whose released products leave its declared allowance (kept from TERRAIN-3)
+
+
+def _sculpt_gate(region, region_path, out, data_root, namespace, builder, prod, manifest, ledger, sculpt_ops, conv, frame) -> dict:
+    """VERIFY-7 (V5): THE gate of a terrain.sculpt layer. CURRENT may advance only if the verifier (compiler/verify) accepts the pair
+    (baseline B0, staged layered release B1) under the Delta the producer declares from its causal inputs (ops/sculpt.SculptProducer).
+      * B0 = verify.recipe.build_baseline: the SAME region minus the experimental ops and switches (layer-free when the layer holds only strokes), compiled by
+        this very function into a private sibling workspace `<out>.verify/baseline` (keyed by the digest of region + recipe + namespace: never a stale one);
+      * B1 = the products of THIS compile (bytes of the content-addressed store named by `prod`) written to a private directory with the manifest and ledger
+        snapshot exactly as commit_generation will publish them;
+      * verdict ACCEPT -> the verification block (record.make_block) goes into the manifest under "verification" and is published by the SAME commit;
+        anything else (REJECT, REFUSE, a baseline that cannot be built, a layer that is not the manifest's ops input) raises OpsError and nothing is
+        published (fail closed, no override).
+    Returns the block. The verifier never sees the producer; the producer never sees a release."""
+    from ..ops import sculpt as SC
+    from ..ops.schema import OpsError
+    from ..verify import cache as vcache, compare as vcompare, record as vrecord, recipe as vrecipe
+    name = ops_merge.input_name(region)
+    spec = region["inputs"][name]
+    layer = sources.open_input(name, spec, data_root)                      # the compile's ONE read of the layer (snapshot)
+    raw = layer.raw
+    if raw is None:
+        raise OpsError(SCULPT_CODE, "the layer bytes of this compile are not available to the verification gate (fail closed)")
+    mins = [i for i in manifest["inputs"] if i.get("name") == name]
+    if len(mins) != 1 or mins[0].get("digest") != "sha256:" + hashlib.sha256(raw).hexdigest():
+        raise OpsError(SCULPT_CODE, "the layer bytes the gate verifies are not the manifest's ops input (fail closed)")
+    ws = Path(str(Path(out)) + ".verify")
+    lbytes = stage_ledger_identity(manifest, ledger)
+    ws.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="stage-", dir=ws) as td:
+        staged = Path(td) / canon.hex_of(canon.digest_bytes(canon.canonical_bytes(manifest)))
         staged.mkdir()
-        for name, (digest, _key) in prod.items():
-            (staged / name).write_bytes(builder.cas.get(digest))
-        (staged / "manifest.json").write_bytes(canon.canonical_bytes({"frame": manifest["frame"], "products": manifest["products"]}))
-        res = RD.verify(base["release_dir"], staged, conv, sculpt_ops, region["params"])
-        RD.raise_if_violated(res)
+        for fname, (digest, _key) in prod.items():
+            (staged / fname).write_bytes(builder.cas.get(digest))
+        (staged / "ledger.json").write_bytes(lbytes)
+        (staged / "manifest.json").write_bytes(canon.canonical_bytes(manifest))
+        try:
+            base_dir, _removed = vrecipe.build_baseline(region_path, Path(data_root) / spec["path"], ws / "baseline", Path(data_root), name, namespace,
+                                                        raw.decode("utf-8"))
+        except OpsError:
+            raise
+        except Exception as e:                                             # noqa: BLE001 fail closed: no baseline, no verdict, no commit
+            raise OpsError(SCULPT_CODE, f"the layer-free baseline could not be built ({type(e).__name__}: {e}); nothing is published") from None
+        delta = SC.SculptProducer().declare(raw, {"conv": conv, "frame": frame}, region["params"])
+        cdir = ws / "cache"
+        verdict = vcompare.verify(base_dir, staged, delta, cache_dir=cdir, layer_ops=raw)
+        if verdict.status != "ACCEPT":
+            vs = verdict.violations
+            raise OpsError(SCULPT_CODE, f"{vs[0].detail if vs else verdict.status} ({len(vs)} violation(s), verdict {verdict.status}; fail closed, no override)", None,
+                           [{"code": x.code, "op": None, "message": f"{x.product} {x.owner[1:]} {x.field}: {x.detail}"[:400]} for x in vs[:50]])
+        r0, r1 = vcache.load(base_dir, cdir), vcache.load(staged, cdir)
+        return vrecord.make_block(verdict, delta, r0, r1)
 
 
 @blas.pinned()                                          # DET-2: scene solves (refline, pointcloud) too
@@ -587,7 +618,7 @@ def compile_region(region_path, out, data_root=DEFAULT_DATA_ROOT, namespace="o3e
         })
         assert frozenset(manifest["products"]) in admissible_product_sets()
         if ops_full is not None and ops_full.get("sculpt_ops"):    # TERRAIN-3: the released-artefact locality gate, BEFORE anything is published
-            _sculpt_gate(region, region_path, raw_root, namespace, b, prod, manifest, ops_full["sculpt_ops"], conv)
+            manifest["verification"] = _sculpt_gate(region, region_path, out, raw_root, namespace, b, prod, manifest, ledger, ops_full["sculpt_ops"], conv, frame)
         if ops_full is not None:                              # EDIT-3: side output next to the release, BEFORE CURRENT advances
             ops_merge.S.write_atomic_under(Path(out), ("ops_reports",), scene_d.split(":")[-1] + ".json",
                                            canon.canonical_bytes(ops_full) + b"\n")

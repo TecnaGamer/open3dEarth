@@ -33,7 +33,9 @@ def codes(v):
     return sorted({x.code for x in v.violations})
 
 
-class V5(ToyBase):
+class V5Base(ToyBase):
+    """toy builds + mutation helpers shared by the V5 and V7 test classes (no tests here)"""
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -47,10 +49,10 @@ class V5(ToyBase):
 
     # ---- helpers -----------------------------------------------------------------------------------------------------------------------
     def mk(self, src, fn):
-        V5.n += 1
+        type(self).n += 1
         f = M.Files(src)
         fn(f)
-        d = self.mut / f"m{V5.n}"
+        d = self.mut / f"m{type(self).n}"
         M.write_mutant(f, d)
         return d
 
@@ -85,6 +87,9 @@ class V5(ToyBase):
     def sculpt_delta_ok(self, producer="test", **kw):
         return self.sculpt_delta(producer=producer, **kw)
 
+
+
+class V5(V5Base):
     # ---- controls ------------------------------------------------------------------------------------------------------------------------
     def test_control_sculpt_accepted_test_producer(self):
         v = self.vf(self.sculpt_delta())
@@ -536,7 +541,7 @@ class V5(ToyBase):
     def test_l4_stacked_pieces_are_bounded(self):
         import types
         rec = lambda p: types.SimpleNamespace(fields={"pieces": str(p), "min_separation_mm_approx": "s"}, values={"tree": {"pieces": p, "min_separation_mm_approx": 5}})  # noqa: E731
-        ctx = types.SimpleNamespace(moved_by_str=lambda s: {"topology": False, "m": 2, "n": 9, "dmax_mm": 10.0, "dz_mm": 10.0}, piece_budget=lambda: 10)
+        ctx = types.SimpleNamespace(moved_by_str=lambda s: {"topology": False, "m": 2, "n": 9, "dmax_mm": 10.0, "dz_mm": 10.0}, piece_budget=lambda: 10, pending={}, ran=set())
         owner = ("R", "stacked", "F/a/x", "F/b/y", 0)
         out = L.LAWS["L-DERIVED-OWN"].check(ctx, owner, "ownership.json", rec(5), rec(5000), {})
         self.assertTrue(any(x.code == "LAW_DERIVED" and x.field == "pieces" for x in out), out)

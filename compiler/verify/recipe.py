@@ -93,7 +93,7 @@ def check_baseline_release(rel_dir, base_region: dict, text) -> None:
         raise StaleBaseline(f"baseline release ops input {[o.get('digest') for o in ops]} is not the recipe's baseline layer ({want})")
 
 
-def build_baseline(region_path, layer_path, workspace, data_root, name: str = "ops"):
+def build_baseline(region_path, layer_path, workspace, data_root, name: str = "ops", namespace: str = "o3e-default", layer_text=None):
     """compile the baseline of (region, layer) into a private directory KEYED BY THE DIGEST of (baseline region, recipe) under `workspace` (a persistent
     workspace never hands back another configuration's release); -> (release directory CURRENT names, removed op ids). The release is checked against its
     own manifest (check_baseline_release) before it is returned: a stale one is refused (StaleBaseline), never silently used.
@@ -102,7 +102,7 @@ def build_baseline(region_path, layer_path, workspace, data_root, name: str = "o
     from ..ops import cli as ops_cli
     from ..real import pipeline_real as PR
     region = json.loads(Path(region_path).read_text())
-    text, removed = baseline_ops_text(Path(layer_path).read_text())
+    text, removed = baseline_ops_text(Path(layer_path).read_text() if layer_text is None else layer_text)     # layer_text: the compile's ONE read of the layer
     assert_baseline(text)
     base = baseline_region(region, name)
     if text is not None:
@@ -110,12 +110,12 @@ def build_baseline(region_path, layer_path, workspace, data_root, name: str = "o
         lay.write_text(text)
         base, side, _ = ops_cli.pin_region(base, lay, Path(data_root), name)
         Path(str(lay) + ".provenance.json").write_text(json.dumps(side, sort_keys=True))
-    key = canon.hex_of(canon.digest_obj({"region": base, "recipe": digest()}))[:32]
+    key = canon.hex_of(canon.digest_obj({"region": base, "recipe": digest(), "namespace": namespace}))[:32]
     ws = Path(workspace) / key
     ws.mkdir(parents=True, exist_ok=True)
     rp = ws / "baseline.region.json"
     rp.write_text(json.dumps(base, sort_keys=True))
-    PR.compile_region(rp, ws / "out", Path(data_root))
+    PR.compile_region(rp, ws / "out", Path(data_root), namespace)
     rel = build.current_release(ws / "out")
     if rel is None:
         raise StaleBaseline("the baseline compile committed no release (no CURRENT)")

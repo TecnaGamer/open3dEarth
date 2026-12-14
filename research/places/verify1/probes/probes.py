@@ -4,7 +4,7 @@ ROOT = os.environ.get("PROBE_WORK", os.path.join(HERE, "work"))      # fixtures 
 from common import *
 import shutil, numpy as np
 from compiler.tests.test_terrain1 import fstroke
-from compiler.ops import release_diff as RD, sculpt as SC
+from compiler.ops import sculpt as SC
 from compiler.real import pipeline_real as PR, terrain as T
 W = Path(ROOT + "/mut"); shutil.rmtree(W, ignore_errors=True); W.mkdir()
 r0 = R.load_release(B0)
@@ -12,7 +12,7 @@ region = json.loads(Path(ROOT + "/fx/toy/o3e_toy.region.json").read_text())
 def sculpt_delta(tol=500, region_scale=1.0, attrs=None, producer="test"):
     from compiler.coordinates import LocalFrame
     conv = PR.make_converter(region)
-    poly = RD.support_local(conv, LocalFrame.from_record(r0.frame_record), SC.support_polygon([fstroke()]), 8.33)
+    poly = SC.support_local(conv, LocalFrame.from_record(r0.frame_record), SC.support_polygon([fstroke()]), 8.33)
     c = poly.centroid
     pts = [[int(round(x*1000)), int(round(y*1000))] for x, y in list(poly.exterior.coords)[:-1]]
     big = [[int(round((c.x + (x - c.x) * region_scale) * 1000)), int(round((c.y + (y - c.y) * region_scale) * 1000))] for x, y in list(poly.exterior.coords)[:-1]]
