@@ -1,0 +1,11 @@
+# Owner decisions 2026-12-14 (Baltimore live demo)
+- Editor is a core 4th component: visual tuning/editing of the generator, not only code.
+- Long goal: pregenerate Maryland as ultralight instruction files with two readers (web browser, BeamNG).
+- First step: ALL of Baltimore City, browser reader first, as a live public demo for early tester feedback; BeamNG reader and Maryland later.
+- Hosting: Cloudflare R2 (storage) + Pages (site), set up by the owner; domain open3d.earth is owned by the owner. Agents never touch accounts or spend.
+- Licence gate: publish everything built, with attribution shown in the reader (licence type is not a criterion).
+- Tiles contain the full look baked in. Demo is built from OPEN sources only (no PRIVATE-class facts; denylist zone = public massing only).
+- Downloads in stages, each stage with sizes shown and approved first. Disk: coordinator prepares a reviewed delete list; nothing deleted before the owner approves it.
+- Terrain sculpting switched ON (no longer experimental); rules stay experimental.
+- Terrain brush defaults confirmed: refuse to mix sculpt with other edits, strength in real metres (0.5 m default), ring + dashed core + faint bands.
+- Each public publish step still needs the owner's explicit go at that time.
