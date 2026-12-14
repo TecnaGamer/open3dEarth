@@ -65,10 +65,14 @@ SS.entryWords=function(e,prev){e=e||{};prev=prev||{};let w=[];
 const OP_NAME={'review-mark':'Review mark','tree.add':'New tree','terrain.sculpt':'Ground sculpt'};
 SS.opChip=function(o){const key=o.target&&o.target.key,c={id:o.id,op:o.op};
   if(key){c.key=key;const w=SS.entryWords(D.entriesFromOps([o])[key],{});c.text=key+': '+(w.length?w.join(', '):o.op);}
+  else if(o.op==='terrain.sculpt'&&C.terrain)c.text='Ground: '+C.terrain.strokeWords(o);
   else c.text=OP_NAME[o.op]||String(o.op);
   return c;};
 function stepChip(a,b){const ks={};Object.keys(a).forEach(function(k){ks[k]=1;});Object.keys(b).forEach(function(k){ks[k]=1;});
-  const parts=[];let first;Object.keys(ks).sort().forEach(function(k){if(same(a[k],b[k]))return;if(first===undefined)first=k;
+  const parts=[];let first;Object.keys(ks).sort().forEach(function(k){if(same(a[k],b[k]))return;
+    if(C.terrain&&k===C.terrain.KEY){const x=(a[k]&&a[k].strokes)||[],y=(b[k]&&b[k].strokes)||[];     // EDIT-32: one stroke = one change = one chip
+      parts.push(y.length>x.length?'Ground: '+C.terrain.strokeWords(y[y.length-1]):'Ground: stroke taken back');return;}
+    if(first===undefined)first=k;
     const w=b[k]===undefined?['change taken back']:SS.entryWords(b[k],a[k]);parts.push(k+': '+(w.length?w.join(', '):'changed'));});
   return {key:first,text:parts.length?parts.join('; '):'no change'};}
 SS.timeline=function(ops,undo,pending,ctx){ctx=ctx||{};const out=[],st=ctx.compiledSha&&ctx.compiledSha===ctx.sha?'compiled':'saved';
@@ -78,7 +82,7 @@ SS.timeline=function(ops,undo,pending,ctx){ctx=ctx||{};const out=[],st=ctx.compi
   return out;};
 // ---------- coach card (EDIT-30, design 11): the first minute. No tour, no modal: three steps, each advances when the user DOES the thing.
 // Pure state; whether it was finished before is remembered by the page (per browser), never by the server and never in the op log.
-// Step 2 of the design (sculpt the ground) is not built, so the card teaches the paint tool there instead and names nothing that is off.
+// Step 2 of the design (sculpt the ground) depends on the region having sculpting on, so the card teaches the paint tool there and names nothing that may be off.
 SS.COACH=[{on:'change',title:'Click a building',body:'Then drag its white handle, or press the arrow keys (Shift for 1 m steps).'},
   {on:'paint',title:'Paint it',body:'Press M and pick a material for the walls or the roof.'},
   {on:'save',title:'Save when it looks right',body:'Nothing is written until you save. The compile follows by itself and the badge turns from Approximate to Final.'}];

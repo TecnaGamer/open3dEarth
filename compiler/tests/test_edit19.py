@@ -344,7 +344,7 @@ class TestBrowserReconcile(unittest.TestCase):
                 "async function api(p,body){ if(p==='/api/ops')return {ops:[],sha256:'" + fresh + "',_http:200};"
                 "return " + json.dumps({"status": "ERROR", "code": "OPS_WRITE_UNCERTAIN" if status == 503 else "OPS_BAD_VALUE", "_http": status, "intended_sha256": intended}) + ";}\n"
                 + src[a:b] + "\nmutate('/api/batch',{base_sha:'" + base + "'}).then(r=>console.log(r.state));")
-        return subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout.strip()
+        return subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, check=True).stdout.strip()
 
     def test_f7_503_is_reconciled_by_comparing_fresh_sha_with_intended_and_base(self):
         self.assertEqual(self.run_js(503, "b" * 64, "b" * 64, "a" * 64), "applied")

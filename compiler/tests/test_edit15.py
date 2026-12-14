@@ -374,7 +374,7 @@ class TestClientModel(unittest.TestCase):
         js = editor_bundle()                                  # EDIT-30: core files + facade, in the page's own script order
         prog = ("global.window={};global.document={getElementById:()=>null};global.THREE={Raycaster:function(){},Vector2:function(){}};" + js +
                 ";const E=window.O3E_EDITOR;" + body)
-        return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
+        return json.loads(subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, check=True).stdout)
 
     def test_f15_supersede_only_overlapping_fields_and_keep_metadata(self):
         o = self.run_js("""

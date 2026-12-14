@@ -86,7 +86,7 @@ class CompileJobs:
             j = self.job
             if not j:
                 return None
-            r = {k: j.get(k) for k in ("id", "status", "layer_sha", "release", "wall_s", "message", "started")}
+            r = {k: j.get(k) for k in ("id", "status", "layer_sha", "release", "wall_s", "message", "started", "code", "verification")}
             if j["status"] == "running":
                 r["elapsed_s"] = round(time.monotonic() - j["t0"], 1)
             return r
@@ -259,7 +259,9 @@ class CompileJobs:
                 res = {}
             if proc.returncode != 0 or res.get("status") != "OK":
                 code = res.get("code")                # only a vetted code is shown; the child's text (paths, keys, traces) never is
-                raise RuntimeError(f"compile failed ({code if code in privacy.SAFE_COMPILE_CODES else 'exit ' + str(proc.returncode)})")
+                err = RuntimeError(f"compile failed ({code if code in privacy.SAFE_COMPILE_CODES else 'exit ' + str(proc.returncode)})")
+                err.code = code if code in privacy.SAFE_COMPILE_CODES else None      # EDIT-32: the page chooses its refusal card by this vetted code
+                raise err
             from ...workspace import RELEASE_NAME_RE
             name = Path(str(res.get("release_dir", ""))).name
             if not RELEASE_NAME_RE.fullmatch(name):
@@ -272,7 +274,7 @@ class CompileJobs:
             ver = self.seal.check_job(rel, name, job["layer_sha"], side_digest)     # THE gate (own identity; the startup seal is not touched)
             # EDIT-21 1/2: only the verified package bytes are retained (in memory); the job directory (store, ops report with `generated`,
             # companions) is deleted below. EDIT-27 6: the status is published AFTER the scratch and job directories are gone.
-            outcome = ("done", {"release": name, "identity": ver.digest}, (job["id"], ver.glb, job["layer_sha"]))
+            outcome = ("done", {"release": name, "identity": ver.digest, "verification": _verification(rel)}, (job["id"], ver.glb, job["layer_sha"]))
         except Exception as e:                       # a fixed message by kind; never a traceback, path or key to the browser
             if isinstance(e, privacy.PrivacyError):
                 msg = "compile refused: " + str(e)
@@ -282,7 +284,8 @@ class CompileJobs:
                 msg = str(e)
             else:
                 msg = f"compile failed ({type(e).__name__})"
-            outcome = ("failed", msg)
+            c = getattr(e, "code", None)
+            outcome = ("failed", msg, c if isinstance(c, str) and c in privacy.SAFE_COMPILE_CODES else None)
         except BaseException:
             outcome = ("failed", "compile failed (interrupted)")
             raise
@@ -310,4 +313,18 @@ class CompileJobs:
                         self.glb = outcome[2]
                         job.update(status="done", wall_s=wall, **outcome[1])
                     else:
-                        job.update(status="failed", message=(outcome[1] if outcome else "compile failed")[:300], wall_s=wall)
+                        job.update(status="failed", message=(outcome[1] if outcome else "compile failed")[:300], wall_s=wall,
+                                   code=outcome[2] if outcome and len(outcome) > 2 else None)
+
+
+def _verification(rel):
+    """EDIT-32: the manifest's verification block (written by the compile gate of a terrain.sculpt layer; compiler/verify/record.py) reduced to what the
+    page shows: the verdict word and its three counters, typed. None when the release has no block (a layer without strokes) or it is not that shape."""
+    try:
+        b = json.loads((Path(rel) / "manifest.json").read_bytes()).get("verification")
+        st = b["stats"]
+        if b.get("status") != "ACCEPT" or not all(type(st[k]) is int and st[k] >= 0 for k in ("records", "changed", "covered_changed")):
+            return None
+        return {"status": "ACCEPT", "records": st["records"], "changed": st["changed"], "covered_changed": st["covered_changed"]}
+    except Exception:
+        return None

@@ -8,11 +8,11 @@
 (function(){
 'use strict';
 const C=globalThis.O3E_CORE;
-if(!C||!C.ops||!C.derive||!C.frame||!C.session||!C.refusals)throw new Error('the editor core (core/*.js) must be loaded before editor3d.js');
+if(!C||!C.ops||!C.derive||!C.frame||!C.session||!C.refusals||!C.terrain)throw new Error('the editor core (core/*.js) must be loaded before editor3d.js');
 const E={};window.O3E_EDITOR=E;E.core=C;
 const SNAP_MM=C.ops.SNAP_MM;
 let H=null;                    // host hooks from app.js (set in E.init)
-const SES=C.session.create(),JOBS=C.session.queue();
+const SES=C.session.create(),JOBS=C.session.queue(),TR=C.terrain;
 const P={obj:null,feat:null,base:null,handle:null,before:false,drag:null,
   palette:{},checked:null,part:'all',lastMsg:'',compiled:null,compiledRoot:null,job:null,jobFail:null,jobUi:null,lastWall:15,recent:[],chip:null,
   tool:'select',hover:null,hoverText:'',ov:{},frame:null,ground:[],nudge:null,walkOut:false,idx:null};
@@ -60,7 +60,7 @@ E.init=function(host){
   // ground (terrain tiles) for tree moves, and the world -> region frame (least squares over the buildings and trees of the release)
   host.root.traverse(function(o){if(o.userData&&o.userData.class==='terrain')P.ground.push(o);});
   P.frame=fitScene();
-  buildPanel();refreshPanel();
+  buildPanel();refreshPanel();sculptInit();
   H.api('/api/materials').then(function(j){(j.materials||[]).forEach(function(m){P.palette[m.id]=m;});buildPalette();touchAll();});
   E.syncSaved();touchAll();            // saved ops of the log are shown from the first frame
 };
@@ -194,7 +194,7 @@ function renderPreview(){
   const ks=featuresWithEdits();
   H.S.feats.forEach(function(f){const c=f.class;if(c!=='building'&&c!=='tree'&&!E.isSurface(c))return;const o=featObject(f);if(!o)return;
     if(!(ks[fk(f)]||o.userData.o3eOrig))return;if(c==='building')showBuilding(f);else if(c==='tree')showTree(f);else showSurface(f);});
-  placeHandle();syncOverlays();
+  sculptSync();placeHandle();syncOverlays();
 }
 // the height handle belongs to Select (EDIT-24: Height folded into Select; 'height' stays as an alias tool for one release)
 function handleTool(){return P.tool==='select'||P.tool==='height';}
@@ -223,22 +223,27 @@ function syncOverlays(){if(!P.scene)return;overlayFor('sel',P.feat&&!P.before?P.
 function nodeAt(ev){setRay(ev);const hits=ray.intersectObjects(P.root.children,true).filter(function(x){return !x.object.userData.isHandle&&isVisible(x.object);});
   for(let i=0;i<hits.length;i++){let o=hits[i].object;while(o&&!(o.userData&&o.userData.feature_id))o=o.parent;if(o)return {node:o,point:hits[i].point};}return null;}
 let hoverBusy=false;
-function onHover(ev){if(S3().tab!=='3d'||P.drag||hoverBusy||showCompiled())return;hoverBusy=true;
+function onHover(ev){if(P.tool==='sculpt'){sculptHover(ev);return;}if(S3().tab!=='3d'||P.drag||hoverBusy||showCompiled())return;hoverBusy=true;
   requestAnimationFrame(function(){hoverBusy=false;const h=nodeAt(ev);let f=null,txt='';
     if(h){f=E.featureOfNode(h.node.userData);const u=h.node.userData;txt=f?(f.class+' '+fk(f)+(P.feat&&P.feat.id===f.id?' (selected)':' - click to select')):(u.class+' '+(u.key||'')+' - not editable: '+E.notEditableReason(u.class));}
     const id=f?f.id:null;if((P.hover&&P.hover.id)!==id){P.hover=f;syncOverlays();}P.hoverText=txt;refreshStatus();});}
 // ---------- tools (EDIT-11, EDIT-24): ONE active tool. The rail shows Select and Paint; Height and Move tree are handles of Select and stay
 // as alias tools (keys H and T, E.setTool) for one release.
 E.TOOLS=[['select','Select','V','click a feature to select it; drag its white handle'],['height','Height','H','drag the white cone, or use the buttons'],
-  ['tree','Move tree','T','drag the selected tree on the ground; resize or delete it'],['material','Material','M','pick a palette material and a tint']];
+  ['tree','Move tree','T','drag the selected tree on the ground; resize or delete it'],['material','Material','M','pick a palette material and a tint'],
+  ['sculpt','Sculpt ground','B','drag on the ground to raise, lower, flatten or smooth it']];
 // the rail of the approved layout: [id, key, name, icon path, tool or null]. A tool whose gesture is not built yet is shown switched off.
 const RAIL=[['select','V','Select and shape','M5 3l12 6-5 2 4 7-2 1-4-7-4 4z','select'],
-  ['sculpt','B','Sculpt ground','M3 17c3-8 6-8 9 0M12 17c2-5 4-5 6 0M3 20h18',null],
+  ['sculpt','B','Sculpt ground','M3 17c3-8 6-8 9 0M12 17c2-5 4-5 6 0M3 20h18','sculpt'],
   ['zone','Z','Draw a zone','M5 6l9-2 6 7-5 9-10-3z',null],
   ['material','M','Paint materials','M4 20l5-1 10-10-4-4L5 15zM13 7l4 4','material'],
   ['place','P','Place a tree (opens the plan view)','M12 21v-6M12 3l5 7h-3l4 6H6l4-6H7z','place']];
-E.setTool=function(t){if(!E.TOOLS.some(function(x){return x[0]===t;}))return;P.tool=t;if(P.drag)cancelDrag();placeHandle();refreshPanel();};
+E.setTool=function(t){if(!E.TOOLS.some(function(x){return x[0]===t;}))return;
+  if(t==='sculpt'){const a=sculptAvail();if(!a.ok){P.lastMsg=a.text;P.hoverText=a.text;const tb=$('tabi-terrain');if(tb)tb.click();refreshPanel();return;}}   // off, with the reason in plain words; never hidden
+  const was=P.tool;P.tool=t;if(P.drag)cancelDrag();if(t==='sculpt'&&was!=='sculpt'){P.hoverText='';if(P.feat)H.select(null);const tb=$('tabi-terrain');if(tb)tb.click();}
+  sculptShow();placeHandle();refreshPanel();};
 function toolHint(){const f=P.feat,t=P.tool;
+  if(t==='sculpt')return 'Drag on the ground to '+SC.brush.mode+'. Alt+drag turns the view. [ and ] change the radius, 1 to 4 the mode';
   if(t==='material')return !f?'Paint: select a building, road, footway, water or ground tile first':f.class==='tree'?'Trees have no material':'Paint: pick a material and a tint in the panel';
   if(!f)return 'Click a building, tree, road, footway, water or ground tile';
   if(f.class==='building')return 'Drag the white cone, or press the up and down arrow keys, to change the height (Shift = 1 m steps)';
@@ -261,7 +266,7 @@ function onViewKey(ev){if(ev.key!=='Tab'||ev.ctrlKey||ev.metaKey||ev.altKey||P.d
   const next=C.derive.walkNext(walkList(),P.feat?P.feat.id:null,ev.shiftKey?-1:1);
   if(!next)return;                                     // past the last (or before the first) feature: focus moves on to the next control
   ev.preventDefault();H.select(next);reveal(next);P.hoverText=next.class+' '+fk(next)+' selected';refreshStatus();}
-function beginNudge(){if(P.nudge)return true;if(!SES.beginGesture())return false;P.nudge={moved:false};return true;}
+function beginNudge(){if(P.nudge)return true;if(strokesFirst())return false;if(!SES.beginGesture())return false;P.nudge={moved:false};return true;}
 function endNudge(){if(!P.nudge)return;const m=P.nudge.moved;P.nudge=null;SES.endGesture(m);touchAll();if(m)coach('change');}
 function cancelNudge(){if(!P.nudge)return;P.nudge=null;SES.cancelGesture();touchAll();}
 function nudge(a,large){const f=P.feat;if(!f||P.drag||P.saving||P.before)return false;
@@ -289,12 +294,13 @@ function onKey(ev){if(S3().tab!=='3d')return;const k=ev.key;
   if(k==='Delete'||k==='Backspace'){ev.preventDefault();E.deleteSelected();return;}
   if(k==='\\'){if(!P.before&&!ev.repeat){P.heldBefore=true;E.toggleBefore();}return;}
   if(String(k).toLowerCase()==='p'){if(H.place)H.place();return;}
-  const t={v:'select',h:'height',t:'tree',m:'material'}[String(k).toLowerCase()];if(t)E.setTool(t);}
+  if(P.tool==='sculpt'&&sculptKey(k)){ev.preventDefault();return;}
+  const t={v:'select',h:'height',t:'tree',m:'material',b:'sculpt'}[String(k).toLowerCase()];if(t)E.setTool(t);}
 function onKeyUp(ev){if(ARROW[ev.key])endNudge();if(ev.key==='\\'&&P.heldBefore){P.heldBefore=false;if(P.before)E.toggleBefore();}}
 function cancelDrag(){if(!P.drag)return;SES.cancelGesture();P.drag=null;P.ctl.enabled=true;P.dragMoved=true;tag(null);renderPreview();refreshPanel();}   // dragMoved stays set: the click that ends the cancelled drag must not select what is under the pointer
 // ---------- history: PENDING edits only, kept by the core session. One gesture = one undo entry.
 // Undo/Redo never touch the op log. "Undo last save" is the explicit, separate way back from a save (below).
-function commit(mutator){endNudge();if(!SES.commit(mutator)){P.lastMsg='A save is in progress; try again in a moment.';refreshPanel();return false;}P.hoverText='';touchAll();coach('change');return true;}   // touchAll, not only the preview: the first change after Final must put the preview root back on screen
+function commit(mutator){endNudge();if(strokesFirst())return false;if(!SES.commit(mutator)){P.lastMsg='A save is in progress; try again in a moment.';refreshPanel();return false;}P.hoverText='';touchAll();coach('change');return true;}   // touchAll, not only the preview: the first change after Final must put the preview root back on screen
 E.undo=function(){endNudge();P.hoverText='';if(!SES.undoStep()){if(!P.undo.length&&!SES.saving){P.lastMsg='Nothing pending to undo. Saved changes are taken back from the timeline.';refreshPanel();}return;}touchAll();};
 E.redo=function(){endNudge();P.hoverText='';if(!SES.redoStep())return;touchAll();};
 function showCompiled(){return !!(P.compiledRoot&&P.compiled&&P.compiled.sha===H.S.sha&&!Object.keys(P.pending).length&&!P.before);}
@@ -345,15 +351,17 @@ function metres(mm){return (mm/1000).toFixed(1)+' m';}
 function onDown(ev){
   endNudge();
   if(S3().tab!=='3d'||ev.button!==0||P.saving)return;
+  if(P.tool==='sculpt'){sculptDown(ev);return;}
   if(P.handle&&P.handle.visible){setRay(ev);
-    if(ray.intersectObject(P.handle,false).length){if(!SES.beginGesture())return;P.drag={kind:'height',p0:P.handle.position.clone(),y0:null,h0:curHeight(),start:null};
+    if(ray.intersectObject(P.handle,false).length){if(strokesFirst()||!SES.beginGesture())return;P.drag={kind:'height',p0:P.handle.position.clone(),y0:null,h0:curHeight(),start:null};
       P.drag.y0=planeY(ev);P.ctl.enabled=false;ev.stopPropagation();ev.preventDefault();P.dragMoved=false;return;}}
   if(treeTool()&&P.feat&&P.feat.class==='tree'&&P.obj&&!P.before&&!showCompiled()&&P.frame){setRay(ev);
     const o=P.obj;if(o.visible!==false&&ray.intersectObject(o,true).length){const a=o.userData.o3eAnchor;const g=groundPoint(ev,a.minY);
-      if(!g)return;if(!SES.beginGesture())return;const e=curEntry();P.drag={kind:'tree',g0:g,at0:(e.at||P.feat.at).slice()};
+      if(!g)return;if(strokesFirst()||!SES.beginGesture())return;const e=curEntry();P.drag={kind:'tree',g0:g,at0:(e.at||P.feat.at).slice()};
       P.ctl.enabled=false;ev.stopPropagation();ev.preventDefault();P.dragMoved=false;}}}
 function onMove(ev){
   if(!P.drag)return;
+  if(P.drag.kind==='sculpt'){sculptMove(ev);return;}
   if(P.drag.kind==='height'){const y=planeY(ev);if(y===null)return;
     const dmm=(y-P.drag.y0)*1000,v=E.clampHeight(E.snap(P.drag.h0+dmm,ev.shiftKey?1000:SNAP_MM));
     const e=pe();delete e.levels;e.height_mm=v;P.dragMoved=true;applyView();showBuilding(P.feat);placeHandle();syncOverlays();refreshPanel();
@@ -363,7 +371,8 @@ function onMove(ev){
   const at=[Math.max(bb[0]+1000,Math.min(bb[2]-1000,E.snap(P.drag.at0[0]+d[0],SNAP_MM))),Math.max(bb[1]+1000,Math.min(bb[3]-1000,E.snap(P.drag.at0[1]+d[1],SNAP_MM)))];
   const e=pe();if(at[0]===P.feat.at[0]&&at[1]===P.feat.at[1])delete e.at;else e.at=at;P.dragMoved=true;showTree(P.feat);syncOverlays();refreshPanel();}
 function onUp(){
-  if(!P.drag)return;P.drag=null;P.ctl.enabled=true;tag(null);
+  if(!P.drag)return;
+  if(P.drag.kind==='sculpt'){sculptUp();return;}P.drag=null;P.ctl.enabled=true;tag(null);
   SES.endGesture(!!P.dragMoved);
   touchAll();if(P.dragMoved)coach('change');}
 // ---------- shell (EDIT-24): bottom bar (undo, timeline, compile job, state counters, the one primary button), truth badge in the view,
@@ -385,6 +394,7 @@ function buildPanel(){
   // truth badge: says what the view is showing, always, in one place
   const over=$('ed-over');const old=$('ed-badge');if(old)old.remove();
   over.insertBefore(add('div',{id:'ed-badge',class:'badge',role:'status','aria-live':'polite'},[add('i',{class:'sw'}),add('span',{id:'ed-badge-t'})]),over.firstChild);
+  const so=$('sc-opts');if(so)so.remove();over.appendChild(buildSculptStrip());
   const job=$('ed-job');job.innerHTML='';
   job.appendChild(add('div',{id:'ed-result',class:'edres',role:'status',text:''}));
   job.appendChild(add('div',{class:'prog'},[add('i',{id:'ed-prog'})]));
@@ -394,7 +404,7 @@ function buildPanel(){
   RAIL.forEach(function(r){const t=E.TOOLS.filter(function(x){return x[0]===r[4];})[0];
     const b=t?add('button',{id:'tool-'+t[0],title:r[2]+' ('+r[1]+')','aria-label':r[2]}):add('button',{id:'rail-'+r[0],title:r[2]+' ('+r[1]+')'+(r[4]?'':': not built yet'),'aria-label':r[2]});
     b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+r[3]+'"/></svg><span class="k">'+r[1]+'</span>';
-    if(t)b.onclick=function(){E.setTool(t[0]);};else if(r[4]==='place')b.onclick=function(){if(H.place)H.place();};else b.disabled=true;
+    if(t)b.onclick=function(){if(t[0]==='sculpt'&&P.tool==='sculpt')return;E.setTool(t[0]);};else if(r[4]==='place')b.onclick=function(){if(H.place)H.place();};else b.disabled=true;
     rail.appendChild(b);});
   E.TOOLS.forEach(function(t){if(!$('tool-'+t[0]))rail.appendChild(add('button',{id:'tool-'+t[0],text:t[1]+' ('+t[2]+')',title:t[3],hidden:''},[],function(b){b.onclick=function(){E.setTool(t[0]);};}));});
   const bf=$('ed-before');if(bf){bf.disabled=false;bf.onclick=E.toggleBefore;}
@@ -466,10 +476,12 @@ function buildPalette(){
   refreshPanel();
 }
 function ctxNow(){return {sha:H.S.sha,checkedSha:P.checked&&P.checked.ok?P.checked.sha:null,compiledSha:P.compiled?P.compiled.sha:null};}
-function counts(){return C.derive.counts(P.pending,P.saved,ctxNow());}
+function counts(){const c=C.derive.counts(P.pending,P.saved,ctxNow());      // EDIT-32: every stroke is one change in the counters (the pending key counts as one already)
+  const np=TR.pendingStrokes(P.pending).length,ns=TR.savedStrokes(H.S.ops).length,x=ctxNow();
+  if(np)c.pending+=np-1;if(ns)c[x.compiledSha&&x.compiledSha===x.sha?'compiled':'saved']+=ns;return c;}
 // what the view shows, as the core's truth input (the view cannot set the badge text itself)
 function truthInput(c){const x=ctxNow(),ops=H.S.ops||[];
-  return {before:P.before,pending:c.pending,saved:c.saved,loose:ops.filter(function(o){return !(o.target&&o.target.key);}).length,
+  return {before:P.before,pending:c.pending,saved:c.saved,loose:ops.filter(function(o){return !(o.target&&o.target.key)&&o.op!=='terrain.sculpt';}).length,
     sha:x.sha,compiledSha:x.compiledSha,compiledShown:!!P.compiledRoot,logEmpty:!ops.length};}
 function matText(p){return p&&(p.material||p.tint_srgb)?((p.material?String(p.material).replace(/^o3e\.mat\./,''):'as compiled')+(p.tint_srgb?', tint '+p.tint_srgb:'')):'as compiled';}
 function selRows(f,e){
@@ -549,6 +561,7 @@ function refreshPanel(){
   $('ed-cert').hidden=!need;$('ed-cert').textContent=P.jobFail?'Compile again':'Compile';
   const bf=$('ed-before');if(bf){bf.setAttribute('aria-pressed',P.before?'true':'false');bf.className=P.before?'on':'';}
   const ju=P.jobUi;$('ed-prog').style.width=(ju&&ju.frac?Math.round(ju.frac*100):0)+'%';$('ed-prog').parentNode.hidden=!(ju&&ju.frac);
+  refreshSculpt();
   $('ed-msg').textContent=P.lastMsg;$('ed-msg').title=P.lastMsg;refreshStatus();
 }
 // ---------- coach card (EDIT-30): steps and progress come from the core; "finished" is remembered by the host page, per browser
@@ -562,7 +575,9 @@ E.coach=function(){return COACH?COACH.card():null;};
 function renderRecent(){const d=$('ed-recent');if(!d)return;d.innerHTML='';P.recent.forEach(function(m){d.appendChild(add('div',{},[add('span',{text:m.title+' '}),add('span',{class:'mono muted',text:m.code})]));});
   if(!P.recent.length)d.textContent='(none)';}
 E.dismissCard=function(){const c=$('ed-card');if(c){c.hidden=true;c.innerHTML='';}};
-E.showRefusal=function(code){const m=C.refusals.model(code);P.recent.push(m);if(P.recent.length>5)P.recent.shift();renderRecent();
+E.showRefusal=function(code){
+  if(code==='OPS_TERRAIN_REFUSED'&&H&&TR.savedStrokes(H.S.ops).length&&TR.hasFeatureEdits(H.S.ops,{}))code='SCULPT_MIXED';     // the compile's one code for two causes; the page can see which
+  const m=C.refusals.model(code);P.recent.push(m);if(P.recent.length>5)P.recent.shift();renderRecent();
   const c=$('ed-card');if(!c)return m;c.innerHTML='';c.appendChild(add('h4',{text:m.title}));if(m.body)c.appendChild(add('p',{text:m.body}));
   const row=add('div',{class:'row'});row.appendChild(add('button',{id:'ed-card-x',text:'Dismiss'},[],function(b){b.onclick=E.dismissCard;}));
   if(m.action==='reload')row.appendChild(add('button',{text:'Read the change log again'},[],function(b){b.onclick=function(){E.dismissCard();if(H)H.reloadOps();};}));
@@ -631,16 +646,215 @@ async function compileOnce(){
     while(job&&job.status==='running'){const el=(Date.now()-t0)/1000;jobLine('Compiling ... '+Math.round(el)+' s (editing continues)',Math.min(0.95,0.05+0.9*el/Math.max(5,P.lastWall)));await sleep(1000);
       const r=await H.api('/api/compile');job=r.job;if(!job||job.id!==jid){job={status:'failed',message:'another compile replaced this one'};}}
     if(job&&job.status==='done'&&job.layer_sha!==sha){job={status:'failed',message:'the compiled layer is not the one that was checked (the op log changed)'};}
-    if(!job||job.status!=='done'){P.jobFail='COMPILE_FAILED';jobLine('compile FAILED: '+((job&&job.message)||'unknown'));H.showError({code:'COMPILE_FAILED',message:(job&&job.message)||''});return;}
+    if(!job||job.status!=='done'){const jc=job&&typeof job.code==='string'&&job.code?job.code:'COMPILE_FAILED';P.jobFail=jc;jobLine('compile FAILED: '+((job&&job.message)||'unknown'));H.showError({code:jc,message:(job&&job.message)||''});return;}
     const g=await fetch('/api/compiled-glb?job='+encodeURIComponent(jid),{headers:{'X-O3E-Token':H.token()}});
     if(g.status!==200||g.headers.get('X-O3E-Layer-Sha')!==sha)throw new Error('compiled GLB does not belong to this job and layer');const buf=await g.arrayBuffer();
     await new Promise(function(ok,bad){new THREE.GLTFLoader().parse(buf,'',function(gl){
       if(P.compiledRoot)P.scene.remove(P.compiledRoot);P.compiledRoot=gl.scene;P.compiledRoot.visible=false;P.scene.add(P.compiledRoot);ok();},bad);});
-    P.compiled={sha:job.layer_sha,release:job.release,wall_s:job.wall_s};if(job.wall_s>0)P.lastWall=job.wall_s;
+    P.compiled={sha:job.layer_sha,release:job.release,wall_s:job.wall_s,verification:job.verification||null};const vt=TR.verifiedText(P.compiled.verification);if(job.wall_s>0)P.lastWall=job.wall_s;
     const stale=H.S.sha!==sha;
-    P.lastMsg=stale?'An earlier save was compiled; the newest is not yet.':'Compiled: your saved changes are in the compiled world.';
+    P.lastMsg=stale?'An earlier save was compiled; the newest is not yet.':vt?'Compiled. '+vt:'Compiled: your saved changes are in the compiled world.';
     jobLine('compiled OK | release '+job.release.slice(0,16)+' | '+job.wall_s+' s | layer sha '+String(job.layer_sha).slice(0,12)+
-      '\n(an ordinary compile of the edited source succeeded and its visual output is shown; this is NOT a check that nothing else changed)');
+      (vt?'\n'+vt:'\n(an ordinary compile of the edited source succeeded and its visual output is shown; this is NOT a check that nothing else changed)'));
   }catch(e){P.jobFail='COMPILE_ERROR';jobLine('compile error: '+e);H.showError({code:'COMPILE_ERROR',message:String(e)});}
 }
+// ======================================================================================================================================
+// EDIT-32: Sculpt ground (B). One drag = one stroke = one terrain.sculpt op in the pending set (one undo step, one timeline chip).
+// The numbers of the preview are the core's integer evaluator (core/terrain.js, a port of compiler/ops/sculpt.py, parity-tested): the same
+// node grid as the compile (window corner + cell), the same order (ascending op id). What is approximate and said so: the base heights of
+// the nodes are read from the displayed ground meshes (millimetre rounding of the release), and the displaced meshes are the release's
+// triangles moved by the bilinear node delta, where the compile drapes them again. Buildings and trees do not follow in the preview.
+// Refusals that are public knowledge (bridges and other structures, the window edge) are shown BEFORE the gesture: hatched ground, red ring.
+// A place that is refused for a private reason gets no hatch, no red ring and no hint here: the server alone answers, with the generic card.
+const SC={info:null,ready:false,fail:null,zmm:null,cur:null,meshes:[],shown:null,brush:TR.clampBrush({}),grp:null,hatch:null,at:null,refuse:null,pts:[],key:null,pre:null,evalErr:null,paneSig:''};
+E.sculpt=SC;
+const GROUND_CLASSES=['terrain','road','footway','kerb','road_centerline'],RASTER_ORDER=['terrain','road','footway'];
+function sculptAvail(){const a=TR.availability(H&&H.S.session&&H.S.session.sculpt,H?H.S.ops:[],P.pending,SC.ready);
+  return a.code==='SCULPT_LOADING'&&SC.fail?{ok:false,code:SC.fail,text:TR.WHY[SC.fail]}:a;}
+function strokesFirst(){if(!H||!TR.hasStrokes(H.S.ops,P.pending))return false;E.showRefusal('SCULPT_STROKES_FIRST');return true;}
+// region mm <-> world metres, through the server's affine fit of the release frame (glTF x = east, z = -north, y = up)
+function r2w(x,y){const f=SC.info.fit,dx=(x-f.cx_mm)/1000,dy=(y-f.cy_mm)/1000;
+  return {x:f.e[0]*dx+f.e[1]*dy+f.e[2],z:-(f.n[0]*dx+f.n[1]*dy+f.n[2]),u0:f.u[0]+f.u[1]*dx+f.u[2]*dy+f.u[3]*dx*dx+f.u[4]*dx*dy+f.u[5]*dy*dy};}
+function w2r(wx,wz){const f=SC.info.fit,e=wx-f.e[2],n=-wz-f.n[2],det=f.e[0]*f.n[1]-f.e[1]*f.n[0];
+  return [f.cx_mm+1000*(e*f.n[1]-f.e[1]*n)/det,f.cy_mm+1000*(f.e[0]*n-e*f.n[0])/det];}
+function gridOf(){const i=SC.info;return [i.x0_mm,i.y0_mm,i.cell_mm,i.nx,i.ny];}
+// height of the ground as shown (base + strokes), millimetres in the region's vertical datum; null outside the grid
+function heightMm(x,y){const g=gridOf();x=Math.max(g[0],Math.min(g[0]+(g[3]-1)*g[2],x));y=Math.max(g[1],Math.min(g[1]+(g[4]-1)*g[2],y));      // beyond the grid: the height of its edge (the ring never dives)
+  return TR.sample(SC.zmm,g[0],g[1],g[2],g[3],g[4],x,y)+(SC.cur?TR.sample(SC.cur,g[0],g[1],g[2],g[3],g[4],x,y):0);}
+function worldAt(x,y,lift){const w=r2w(x,y),z=heightMm(x,y);return [w.x,(z===null?0:z/1000)+w.u0+(lift||0),w.z];}
+function sculptInit(){
+  const ses=H.S.session.sculpt;if(!ses||!ses.enabled){refreshPanel();return;}
+  H.api('/api/terrain').then(function(j){if(!j||j.status!=='OK'||!j.enabled||!j.fit){SC.fail='SCULPT_NO_GROUND';refreshPanel();return;}
+    SC.info=j;if(!buildGround()){SC.fail='SCULPT_NO_GROUND';refreshPanel();return;}buildHatch();buildRing();SC.ready=true;sculptSync();sculptShow();refreshPanel();})
+  .catch(function(){SC.fail='SCULPT_NO_GROUND';refreshPanel();});}
+// the ground meshes of the release: per vertex its grid coordinates and original height; the node heights are rasterised from their triangles
+function buildGround(){
+  const g=gridOf(),x0=g[0],y0=g[1],cell=g[2],nx=g[3],ny=g[4],z=new Float64Array(nx*ny).fill(NaN);SC.meshes=[];
+  P.root.updateMatrixWorld(true);
+  P.root.traverse(function(o){if(!(o.isMesh||o.isLine)||!o.geometry||!o.geometry.attributes.position)return;let n=o;while(n&&!(n.userData&&n.userData.class))n=n.parent;
+    if(!n||GROUND_CLASSES.indexOf(n.userData.class)<0)return;const pos=o.geometry.attributes.position,k=pos.count,fx=new Float32Array(k),fy=new Float32Array(k),zd=new Float64Array(k);
+    let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;
+    for(let v=0;v<k;v++){const r=w2r(pos.getX(v),pos.getZ(v));fx[v]=(r[0]-x0)/cell;fy[v]=(r[1]-y0)/cell;zd[v]=(pos.getY(v)-r2w(r[0],r[1]).u0)*1000;
+      if(fx[v]<a)a=fx[v];if(fx[v]>c)c=fx[v];if(fy[v]<b)b=fy[v];if(fy[v]>d)d=fy[v];}
+    SC.meshes.push({m:o,cls:n.userData.class,fx:fx,fy:fy,zd:zd,y0:Float32Array.from({length:k},function(_,v){return pos.getY(v);}),box:[a,b,c,d],moved:false,n0:null});});
+  RASTER_ORDER.forEach(function(cls){SC.meshes.forEach(function(e){if(e.cls!==cls||!e.m.isMesh)return;const ix=e.m.geometry.index,cnt=ix?ix.count:e.fx.length;
+    for(let t=0;t+2<cnt;t+=3){const A=ix?ix.getX(t):t,B=ix?ix.getX(t+1):t+1,Cc=ix?ix.getX(t+2):t+2,ax=e.fx[A],ay=e.fy[A],bx=e.fx[B],by=e.fy[B],cx=e.fx[Cc],cy=e.fy[Cc];
+      const den=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);if(Math.abs(den)<1e-9)continue;
+      const i0=Math.max(0,Math.ceil(Math.min(ax,bx,cx)-1e-3)),i1=Math.min(nx-1,Math.floor(Math.max(ax,bx,cx)+1e-3)),j0=Math.max(0,Math.ceil(Math.min(ay,by,cy)-1e-3)),j1=Math.min(ny-1,Math.floor(Math.max(ay,by,cy)+1e-3));
+      for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){if(!isNaN(z[j*nx+i]))continue;const u=((by-cy)*(i-cx)+(cx-bx)*(j-cy))/den,v=((cy-ay)*(i-cx)+(ax-cx)*(j-cy))/den,w=1-u-v;
+        if(u<-1e-3||v<-1e-3||w<-1e-3)continue;z[j*nx+i]=u*e.zd[A]+v*e.zd[B]+w*e.zd[Cc];}}});});
+  let holes=0,seen=0;for(let q=0;q<z.length;q++){if(isNaN(z[q]))holes++;else seen++;}
+  if(!seen)return false;
+  for(let it=0;it<400&&holes;it++){const nz=z.slice();holes=0;       // nodes no ground triangle covers take the mean of their known neighbours
+    for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const q=j*nx+i;if(!isNaN(z[q]))continue;let s=0,c=0;
+      if(i>0&&!isNaN(z[q-1])){s+=z[q-1];c++;}if(i<nx-1&&!isNaN(z[q+1])){s+=z[q+1];c++;}if(j>0&&!isNaN(z[q-nx])){s+=z[q-nx];c++;}if(j<ny-1&&!isNaN(z[q+nx])){s+=z[q+nx];c++;}
+      if(c)nz[q]=s/c;else holes++;}
+    z.set(nz);}
+  SC.zmm=Int32Array.from(z,function(v){return Math.round(v);});SC.cur=new Int32Array(nx*ny);return true;}
+// move the ground meshes to base + delta inside the node box `win` = [i0, j0, i1, j1] (the union of what was and what is now changed)
+function applyDelta(win){if(!win)return;const g=gridOf(),nx=g[3],ny=g[4],d=SC.cur;
+  SC.meshes.forEach(function(e){if(e.box[2]<win[0]-1||e.box[0]>win[2]+1||e.box[3]<win[1]-1||e.box[1]>win[3]+1)return;const pos=e.m.geometry.attributes.position;let any=false;
+    for(let v=0;v<e.fx.length;v++){const fx=e.fx[v],fy=e.fy[v];let dz=0;
+      if(fx>=0&&fy>=0&&fx<=nx-1&&fy<=ny-1){const i=Math.min(nx-2,Math.floor(fx)),j=Math.min(ny-2,Math.floor(fy)),u=fx-i,w=fy-j,q=j*nx+i;dz=(d[q]*(1-u)+d[q+1]*u)*(1-w)+(d[q+nx]*(1-u)+d[q+nx+1]*u)*w;}
+      if(dz!==0)any=true;pos.setY(v,e.y0[v]+dz/1000);}
+    pos.needsUpdate=true;e.m.geometry.computeBoundingSphere();e.m.geometry.boundingBox=null;
+    const nrm=e.m.geometry.attributes.normal;if(e.m.isMesh&&nrm){if(any){if(!e.n0)e.n0=Float32Array.from(nrm.array);e.m.geometry.computeVertexNormals();}else if(e.n0){nrm.array.set(e.n0);nrm.needsUpdate=true;}}
+    e.moved=any;});}
+function winUnion(a,b){if(!a)return b;if(!b)return a;return [Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])];}
+function statWin(stats){let w=null;Object.keys(stats.per_op).forEach(function(k){w=winUnion(w,stats.per_op[k].window);});return w;}
+// the strokes the view shows: saved (op log) + pending, none in Before. Evaluated by the core in id order; the last stroke rides on a cached prefix while it is dragged.
+function sculptOps(){return P.before?[]:TR.savedStrokes(H.S.ops).concat(TR.pendingStrokes(P.pending));}
+function sculptSync(){if(!SC.ready)return;const ops=sculptOps(),key=JSON.stringify(ops);if(key===SC.key)return;SC.key=key;const g=gridOf();let win=null;SC.evalErr=null;
+  try{const head=ops.slice(0,-1),hk=JSON.stringify(head);
+    if(ops.length&&SC.pre&&SC.pre.key===hk&&ops.every(function(o,i){return i===0||String(ops[i-1].id)<String(o.id);})){
+      const r=TR.evaluate([ops[ops.length-1]],SC.zmm,g[0],g[1],g[2],g[3],g[4],SC.pre.delta);SC.cur=r.delta;win=winUnion(SC.pre.win,statWin(r.stats));}
+    else{const r0=TR.evaluate(head,SC.zmm,g[0],g[1],g[2],g[3],g[4]);SC.pre={key:hk,delta:r0.delta,win:statWin(r0.stats)};
+      const r=ops.length?TR.evaluate([ops[ops.length-1]],SC.zmm,g[0],g[1],g[2],g[3],g[4],r0.delta):r0;
+      if(ops.length&&!ops.every(function(o,i){return i===0||String(ops[i-1].id)<String(o.id);})){const all=TR.evaluate(ops,SC.zmm,g[0],g[1],g[2],g[3],g[4]);SC.cur=all.delta;win=statWin(all.stats);SC.pre=null;}
+      else{SC.cur=r.delta;win=winUnion(SC.pre.win,ops.length?statWin(r.stats):null);}}
+  }catch(e){SC.evalErr=e.message==='OUT_OF_REGION'?'OPS_OUTSIDE_REGION':'SCULPT_BUDGET';SC.cur=new Int32Array(g[3]*g[4]);SC.pre=null;}
+  applyDelta(winUnion(SC.shown,win));SC.shown=win;}
+// ---------- no-sculpt ground: hatched while the tool is active. Only what the server sent (structures of the public survey, inside the window).
+function buildHatch(){const polys=SC.info.no_sculpt||[],g=gridOf(),x0=g[0],y0=g[1],cell=g[2],nx=g[3],ny=g[4],pos=[],uv=[];
+  const quad=function(X,Y){[[X,Y],[X+cell,Y],[X+cell,Y+cell],[X,Y],[X+cell,Y+cell],[X,Y+cell]].forEach(function(q){const w=worldAt(q[0],q[1],0.12);pos.push(w[0],w[1],w[2]);uv.push(q[0]/3000,q[1]/3000);});};
+  // ground where even the smallest brush is refused because the structure survey ends too close (its box is the server's, clipped near the window)
+  const cov=SC.info.coverage_mm,m0=TR.RADIUS_MM[0]+TR.marginMmUp(cell,SC.info.reach_mm)+SC.info.clear_mm;
+  if(cov)for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){const X=x0+i*cell+cell/2,Y=y0+j*cell+cell/2;if(X-m0<cov[0]||Y-m0<cov[1]||X+m0>cov[2]||Y+m0>cov[3])quad(x0+i*cell,y0+j*cell);}
+  polys.forEach(function(poly){let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;poly[0].forEach(function(p){a=Math.min(a,p[0]);b=Math.min(b,p[1]);c=Math.max(c,p[0]);d=Math.max(d,p[1]);});
+    const i0=Math.max(0,Math.floor((a-x0)/cell)-1),i1=Math.min(nx-2,Math.ceil((c-x0)/cell)),j0=Math.max(0,Math.floor((b-y0)/cell)-1),j1=Math.min(ny-2,Math.ceil((d-y0)/cell));
+    for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const X=x0+i*cell,Y=y0+j*cell;
+      if(![[X,Y],[X+cell,Y],[X+cell,Y+cell],[X,Y+cell],[X+cell/2,Y+cell/2]].some(function(q){return TR.inPolygon(poly,q);}))continue;
+      quad(X,Y);}});
+  if(!pos.length)return;const cv=document.createElement('canvas');cv.width=cv.height=32;const x=cv.getContext('2d');x.strokeStyle='#e0604f';x.lineWidth=5;
+  [-32,0,32].forEach(function(o){x.beginPath();x.moveTo(o,32);x.lineTo(o+32,0);x.stroke();});
+  const tex=new THREE.CanvasTexture(cv);tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.encoding=THREE.sRGBEncoding;
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  SC.hatch=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:tex,transparent:true,opacity:0.9,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}));
+  SC.hatch.raycast=function(){};SC.hatch.userData.isHandle=true;SC.hatch.visible=false;SC.hatch.renderOrder=7;P.scene.add(SC.hatch);}
+// ---------- the brush, drawn ON the ground: solid ring = radius, dashed ring = full-strength core, two faint bands between them, a stem for the strength
+const RING_N=96,WHITE=0xffffff,DARK=0x101214,RED=0xe0604f;
+function ribbon(color,opacity,order){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(RING_N*2*3),3));
+  const m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:color,transparent:true,opacity:opacity,depthTest:false,depthWrite:false,side:THREE.DoubleSide}));
+  m.raycast=function(){};m.userData.isHandle=true;m.renderOrder=order;m.frustumCulled=false;return m;}
+function setRibbon(m,cx,cy,rad,width,dashed,flatY){const pos=m.geometry.attributes.position,idx=[];
+  for(let k=0;k<RING_N;k++){const a=k/RING_N*2*Math.PI,c=Math.cos(a),s=Math.sin(a);
+    [rad-width/2,rad+width/2].forEach(function(r,q){const X=cx+r*c,Y=cy+r*s,w=worldAt(X,Y,0.1);pos.setXYZ(2*k+q,w[0],flatY===undefined?w[1]:flatY,w[2]);});
+    if(dashed&&k%4>=2)continue;const n=(k+1)%RING_N;idx.push(2*k,2*k+1,2*n,2*k+1,2*n+1,2*n);}
+  m.geometry.setIndex(idx);pos.needsUpdate=true;}
+function buildRing(){const g=new THREE.Group();g.userData.isHandle=true;g.raycast=function(){};
+  SC.parts={halo:ribbon(DARK,0.75,11),ring:ribbon(WHITE,1,12),core:ribbon(WHITE,0.9,12),b1:ribbon(WHITE,0.28,12),b2:ribbon(WHITE,0.28,12),plane:ribbon(WHITE,0.55,12)};
+  Object.keys(SC.parts).forEach(function(k){g.add(SC.parts[k]);});
+  const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(6),3));
+  SC.stem=new THREE.Line(sg,new THREE.LineBasicMaterial({color:WHITE,depthTest:false}));SC.stem.renderOrder=12;SC.stem.frustumCulled=false;SC.stem.raycast=function(){};g.add(SC.stem);
+  SC.dot=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),new THREE.MeshBasicMaterial({color:WHITE,depthTest:false}));SC.dot.renderOrder=13;SC.dot.raycast=function(){};SC.dot.userData.isHandle=true;g.add(SC.dot);
+  g.visible=false;SC.grp=g;P.scene.add(g);}
+function drawRing(){if(!SC.grp)return;const on=P.tool==='sculpt'&&!!SC.at&&S3().tab==='3d'&&!P.before;SC.grp.visible=on;if(!on)return;
+  const b=SC.brush,x=SC.at[0],y=SC.at[1],c=worldAt(x,y,0.1),px=Math.max(60,P.cam.position.distanceTo(new THREE.Vector3(c[0],c[1],c[2]))*5),col=SC.refuse?RED:WHITE,inner=b.radius_mm*b.hardness_permille/1000;
+  setRibbon(SC.parts.halo,x,y,b.radius_mm,px*1.9,false);setRibbon(SC.parts.ring,x,y,b.radius_mm,px,false);
+  setRibbon(SC.parts.core,x,y,Math.max(px,inner),px*0.8,true);
+  setRibbon(SC.parts.b1,x,y,inner+(b.radius_mm-inner)/3,px*0.6,false);setRibbon(SC.parts.b2,x,y,inner+2*(b.radius_mm-inner)/3,px*0.6,false);
+  ['ring','core','b1','b2','plane'].forEach(function(k){SC.parts[k].material.color.setHex(col);});SC.stem.material.color.setHex(col);SC.dot.material.color.setHex(col);
+  const off=b.mode==='raise'?b.strength_mm/1000:b.mode==='lower'?-b.strength_mm/1000:0,sp=SC.stem.geometry.attributes.position;
+  sp.setXYZ(0,c[0],c[1],c[2]);sp.setXYZ(1,c[0],c[1]+off,c[2]);sp.needsUpdate=true;SC.stem.visible=off!==0;
+  SC.dot.position.set(c[0],c[1]+off,c[2]);SC.dot.scale.setScalar(px/1000*2.2);
+  const lv=b.mode==='level';SC.parts.plane.visible=lv;      // Flatten: a level ring at the target height (the ground under the first press)
+  if(lv){const zt=P.drag&&P.drag.kind==='sculpt'&&b.z_mm!==null?b.z_mm:heightMm(x,y);setRibbon(SC.parts.plane,x,y,b.radius_mm*0.5,px*0.7,true,(zt||0)/1000+r2w(x,y).u0);}}
+function sculptShow(){const on=P.tool==='sculpt';if(SC.hatch)SC.hatch.visible=on&&!P.before;if(!on){SC.at=null;SC.refuse=null;tag(null);}drawRing();}
+function groundHit(ev){setRay(ev);const ms=SC.meshes.filter(function(e){return e.m.isMesh;}).map(function(e){return e.m;});const h=ray.intersectObjects(ms,false)[0];return h?w2r(h.point.x,h.point.z):null;}
+function snapPt(p){return [Math.round(p[0]/100)*100,Math.round(p[1]/100)*100];}
+function dabOp(at,id){const b=Object.assign({},SC.brush);if(b.mode==='level'&&b.z_mm===null)b.z_mm=heightMm(at[0],at[1])||0;return TR.strokeOp(b,[at],id);}
+function brushWords(){const b=SC.brush,r='radius '+(b.radius_mm/1000)+' m';
+  return b.mode==='raise'||b.mode==='lower'?b.mode+' '+(b.strength_mm/1000)+' m, '+r:b.mode==='level'?'flatten, '+r:'smooth, '+b.passes+' pass'+(b.passes===1?'':'es')+', '+r;}
+let scBusy=false;
+function sculptHover(ev){if(!SC.ready||P.drag||scBusy||S3().tab!=='3d')return;scBusy=true;
+  requestAnimationFrame(function(){scBusy=false;if(P.tool!=='sculpt'||P.drag)return;const p=groundHit(ev);
+    if(!p){SC.at=null;drawRing();P.hoverText='';refreshStatus();return;}
+    SC.at=snapPt(p);SC.refuse=TR.preflight(dabOp(SC.at),SC.info,H.S.session.bbox_mm);drawRing();
+    const z=heightMm(SC.at[0],SC.at[1]);P.hoverText=SC.refuse?C.refusals.model(SC.refuse).title:'ground '+(z/1000).toFixed(2)+' m | '+brushWords();refreshStatus();
+    if(SC.refuse)tag('cannot sculpt here',ev);else tag(null);});}
+function allIds(){return (H.S.ops||[]).map(function(o){return o.id;}).concat(TR.pendingStrokes(P.pending).map(function(o){return o.id;}));}
+function sculptDown(ev){if(ev.altKey||!SC.ready||P.before)return;           // Alt+drag is the orbit; the brush leaves it alone
+  P.dragMoved=true;                                                          // the click that ends this press never selects what is under it
+  const a=sculptAvail();if(!a.ok){E.showRefusal(a.code==='SCULPT_MIXED'?'SCULPT_MIXED':'OPS_TERRAIN_NOT_ENABLED');return;}
+  const p=groundHit(ev);if(!p)return;const at=snapPt(p);SC.at=at;
+  const b=SC.brush;b.z_mm=b.mode==='level'?Math.round(heightMm(at[0],at[1])||0):null;
+  const pre=TR.preflight(dabOp(at),SC.info,H.S.session.bbox_mm);
+  if(pre){SC.refuse=pre;drawRing();E.showRefusal(pre);b.z_mm=null;return;}      // refused BEFORE the gesture: nothing starts, nothing changes
+  if(!SES.beginGesture())return;E.dismissCard();
+  P.drag={kind:'sculpt',id:TR.strokeId(Date.now(),allIds())};SC.pts=[at];SC.refuse=null;P.ctl.enabled=false;ev.stopPropagation();ev.preventDefault();
+  putStroke();tag(brushWords(),ev);}
+function liveOp(){const o=TR.strokeOp(SC.brush,TR.simplifyPath(SC.pts,150),P.drag.id);o.intent='style';return o;}
+// the stroke being dragged IS the last pending stroke (so the view, the counters and Undo all see one thing); the gesture keeps or drops it whole
+function putStroke(){const o=liveOp(),e=P.pending[TR.KEY]=P.pending[TR.KEY]||{strokes:[]};
+  if(e.strokes.length&&e.strokes[e.strokes.length-1].id===o.id)e.strokes[e.strokes.length-1]=o;else e.strokes.push(o);
+  SC.refuse=TR.preflight(o,SC.info,H.S.session.bbox_mm);applyView();sculptSync();if(!SC.refuse&&SC.evalErr)SC.refuse=SC.evalErr;drawRing();refreshPanel();}
+function sculptMove(ev){const p=groundHit(ev);if(!p)return;const at=snapPt(p),l=SC.pts[SC.pts.length-1];if(l[0]===at[0]&&l[1]===at[1])return;
+  SC.pts.push(at);SC.at=at;putStroke();tag(SC.refuse?'cannot sculpt here':brushWords(),ev);}
+function sculptUp(){const refused=SC.refuse;P.drag=null;P.ctl.enabled=true;tag(null);SC.brush.z_mm=null;
+  if(refused){SES.cancelGesture();SC.refuse=null;touchAll();drawRing();E.showRefusal(refused);return;}     // a stroke that reached no-sculpt ground is refused whole, never clipped
+  SES.endGesture(true);P.hoverText='';touchAll();drawRing();coach('change');}
+function setBrush(patch){SC.brush=TR.clampBrush(Object.assign({},SC.brush,patch));if(SC.at)SC.refuse=SC.ready?TR.preflight(dabOp(SC.at),SC.info,H.S.session.bbox_mm):null;drawRing();refreshPanel();}
+E.setBrush=function(patch){setBrush(patch);return SC.brush;};
+function sculptKey(k){const b=SC.brush,m={'1':'raise','2':'lower','3':'level','4':'smooth'}[k];
+  if(m){setBrush({mode:m});return true;}
+  if(k==='['||k===']'){setBrush({radius_mm:b.radius_mm+(k===']'?1:-1)*(b.radius_mm>=20000?5000:1000)});return true;}
+  if(k==='{'||k==='}'){setBrush({hardness_permille:b.hardness_permille+(k==='}'?50:-50)});return true;}
+  return false;}
+// client pixel position of a region point on the ground (headless drivers and tests aim a real pointer with it)
+E.groundScreen=function(x,y){if(!SC.ready)return null;const w=worldAt(x,y,0),c=new THREE.Vector3(w[0],w[1],w[2]).project(P.cam),r=P.renderer.domElement.getBoundingClientRect();
+  return {x:r.left+(c.x+1)/2*r.width,y:r.top+(1-c.y)/2*r.height,front:c.z<1};};
+// ---------- tool options strip (next to the truth badge; only while the tool is active) and the Terrain tab
+function buildSculptStrip(){const s=add('div',{id:'sc-opts',role:'toolbar','aria-label':'Sculpt ground',hidden:''});
+  s.appendChild(add('span',{class:'seg',id:'sc-modes'},TR.BRUSH_MODES.map(function(m,i){return add('button',{id:'sc-mode-'+m[0],text:m[1],title:m[1]+' ('+(i+1)+')'},[],function(b){b.onclick=function(){setBrush({mode:m[0]});};});})));
+  [['radius','Radius',1,100,0.5,function(v){return {radius_mm:v*1000};}],['strength','Height',0.05,5,0.05,function(v){return {strength_mm:v*1000};}],
+   ['hard','Full-strength core',0,100,5,function(v){return {hardness_permille:v*10};}],['passes','Passes',1,8,1,function(v){return {passes:v};}]].forEach(function(f){
+    s.appendChild(add('label',{class:'scf',id:'sc-f-'+f[0]},[add('span',{text:f[1]}),add('input',{type:'range',id:'sc-'+f[0],min:f[2],max:f[3],step:f[4]},[],function(i){i.oninput=function(){setBrush(f[5](Number(i.value)));};}),add('b',{id:'sc-v-'+f[0]})]));});
+  s.appendChild(add('span',{class:'chip',title:'Ground shaped here is authored by hand. It is not measured ground and is labelled so.'},[add('span',{text:'authored'})]));
+  return s;}
+function refreshSculpt(){const a=sculptAvail(),on=P.tool==='sculpt',b=SC.brush,rb=$('tool-sculpt');
+  if(rb){rb.setAttribute('aria-disabled',a.ok?'false':'true');rb.classList.toggle('off',!a.ok);rb.title='Sculpt ground (B)'+(a.ok?'':': '+a.text);}
+  if(on&&!a.ok&&!P.drag){P.tool='select';sculptShow();}                          // e.g. a building change arrived by Undo/Redo: the brush steps back and says why
+  const s=$('sc-opts');if(s){s.hidden=P.tool!=='sculpt'||S3().tab!=='3d';
+    TR.BRUSH_MODES.forEach(function(m){const e=$('sc-mode-'+m[0]);e.className=b.mode===m[0]?'on':'';e.setAttribute('aria-pressed',b.mode===m[0]?'true':'false');});
+    const off=b.mode==='raise'||b.mode==='lower';$('sc-f-strength').hidden=!off;$('sc-f-passes').hidden=b.mode!=='smooth';
+    [['radius',b.radius_mm/1000,' m'],['strength',b.strength_mm/1000,' m'],['hard',b.hardness_permille/10,' %'],['passes',b.passes,'']].forEach(function(f){const i=$('sc-'+f[0]);if(document.activeElement!==i)i.value=f[1];$('sc-v-'+f[0]).textContent=f[1]+f[2];});}
+  if(SC.hatch)SC.hatch.visible=P.tool==='sculpt'&&!P.before;
+  const pane=$('sc-pane');if(!pane)return;const x=ctxNow(),pend=TR.pendingStrokes(P.pending),sav=TR.savedStrokes(H.S.ops),n=pend.length+sav.length;
+  const state=pend.length?'pending':sav.length?(x.compiledSha&&x.compiledSha===x.sha?'compiled':'saved'):'';
+  const ver=P.compiled&&P.compiled.sha===x.sha&&sav.length?TR.verifiedText(P.compiled.verification):'';
+  const sig=JSON.stringify([a,n,state,ver,P.tool==='sculpt',pend.map(function(o){return o.id;}),SC.evalErr]);if(sig===SC.paneSig)return;SC.paneSig=sig;pane.innerHTML='';
+  pane.appendChild(add('h4',{text:'Ground layers'}));
+  const hd=[];if(state)hd.push(dot(state));hd.push(add('b',{id:'sc-layer',text:'Hand sculpting ('+n+' stroke'+(n===1?'':'s')+')'}));if(state)hd.push(add('span',{class:'muted',text:state}));hd.push(add('span',{class:'sp'}));hd.push(add('span',{class:'chip',text:'authored'}));
+  pane.appendChild(add('div',{class:'lay',id:'sc-row'},hd));
+  pane.appendChild(add('p',{class:'muted',text:'Ground shaped here is authored by hand, not measured. The measured ground below is never changed: each stroke is a change saved on top of it.'}));
+  if(n){const ul=add('div',{id:'sc-strokes'});const all=sav.map(function(o){return [o,x.compiledSha&&x.compiledSha===x.sha?'compiled':'saved'];}).concat(pend.map(function(o){return [o,'pending'];}));
+    all.slice(-8).forEach(function(r){ul.appendChild(add('div',{class:'str'},[dot(r[1]),add('span',{text:TR.strokeWords(r[0])})]));});
+    if(all.length>8)ul.insertBefore(add('div',{class:'muted',text:'+ '+(all.length-8)+' earlier'}),ul.firstChild);pane.appendChild(ul);}
+  if(ver)pane.appendChild(add('p',{id:'sc-verified',text:ver}));
+  else if(sav.length&&!pend.length)pane.appendChild(add('p',{class:'muted',id:'sc-unverified',text:'Not verified yet: the check runs in the compile that follows a save.'}));
+  pane.appendChild(add('div',{class:'lay base'},[add('b',{text:'Measured ground'}),add('span',{class:'sp'}),add('span',{class:'muted',text:'source data, never changed'})]));
+  if(!a.ok)pane.appendChild(add('p',{id:'sc-off',role:'note',text:a.text}));
+  else{pane.appendChild(add('div',{class:'row'},[add('button',{id:'sc-go',text:P.tool==='sculpt'?'Brush is active':'Sculpt ground (B)'},[],function(bn){bn.disabled=P.tool==='sculpt';bn.onclick=function(){E.setTool('sculpt');};})]));
+    pane.appendChild(add('p',{class:'muted',text:'The preview uses the compile\'s own arithmetic for the change. Buildings and trees on changed ground follow only in the compile, which also refuses a stroke that would move anything outside it.'}));}
+  pane.appendChild(add('p',{class:'muted',text:'A saved stroke is taken back with "Take back last save". Not built yet: reordering, switching a layer off, one stroke at a time.'}));}
 })();

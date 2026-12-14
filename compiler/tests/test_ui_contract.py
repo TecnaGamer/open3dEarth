@@ -48,7 +48,7 @@ def text(name):
     return (STATIC / name).read_text()
 
 
-CORE_FILES = ["core/derive.js", "core/ops.js", "core/frame.js", "core/session.js", "core/refusals.js"]     # EDIT-30: the core in its own files
+CORE_FILES = ["core/derive.js", "core/ops.js", "core/frame.js", "core/session.js", "core/refusals.js", "core/terrain.js"]     # EDIT-30: the core in its own files
 
 
 def core_text():
@@ -61,7 +61,7 @@ def view_text():
 
 
 def node(prog):
-    return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
+    return json.loads(subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, check=True).stdout)
 
 
 def core(body):
@@ -137,14 +137,14 @@ class TestContract(unittest.TestCase):
             self.assertNotIn(needle, js)
             self.assertEqual(core_text().count(needle), 1, needle)
         if NODE:
-            r = subprocess.run(["node", "-e", STUB + js], capture_output=True, text=True)
+            r = subprocess.run(["node", "-"], input=STUB + js, capture_output=True, text=True)
             self.assertNotEqual(r.returncode, 0)
             self.assertIn("core", r.stderr)
 
     def test_one_write_path_and_known_read_routes(self):
         t = text("editor3d.js")
         self.assertEqual(sorted(set(re.findall(r"H\.mutate\('([^']+)'", t))), ["/api/batch"])
-        self.assertEqual(sorted(set(re.findall(r"H\.api\('([^']+)'", t))), ["/api/check", "/api/compile", "/api/materials", "/api/roof-preview"])
+        self.assertEqual(sorted(set(re.findall(r"H\.api\('([^']+)'", t))), ["/api/check", "/api/compile", "/api/materials", "/api/roof-preview", "/api/terrain"])
         app = text("app.js")
         for path in ("/api/batch", "/api/append", "/api/remove"):
             self.assertEqual(re.findall(r"(?<!mutate\()'" + path + "'", app), [], path)

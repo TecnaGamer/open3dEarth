@@ -23,7 +23,7 @@ def text(name):
 
 
 def node(prog):
-    return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
+    return json.loads(subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, check=True).stdout)
 
 
 def core(body):
@@ -207,7 +207,7 @@ class TestReloadNode(unittest.TestCase):
                 + src[a:b] + "\nconst S={session:{region:'OLD',release:'r',bbox_mm:[0,0,1,1]},feats:['keep'],byId:{k:1},ops:['keep'],sha:'" + "a" * 64 + "',sel:null,view:{},three:null};\n"
                 + src[la:lb] + "\nload().then(function(r){console.log(JSON.stringify([r,S,seen.card,!!seen.rendered,seen.els.place?seen.els.place.textContent:'']));}"
                 ",function(e){console.log(JSON.stringify(['THREW '+e,S,seen.card,!!seen.rendered,'']));});")
-        return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
+        return json.loads(subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, check=True).stdout)
 
     def test_f7_no_bad_answer_changes_page_state(self):
         src = text("app.js")

@@ -279,7 +279,7 @@ class TestEditorHelpers(unittest.TestCase):
         js = editor_bundle()
         prog = ("global.window={};global.document={getElementById:()=>null};global.THREE={Raycaster:function(){},Vector2:function(){}};" + js
                 + ";const E=window.O3E_EDITOR;const out={};" + body + ";console.log(JSON.stringify(out))")
-        return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
+        return json.loads(subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, check=True).stdout)
 
     @unittest.skipUnless(shutil.which("node"), "node missing")
     def test_tree_and_surface_ops_from_entries(self):

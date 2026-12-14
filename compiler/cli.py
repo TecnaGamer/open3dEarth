@@ -209,9 +209,14 @@ def _region_cmd(args) -> int:
                   "peak_rss_kib_children": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
                   "release_bytes": sum(sizes.values()), "file_bytes": sizes})
         pipeline_real.write_run_log(Path(args.out), r)
+    from .ops.schema import OpsError
     try:
         r = pipeline_real.compile_region(args.region, Path(args.out), Path(args.data_root), args.namespace,
                                          on_commit=finish)
+    except OpsError as e:               # EDIT-32: a refused op layer is a result, not a crash: one JSON line with the stable code (the edit UI reads `code` only)
+        print(json.dumps({"status": "ERROR", "error": "OpsError", "code": e.code, "detail": str(e)[:2000],
+                          "problems": [str(p.get("code")) for p in (e.problems or [])[:50] if isinstance(p, dict)]}, sort_keys=True))
+        return 2
     except OwnershipError as e:
         errs = e.report["errors"]
         print(json.dumps({"status": "ERROR", "error": "OwnershipError", "detail": str(e), "n_errors": len(errs),

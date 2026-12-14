@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .. import api
 from .. import schema as S
+from .. import sculpt as _SC
 from . import privacy
 from .compile_job import CompileJobs
 
@@ -27,12 +28,20 @@ STATIC_ROUTES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("a
                  "/core/derive.js": ("core/derive.js", "text/javascript; charset=utf-8"), "/core/ops.js": ("core/ops.js", "text/javascript; charset=utf-8"),
                  "/core/frame.js": ("core/frame.js", "text/javascript; charset=utf-8"),
                  "/core/session.js": ("core/session.js", "text/javascript; charset=utf-8"),
-                 "/core/refusals.js": ("core/refusals.js", "text/javascript; charset=utf-8")}
-GET_API = ("/api/session", "/api/features", "/api/ops", "/api/diff", "/api/glb", "/api/materials", "/api/compile", "/api/compiled-glb")
+                 "/core/refusals.js": ("core/refusals.js", "text/javascript; charset=utf-8"),
+                 "/core/terrain.js": ("core/terrain.js", "text/javascript; charset=utf-8")}
+GET_API = ("/api/session", "/api/features", "/api/ops", "/api/diff", "/api/glb", "/api/materials", "/api/compile", "/api/compiled-glb", "/api/terrain")
 POST_API = ("/api/validate", "/api/append", "/api/batch", "/api/remove", "/api/check", "/api/compile", "/api/roof-preview")
 MAX_BATCH = 50
 REQ_KEYS = {"op", "id", "part", "kind", "target", "set", "at", "area", "text", "why", "source", "confidence", "on_conflict", "intent",
             "ekey", "date", "geom", "base_sha", "author", "author_class"}
+# EDIT-32: the Sculpt ground tool. The request allowlist grows by EXACTLY the fields of the terrain.sculpt op (compiler/ops/sculpt.py FIELDS); they
+# are accepted on a terrain.sculpt request only, which is closed-world on its own (SCULPT_REQ) and passes the op validator's own check
+# (sculpt.check_op) before anything is built. zone.set / rule.set stay out (api._editor_channel; no REQ_KEYS for a knob, an index or a scope).
+SCULPT_KEYS = frozenset(_SC.FIELDS)
+REQ_KEYS = REQ_KEYS | SCULPT_KEYS
+SCULPT_REQ = frozenset({"op", "id", "why", "intent", "confidence", "base_sha", "author", "author_class"}) | SCULPT_KEYS
+SCULPT_WHY = ("SCULPT_OFF", "SCULPT_MODE", "SCULPT_NO_SURVEY")       # why the tool is off in a region; the page chooses the sentence by code
 DEFERRED = ("Footprint changes (move a corner, add, replace or delete a building) are shelved (deferred) and not available: the check that "
             "such an edit changes nothing outside the edited area did not pass review, so the feature was set aside. Height, levels, "
             "roof colour, materials (buildings, roads, footways, water, ground tiles) and trees (add, move, resize, delete) can be edited here. "
@@ -43,6 +52,15 @@ CSP = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-ur
 class _QuietServer(ThreadingHTTPServer):
     def handle_error(self, request, client_address):      # a client that hangs up mid-response is not worth a traceback
         pass
+
+
+class UiRefusal(S.OpsError):
+    """a refusal of THIS server (not of the op schema, whose code list is closed): same shape on the wire, its own code"""
+
+    def __init__(self, code: str, message: str):
+        ValueError.__init__(self, f"{code}: {message}")
+        self.code, self.op_id = code, None
+        self.problems = [{"code": code, "op": None, "message": message}]
 
 
 class StartError(Exception):
@@ -153,6 +171,16 @@ class Session:
         base = req.get("base_sha")
         if (base is None and need_base) or (base is not None and not api.valid_sha(base)):
             raise S.OpsError("OPS_BAD_VALUE", "base_sha is required: the 64 hex digits of the layer the page last read")
+        if req.get("op") == "terrain.sculpt":                           # EDIT-32: closed-world, region opt-in, then the op validator's own checks
+            if not set(req) <= SCULPT_REQ:
+                raise S.OpsError("OPS_UNKNOWN_FIELD", "a ground stroke has fields the editor does not accept")
+            if not self.sculpt_state()["enabled"]:
+                raise UiRefusal("OPS_TERRAIN_NOT_ENABLED", "ground sculpting is not switched on for this region (params.terrain_sculpt 'ops')")
+            probs = _SC.check_op(req)
+            if probs:
+                raise S.OpsError(probs[0][0], probs[0][1])
+        elif set(req) & SCULPT_KEYS:
+            raise S.OpsError("OPS_UNKNOWN_FIELD", "ground stroke fields belong to terrain.sculpt only")
         op = {k: v for k, v in req.items() if k not in ("base_sha", "author", "author_class")}
         op.setdefault("id", "ui-" + secrets.token_hex(5))
         op["author"], op["author_class"] = self.author, self.author_class
@@ -168,7 +196,83 @@ class Session:
                 "footprint": {"enabled": False, "notice": DEFERRED},
                 "roof": {"enabled": self.region["params"].get("roof_shapes") in ("tags", "ops") and self.region["params"].get("building_detail") != "osm_roof_shape", "shapes": list(S.ROOF_SHAPES),
                          "pitch_deg": list(S.ROOF_FIELDS["pitch_deg"]), "height_mm": list(S.ROOF_FIELDS["height_mm"])}, "features": len(self.features["features"]),
-                "compile": {"enabled": self.jobs.enabled, "job": self.jobs.json()}, "compiled_sha": self.jobs.compiled_sha()}
+                "compile": {"enabled": self.jobs.enabled, "job": self.jobs.json()}, "compiled_sha": self.jobs.compiled_sha(),
+                "sculpt": self.sculpt_state()}
+
+    # ---- EDIT-32: the Sculpt ground tool (read-only facts; the compile stays the judge) -----------------------------------------------
+    def sculpt_state(self) -> dict:
+        """{"enabled", "why"}: whether a terrain.sculpt stroke can compile in this region at all, by the SAME switches merge.Ctx.apply_terrain refuses on
+        (flag, terrain mode, corridor zones) plus the structure survey's coverage of the window. `why` is a code from SCULPT_WHY (the page words it)."""
+        return {"enabled": self._terrain()["why"] is None, "why": self._terrain()["why"]}
+
+    def _terrain(self) -> dict:
+        """computed once: the node grid of the compile (bbox + drape_cell_mm, as apply_terrain), the affine fit region mm -> the release's local frame
+        (the page places the brush with it), and the NO-SCULPT ground: the structure survey of the compile (bridges, tunnels, covered ways, rail
+        structures) buffered by clearance + locality margin, CLIPPED to the window. Nothing outside the window and nothing about a denied zone is
+        in it: the window is sealed clear of every zone, and a stroke near one is refused at the write gate with the generic sentence only."""
+        if getattr(self, "_terrain_cache", None) is not None:
+            return self._terrain_cache
+        import numpy as np
+        import shapely
+        from ...real import sources, terrain as T
+        from ...real.sources_no import structure_survey
+        from .. import coverage as COV
+        P = self.region.get("params") or {}
+        bb = [int(v) for v in self.region["bbox_mm"]]
+        cell = int(P.get("drape_cell_mm", _SC.DEFAULT_CELL_MM))
+        reach, clear = T.sculpt_reach_mm(P), T.sculpt_clear_mm(P)
+        why = None
+        if not T.sculpt_enabled(P):
+            why = "SCULPT_OFF"
+        elif P.get("terrain_mode", "grid") != "grid" or P.get("corridor_v1"):
+            why = "SCULPT_MODE"
+        need = clear + _SC.margin_mm_up(cell, reach) + 1000              # how far beyond the window a stroke's structure test can look
+        polys, cover = [], None
+        if why is None:
+            try:
+                name = next((n for n, s in sorted(self.region["inputs"].items()) if s.get("kind") == "osm"), None)
+                inp = sources.open_input(name, self.region["inputs"][name], self.data_root) if name else None
+                geoms, unlocated = structure_survey(inp, int(self.region["crs_epsg"])) if inp is not None else ([], 1)
+                c, _ = COV.structure_coverage(getattr(inp, "sidecar", None), int(self.region["crs_epsg"])) if inp is not None else (None, "")
+                if c is None or unlocated:
+                    why = "SCULPT_NO_SURVEY"
+                else:                                                   # only the part of the coverage box a stroke of this window can ask about
+                    cover = [max(int(c[0]), bb[0] - need), max(int(c[1]), bb[1] - need), min(int(c[2]), bb[2] + need), min(int(c[3]), bb[3] + need)]
+                    if cover[0] > bb[0] - need + 1000 and cover[1] > bb[1] - need + 1000 and cover[2] < bb[2] + need - 1000 and cover[3] < bb[3] + need - 1000 \
+                            and (cover[2] - cover[0] < 4 * need or cover[3] - cover[1] < 4 * need):
+                        why = "SCULPT_NO_SURVEY"
+                    box = shapely.box(*(v / 1000.0 for v in bb))
+                    live = [g for g in geoms if not g.is_empty]
+                    if live:                                            # +0.2 m, then simplified by <= 0.1 m: never smaller than the compile's refusal zone
+                        zone = shapely.simplify(shapely.buffer(shapely.union_all(live), clear / 1000.0 + _SC.locality_margin_m(cell, reach) + 0.2, quad_segs=8), 0.1)
+                        for g in shapely.get_parts(shapely.intersection(zone, box)):
+                            if g.geom_type == "Polygon" and not g.is_empty:
+                                q = lambda ring: [[int(round(x * 1000)), int(round(y * 1000))] for x, y in list(ring.coords)[:-1]]
+                                polys.append([q(g.exterior)] + [q(r) for r in g.interiors])
+            except Exception:
+                why, polys, cover = "SCULPT_NO_SURVEY", [], None
+        # region mm -> local frame metres (e, n, u at datum height 0): affine in e and n, quadratic in u (earth curvature), least squares on a 7 x 7 grid
+        w = self.seal.window
+        cx, cy = (bb[0] + bb[2]) / 2000.0, (bb[1] + bb[3]) / 2000.0
+        gx, gy = np.meshgrid(np.linspace(bb[0] / 1000.0, bb[2] / 1000.0, 7), np.linspace(bb[1] / 1000.0, bb[3] / 1000.0, 7))
+        x, y = gx.ravel() - cx, gy.ravel() - cy
+        loc = np.asarray(w.frame.ecef_q_to_local(w.conv.to_ecef_q(np.column_stack([gx.ravel(), gy.ravel(), np.zeros(x.size)]))), np.float64)
+        A1 = np.column_stack([x, y, np.ones(x.size)])
+        A2 = np.column_stack([np.ones(x.size), x, y, x * x, x * y, y * y])
+        ce, cn, cu = (np.linalg.lstsq(A, loc[:, k], rcond=None)[0] for A, k in ((A1, 0), (A1, 1), (A2, 2)))
+        rms = float(np.sqrt(np.mean((A1 @ ce - loc[:, 0]) ** 2 + (A1 @ cn - loc[:, 1]) ** 2 + (A2 @ cu - loc[:, 2]) ** 2)))
+        self._terrain_cache = {
+            "why": why, "cell_mm": cell, "x0_mm": bb[0], "y0_mm": bb[1], "nx": int(round((bb[2] - bb[0]) / cell)) + 1, "ny": int(round((bb[3] - bb[1]) / cell)) + 1,
+            "clear_mm": clear, "reach_mm": reach, "no_sculpt": polys, "coverage_mm": cover,
+            "fit": {"cx_mm": int(round(cx * 1000)), "cy_mm": int(round(cy * 1000)), "e": [float(v) for v in ce], "n": [float(v) for v in cn],
+                    "u": [float(v) for v in cu], "rms_mm": round(rms * 1000, 3)},
+            "limits": {"radius_mm": list(_SC.RADIUS_MM), "max_dz_mm": _SC.MAX_DZ_MM, "max_passes": _SC.MAX_PASSES, "max_path_points": _SC.MAX_PATH_POINTS,
+                       "default_hardness_permille": _SC.DEFAULT_HARDNESS, "modes": list(_SC.MODES)}}
+        return self._terrain_cache
+
+    def terrain_json(self) -> dict:
+        t = self._terrain()
+        return dict({k: v for k, v in t.items() if k != "why"}, status="OK", enabled=t["why"] is None, why=t["why"])
 
     def roof_preview_json(self, req: dict) -> dict:
         """EDIT-12: the compile's own roof functions on ONE building (compiler/ops/roof_preview.py); read-only, nothing is written"""
@@ -346,6 +450,8 @@ class Session:
                 try:
                     if path == "/api/session":
                         return self._json(200, sess.session_json())
+                    if path == "/api/terrain":
+                        return self._json(200, sess.terrain_json())
                     if path == "/api/features":
                         return self._json(200, dict(sess.features, sha256=api.sha256_hex(S.read_file(sess.layer))))
                     if path == "/api/ops":

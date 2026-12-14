@@ -85,7 +85,7 @@ class TestStatic(unittest.TestCase):
     def test_editor_never_writes_files(self):
         t = (STATIC / "editor3d.js").read_text()
         self.assertNotRegex(t, r"localStorage|indexedDB|showSaveFilePicker|createObjectURL")
-        self.assertEqual(sorted(set(re.findall(r"H\.api\('([^']+)'", t))), ["/api/check", "/api/compile", "/api/materials", "/api/roof-preview"])  # EDIT-12: read-only roof preview route; EDIT-19: writes go only through H.mutate (the one reconciliation path)
+        self.assertEqual(sorted(set(re.findall(r"H\.api\('([^']+)'", t))), ["/api/check", "/api/compile", "/api/materials", "/api/roof-preview", "/api/terrain"])  # EDIT-32: read-only ground grid; EDIT-12: read-only roof preview route; EDIT-19: writes go only through H.mutate (the one reconciliation path)
         self.assertEqual(sorted(set(re.findall(r"H\.mutate\('([^']+)'", t))), ["/api/batch"])
 
     def test_footprint_button_stays_disabled(self):
@@ -98,7 +98,7 @@ class TestStatic(unittest.TestCase):
                 + js + ";const E=window.O3E_EDITOR;const r={l:E.levelsFromHeight(9000),s:E.snap(1234,100),c:[E.clampHeight(1),E.clampHeight(9e9)],"
                 "o:E.opsFromPending({'way/2':{levels:3,roof_colour:'#aa5522'},'way/1':{height_mm:9000}},{confidence:'observed'},{'way/1':{geom:{fp:[1,2]}}})};"
                 "console.log(JSON.stringify(r))")
-        out = json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
+        out = json.loads(subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, check=True).stdout)
         self.assertEqual((out["l"], out["s"], out["c"]), (3, 1200, [500, 500000]))
         self.assertEqual([o["target"]["key"] for o in out["o"]], ["way/1", "way/2"])
         self.assertEqual(out["o"][0]["target"]["fp"], [1, 2])

@@ -201,7 +201,7 @@ class TestEditorHelpers(unittest.TestCase):
                 " same:E.opsFromEntry('k',{walls:{material:'o3e.mat.timber'},roof:{material:'o3e.mat.timber'}},{}),"
                 " diff:E.opsFromEntry('k',{walls:{material:'o3e.mat.timber'},roof:{tint_srgb:'#aaaaaa'}},{})};"
                 "console.log(JSON.stringify(r))")
-        out = json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
+        out = json.loads(subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, check=True).stdout)
         self.assertEqual(out["ent"], {"k1": {"height_mm": 9000, "roof_colour": "#aa0000", "walls": {"material": "o3e.mat.masonry"}, "roof": {"material": "o3e.mat.masonry"}}})
         self.assertEqual(out["all"], ["k1", "k2"])                               # other authors' ops are shown (WYSIWYG) ...
         self.assertEqual(out["merged"]["levels"], 4)

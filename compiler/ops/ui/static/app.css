@@ -105,3 +105,12 @@ details{margin-top:14px;border-top:1px solid var(--line);padding-top:8px} summar
 #error:empty::before{content:"(no error)";color:var(--muted)}
 @media (prefers-reduced-motion:reduce){*{transition:none !important;animation:none !important}}
 @media (max-width:900px){body{--insp:260px} #ed-counts .lbl{display:none} #ed-job{width:140px}}
+/* EDIT-32 sculpt: tool options strip, Terrain tab layer rows. Grey like the rest of the frame; the only colours are the state dots. */
+#sc-opts{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 10px;min-height:32px}
+#sc-opts[hidden],#sc-opts [hidden]{display:none}
+#sc-opts .scf{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px} #sc-opts .scf input{width:92px} #sc-opts .scf b{color:var(--text);font-weight:400;min-width:44px}
+#rail button.off{color:var(--edge);border:1px dashed var(--edge)}
+.lay{display:flex;align-items:center;gap:7px;background:var(--panel2);border:1px solid var(--line);border-radius:var(--r);padding:6px 8px;margin:6px 0}
+.lay.base{border-style:dashed;background:none} .lay .sp{flex:1}
+#sc-strokes .str{display:flex;align-items:center;gap:7px;padding:2px 8px;color:var(--muted);font-size:12px}
+#sc-verified{border-left:3px solid var(--compiled);padding-left:8px} #sc-off{border-left:3px solid var(--edge);padding-left:8px}

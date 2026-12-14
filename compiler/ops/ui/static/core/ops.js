@@ -51,13 +51,15 @@ O.opsFromEntry=function(key,e,meta,fp,cls){const ops=[],set={};e=D.mergeEntry({}
   return ops;};
 O.fpOf=function(f){return f?(f.geom?f.geom.fp:f.class==='tree'?f.at:undefined):undefined;};
 O.opsFromPending=function(pending,meta,byKey){
-  let out=[];Object.keys(pending).sort().forEach(function(k){const f=byKey&&byKey[k];out=out.concat(O.opsFromEntry(k,pending[k],meta,O.fpOf(f),f&&f.class));});return out;};
+  let out=[];Object.keys(pending).sort().forEach(function(k){if(C.terrain&&k===C.terrain.KEY)return;const f=byKey&&byKey[k];out=out.concat(O.opsFromEntry(k,pending[k],meta,O.fpOf(f),f&&f.class));});return out;};
 O.OWN_OPS=['building.set','material.set','tree.set','tree.move','tree.delete'];   // the feature ops a save of the same author may supersede
 // Save = ONE batch: the new ops for every pending feature, superseding THIS author's saved building.set / material.set / tree ops on the same
 // features (a second edit of a field must not conflict with the first). Nothing is lost on refusal: pending edits stay.
 O.planSave=function(pending,savedOps,author,meta,byKey){
-  const keys=Object.keys(pending).filter(function(k){return Object.keys(pending[k]).length;}).sort();
+  const SK=C.terrain?C.terrain.KEY:'@terrain';     // EDIT-32: the pending ground strokes are not a feature entry; each is already one whole op
+  const keys=Object.keys(pending).filter(function(k){return k!==SK&&Object.keys(pending[k]).length;}).sort();
   const remove=[],removedOps=[];let ops=[];
+  ((pending[SK]&&pending[SK].strokes)||[]).forEach(function(o){ops.push(clone(o));});
   keys.forEach(function(k){const f=byKey&&byKey[k],fp=O.fpOf(f),cls=f&&f.class;
     const mine=(savedOps||[]).filter(function(o){return o.target&&o.target.key===k&&o.author===author&&O.OWN_OPS.indexOf(o.op)>=0;});
     // an older op is superseded only where a pending FIELD overlaps it; what it keeps is re-emitted with ITS OWN metadata, other ops stay untouched

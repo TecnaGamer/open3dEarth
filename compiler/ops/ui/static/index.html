@@ -43,7 +43,7 @@
       <div id="forms"></div>
     </details>
   </div>
-  <div id="pane-terrain" class="pane" role="tabpanel" hidden><p class="muted">Ground layers and zones: rolling ground, terraces and hand sculpting, each inside a zone. Not built yet; the sculpt brush is the next step.</p></div>
+  <div id="pane-terrain" class="pane" role="tabpanel" hidden><div id="sc-pane"></div><p class="muted">Zones and generated layers (rolling ground, terraces) are not built yet.</p></div>
   <div id="pane-rules" class="pane" role="tabpanel" hidden><p class="muted">How the world is generated, as settings per region, class or zone. Not built yet; it follows the ground layers.</p></div>
   <div id="pane-look" class="pane" role="tabpanel" hidden><div id="ed-look"></div></div>
 </aside>
@@ -60,6 +60,7 @@
   <div class="row"><h3>Shortcuts</h3><span class="sp"></span><button id="sheet-x">Close</button></div>
   <table id="keys">
     <tr><td><kbd>V</kbd></td><td>Select and shape</td><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo a pending change</td></tr>
+    <tr><td><kbd>B</kbd></td><td>Sculpt ground: <kbd>1</kbd> raise, <kbd>2</kbd> lower, <kbd>3</kbd> flatten, <kbd>4</kbd> smooth</td><td><kbd>[</kbd> <kbd>]</kbd></td><td>Brush radius; with <kbd>Shift</kbd> the soft edge</td></tr>
     <tr><td><kbd>M</kbd></td><td>Paint materials</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Redo</td></tr>
     <tr><td><kbd>P</kbd></td><td>Place a tree (plan view)</td><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save changes; the compile follows</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Cancel a drag, then deselect</td><td><kbd>\</kbd> (hold)</td><td>Before: the compiled world without your changes</td></tr>
@@ -68,7 +69,7 @@
     <tr><td><kbd>Esc</kbd> <kbd>Esc</kbd> <kbd>Tab</kbd></td><td>Leave the view with the keyboard</td><td><kbd>&larr;</kbd> <kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>&rarr;</kbd></td><td>Move the selected tree by 0.1 m; with <kbd>Shift</kbd> by 1 m</td></tr>
     <tr><td><kbd>?</kbd></td><td>This sheet</td><td><kbd>H</kbd> <kbd>T</kbd></td><td>Older keys; both now mean Select</td></tr>
   </table>
-  <p class="muted">Every key is also a visible button. Nothing is written until you save. A saved change is taken back from the timeline: choose its chip, then Revert; the revert is a pending change until you save. Sculpt (B) and Zone (Z) are not built yet.</p>
+  <p class="muted">Every key is also a visible button. Nothing is written until you save. A saved change is taken back from the timeline: choose its chip, then Revert; the revert is a pending change until you save. Zone (Z) is not built yet.</p>
   <h3>The four state words</h3>
   <p class="muted"><i class="dot pending"></i> pending: on this page only, lost if the page closes. <i class="dot saved"></i> saved: written to the change log, not in the compiled world yet.
     <i class="dot compiled"></i> compiled: in the compiled world. Approximate preview: the view shows at least one change the compile has not confirmed.</p>
@@ -83,6 +84,6 @@
   <h4>Last error (verbatim; real errors only)</h4><pre id="error"></pre>
 </div></div>
 <script src="/vendor/three.min.js?t=__T__"></script><script src="/vendor/GLTFLoader.js?t=__T__"></script><script src="/vendor/OrbitControls.js?t=__T__"></script>
-<script src="/core/derive.js?t=__T__"></script><script src="/core/ops.js?t=__T__"></script><script src="/core/frame.js?t=__T__"></script><script src="/core/session.js?t=__T__"></script><script src="/core/refusals.js?t=__T__"></script>
+<script src="/core/derive.js?t=__T__"></script><script src="/core/ops.js?t=__T__"></script><script src="/core/frame.js?t=__T__"></script><script src="/core/session.js?t=__T__"></script><script src="/core/refusals.js?t=__T__"></script><script src="/core/terrain.js?t=__T__"></script>
 <script src="/editor3d.js?t=__T__"></script><script src="/app.js?t=__T__"></script>
 </body></html>

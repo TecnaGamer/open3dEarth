@@ -283,7 +283,7 @@ class TestBrowser(unittest.TestCase):
                 "async function api(p,body){ if(p==='/api/ops')return " + json.dumps(ops_body) + ";"
                 "return {status:'ERROR',code:'OPS_WRITE_UNCERTAIN',_http:503,intended_sha256:" + json.dumps(intended) + "};}\n"
                 + src[a:b] + "\nmutate('/api/batch',{base_sha:'" + base + "'}).then(r=>console.log(JSON.stringify([r.state,S.sha,S.ops,!!S.rendered])));")
-        return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
+        return json.loads(subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, check=True).stdout)
 
     def test_f6_an_error_response_is_not_a_snapshot(self):
         for body in ({"status": "ERROR", "code": "INTERNAL", "_http": 500},                       # refused read

@@ -207,7 +207,10 @@ SAFE_MSG = {"OPS_ORPHAN": "the target is not in the source records", "OPS_AMBIGU
             "OPS_CONFLICT": "edits conflict on one target", "OPS_BAD_VALUE": "a value is not valid", "OPS_UNKNOWN_FIELD": "a field is not accepted",
             "OPS_OUTSIDE_REGION": "a position is outside the region", "OPS_NOT_ENABLED": GENERIC_REFUSAL,
             "OPS_NEIGHBOUR_CHANGED": "an edit changed a feature it does not target", "OPS_GATE_ATTRIBUTED": "the build rejected the edits",
-            "OPS_PROFILE_UNSUPPORTED": "the region profile does not support edits", "OPS_REGION_MISMATCH": "the layer is for another region"}
+            "OPS_PROFILE_UNSUPPORTED": "the region profile does not support edits", "OPS_REGION_MISMATCH": "the layer is for another region",
+            # EDIT-32 (ground strokes): static sentences by code, like every other entry; nothing here depends on where the stroke is
+            "OPS_TERRAIN_REFUSED": "a ground stroke cannot be applied there, or strokes share the layer with other kinds of edit",
+            "OPS_TERRAIN_NEIGHBOUR_CHANGED": "the compile changed something outside the stroke area; nothing was published"}
 SAFE_COMPILE_CODES = set(SAFE_MSG) | {"OPS_NOT_CANONICAL", "OPS_BAD_JSON", "OPS_BAD_HEADER", "OPS_UNKNOWN_OP"}
 WINDOW_TOL_M = 1.0                              # the compile clips to the bbox (measured overhang <= 2 mm); float32 and rounding stay far below this
 TEXT_RE = re.compile(r"[A-Za-z0-9_.:+ /#~@|-]{0,120}\Z")
