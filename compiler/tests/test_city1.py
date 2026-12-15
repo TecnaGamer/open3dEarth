@@ -318,7 +318,7 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(cfg["flags"]["stable_seed"] and cfg["flags"]["facade_truth"])
         r = CT.plan(density_file=None)
         self.assertGreater(r["estimate"]["chunks"], 100)
-        self.assertFalse(r["terms"]["publishable"])
+        self.assertTrue(r["terms"]["publishable"])      # owner accepted window_crop 2026-12-15
         self.assertTrue(all(row["core_m"] in (512, 768, 1024) for row in r["table"]))
         with tempfile.TemporaryDirectory() as td:
             bad = dict(cfg, flags=dict(cfg["flags"], privacy_zone="on"))
@@ -338,18 +338,19 @@ class PlanTests(unittest.TestCase):
     def test_crop_rule_status(self):
         from compiler.web import chunks as C
         st = C.crop_terms_status()
-        self.assertEqual(st["status"].split()[0], "LOCAL-PROOF")
-        self.assertFalse(st["publishable"])
+        self.assertEqual(st["status"], "REVIEWED")        # owner accepted window_crop 2026-12-15
+        self.assertTrue(st["publishable"])
         doc = json.loads(C.DERIVED_PRODUCTS.read_text())
-        self.assertEqual(doc["accepted"], {})
-        self.assertIn("window_crop", doc["held"])
+        self.assertIn("window_crop", doc["accepted"])
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "d.json"
-            p.write_text(json.dumps(dict(doc, accepted={"window_crop": {"decided_by": "owner", "date": "2026-12-20"}})))
+            p.write_text(json.dumps(dict(doc, accepted={})))     # fail-first: without the acceptance it is held
             old = C.DERIVED_PRODUCTS
             try:
                 C.DERIVED_PRODUCTS = p
-                self.assertTrue(C.crop_terms_status()["publishable"])
+                st = C.crop_terms_status()
+                self.assertEqual(st["status"].split()[0], "LOCAL-PROOF")
+                self.assertFalse(st["publishable"])
             finally:
                 C.DERIVED_PRODUCTS = old
 
