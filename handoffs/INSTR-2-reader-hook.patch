@@ -1,0 +1,35 @@
+# INSTR-2 proposed wiring (NOT applied; for the coordinator after WEB-3 lands). Two parts:
+# (1) compiler/web/static/reader.js: after an L2 tile's GLB is parsed, if its index node names a facade fragment
+#     (n.facades = {file | pack, off, len}: a small O3I file holding that tile's FACD + BSHL + FMAT chunks), fetch it,
+#     expand it in a module worker (compiler/instr/js/reader_hook.mjs facadeMeshes) and add the meshes to the tile
+#     object with the library materials. The tile GLB must then NOT contain the adapter facade triangles of those
+#     buildings (build side, part 2).
+# (2) compiler/web/build.py (assemble): for L2 cells, drop adapter triangles of the facade materials (MAT_DETAIL,
+#     o3e_v_gen_wall_*, o3e_v_lib_wall_*, o3e_v_lib_stone_*, roof soups of steep roofs) that belong to buildings
+#     with a public facade record, and write <build>/facades/<cell>.o3i with
+#     compiler.instr.facade_file.write_file(path, build_chunks(keep, fps, lib, ids), zone, fps, keep), where
+#     keep = select_public(...) under the SAME zone object the site uses (zone gate + read-time scan inside).
+#     The adapter must export the shells (facade_dump.py records them today by wrapping Facades._building; an
+#     opt-in adapter flag writing `facade_shells` next to facade_layouts.json is the clean source).
+--- a/compiler/web/static/reader.js
++++ b/compiler/web/static/reader.js
+@@ -50,6 +50,22 @@
+ async function load(n){n.state='loading';inflight++;
+   try{const g=await parse(await fetchTile(n));const o=g.scene;
+     o.traverse(function(x){if(!x.isMesh)return;const old=x.material;x.material=material(old.name);old.dispose();
+       if(x.material.aoMap&&x.geometry.attributes.uv)x.geometry.setAttribute('uv2',x.geometry.attributes.uv);
+       x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();});
++    if(n.facades){                                   // INSTR-2: facades expanded from layout records
++      const fb=await fetchFacades(n);                // same range/file logic as fetchTile, no inflate (O3I is self-checking)
++      const r=await facadeWorker(fb,n.origin);       // worker: readTable+payload (O3I) -> facadeMeshes(FACD,BSHL,FMAT,tables,origin)
++      r.meshes.forEach(function(m){const gm=new THREE.BufferGeometry();
++        gm.setAttribute('position',new THREE.BufferAttribute(m.position,3));gm.setAttribute('normal',new THREE.BufferAttribute(m.normal,3));
++        gm.setAttribute('uv',new THREE.BufferAttribute(m.uv,2));gm.setIndex(new THREE.BufferAttribute(m.index,1));
++        const x=new THREE.Mesh(gm,material(m.material));
++        if(x.material.aoMap)gm.setAttribute('uv2',gm.attributes.uv);
++        x.position.copy(L(n.origin));x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();o.add(x);});
++      S.facadeMs=(S.facadeMs||0)+r.ms;}
+     o.visible=false;root.add(o);o.updateMatrixWorld(true);n.obj=o;n.state='ready';n.used=performance.now();S.tilesLoaded++;
+     mem+=n.raw;}
+   catch(e){n.state='failed';fail(e);}
+   finally{inflight--;dirty=true;}}
