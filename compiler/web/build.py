@@ -145,6 +145,214 @@ def cut_region(zone: Zone, rel: dict):
     return R, {i for i, _ in inb}
 
 
+# ---- WEB-2 blended zone edge (research/places/web2/DESIGN_NOTES.md, owner decision 2026-12-14 "blend the edge") ----------
+# Outside Z the adapter look fades with the distance d to Z over EDGE_BAND_M, in two ways that depend on d ONLY (radial,
+# symmetric, no offset; nothing else about the zone enters):
+#   1. buildings: a building at footprint distance d < EDGE_BAND_M is drawn as public-base massing with probability
+#      p(d) = 1 - smoothstep(d / EDGE_BAND_M); the draw u is a hash of its own rounded footprint centroid (public geometry),
+#      so it is deterministic and carries no zone information.
+#   2. texture detail: every other adapter triangle within EDGE_BAND_M gets a material variant `<mat>~e<k>` whose maps are
+#      downsampled (k = 1..EDGE_LEVELS, k = ceil(EDGE_LEVELS * (1 - d / EDGE_BAND_M))); d is its building's footprint distance
+#      (triangle within FOOTPRINT_PAD_M of a building) or the distance of its EDGE_CELL_M ground cell centre.
+# Z itself is unchanged: public base only, scanned on every tile (scan.py) exactly as before.
+EDGE_BAND_M = 90.0
+EDGE_LEVELS = 4
+EDGE_CELL_M = 8.0
+EDGE_SALT = b"o3e-web2-edge-v1|"
+EDGE_COLOUR_PX = {1: 256, 2: 64, 3: 16, 4: 4}       # colour map size per fade level; normal/roughness/AO only at level 1
+EDGE_GROUND_PREFIX = ("o3e_v_asphalt", "o3e_v_concrete", "o3e_v_paving_block", "o3e_v_road_", "o3e_v_marking_",
+                      "o3e_v_soil", "o3e_v_water")
+VARIANT_SEP = "~e"
+
+
+def _smoothstep(t):
+    t = min(max(t, 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def edge_draw(fp) -> float:
+    """u in [0, 1) from the building's own rounded footprint centroid (public geometry; independent of the zone)"""
+    c = fp.centroid
+    h = hashlib.sha256(EDGE_SALT + f"{round(c.x, 1):.1f},{round(c.y, 1):.1f}".encode()).digest()
+    return int.from_bytes(h[:8], "big") / 2.0 ** 64
+
+
+def edge_level(d) -> np.ndarray:
+    d = np.asarray(d, np.float64)
+    k = np.ceil(EDGE_LEVELS * (1.0 - d / EDGE_BAND_M)).astype(np.int64)
+    return np.where(d < EDGE_BAND_M, np.clip(k, 1, EDGE_LEVELS), 0)
+
+
+class EdgePlan:
+    """the blended edge: R (full cut: Z u zone buildings u massing footprints), R_relief (massing buildings' facade relief
+    strip: cuts only non-ground adapter materials), base (release building indices drawn as public base), and the fade level
+    of any adapter triangle."""
+
+    def __init__(self, zone: Zone, rel: dict):
+        import shapely
+        self.zone, self.base, self.R, self.R_zone, self.R_relief, self.massing = zone, set(), None, None, None, 0
+        self._tree, self._lvl = None, None
+        if zone.empty:
+            return
+        x0, y0, x1, y1 = zone.geom.bounds
+        reach = EDGE_BAND_M + 60
+        inb, band, others = [], [], []
+        for i, (cls, _, pos, tris) in enumerate(rel["features"]):
+            if cls != "building":
+                continue
+            lo, hi = pos.min(axis=0), pos.max(axis=0)
+            if not (hi[0] >= x0 - reach and lo[0] <= x1 + reach and hi[1] >= y0 - reach and lo[1] <= y1 + reach):
+                continue
+            fp = footprint(pos, tris)
+            if fp is None:
+                continue
+            if fp.intersects(zone.geom):
+                inb.append((i, fp))
+                continue
+            d = float(fp.distance(zone.geom))
+            if d < EDGE_BAND_M:
+                band.append((i, fp, d))
+            else:
+                others.append((i, fp))
+        massing = [(i, fp) for i, fp, d in band if edge_draw(fp) < 1.0 - _smoothstep(d / EDGE_BAND_M)]
+        kept = [(i, fp, d) for i, fp, d in band if i not in {j for j, _ in massing}]
+        self.base = {i for i, _ in inb} | {i for i, _ in massing}
+        self.massing = len(massing)
+        # zone part exactly as WEB-1 (cut_region): Z u ((zone buildings + pad) - other footprints)
+        all_other = [fp for _, fp in others] + [fp for _, fp, _ in band]
+        grown = shapely.union_all([fp.buffer(FOOTPRINT_PAD_M) for _, fp in inb]) if inb else shapely.Polygon()
+        if all_other:
+            grown = grown.difference(shapely.union_all(all_other))
+        self.R_zone = shapely.union_all([zone.geom, grown]).buffer(QUANT_MARGIN_M)     # = WEB-1 R (ground base drawn here)
+        self.R = shapely.union_all([self.R_zone] + [fp.buffer(QUANT_MARGIN_M) for _, fp in massing])
+        shapely.prepare(self.R_zone)
+        shapely.prepare(self.R)
+        if massing:
+            keep_fps = [fp for _, fp in others] + [fp for _, fp, _ in kept]
+            relief = shapely.union_all([fp.buffer(FOOTPRINT_PAD_M) for _, fp in massing])
+            if keep_fps:
+                relief = relief.difference(shapely.union_all(keep_fps))
+            self.R_relief = relief.buffer(QUANT_MARGIN_M)
+            shapely.prepare(self.R_relief)
+        if kept:
+            self._tree = shapely.STRtree([fp for _, fp, _ in kept])
+            self._lvl = edge_level([d for _, _, d in kept])
+
+    def cut(self, mat: str, tris_xy: np.ndarray) -> np.ndarray:
+        hit = self.zone.tri_hits(tris_xy, self.R)
+        if self.R_relief is not None and not mat.startswith(EDGE_GROUND_PREFIX):
+            hit |= self.zone.tri_hits(tris_xy, self.R_relief)
+        return hit
+
+    def levels(self, tris_xy: np.ndarray) -> np.ndarray:
+        """fade level (0 = full look) per kept adapter triangle"""
+        import shapely
+        if self.zone.empty or not len(tris_xy):
+            return np.zeros(len(tris_xy), np.int64)
+        c = tris_xy.mean(axis=1)
+        x0, y0, x1, y1 = self.zone.geom.bounds
+        r = EDGE_BAND_M + EDGE_CELL_M
+        near = (c[:, 0] >= x0 - r) & (c[:, 0] <= x1 + r) & (c[:, 1] >= y0 - r) & (c[:, 1] <= y1 + r)
+        out = np.zeros(len(c), np.int64)
+        idx = np.nonzero(near)[0]
+        if not len(idx):
+            return out
+        cell = np.floor(c[idx] / EDGE_CELL_M).astype(np.int64)
+        uc, inv = np.unique(cell, axis=0, return_inverse=True)
+        cen = (uc + 0.5) * EDGE_CELL_M
+        dist = shapely.distance(shapely.points(cen), self.zone.geom)
+        lv = edge_level(dist)[inv.ravel()]
+        if self._tree is not None:
+            pi, bi = self._tree.query_nearest(shapely.points(c[idx]), max_distance=FOOTPRINT_PAD_M, all_matches=False)
+            lv[pi] = self._lvl[bi]
+        out[idx] = lv
+        return out
+
+
+MASSING = ("massing_wall", "massing_roof")          # blend mode: public-base building colours = the site's mean look
+
+
+def massing_prims(pos, tris) -> list:
+    """a release building as two public-base prims: walls (|n_z| < 0.5) and roofs; -> [base prim]"""
+    t = pos[tris]
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    ln = np.linalg.norm(n, axis=1)
+    roof = np.abs(n[:, 2]) >= 0.5 * np.where(ln > 0, ln, 1)
+    out = []
+    for name, sel in ((MASSING[0], ~roof), (MASSING[1], roof)):
+        used, tt = _keep_tris(pos, tris, sel)
+        if used is not None:
+            out.append(base_prim(name, pos[used], tt))
+    return out
+
+
+class LookMean:
+    """area-weighted MEDIAN (per channel) linear colour of the adapter look kept OUTSIDE the cut region (walls / roofs of
+    non-ground, non-cutout materials): site-wide constants, no zone information. Median, not mean: light stone sills and
+    cornice caps would otherwise turn the dark roofs brown (LOCAL-MEASURED on the Fells site)."""
+
+    def __init__(self, pkg: Path, amats: dict):
+        self.pkg, self.amats, self.acc, self._tex = pkg, amats, {m: {} for m in MASSING}, {}
+
+    def _texmean(self, rel):
+        if rel not in self._tex:
+            from PIL import Image
+            src = (self.pkg / rel.lstrip("/")).resolve()
+            if not src.is_relative_to(self.pkg.resolve()) or not src.is_file():
+                raise BuildError("texture reference outside the package")
+            with Image.open(src) as im:
+                a = np.asarray(im.convert("RGB").resize((64, 64), Image.BOX), np.float64) / 255.0
+            self._tex[rel] = (a ** 2.2).reshape(-1, 3).mean(axis=0)
+        return self._tex[rel]
+
+    def add(self, mat: str, pos, tris):
+        m = self.amats[mat]
+        if mat.startswith(EDGE_GROUND_PREFIX) or m.get("alphaTest") or re.search(r"marking|tree|crown|bark", mat):
+            return
+        st = m["Stages"][0]
+        col = np.asarray(st.get("baseColorFactor", [1, 1, 1, 1])[:3], np.float64)
+        if "baseColorMap" in st:
+            col = col * self._texmean(st["baseColorMap"])
+        t = pos[tris]
+        n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        ln = np.linalg.norm(n, axis=1)
+        roof = np.abs(n[:, 2]) >= 0.5 * np.where(ln > 0, ln, 1)
+        for name, sel in ((MASSING[0], ~roof), (MASSING[1], roof)):
+            a = float(ln[sel].sum()) / 2
+            k = tuple(np.round(col, 6).tolist())
+            self.acc[name][k] = self.acc[name].get(k, 0.0) + a
+
+    def materials(self) -> dict:
+        out = {}
+        for name, d in self.acc.items():
+            c = np.array([0.3, 0.3, 0.3])
+            if d:
+                cols, w = np.asarray(sorted(d), np.float64), np.asarray([d[k] for k in sorted(d)])
+                for ch in range(3):
+                    o = np.argsort(cols[:, ch], kind="stable")
+                    cw = np.cumsum(w[o])
+                    c[ch] = cols[o[np.searchsorted(cw, cw[-1] / 2)], ch]
+            out[BASE_PREFIX + name] = {"color": [round(float(v), 6) for v in c], "roughness": 0.9, "metalness": 0.0,
+                                       "double": True, "flat": True, "under": False, "maps": {}}
+        return out
+
+
+def variant_name(mat: str, k: int) -> str:
+    return mat if k == 0 else f"{mat}{VARIANT_SEP}{k}"
+
+
+def variant_base(name: str) -> tuple:
+    if VARIANT_SEP in name:
+        b, k = name.rsplit(VARIANT_SEP, 1)
+        return b, int(k)
+    return name, 0
+
+
+def has_maps(m: dict) -> bool:
+    st = m["Stages"][0]
+    return any(k in st for k in MAP_KEYS)
+
+
 # the release palette is a preview palette (editor). As public base it must sit next to the adapter look without a jump:
 # its factors are read as sRGB and linearised (DEDUCED from the first screenshots: L1 read far too pale), and the release's
 # magenta placeholder (a material with no look of its own, e.g. kerb_stone [1, 0, 1]) becomes a neutral stone grey.
@@ -360,7 +568,10 @@ def short_attribution(doc: dict) -> list:
 
 
 def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, three_dir, data_root, area="fellspoint",
-               log=print) -> dict:
+               log=print, zone_edge="blend") -> dict:
+    """zone_edge: "blend" (WEB-2 default, EdgePlan) or "hard" (the WEB-1 flat patch, byte-identical to WEB-1)"""
+    if zone_edge not in ("blend", "hard"):
+        raise BuildError("zone_edge must be blend or hard")
     from .. import attribution as A
     t0 = time.time()
     build_dir, release_dir, out = Path(build_dir), Path(release_dir), Path(out_dir)
@@ -401,7 +612,34 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     amats = _json(lvl / "art/o3e/main.materials.json")
     tiles = sorted(_ndjson(lvl / "main/MissionGroup/O3E_Tiles/items.level.json"), key=lambda t: t["name"])
     rel = read_release(release_dir)
-    R, inb = cut_region(zone, rel)
+
+    def l2_source():
+        for t in tiles:
+            offset = np.asarray(t["position"], np.float64)
+            key = _cell(offset[0] + 1e-6, offset[1] + 1e-6, L2_M)
+            dae = (pkg / t["shapeName"].lstrip("/")).resolve()
+            if not dae.is_relative_to(pkg.resolve()):
+                raise BuildError("tile reference outside the package")
+            yield key, [(mat, [(pos + offset, nrm, uv, idx) for pos, nrm, uv, idx in parts])
+                        for mat, parts in sorted(read_visual(dae).items())]
+
+    views = lambda lo, hi: start_views(build_dir, lo, hi, zone)       # noqa: E731
+    return assemble(rel, l2_source(), amats, pkg, zone, deny, doc, report.get("daylight"), views, out, three_dir, area,
+                    "Fells Point, Baltimore", zone_edge, log, t0)
+
+
+def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, out, three_dir, area, area_title,
+             zone_edge="blend", log=print, t0=None) -> dict:
+    """the site from loaded inputs (build_site for one adapter build; chunks.stitch for a chunked build).
+    l2_source yields (L2 cell key, [(adapter material, [(pos level metres, nrm, uv, idx)])]) in key order."""
+    t0 = time.time() if t0 is None else t0
+    plan = None
+    if zone_edge == "hard":
+        R, inb = cut_region(zone, rel)
+        R_ground = R
+    else:
+        plan = EdgePlan(zone, rel)
+        R, inb, R_ground = plan.R, plan.base, plan.R_zone
 
     out.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".web1_", dir=out.parent))
@@ -416,9 +654,10 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
                 break
             if i in inb:
                 c = pos[tris].reshape(-1, 3)[:, :2].mean(axis=0)
-                base_l2.setdefault(_cell(c[0], c[1], L2_M), []).append(base_prim(mat, pos, tris))
+                base_l2.setdefault(_cell(c[0], c[1], L2_M), []).extend(
+                    massing_prims(pos, tris) if plan is not None else [base_prim(mat, pos, tris)])
             elif cls in GROUND_CLASSES:
-                hit = zone.tri_hits(pos[tris][:, :, :2], R)
+                hit = zone.tri_hits(pos[tris][:, :, :2], R_ground)
                 if hit.any():
                     t = tris[hit]
                     cen = pos[t].mean(axis=1)
@@ -426,30 +665,40 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
                         sel = np.array([_cell(x, y, L2_M) == key for x, y in cen[:, :2]])
                         used, tt = _keep_tris(pos, t, sel)
                         base_l2.setdefault(key, []).append(base_prim(mat, pos[used], tt))
-        used_mats, cut_tris, l2_tris = set(), 0, 0
-        for t in tiles:
-            offset = np.asarray(t["position"], np.float64)
-            key = _cell(offset[0] + 1e-6, offset[1] + 1e-6, L2_M)
-            dae = (pkg / t["shapeName"].lstrip("/")).resolve()
-            if not dae.is_relative_to(pkg.resolve()):
-                raise BuildError("tile reference outside the package")
+        used_mats, cut_tris, l2_tris, faded_tris = set(), 0, 0, 0
+        look = LookMean(pkg, amats) if plan is not None else None
+        for key, mparts in l2_source:
             prims = []
-            for mat, parts in sorted(read_visual(dae).items()):
+            for mat, parts in mparts:
                 if mat not in amats:
                     raise BuildError("tile material not in the level's material list")
                 for pos, nrm, uv, idx in parts:
-                    pos = pos + offset
                     tris = idx.reshape(-1, 3)
                     if R is not None:
-                        hit = zone.tri_hits(pos[tris][:, :, :2], R)
+                        xy = pos[tris][:, :, :2]
+                        hit = plan.cut(mat, xy) if plan is not None else zone.tri_hits(xy, R)
                         cut_tris += int(hit.sum())
                         used, tris = _keep_tris(pos, tris, ~hit)
                         if used is None:
                             continue
                         pos, nrm, uv = pos[used], nrm[used], uv[used]
-                    prims.append({"mat": mat, "pos": level_to_gl(pos), "nrm": level_to_gl(nrm), "uv": uv,
-                                  "idx": tris.ravel()})
-                    used_mats.add(mat)
+                    if look is not None:
+                        look.add(mat, pos, tris)
+                    lv = None
+                    if plan is not None and has_maps(amats[mat]) and not amats[mat].get("alphaTest"):
+                        lv = plan.levels(pos[tris][:, :, :2])
+                    if lv is None or not lv.any():
+                        prims.append({"mat": mat, "pos": level_to_gl(pos), "nrm": level_to_gl(nrm), "uv": uv,
+                                      "idx": tris.ravel()})
+                        used_mats.add(mat)
+                    else:
+                        for k in sorted(set(lv.tolist())):
+                            used, tt = _keep_tris(pos, tris, lv == k)
+                            vname = variant_name(mat, k)
+                            prims.append({"mat": vname, "pos": level_to_gl(pos[used]), "nrm": level_to_gl(nrm[used]),
+                                          "uv": uv[used], "idx": tt.ravel()})
+                            used_mats.add(vname)
+                            faded_tris += len(tt) if k else 0
                     l2_tris += len(tris)
             prims += base_l2.pop(key, [])
             if prims:
@@ -458,7 +707,9 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
             raise BuildError("public-base geometry fell outside every L2 tile")
         log(f"L2: {len(nodes)} tiles, {l2_tris} adapter triangles kept")
         for name in sorted(used_mats):
-            library[name] = dict(adapter_material(amats[name]), maps={})
+            library[name] = dict(adapter_material(amats[variant_base(name)[0]]), maps={})
+        if look is not None:
+            library.update(look.materials())
         # ---- L1: release geometry per 512 m cell
         l1 = {}
         for cls, mat, pos, tris in rel["features"]:
@@ -467,7 +718,8 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
             for key in {tuple(k) for k in keys.tolist()}:
                 sel = (keys[:, 0] == key[0]) & (keys[:, 1] == key[1])
                 used, tt = _keep_tris(pos, tris, sel)
-                l1.setdefault(key, []).append(base_prim(mat, pos[used], tt))
+                l1.setdefault(key, []).extend(massing_prims(pos[used], tt) if plan is not None and cls == "building"
+                                              else [base_prim(mat, pos[used], tt)])
         for key, prims in l1.items():
             nodes[f"1_{key[0]}_{key[1]}"] = {"lvl": 1, "cell": key, "prims": merge_prims(prims)}
         # ---- L0: prisms + 16 m ground grid per 2048 m cell
@@ -488,7 +740,8 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
             if pr is None:
                 continue
             c = pr[0].mean(axis=0)
-            l0.setdefault(_cell(c[0], c[1], L0_M), []).append(base_prim(mat, *pr))
+            l0.setdefault(_cell(c[0], c[1], L0_M), []).extend(massing_prims(*pr) if plan is not None
+                                                               else [base_prim(mat, *pr)])
         for key, prims in l0.items():
             nodes[f"0_{key[0]}_{key[1]}"] = {"lvl": 0, "cell": key, "prims": merge_prims(prims)}
 
@@ -497,10 +750,18 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
             m.setdefault("maps", {})
         tex_cache, tex_bytes = {}, 0
         for name in sorted(used_mats):
-            st = amats[name]["Stages"][0]
+            bname, k = variant_base(name)
+            st = amats[bname]["Stages"][0]
             for key, (slot, px) in MAP_KEYS.items():
                 if key not in st:
                     continue
+                if k:                                       # WEB-2 fade variant: less texture detail nearer the zone
+                    if slot == "map":
+                        px = min(px, EDGE_COLOUR_PX[k])
+                    elif k == 1:
+                        px = min(px, 256 if slot == "normalMap" else 128)
+                    else:
+                        continue
                 src = (pkg / st[key].lstrip("/")).resolve()
                 if not src.is_relative_to(pkg.resolve()) or not src.is_file():
                     raise BuildError("texture reference outside the package")
@@ -543,10 +804,10 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
             h.update(nid.encode() + hashlib.sha256(blobs[nid]).digest())
         h.update(json.dumps(library, sort_keys=True).encode())
         # start views (route cameras and overviews kept only when clear of the zone) are part of the build identity
-        views = start_views(build_dir, lo, hi, zone)
+        views = views_fn(lo, hi)
         if not views:
             raise BuildError("no start view is clear of the private zone")
-        h.update(json.dumps([views, report.get("daylight"), short_attribution(doc), DISCLAIMER], sort_keys=True).encode())
+        h.update(json.dumps([views, daylight, short_attribution(doc), DISCLAIMER], sort_keys=True).encode())
         build_id = h.hexdigest()[:16]
         base = f"tiles/{area}/{build_id}"
         packs = {}
@@ -571,8 +832,8 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
         index = {"schema": "o3e.web.index", "version": 1, "build": build_id, "area": area,
                  "axes": "glTF (x, y, z) = (east, up, -north) metres, level frame",
                  "roots": [n["id"] for n in index_nodes if n["lvl"] == 0], "nodes": index_nodes, "views": views,
-                 "sun": {k: report["daylight"]["sun"][k] for k in ("elevation_deg", "azimuth_deg")}
-                 if report.get("daylight") else {"elevation_deg": 48.0, "azimuth_deg": 215.0},
+                 "sun": {k: daylight["sun"][k] for k in ("elevation_deg", "azimuth_deg")}
+                 if daylight else {"elevation_deg": 48.0, "azimuth_deg": 215.0},
                  "attribution": short_attribution(doc), "disclaimer": DISCLAIMER, "materials": "materials.json"}
         _write(stage / base / "index.json", json.dumps(index, separators=(",", ":")))
         _write(stage / base / "materials.json", json.dumps(library, separators=(",", ":"), sort_keys=True))
@@ -585,7 +846,7 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
         shutil.copyfile(REPO / "LICENSE", stage / "LICENSE.txt")
         cdoc = {k: v for k, v in doc.items() if k not in ("sources",)}
         _write(stage / "credits.json", json.dumps(cdoc, indent=1, sort_keys=True))
-        _write(stage / "credits/index.html", credits_html(doc, {"area": "Fells Point, Baltimore", "build": build_id}))
+        _write(stage / "credits/index.html", credits_html(doc, {"area": area_title, "build": build_id}))
         stats = scan.scan_site(stage, zone, deny)
         # publish: replace the previous site (materials are content-addressed and can be shared)
         if out.exists():
@@ -599,7 +860,9 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     return {"status": "OK", "build": build_id, "site": str(out), "tiles": {lv: sum(1 for n in index_nodes if n["lvl"] == lv)
             for lv in (0, 1, 2)}, "tile_bytes": sizes, "texture_bytes": tex_bytes, "textures": len(set(tex_cache.values())),
             "materials": len(library), "adapter_triangles_cut": cut_tris, "packs": len(packs), "scan": stats,
-            "zone_buildings_as_base": len(inb), "seconds": round(time.time() - t0, 1)}
+            "zone_buildings_as_base": len(inb), "zone_edge": zone_edge,
+            "edge_massing_buildings": plan.massing if plan is not None else 0, "edge_faded_triangles": faded_tris,
+            "seconds": round(time.time() - t0, 1)}
 
 
 def start_views(build_dir: Path, lo, hi, zone: Zone) -> list:
