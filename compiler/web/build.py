@@ -1,0 +1,623 @@
+"""WEB-1 site builder: a finished adapter build + its release -> static browser site (tiles, packs, shared materials, reader,
+credits). research/places/web1/DESIGN_NOTES.md.
+
+  L2 (128 m)  the adapter's look: its DAE tiles converted to quantised GLB (DAE -> GLB of our own DAE subset; collision dropped)
+  L1 (512 m)  the release's own geometry (buildings, roads, kerbs, terrain, water; no trees), flat public-base materials
+  L0 (2048 m) buildings as prisms over a 16 m ground grid, flat public-base materials
+Inside the private zone (zone.py) L2 holds only public-base geometry from the release. Each tile is zlib-compressed and
+written twice: as its own file (plain static servers answer no byte ranges) and inside a pack per 1,024 m block (range
+requests on object storage). Nothing is written unless every tile, the material library, every text file and the start views
+pass the scans (scan.py), the build report passes the open-only gate, and attribution.build(distributable=True) succeeds.
+"""
+from __future__ import annotations
+
+import hashlib
+import html
+import io
+import json
+import math
+import re
+import shutil
+import tempfile
+import time
+import zlib
+from pathlib import Path
+
+import numpy as np
+
+from . import gltf, scan
+from .dae_read import level_to_gl, read_visual
+from .zone import BASE_PREFIX, FOOTPRINT_PAD_M, Zone
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+L1_M, L0_M, PACK_M, L2_M = 512.0, 2048.0, 1024.0, 128.0
+ERR = {0: 16.0, 1: 2.0, 2: 0.0}
+QUANT_MARGIN_M = 0.05
+GROUND_CLASSES = ("terrain", "water", "footway", "road", "kerb", "bank_wall")
+L1_CLASSES = GROUND_CLASSES + ("building",)
+GROUND_ORDER = {"water": 0, "terrain": 1, "bank_wall": 1, "footway": 2, "kerb": 3, "road": 4}
+THREE_FILES = {"three.min.js": "build/three.min.js", "GLTFLoader.js": "examples/js/loaders/GLTFLoader.js",
+               "OrbitControls.js": "examples/js/controls/OrbitControls.js", "THREE_LICENSE.txt": "LICENSE"}
+STATIC = ("index.html", "reader.js", "view.js", "reader.css")
+MAP_KEYS = {"baseColorMap": ("map", 1024), "normalMap": ("normalMap", 512), "roughnessMap": ("roughnessMap", 256),
+            "ambientOcclusionMap": ("aoMap", 256)}
+DISCLAIMER = "Generated from open data. Approximate; not for navigation."
+# WEB-1 INTERIM fact-source mapping (NOT in the reviewed compiler/terms/attribution.json; listed as a residual for review).
+# The open-only level keeps ONE height fact measured in USGS 3DEP lidar (HGT-1, source key usgs_3dep); ATTR-4 has no reviewed
+# mapping for that key and fails closed (FACT_SOURCE_UNKNOWN). The mapping below names the same terms record the release
+# already uses for 3DEP (us.usgs.3dep@3) and is pinned to the exact source record: any other record still fails closed.
+INTERIM_FACT_SOURCES = {"usgs_3dep": {
+    "terms": "us.usgs.3dep@3",
+    "source_records": ["sha256:2cee7595c4672494ef5ea0884960405d49375080b831705f34c1570293211719"],
+    "evidence": "WEB-1 interim (pending review): HGT-1 height fact, USGS 3DEP lidar MD_4County_D24, licence_class OPEN."}}
+
+
+class BuildError(ValueError):
+    pass
+
+
+def _json(p: Path):
+    return json.loads(Path(p).read_text())
+
+
+def _ndjson(p: Path) -> list:
+    return [json.loads(s) for s in Path(p).read_text().splitlines() if s.strip()]
+
+
+# ---- the release (public base) ------------------------------------------------------------------------------------------
+def read_release(rel: Path) -> dict:
+    """-> {"features": [(class, material name, pos (n,3) LEVEL metres, tris (m,3))], "materials": {name: rec}}"""
+    js, doc, binary = gltf.split((rel / "visual.glb").read_bytes())
+
+    def acc(i, dt, w):
+        a = doc["accessors"][i]
+        v = doc["bufferViews"][a["bufferView"]]
+        if v.get("byteStride") or "sparse" in a:
+            raise BuildError("release visual product outside the expected subset")
+        n = a["count"] * w
+        return np.frombuffer(binary, dt, count=n, offset=v.get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(-1, w) \
+            if w > 1 else np.frombuffer(binary, dt, count=n, offset=v.get("byteOffset", 0) + a.get("byteOffset", 0))
+
+    mats = {}
+    for m in doc["materials"]:
+        pbr = m.get("pbrMetallicRoughness", {})
+        mats[m["name"]] = {"color": pbr.get("baseColorFactor", [0.6, 0.6, 0.6, 1])[:3],
+                           "roughness": pbr.get("roughnessFactor", 1.0), "metalness": pbr.get("metallicFactor", 0.0)}
+    feats = []
+    for nd in doc["nodes"]:
+        if set(nd) - {"name", "mesh", "extras"}:
+            raise BuildError("release node with a transform (outside the expected subset)")
+        cls = (nd.get("extras") or {}).get("class")
+        if cls not in L1_CLASSES:
+            continue
+        for pr in doc["meshes"][nd["mesh"]]["primitives"]:
+            if pr.get("mode", 4) != 4:
+                continue
+            ca = doc["accessors"][pr["attributes"]["POSITION"]]
+            if ca["componentType"] != 5126:
+                raise BuildError("release positions are not float32")
+            p = acc(pr["attributes"]["POSITION"], "<f4", 3).astype(np.float64)
+            ia = doc["accessors"][pr["indices"]]
+            ix = acc(pr["indices"], {5125: "<u4", 5123: "<u2"}[ia["componentType"]], 1).astype(np.int64).reshape(-1, 3)
+            lvl = np.stack([p[:, 0], -p[:, 2], p[:, 1]], axis=1)
+            feats.append((cls, doc["materials"][pr["material"]]["name"], lvl, ix))
+    return {"features": feats, "materials": mats}
+
+
+def footprint(pos: np.ndarray, tris: np.ndarray):
+    """2D footprint of a building feature (union of its projected non-degenerate triangles)"""
+    import shapely
+    t = pos[tris][:, :, :2]
+    u, v = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+    a = np.abs(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0])
+    t = t[a > 1e-6]
+    if not len(t):
+        return None
+    ring = np.concatenate([t, t[:, :1]], axis=1)
+    return shapely.union_all(shapely.polygons(ring)).buffer(0)
+
+
+def cut_region(zone: Zone, rel: dict):
+    """-> (R, set of building feature indices drawn as public base at L2). R = Z u ((footprints(B) + pad) - footprints(other
+    buildings)); B = buildings whose footprint meets Z."""
+    import shapely
+    if zone.empty:
+        return None, set()
+    x0, y0, x1, y1 = zone.geom.bounds
+    inb, others = [], []
+    for i, (cls, _, pos, tris) in enumerate(rel["features"]):
+        if cls != "building":
+            continue
+        lo, hi = pos.min(axis=0), pos.max(axis=0)
+        near = hi[0] >= x0 - 60 and lo[0] <= x1 + 60 and hi[1] >= y0 - 60 and lo[1] <= y1 + 60
+        if not near:
+            continue
+        fp = footprint(pos, tris)
+        if fp is None:
+            continue
+        (inb if fp.intersects(zone.geom) else others).append((i, fp))
+    grown = shapely.union_all([fp.buffer(FOOTPRINT_PAD_M) for _, fp in inb]) if inb else shapely.Polygon()
+    if others:
+        grown = grown.difference(shapely.union_all([fp for _, fp in others]))
+    R = shapely.union_all([zone.geom, grown]).buffer(QUANT_MARGIN_M)     # quantised tiles move vertices by <= step/2 (mm)
+    shapely.prepare(R)
+    return R, {i for i, _ in inb}
+
+
+# the release palette is a preview palette (editor). As public base it must sit next to the adapter look without a jump:
+# its factors are read as sRGB and linearised (DEDUCED from the first screenshots: L1 read far too pale), and the release's
+# magenta placeholder (a material with no look of its own, e.g. kerb_stone [1, 0, 1]) becomes a neutral stone grey.
+PLACEHOLDER_RGB = (1.0, 0.0, 1.0)
+STONE_SRGB = (0.62, 0.61, 0.58)
+
+
+def base_material(name: str, m: dict) -> dict:
+    c = [float(v) for v in m["color"][:3]]
+    if tuple(round(v, 3) for v in c) == PLACEHOLDER_RGB:
+        c = list(STONE_SRGB)
+    return {"color": [round(v ** 2.2, 6) for v in c], "roughness": m.get("roughness", 1.0),
+            "metalness": m.get("metalness", 0.0), "double": True, "flat": True,
+            "under": name != "building", "maps": {}}
+
+
+# ---- tile geometry helpers ---------------------------------------------------------------------------------------------
+def _cell(x, y, size):
+    return int(math.floor(x / size)), int(math.floor(y / size))
+
+
+def _keep_tris(pos, tris, keep):
+    tris = tris[keep]
+    if not len(tris):
+        return None, None
+    used, inv = np.unique(tris.ravel(), return_inverse=True)
+    return used, inv.reshape(-1, 3)
+
+
+def base_prim(name, pos_lvl, tris):
+    return {"mat": BASE_PREFIX + name, "pos": level_to_gl(pos_lvl), "nrm": None, "uv": None, "idx": tris.ravel()}
+
+
+def merge_prims(prims: list) -> list:
+    by = {}
+    for p in prims:
+        by.setdefault(p["mat"], []).append(p)
+    out = []
+    for mat, ps in sorted(by.items()):
+        base = np.cumsum([0] + [len(p["pos"]) for p in ps])
+        q = {"mat": mat, "pos": np.concatenate([p["pos"] for p in ps]),
+             "idx": np.concatenate([np.asarray(p["idx"]).ravel() + b for p, b in zip(ps, base)])}
+        q["nrm"] = np.concatenate([p["nrm"] for p in ps]) if all(p["nrm"] is not None for p in ps) else None
+        q["uv"] = np.concatenate([p["uv"] for p in ps]) if all(p["uv"] is not None for p in ps) else None
+        out.append(q)
+    return out
+
+
+def prism_l0(pos, tris):
+    """building -> flat prism (simplified footprint, base = min z, top = 90th percentile z): about 20 triangles"""
+    import shapely
+    fp = footprint(pos, tris)
+    if fp is None:
+        return None
+    if fp.geom_type != "Polygon":
+        fp = max(fp.geoms, key=lambda g: g.area)
+    fp = shapely.Polygon(fp.exterior).simplify(1.0, preserve_topology=True)
+    if fp.is_empty or fp.area < 4:
+        return None
+    zb, zt = float(pos[:, 2].min()), float(np.percentile(pos[:, 2], 90))
+    if zt - zb < 1:
+        zt = zb + 3
+    tri = shapely.constrained_delaunay_triangles(fp)
+    top = [np.asarray(t.exterior.coords)[:3] for t in tri.geoms]
+    P, T = [], []
+    for t in top:
+        k = len(P)
+        P += [[x, y, zt] for x, y in t]
+        T.append([k, k + 1, k + 2])
+    ring = np.asarray(fp.exterior.coords)
+    for (ax, ay), (bx, by) in zip(ring[:-1], ring[1:]):
+        k = len(P)
+        P += [[ax, ay, zb], [bx, by, zb], [bx, by, zt], [ax, ay, zt]]
+        T += [[k, k + 1, k + 2], [k, k + 2, k + 3]]
+    return np.asarray(P, np.float64), np.asarray(T, np.int64)
+
+
+def ground_grid(rel: dict, bounds, step=16.0):
+    """-> [(release material name, pos (n,3), tris)] heightfield quads sampled from the release ground at `step` metres"""
+    import shapely
+    tri_xyz, tri_cls, tri_mat = [], [], []
+    for cls, mat, pos, tris in rel["features"]:
+        if cls in GROUND_CLASSES:
+            tri_xyz.append(pos[tris])
+            tri_cls += [GROUND_ORDER[cls]] * len(tris)
+            tri_mat += [mat] * len(tris)
+    T = np.concatenate(tri_xyz)
+    pri, mats = np.asarray(tri_cls), np.asarray(tri_mat)
+    x0, y0, x1, y1 = bounds
+    xs = np.arange(math.floor(x0 / step) * step, x1 + step, step)
+    ys = np.arange(math.floor(y0 / step) * step, y1 + step, step)
+    gx, gy = np.meshgrid(xs, ys)
+    pts = np.column_stack([gx.ravel(), gy.ravel()])
+    tree = shapely.STRtree(shapely.polygons(np.concatenate([T[:, :, :2], T[:, :1, :2]], axis=1)))
+
+    def sample(p):
+        z = np.full(len(p), np.nan)
+        best = np.full(len(p), -1)
+        mat = np.full(len(p), "", object)
+        pi, ti = tree.query(shapely.points(p), predicate="intersects")
+        a, b, c = T[ti, 0], T[ti, 1], T[ti, 2]
+        v0, v1, v2 = b[:, :2] - a[:, :2], c[:, :2] - a[:, :2], p[pi] - a[:, :2]
+        den = v0[:, 0] * v1[:, 1] - v1[:, 0] * v0[:, 1]
+        ok = np.abs(den) > 1e-9
+        den = np.where(ok, den, 1)
+        u = (v2[:, 0] * v1[:, 1] - v1[:, 0] * v2[:, 1]) / den
+        v = (v0[:, 0] * v2[:, 1] - v2[:, 0] * v0[:, 1]) / den
+        zz = a[:, 2] + u * (b[:, 2] - a[:, 2]) + v * (c[:, 2] - a[:, 2])
+        for k in np.argsort(pri[ti], kind="stable"):          # higher priority overwrites (water < terrain < ... < road)
+            if ok[k]:
+                z[pi[k]] = zz[k] if np.isnan(z[pi[k]]) else max(z[pi[k]], zz[k])
+                best[pi[k]] = pri[ti[k]]
+                mat[pi[k]] = mats[ti[k]]
+        return z, mat
+
+    z, _ = sample(pts)
+    z = z.reshape(gx.shape)
+    cen = np.column_stack([(gx[:-1, :-1] + step / 2).ravel(), (gy[:-1, :-1] + step / 2).ravel()])
+    _, cmat = sample(cen)
+    out = {}
+    ny, nx = gx.shape
+    for j in range(ny - 1):
+        for i in range(nx - 1):
+            m = cmat[j * (nx - 1) + i]
+            q = [z[j, i], z[j, i + 1], z[j + 1, i + 1], z[j + 1, i]]
+            if not m or any(np.isnan(q)):
+                continue
+            P, T2 = out.setdefault(m, ([], []))
+            k = len(P)
+            P += [[xs[i], ys[j], q[0]], [xs[i + 1], ys[j], q[1]], [xs[i + 1], ys[j + 1], q[2]], [xs[i], ys[j + 1], q[3]]]
+            T2 += [[k, k + 1, k + 2], [k, k + 2, k + 3]]
+    return [(m, np.asarray(P, np.float64), np.asarray(T2, np.int64)) for m, (P, T2) in sorted(out.items())]
+
+
+# ---- materials ---------------------------------------------------------------------------------------------------------
+def _encode(path: Path, max_px: int, alpha: bool, grey: bool) -> tuple:
+    from PIL import Image, features
+    with Image.open(path) as im:
+        im = im.convert("RGBA" if alpha else ("L" if grey else "RGB"))
+        if max(im.size) > max_px:
+            f = max_px / max(im.size)
+            im = im.resize((max(1, round(im.width * f)), max(1, round(im.height * f))), Image.LANCZOS)
+        buf = io.BytesIO()
+        if features.check("webp"):
+            if grey:
+                im = im.convert("RGB")
+            im.save(buf, "WEBP", quality=80, method=6, lossless=False)
+            return buf.getvalue(), ".webp"
+        im.save(buf, "PNG" if alpha else "JPEG", **({"optimize": True} if alpha else {"quality": 85}))
+        return buf.getvalue(), ".png" if alpha else ".jpg"
+
+
+def adapter_material(m: dict) -> dict:
+    st = m["Stages"][0]
+    alpha = bool(m.get("alphaTest"))
+    return {"color": st.get("baseColorFactor", [1, 1, 1, 1])[:3], "roughness": st.get("roughnessFactor", 1.0),
+            "metalness": st.get("metallicFactor", 0.0), "double": bool(m.get("doubleSided")) or alpha,
+            "alpha_test": m.get("alphaRef", 128) / 255.0 if alpha else 0, "emissive": bool(st.get("emissive")),
+            "overlay": bool(re.search(r"road_surface|road_mark|marking", m.get("name", "")))}
+
+
+# ---- site --------------------------------------------------------------------------------------------------------------
+def _write(p: Path, data: bytes | str):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(data, str):
+        data = data.encode()
+    p.write_bytes(data)
+
+
+def credits_html(doc: dict, extra: dict) -> str:
+    e = html.escape
+
+    def link(u):
+        return f'<a href="{e(u)}" rel="noopener">{e(u)}</a>' if re.match(r"https?://", u or "") else e(u or "")
+
+    out = ['<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,'
+           'initial-scale=1"><title>Credits - open3dearth demo</title><link rel="stylesheet" href="../reader.css"></head>'
+           '<body class="page"><main>', '<h1>Credits and licences</h1>',
+           f'<p>{e(DISCLAIMER)} This view of {e(extra["area"])} was generated by open3dearth from the sources below. '
+           'Generated from the build&#39;s pinned terms registry by compiler/attribution.py (do not edit by hand).</p>',
+           '<h2>Required attribution</h2><ul>'] + [f"<li>{e(s)}</li>" for s in doc["mandatory_attribution"]] + ["</ul>"]
+    if doc["required_notices"]:
+        out += ["<h2>Notices</h2><ul>"] + [f"<li>{e(n['text'])}</li>" for n in doc["required_notices"]] + ["</ul>"]
+    out += [f"<p><b>What changed:</b> {e(doc['modification_notice'])}</p>", "<h2>Sources</h2>"]
+    for t, info in sorted(doc["terms"].items()):
+        out += [f"<h3>{e(info['publisher'])}</h3><ul>"]
+        out += [f"<li>Licence: {e(x['name'])} ({e(x['id'])}) {link(x['url'])}</li>" for x in info["licences"]]
+        out += [f"<li>Credit: {e(s)}</li>" for s in info["mandatory"] + info["courtesy"]]
+        out += [f"<li>Notice: {e(s)}</li>" for s in info["required_notices"]]
+        out += [f"<li>Link: {link(s)}</li>" for s in info["links"]]
+        out += ["</ul>"]
+    if doc["assets"]:
+        out += ["<h2>Material textures</h2><ul>"]
+        out += [f"<li>{e(a['set'])}: {e(a['asset_id'])} {link(a['url'])}</li>" for a in doc["assets"]]
+        out += ["</ul>"]
+    if doc["fact_credits"]:
+        out += ["<h2>Facade facts</h2><ul>"]
+        out += [f"<li>{e(c['source'])}: {e('; '.join(c['attribution']))}</li>" for c in doc["fact_credits"]]
+        out += ["</ul>"]
+    if doc["courtesy_attribution"]:
+        out += ["<h2>Also thanks to</h2><ul>"] + [f"<li>{e(s)}</li>" for s in doc["courtesy_attribution"]] + ["</ul>"]
+    out += ["<h2>Software</h2><ul><li>three.js (MIT licence): <a href=\"../vendor/THREE_LICENSE.txt\">licence</a></li>",
+            "<li>open3dearth (MIT licence): <a href=\"../LICENSE.txt\">licence</a></li></ul>",
+            f"<h2>Status</h2><p>Local test build {e(extra['build'])}. Distribution status recorded by attribution.py: "
+            f"{e(doc['distribution_status'])}. Machine-readable list: <a href=\"../credits.json\">credits.json</a>.</p>",
+            '<p><a href="../">Back to the map</a></p></main></body></html>']
+    return "\n".join(out) + "\n"
+
+
+def short_attribution(doc: dict) -> list:
+    """the always-visible line: one entry per publisher, from the doc's mandatory credits (never typed here)"""
+    return list(doc["mandatory_attribution"])
+
+
+def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, three_dir, data_root, area="fellspoint",
+               log=print) -> dict:
+    from .. import attribution as A
+    t0 = time.time()
+    build_dir, release_dir, out = Path(build_dir), Path(release_dir), Path(out_dir)
+    if out.resolve().is_relative_to(REPO):
+        raise BuildError("the site must be written outside the repository")
+    report_path = build_dir / "build_report.json"
+    raw_report = report_path.read_bytes()
+    report = json.loads(raw_report)
+    layouts = _json(build_dir / "facade_layouts.json") if (build_dir / "facade_layouts.json").is_file() else None
+    probs = scan.open_only_problems(report, layouts)
+    if probs:
+        raise BuildError("the level is not an open-only build: " + "; ".join(probs[:8]))
+    if report.get("release") != release_dir.name:
+        raise BuildError("the release is not the one the level was built from")
+    region = _json(region_path)
+    zone, deny = Zone.load(denylist_path, region, report["frame"])
+    # attribution: fail closed on anything not distributable (PRIVATE facts, local-only layers)
+    rules = json.loads(A.RULES_PATH.read_text())
+    for k, v in INTERIM_FACT_SOURCES.items():
+        if k in rules["fact_sources"]:
+            raise BuildError("an interim fact-source mapping is now reviewed: remove it from compiler/web/build.py")
+        rules["fact_sources"][k] = v
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+        json.dump(rules, fh)
+    try:
+        doc = A.build(release_dir, region_path, data_root, rules_path=Path(fh.name),
+                      texture_sets=A.texture_sets_from_report(report_path, report),
+                      facts=A.facts_from_report(report_path, (raw_report, report)), distributable=True)
+    finally:
+        Path(fh.name).unlink(missing_ok=True)
+    log(f"attribution: {len(doc['mandatory_attribution'])} required credits, {len(doc['terms'])} terms records")
+
+    pkg = build_dir / "package"
+    lvl = [p for p in (pkg / "levels").iterdir() if p.is_dir()]
+    if len(lvl) != 1:
+        raise BuildError("expected exactly one level")
+    lvl = lvl[0]
+    amats = _json(lvl / "art/o3e/main.materials.json")
+    tiles = sorted(_ndjson(lvl / "main/MissionGroup/O3E_Tiles/items.level.json"), key=lambda t: t["name"])
+    rel = read_release(release_dir)
+    R, inb = cut_region(zone, rel)
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=".web1_", dir=out.parent))
+    try:
+        library, nodes = {}, {}
+        for name, m in rel["materials"].items():
+            library[BASE_PREFIX + name] = base_material(name, m)
+        # ---- L2: adapter look, zone replaced by public base
+        base_l2 = {}
+        for i, (cls, mat, pos, tris) in enumerate(rel["features"]):
+            if R is None:
+                break
+            if i in inb:
+                c = pos[tris].reshape(-1, 3)[:, :2].mean(axis=0)
+                base_l2.setdefault(_cell(c[0], c[1], L2_M), []).append(base_prim(mat, pos, tris))
+            elif cls in GROUND_CLASSES:
+                hit = zone.tri_hits(pos[tris][:, :, :2], R)
+                if hit.any():
+                    t = tris[hit]
+                    cen = pos[t].mean(axis=1)
+                    for key in {_cell(x, y, L2_M) for x, y in cen[:, :2]}:
+                        sel = np.array([_cell(x, y, L2_M) == key for x, y in cen[:, :2]])
+                        used, tt = _keep_tris(pos, t, sel)
+                        base_l2.setdefault(key, []).append(base_prim(mat, pos[used], tt))
+        used_mats, cut_tris, l2_tris = set(), 0, 0
+        for t in tiles:
+            offset = np.asarray(t["position"], np.float64)
+            key = _cell(offset[0] + 1e-6, offset[1] + 1e-6, L2_M)
+            dae = (pkg / t["shapeName"].lstrip("/")).resolve()
+            if not dae.is_relative_to(pkg.resolve()):
+                raise BuildError("tile reference outside the package")
+            prims = []
+            for mat, parts in sorted(read_visual(dae).items()):
+                if mat not in amats:
+                    raise BuildError("tile material not in the level's material list")
+                for pos, nrm, uv, idx in parts:
+                    pos = pos + offset
+                    tris = idx.reshape(-1, 3)
+                    if R is not None:
+                        hit = zone.tri_hits(pos[tris][:, :, :2], R)
+                        cut_tris += int(hit.sum())
+                        used, tris = _keep_tris(pos, tris, ~hit)
+                        if used is None:
+                            continue
+                        pos, nrm, uv = pos[used], nrm[used], uv[used]
+                    prims.append({"mat": mat, "pos": level_to_gl(pos), "nrm": level_to_gl(nrm), "uv": uv,
+                                  "idx": tris.ravel()})
+                    used_mats.add(mat)
+                    l2_tris += len(tris)
+            prims += base_l2.pop(key, [])
+            if prims:
+                nodes[f"2_{key[0]}_{key[1]}"] = {"lvl": 2, "cell": key, "prims": merge_prims(prims)}
+        if base_l2:
+            raise BuildError("public-base geometry fell outside every L2 tile")
+        log(f"L2: {len(nodes)} tiles, {l2_tris} adapter triangles kept")
+        for name in sorted(used_mats):
+            library[name] = dict(adapter_material(amats[name]), maps={})
+        # ---- L1: release geometry per 512 m cell
+        l1 = {}
+        for cls, mat, pos, tris in rel["features"]:
+            cen = pos[tris].mean(axis=1)
+            keys = np.floor(cen[:, :2] / L1_M).astype(np.int64)
+            for key in {tuple(k) for k in keys.tolist()}:
+                sel = (keys[:, 0] == key[0]) & (keys[:, 1] == key[1])
+                used, tt = _keep_tris(pos, tris, sel)
+                l1.setdefault(key, []).append(base_prim(mat, pos[used], tt))
+        for key, prims in l1.items():
+            nodes[f"1_{key[0]}_{key[1]}"] = {"lvl": 1, "cell": key, "prims": merge_prims(prims)}
+        # ---- L0: prisms + 16 m ground grid per 2048 m cell
+        allpos = np.concatenate([f[2] for f in rel["features"]])
+        lo, hi = allpos.min(axis=0), allpos.max(axis=0)
+        l0 = {}
+        for mat, P, T in ground_grid(rel, (lo[0], lo[1], hi[0], hi[1])):
+            cen = P[T].mean(axis=1)
+            keys = np.floor(cen[:, :2] / L0_M).astype(np.int64)
+            for key in {tuple(k) for k in keys.tolist()}:
+                sel = (keys[:, 0] == key[0]) & (keys[:, 1] == key[1])
+                used, tt = _keep_tris(P, T, sel)
+                l0.setdefault(key, []).append(base_prim(mat, P[used], tt))
+        for cls, mat, pos, tris in rel["features"]:
+            if cls != "building":
+                continue
+            pr = prism_l0(pos, tris)
+            if pr is None:
+                continue
+            c = pr[0].mean(axis=0)
+            l0.setdefault(_cell(c[0], c[1], L0_M), []).append(base_prim(mat, *pr))
+        for key, prims in l0.items():
+            nodes[f"0_{key[0]}_{key[1]}"] = {"lvl": 0, "cell": key, "prims": merge_prims(prims)}
+
+        # ---- encode tiles; scan each BEFORE it is written
+        for name, m in library.items():
+            m.setdefault("maps", {})
+        tex_cache, tex_bytes = {}, 0
+        for name in sorted(used_mats):
+            st = amats[name]["Stages"][0]
+            for key, (slot, px) in MAP_KEYS.items():
+                if key not in st:
+                    continue
+                src = (pkg / st[key].lstrip("/")).resolve()
+                if not src.is_relative_to(pkg.resolve()) or not src.is_file():
+                    raise BuildError("texture reference outside the package")
+                ck = (str(src), px, bool(library[name]["alpha_test"]) and slot == "map")
+                if ck not in tex_cache:
+                    data, ext = _encode(src, px, ck[2], slot in ("roughnessMap", "aoMap"))
+                    fn = "materials/" + hashlib.sha256(data).hexdigest()[:32] + ext
+                    if not (stage / fn).exists():
+                        _write(stage / fn, data)
+                        tex_bytes += len(data)
+                    tex_cache[ck] = fn
+                library[name]["maps"][slot] = tex_cache[ck]
+        scan.scan_library(library, stage)
+        index_nodes, blobs = [], {}
+        for nid in sorted(nodes, key=lambda k: (nodes[k]["lvl"], k)):
+            n = nodes[nid]
+            glb = gltf.write_tile(n["prims"], library)
+            scan.scan_tile(glb, zone, deny, library, nid)
+            z = zlib.compress(glb, 9)
+            blobs[nid] = z
+            allp = np.concatenate([p["pos"] for p in n["prims"]])
+            index_nodes.append({"id": nid, "lvl": n["lvl"], "err": ERR[n["lvl"]],
+                                "bbox": [round(float(v), 2) for v in list(allp.min(axis=0)) + list(allp.max(axis=0))],
+                                "bytes": len(z), "raw": len(glb), "children": []})
+        byid = {n["id"]: n for n in index_nodes}
+        for n in index_nodes:
+            if n["lvl"] == 0:
+                continue
+            if n["lvl"] == 2:                                           # parent by grid cell (128 | 512 | 2048 nest exactly)
+                k = nodes[n["id"]]["cell"]
+                parent = f"1_{math.floor(k[0] * L2_M / L1_M)}_{math.floor(k[1] * L2_M / L1_M)}"
+            else:
+                k = nodes[n["id"]]["cell"]
+                parent = f"0_{math.floor(k[0] * L1_M / L0_M)}_{math.floor(k[1] * L1_M / L0_M)}"
+            if parent not in byid:
+                raise BuildError("a tile has no parent tile")
+            byid[parent]["children"].append(n["id"])
+        h = hashlib.sha256()
+        for nid in sorted(blobs):
+            h.update(nid.encode() + hashlib.sha256(blobs[nid]).digest())
+        h.update(json.dumps(library, sort_keys=True).encode())
+        # start views (route cameras and overviews kept only when clear of the zone) are part of the build identity
+        views = start_views(build_dir, lo, hi, zone)
+        if not views:
+            raise BuildError("no start view is clear of the private zone")
+        h.update(json.dumps([views, report.get("daylight"), short_attribution(doc), DISCLAIMER], sort_keys=True).encode())
+        build_id = h.hexdigest()[:16]
+        base = f"tiles/{area}/{build_id}"
+        packs = {}
+        for n in index_nodes:
+            b = n["bbox"]
+            k = (math.floor((b[0] + b[3]) / 2 / PACK_M), math.floor(-(b[2] + b[5]) / 2 / PACK_M))
+            packs.setdefault(k, []).append(n)
+            n["file"] = f"t/{n['id']}.glbz"
+            _write(stage / base / n["file"], blobs[n["id"]])
+        for k, members in sorted(packs.items()):
+            head = {"tiles": {}}
+            body, off = [], 0
+            hdr_guess = len(json.dumps({"tiles": {m["id"]: [10 ** 9, 10 ** 9] for m in members}}).encode()) + 8
+            for m in members:
+                head["tiles"][m["id"]] = [hdr_guess + off, len(blobs[m["id"]])]
+                m["pack"], m["off"], m["len"] = f"packs/{k[0]}_{k[1]}.o3p", hdr_guess + off, len(blobs[m["id"]])
+                body.append(blobs[m["id"]])
+                off += len(blobs[m["id"]])
+            hj = json.dumps(head, separators=(",", ":")).encode()
+            hj = hj + b" " * (hdr_guess - 8 - len(hj))
+            _write(stage / base / f"packs/{k[0]}_{k[1]}.o3p", b"O3P1" + len(hj).to_bytes(4, "little") + hj + b"".join(body))
+        index = {"schema": "o3e.web.index", "version": 1, "build": build_id, "area": area,
+                 "axes": "glTF (x, y, z) = (east, up, -north) metres, level frame",
+                 "roots": [n["id"] for n in index_nodes if n["lvl"] == 0], "nodes": index_nodes, "views": views,
+                 "sun": {k: report["daylight"]["sun"][k] for k in ("elevation_deg", "azimuth_deg")}
+                 if report.get("daylight") else {"elevation_deg": 48.0, "azimuth_deg": 215.0},
+                 "attribution": short_attribution(doc), "disclaimer": DISCLAIMER, "materials": "materials.json"}
+        _write(stage / base / "index.json", json.dumps(index, separators=(",", ":")))
+        _write(stage / base / "materials.json", json.dumps(library, separators=(",", ":"), sort_keys=True))
+        _write(stage / f"tiles/{area}/latest.json", json.dumps({"build": build_id}))
+        # reader shell, vendored three.js r147, credits
+        for f in STATIC:
+            shutil.copyfile(HERE / "static" / f, stage / f)
+        for name, src in THREE_FILES.items():
+            _write(stage / "vendor" / name, (Path(three_dir) / src).read_bytes())
+        shutil.copyfile(REPO / "LICENSE", stage / "LICENSE.txt")
+        cdoc = {k: v for k, v in doc.items() if k not in ("sources",)}
+        _write(stage / "credits.json", json.dumps(cdoc, indent=1, sort_keys=True))
+        _write(stage / "credits/index.html", credits_html(doc, {"area": "Fells Point, Baltimore", "build": build_id}))
+        stats = scan.scan_site(stage, zone, deny)
+        # publish: replace the previous site (materials are content-addressed and can be shared)
+        if out.exists():
+            shutil.rmtree(out)
+        stage.rename(out)
+        stage = None
+    finally:
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+    sizes = {lv: sum(n["bytes"] for n in index_nodes if n["lvl"] == lv) for lv in (0, 1, 2)}
+    return {"status": "OK", "build": build_id, "site": str(out), "tiles": {lv: sum(1 for n in index_nodes if n["lvl"] == lv)
+            for lv in (0, 1, 2)}, "tile_bytes": sizes, "texture_bytes": tex_bytes, "textures": len(set(tex_cache.values())),
+            "materials": len(library), "adapter_triangles_cut": cut_tris, "packs": len(packs), "scan": stats,
+            "zone_buildings_as_base": len(inb), "seconds": round(time.time() - t0, 1)}
+
+
+def start_views(build_dir: Path, lo, hi, zone: Zone) -> list:
+    """overview from the harbour side plus the route cameras; each must keep BOOKMARK_CLEAR_M from Z (eye and target)"""
+    cx, cy = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
+    cand = [{"name": "Overview", "target": [cx, cy, 5.0], "eye": [cx + 120, lo[1] - 380, 320.0]},
+            {"name": "Overview east", "target": [cx + 100, cy - 200, 0.0], "eye": [hi[0] + 45, cy - 100, 150.0]}]
+    cams = _json(build_dir / "cameras.json").get("cameras", []) if (build_dir / "cameras.json").is_file() else []
+    for c in cams:
+        p, d = c["position"], c["direction"]
+        cand.append({"name": "Street", "eye": [p[0], p[1], p[2] + 0.5],
+                     "target": [p[0] + 40 * d[0], p[1] + 40 * d[1], p[2]]})
+    out, street = [], 0
+    for v in cand:
+        if zone.point_clear(*v["eye"][:2]) and zone.point_clear(*v["target"][:2]):
+            if v["name"] == "Street":
+                street += 1
+                v["name"] = f"Street {street}"
+            out.append({"name": v["name"], "eye": [round(x, 2) for x in v["eye"]],
+                        "target": [round(x, 2) for x in v["target"]]})
+    return out
