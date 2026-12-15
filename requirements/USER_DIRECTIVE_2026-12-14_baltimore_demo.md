@@ -32,3 +32,8 @@
 - Quantise expanded facades before the demo (GPU memory ~95 MB -> ~40 MB estimate for Fells).
 - Next size win: make roads, roofs and ground parametric (58% of L2 bytes), not more codec tuning.
 - INSTR-2 facts: JS facade expander identical to the generator on 1,177 Fells buildings; brotli-11 is the smallest practical codec (3.127 MB vs zstd-19 3.434 MB on the 7.46 MB corpus); writer refuses zone buildings (footprint + 3 m) and re-checks after write; Fells site ~33 MB -> ~14 MB estimate. Downloaded: fzstd 0.1.1 (MIT), brotli 2.2.0 npm (licence file missing, check before shipping).
+
+## Later 2026-12-14: privacy scope clarified (supersedes the zone decisions above)
+- The owner only wants their street ADDRESS kept out of public text (repo, commits, posts, web requests, credits). The house is a normal building: NO privacy zone, masking, blending, generic-core or special geometry treatment for it. Trying to hide it specifically draws attention.
+- Therefore the zone machinery built in WEB-1/2/3 and INSTR-2 (zone edge blend, generic core, zone-gated writer refusing buildings near the zone) is to be switched OFF by default for the demo and removed from the plan; keep check_public_text.py (address in text) as the only privacy gate for the house.
+- Unchanged and separate: the open-only rule (no PRIVATE-class facts such as county parcel points and street-photo facts, which are licence/terms questions, not about the house) and the general owner-maintained denylist mechanism may stay as optional tooling.
