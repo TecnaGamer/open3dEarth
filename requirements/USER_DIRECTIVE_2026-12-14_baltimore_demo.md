@@ -76,3 +76,7 @@
 - BeamNG design: START with a static Baltimore level (all collision built before load, render-only streamed tiles). ALSO RESEARCH building our own custom collision system from the ground up, aiming to be better than the current BeamNG.Earth implementation (owner goal).
 - The BeamNG.Earth session may be asked to run the six game experiments B-1..B-6 (REVIEW section 8.3) when it is free, without disturbing its timing tests.
 - GPU-compressed textures (KTX2/Basis): trial on Fells; adopt only if visually identical enough.
+
+## 2026-12-15 owner answers after INSTR-5
+- L1 tier stays EXACT stored geometry (no approximate prism+grid version); an exact parametric port of the building emitter is a later task.
+- The reader MAY reorder triangles inside a mesh for stronger compression, only if a pixel comparison shows no visible difference.
