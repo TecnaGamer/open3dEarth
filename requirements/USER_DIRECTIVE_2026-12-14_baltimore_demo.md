@@ -51,3 +51,7 @@
 ## 2026-12-15 owner answers after CITY-1
 - Crop terms: a cropped window of a listed USGS 3DEP product carries the parent product's reviewed terms (no per-crop registry entry).
 - Stage 1 data download APPROVED: Open Baltimore layers (building footprints, edge of pavement, street centerline, water; est. 0.5-2 GB) and the city OpenStreetMap extract (est. 0.1-0.3 GB). Later stages (lidar 11-15 GB, 1 m DEM 1.4 GB, real property 0.3-1 GB) need separate approval, sizes shown first.
+
+## 2026-12-15 owner: hosting waits for 100% instruction files
+- Do NOT start hosting/domain setup (Cloudflare R2/Pages, open3d.earth) until (a) the instruction files and the web reader are finished and (b) the instruction files REPLACE 100% of the baked geometry (terrain, roads, roofs, ground, facades; no baked meshes left in the tiles).
+- Tell the owner when (b) is reached; only then prepare the hosting steps (PLAN section 6). Until then keep building/testing locally.
