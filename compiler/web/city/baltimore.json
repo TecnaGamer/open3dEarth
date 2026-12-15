@@ -13,6 +13,7 @@
  "core_m_by_density": [[0.6, 512], [0.25, 768], [0.0, 1024]],
  "density_reference_buildings_per_km2": 3150,
  "density_default_rho": 0.8,
+ "memory_safe": {"enabled": true, "extra_core_m": [384, 256], "note": "DATA-2 (research/places/data2/NOTES.md): the superblock mean picks the core size as above; then, with a density grid, every kept chunk's work box (core + halo) is counted from the 128 m cells and each core whose own box's estimated peak RSS (build_peak_rss_gb model) is over mem_job_mb (MiB) is split locally (DATA-3) into cores of an allowed size that divides it (1024 -> 512/256, 768 -> 384/256, 512 -> 256; largest size whose sub-cores all fit, recursively), so the tiling stays on the 128 m grid and the other cores keep the mean-rule size. Chunks still over at 256 m are counted in estimate.chunks_over_budget, never hidden."},
  "web3_area_mix": [[0.25, 0.8], [0.45, 0.4], [0.30, 0.1]],
  "halo_m": 128,
  "workers": 4,
@@ -43,7 +44,7 @@
  "sources": [
   {"id": 1, "name": "USGS 3DEP lidar MD_4County_D24, about 1 km tiles", "files": "250-280 LAZ tiles", "size_gb": [11, 15], "terms": "us.usgs.3dep (product-scoped: each tile needs its product record)", "needed": "yes; delete after derive (keep checksums)"},
   {"id": 2, "name": "USGS 1 m DEM, 10 km tiles", "files": "about 6 GeoTIFF tiles", "size_gb": [1.4, 1.4], "terms": "us.usgs.3dep", "needed": "yes"},
-  {"id": 3, "name": "OpenStreetMap, city bbox extract (overpass, out geom)", "files": "1 JSON", "size_gb": [0.1, 0.3], "terms": "org.osm (ODbL 1.0)", "needed": "yes"},
+  {"id": 3, "name": "OpenStreetMap, city bbox extract (overpass, out geom)", "files": "1 JSON (16 Overpass tiles merged)", "size_gb": [0.42, 0.42], "terms": "org.osm (ODbL 1.0)", "needed": "yes"},
   {"id": 4, "name": "Open Baltimore layers: building footprints, edge of pavement, street centerline, water", "files": "about 4 GeoJSON", "size_gb": [0.5, 2.0], "terms": "City of Baltimore (City Code 9-8(b))", "needed": "yes"},
   {"id": 5, "name": "Baltimore City Real Property", "files": "1 GeoJSON", "size_gb": [0.3, 1.0], "terms": "CC BY 3.0", "needed": "yes (construction year)"},
   {"id": 6, "name": "MD iMAP CAMA and parcel points (SDAT)", "files": "1-2 layers", "size_gb": [0.5, 1.0], "terms": "us.md.imap-cama; parcel-point facts held (not cleared)", "needed": "owner decision Q2"},
