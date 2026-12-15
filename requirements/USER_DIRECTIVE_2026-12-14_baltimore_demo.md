@@ -26,3 +26,9 @@
 - Compression: the SMALLEST achievable. Owner: "You can download anything you need. If needed we can create a custom format." (Tool/codec/library downloads are authorised by this; still state source, size and licence before each, keep inside the disk budget; large DATA downloads for the city still go in stages with sizes shown first.)
 - Stable ids: ship them in public instruction files (ancillary chunk).
 - Public instruction files must pass the zone/denylist scan inside the writer before they can be published (INSTR-1 file fells_v0.o3i is a local artefact only and must not be published).
+
+## Later 2026-12-14 (after INSTR-2), owner answers
+- Delivery: one object per chunk with native brotli (verify R2/Pages keep the encoding at hosting setup).
+- Quantise expanded facades before the demo (GPU memory ~95 MB -> ~40 MB estimate for Fells).
+- Next size win: make roads, roofs and ground parametric (58% of L2 bytes), not more codec tuning.
+- INSTR-2 facts: JS facade expander identical to the generator on 1,177 Fells buildings; brotli-11 is the smallest practical codec (3.127 MB vs zstd-19 3.434 MB on the 7.46 MB corpus); writer refuses zone buildings (footprint + 3 m) and re-checks after write; Fells site ~33 MB -> ~14 MB estimate. Downloaded: fzstd 0.1.1 (MIT), brotli 2.2.0 npm (licence file missing, check before shipping).
