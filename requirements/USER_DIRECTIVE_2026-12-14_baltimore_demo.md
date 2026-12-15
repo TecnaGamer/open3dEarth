@@ -20,3 +20,9 @@
 - Privacy-zone core: owner chose to ADD PLAUSIBLE DETAIL inside (generic facades from public data so the zone looks like its surroundings), not to leave it as visibly simplified massing.
 - Disk: batches A, B, C of research/places/disk1/DELETE_LIST.md approved and executed (238 -> 315 GB free); D (Fells chain steps) not approved.
 - Instruction files: owner wants the ultralight, byte-optimised instruction format designed alongside the demo (INSTR-1).
+
+## Later 2026-12-14 (after INSTR-1), owner answers
+- Demo format: REPLACE facades now with the instruction files (reader expands facade records), accepting schedule risk.
+- Compression: the SMALLEST achievable. Owner: "You can download anything you need. If needed we can create a custom format." (Tool/codec/library downloads are authorised by this; still state source, size and licence before each, keep inside the disk budget; large DATA downloads for the city still go in stages with sizes shown first.)
+- Stable ids: ship them in public instruction files (ancillary chunk).
+- Public instruction files must pass the zone/denylist scan inside the writer before they can be published (INSTR-1 file fells_v0.o3i is a local artefact only and must not be published).
