@@ -67,3 +67,7 @@
 - BeamNG host: Rust helper + disposable cache (a native helper expands instruction files into a cache keyed by file digest; a small Lua streamer places it). Not a DLL in the mod zip.
 - A reader MAY keep a local disposable cache of expanded tiles (keyed by content digest, always rebuildable from the instruction files; the instruction files stay the only source).
 - Models: fable or Codex may plan/program.
+
+## 2026-12-15 owner answers after INSTR-4
+- Hosting gate: compact stored geometry inside instruction objects COUNTS for the demo; hosting can start once the web reader is finished and the stored-geometry path is verified. Parametric rule ports (roads, kerbs, roofs, markings, L1) continue afterwards to shrink the files. (The reader-speed goal still applies to "reader finished".)
+- UV in stored geometry: lossless.
