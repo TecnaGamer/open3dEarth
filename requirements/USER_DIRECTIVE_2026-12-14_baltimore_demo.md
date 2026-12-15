@@ -55,3 +55,9 @@
 ## 2026-12-15 owner: hosting waits for 100% instruction files
 - Do NOT start hosting/domain setup (Cloudflare R2/Pages, open3d.earth) until (a) the instruction files and the web reader are finished and (b) the instruction files REPLACE 100% of the baked geometry (terrain, roads, roofs, ground, facades; no baked meshes left in the tiles).
 - Tell the owner when (b) is reached; only then prepare the hosting steps (PLAN section 6). Until then keep building/testing locally.
+
+## 2026-12-15 owner: reader speed goal (verbatim intent)
+"The reader needs to be able to build the world as fast as possible. Instantly if possible. The goal is it's so fast and it can use LODs in a way you don't even notice it's loading. When we bring it to BeamNG I want it to feel like you're driving around a prebaked map. Use Rust or faster programming languages or libraries where possible. Still I want to use the instructions for everything, so we only need to read off of 1 source. And remember the generator makes the instructions."
+- One source: the instruction files are the only runtime input of every reader (browser, BeamNG); generator emits them; no second baked format.
+- Target: world appears with no perceptible loading (LOD streaming ahead of the camera, no pop-in, no hitches); BeamNG feel = prebaked map.
+- Faster languages/libraries allowed where they win: Rust (native reader core, WASM for the browser, native/FFI/plugin for BeamNG), SIMD, GPU compute expansion.
