@@ -16,12 +16,11 @@
    "basis": "DEDUCED: a window with unchanged values is a subset of the listed product; the 3DEP use constraints (credit appreciated, describe modifications, no endorsement) attach to the data, not to a file name. The registry's own 3DEP note says 'any other tile or product needs its own evidence', so adopting this rule changes that policy."
   }
  },
- "accepted": {},
- "held": {
+ "accepted": {
   "window_crop": {
-   "since": "2026-12-14 (WEB-2 owner question 1); restated by CITY-1 2026-12-15",
-   "question": "May a window crop of a listed USGS 3DEP product (same values, same CRS and pixel grid, parent sha256 in the sidecar, modification described) carry the parent product's terms record without its own product entry in compiler/terms/registry.json? Yes = add 'window_crop' under 'accepted' with decided_by and date (city chunk crops then stop being LOCAL-PROOF); No = every chunk crop needs its own reviewed product record (about 2 per chunk, about 900-2,800 for the city).",
-   "effect_until_answered": "chunk builds run with LOCAL-PROOF product records in their scratch registry (as WEB-2/3); run.json and the stitch result say terms LOCAL-PROOF and publishable false"
+   "decided_by": "owner (AskUserQuestion, 2026-12-15): window crop of a listed USGS 3DEP product carries the parent's reviewed terms",
+   "date": "2026-12-15"
   }
- }
+ },
+ "held": {}
 }
