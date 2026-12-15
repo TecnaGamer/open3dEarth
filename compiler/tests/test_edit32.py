@@ -369,7 +369,7 @@ class Served(U.Base):
         import tempfile
         U.SCRATCH.mkdir(parents=True, exist_ok=True)
         cls.root = Path(tempfile.mkdtemp(dir=U.SCRATCH, prefix="t_e32_"))
-        cls.region_off = toy.make_toy(cls.root)
+        cls.region_plain = toy.make_toy(cls.root)
         osm = cls.root / "toy" / "o3e_toy" / "overpass.json"
         doc = json.loads(osm.read_text())
         ll = pyproj.Transformer.from_crs(f"EPSG:{toy.EPSG}", "EPSG:4326", always_xy=True)
@@ -381,16 +381,20 @@ class Served(U.Base):
         sd["sha256"] = toy.sha(osm.read_bytes())
         side.write_text(json.dumps(sd, sort_keys=True, indent=1))
         cls.out = cls.root / "out_base"
-        PR.compile_region(cls.region_off, cls.out, cls.root)
-        reg = json.loads(cls.region_off.read_text())
+        PR.compile_region(cls.region_plain, cls.out, cls.root)
+        reg = json.loads(cls.region_plain.read_text())
+        assert "terrain_sculpt" not in reg["params"]
         reg["params"]["terrain_sculpt"] = "ops"
         cls.region_path = cls.root / "toy" / "o3e_toy.sculpt.region.json"
         cls.region_path.write_text(json.dumps(reg, sort_keys=True, indent=1))
+        reg["params"]["terrain_sculpt"] = "off"                                    # TERRAIN-ON: sculpting is on by default; only an explicit "off" refuses
+        cls.region_off = cls.root / "toy" / "o3e_toy.off.region.json"
+        cls.region_off.write_text(json.dumps(reg, sort_keys=True, indent=1))
         U.write_deny(cls.root, discs=[U.FAR_DISC], keys=["way/999"])
         cls.n = 0
 
-    def start_off(self):
-        sess = server.Session(self.region_off, self.layer(), self.out, self.root, "tester", "owner", None, U.THREE)
+    def start_off(self, region=None):
+        sess = server.Session(region or self.region_off, self.layer(), self.out, self.root, "tester", "owner", None, U.THREE)
         import threading
         threading.Thread(target=sess.httpd.serve_forever, daemon=True).start()
         self.addCleanup(lambda: (sess.httpd.shutdown(), sess.httpd.server_close()))
@@ -401,7 +405,19 @@ class Served(U.Base):
         d.update(kw)
         return d
 
-    def test_region_that_has_not_opted_in_refuses_the_stroke_and_says_so(self):
+    def test_region_without_the_switch_accepts_the_stroke(self):
+        """TERRAIN-ON (fail-first: before it, a region file without params.terrain_sculpt refused with OPS_TERRAIN_NOT_ENABLED / SCULPT_OFF)"""
+        self.assertNotIn("terrain_sculpt", json.loads(self.region_plain.read_text())["params"])
+        s = self.start_off(self.region_plain)
+        self.assertEqual(self.req(s, "GET", "/api/session")[1]["sculpt"], {"enabled": True, "why": None})
+        t = self.req(s, "GET", "/api/terrain")[1]
+        self.assertEqual((t["enabled"], t["why"]), (True, None))
+        for path in ("/api/validate", "/api/append"):
+            st, j, *_ = self.req(s, "POST", path, self.stroke())
+            self.assertEqual(st, 200, (path, j))
+        self.assertIn('"op":"terrain.sculpt"', Path(s.layer).read_text())
+
+    def test_region_that_switched_sculpting_off_refuses_the_stroke_and_says_so(self):
         s = self.start_off()
         raw0 = Path(s.layer).read_bytes()
         j = self.req(s, "GET", "/api/session")[1]

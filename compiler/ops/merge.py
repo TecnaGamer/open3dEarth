@@ -364,7 +364,7 @@ class Ctx:
             return
         P = self.region["params"]
         if not T.sculpt_enabled(P):
-            raise S.OpsError("OPS_NOT_ENABLED", "terrain.sculpt ops need params.terrain_sculpt 'ops' in the region", ops[0]["id"])
+            raise S.OpsError("OPS_NOT_ENABLED", "terrain.sculpt ops are switched off in this region (params.terrain_sculpt is not 'ops'; remove it to switch sculpting on)", ops[0]["id"])
         if P.get("terrain_mode", "grid") != "grid":
             raise S.OpsError("OPS_NOT_ENABLED", "terrain.sculpt needs terrain_mode 'grid' (adaptive refinement lines depend on z)", ops[0]["id"])
         if self.region.get("params", {}).get("corridor_v1"):

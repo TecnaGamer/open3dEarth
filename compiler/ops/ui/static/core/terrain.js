@@ -187,7 +187,7 @@ T.isFeatureOp=function(o){return !!o&&o.op!=='terrain.sculpt'&&T.NEUTRAL.indexOf
 T.hasFeatureEdits=function(ops,pending){return (ops||[]).some(T.isFeatureOp)||Object.keys(pending||{}).some(function(k){return k!==T.KEY&&Object.keys(pending[k]||{}).length>0;});};
 T.hasStrokes=function(ops,pending){return T.savedStrokes(ops).length>0||T.pendingStrokes(pending).length>0;};
 // why the tool is off, in plain words; chosen by code (the server sends the code, never a sentence)
-T.WHY={SCULPT_OFF:'Ground sculpting is switched off for this region. It is on when the region file sets terrain_sculpt to ops.',
+T.WHY={SCULPT_OFF:'Ground sculpting is switched off for this region: its region file sets terrain_sculpt to off.',
   SCULPT_MODE:'Ground sculpting is not available with this region\'s ground settings (it needs the plain ground grid, without corridor zones).',
   SCULPT_NO_SURVEY:'Ground sculpting is off here: the bridge and tunnel survey does not cover this window, so no stroke could be checked.',
   SCULPT_MIXED:'This change log already holds building, tree or material changes. Ground strokes need a change log of their own for now.',

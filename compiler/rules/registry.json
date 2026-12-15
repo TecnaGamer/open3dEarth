@@ -1586,8 +1586,8 @@
   },
   {
    "bounds": null,
-   "default": null,
-   "doc": "TERRAIN-1: 'ops' applies terrain.sculpt ops of the region's ops layer to the compile's Field nodes (one factory, terrain.finish_field); absent: such ops are refused (OPS_NOT_ENABLED), the code path is not entered",
+   "default": "ops",
+   "doc": "TERRAIN-1, on by default since TERRAIN-ON: absent or 'ops' applies terrain.sculpt ops of the region's ops layer to the compile's Field nodes (one factory, terrain.finish_field); any other value (documented: 'off') refuses such ops (OPS_NOT_ENABLED). A compile with zero terrain.sculpt ops never enters the code path, whatever the value",
    "id": "terrain_sculpt",
    "kind": "param",
    "owner": "compiler/real/terrain.py",

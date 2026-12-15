@@ -479,10 +479,15 @@ class V7(V5Base):
         import copy
         r1 = copy.copy(self.r1)
         man = copy.deepcopy(self.r1.manifest)
-        man["config"]["params"].pop("terrain_sculpt", None)
+        man["config"]["params"]["terrain_sculpt"] = "off"                          # TERRAIN-ON: only an explicit "off" switches sculpting off
         r1.manifest = man
         self.assertTrue(CE.sculpt_region(self.layer_ops_bytes(), self.r1).area > 0)
         self.assertTrue(CE.sculpt_region(self.layer_ops_bytes(), r1).is_empty)
+        r2 = copy.copy(self.r1)                                                       # absent = on, the compile's default (ONE rule: real.terrain.sculpt_enabled)
+        man2 = copy.deepcopy(self.r1.manifest)
+        man2["config"]["params"].pop("terrain_sculpt", None)
+        r2.manifest = man2
+        self.assertTrue(CE.sculpt_region(self.layer_ops_bytes(), r2).equals(CE.sculpt_region(self.layer_ops_bytes(), self.r1)))
         probs = CE.check(self.sculpt_delta(producer="terrain.sculpt"), r1, self.layer_ops_bytes())
         self.assertTrue(any("not inside the region recomputed" in p for p in probs), probs)
 

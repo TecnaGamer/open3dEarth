@@ -492,7 +492,7 @@ class Toy(unittest.TestCase):
         h = hashlib.sha256(dem.read_bytes()).hexdigest()
         self.b1()
         self.assertEqual(hashlib.sha256(dem.read_bytes()).hexdigest(), h)
-        rp = self.pin("off", [fstroke()], flag=None)
+        rp = self.pin("off", [fstroke()], flag="off")                                # TERRAIN-ON: only an explicit "off" refuses (absent = on)
         with self.assertRaises(S.OpsError) as cm:
             self.compile(rp, "off")
         self.assertEqual(cm.exception.code, "OPS_NOT_ENABLED")
@@ -526,16 +526,34 @@ class Toy(unittest.TestCase):
                 c.apply_terrain(b)
             self.assertEqual(cm.exception.code, "OPS_NOT_ENABLED", name)
             self.assertIsNone(b.sculpt_ops)
-        c, b = self.ctx("flagoff", [fstroke()], lambda r: r["params"].pop("terrain_sculpt"))
+        c, b = self.ctx("flagoff", [fstroke()], lambda r: r["params"].update(terrain_sculpt="off"))
         with self.assertRaises(S.OpsError) as cm:
             c.apply_terrain(b)
         self.assertEqual(cm.exception.code, "OPS_NOT_ENABLED")
+        self.assertIsNone(b.sculpt_ops)
         c, b = self.ctx("okplan", [fstroke()])
         c.apply_terrain(b)
         self.assertEqual([o["id"] for o in b.sculpt_ops], ["t0001"])
         with self.assertRaises(S.OpsError) as cm:                                  # the static check refuses a stroke leaving the box at pin time
             self.pin("outside", [stroke(path=[[X0 + 150000, Y0 + 3000]])])
         self.assertEqual(cm.exception.code, "OPS_OUTSIDE_REGION")
+
+    def test_d2_sculpting_is_on_by_default_and_only_an_explicit_off_refuses(self):
+        """TERRAIN-ON (fail-first: before it, a region without params.terrain_sculpt refused every stroke with OPS_NOT_ENABLED)"""
+        from compiler.real import terrain as T
+        self.assertEqual([T.sculpt_enabled(p) for p in ({}, {"terrain_sculpt": "ops"}, {"terrain_sculpt": "off"}, {"terrain_sculpt": None}, {"terrain_sculpt": ""})],
+                         [True, True, False, False, False])
+        c, b = self.ctx("noflag", [fstroke()], lambda r: r["params"].pop("terrain_sculpt"))
+        self.assertNotIn("terrain_sculpt", c.region["params"])
+        c.apply_terrain(b)
+        self.assertEqual([o["id"] for o in b.sculpt_ops], ["t0001"])
+        for v in ("off", "on"):                                                    # any value but "ops" (or absence) is a switch-off
+            c, b = self.ctx("flag_" + str(v), [fstroke()], lambda r, v=v: r["params"].update(terrain_sculpt=v))
+            with self.assertRaises(S.OpsError) as cm:
+                c.apply_terrain(b)
+            self.assertEqual(cm.exception.code, "OPS_NOT_ENABLED", v)
+            self.assertIn("terrain_sculpt", str(cm.exception))
+            self.assertIsNone(b.sculpt_ops)
 
     def test_e_bridge_refusal_in_the_compile_and_warn_skip_drops_the_op(self):
         reg = self.root / "toy" / "o3e_toy_bridge"

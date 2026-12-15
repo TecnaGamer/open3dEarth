@@ -35,7 +35,8 @@ def parse_layer(layer_bytes: bytes):
 
 
 def _switch_on(P) -> bool:
-    return P.get("terrain_sculpt") == "ops"
+    from ..real import terrain as T
+    return T.sculpt_enabled(P)                   # TERRAIN-ON: the compile's own rule (absent = on), never a copy of it
 
 
 def sculpt_region(layer_bytes: bytes, r1):

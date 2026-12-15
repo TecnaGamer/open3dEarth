@@ -171,11 +171,11 @@ class Session:
         base = req.get("base_sha")
         if (base is None and need_base) or (base is not None and not api.valid_sha(base)):
             raise S.OpsError("OPS_BAD_VALUE", "base_sha is required: the 64 hex digits of the layer the page last read")
-        if req.get("op") == "terrain.sculpt":                           # EDIT-32: closed-world, region opt-in, then the op validator's own checks
+        if req.get("op") == "terrain.sculpt":                           # EDIT-32: closed-world, region switch (TERRAIN-ON: on unless set off), then the op validator
             if not set(req) <= SCULPT_REQ:
                 raise S.OpsError("OPS_UNKNOWN_FIELD", "a ground stroke has fields the editor does not accept")
             if not self.sculpt_state()["enabled"]:
-                raise UiRefusal("OPS_TERRAIN_NOT_ENABLED", "ground sculpting is not switched on for this region (params.terrain_sculpt 'ops')")
+                raise UiRefusal("OPS_TERRAIN_NOT_ENABLED", "ground sculpting is not available in this region")
             probs = _SC.check_op(req)
             if probs:
                 raise S.OpsError(probs[0][0], probs[0][1])

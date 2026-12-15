@@ -192,8 +192,11 @@ HEIGHT_DERIVED = {"z_inferred_permille": "share", "kerb_raised_vertex_permille":
 
 
 def sculpt_enabled(P: dict) -> bool:
-    """region switch params.terrain_sculpt == "ops" (TERRAIN-1): terrain.sculpt ops of an ops layer are applied; otherwise they are refused"""
-    return P.get("terrain_sculpt") == "ops"
+    """region switch params.terrain_sculpt (TERRAIN-1; on by default since TERRAIN-ON): absent or "ops" -> terrain.sculpt ops of an ops layer are
+    applied; any other value (the documented one is "off") -> they are refused (OPS_NOT_ENABLED). The ONE rule: the compile (ops/merge.py), the
+    editor (ops/ui/server.py) and the verifier's layer region (verify/ceilings.py) all call this. A compile with zero terrain.sculpt ops never
+    enters the sculpt path whatever the switch says, so the default changes no flags-off output."""
+    return P.get("terrain_sculpt", "ops") == "ops"
 
 
 def sculpt_clear_mm(P: dict) -> int:
