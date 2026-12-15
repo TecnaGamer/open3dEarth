@@ -1,0 +1,27 @@
+{
+ "schema": "o3e.derived_products",
+ "schema_version": 1,
+ "note": "CITY-1 (research/places/city1/DESIGN_NOTES.md section 7): reviewed rules under which a file DERIVED from a product listed in compiler/terms/registry.json carries that product's terms record without its own product entry. Same route as level_sections.json: a rule is used only from 'accepted', each accepted rule names who decided it and when; 'held' rules are NOT used and record the open question. registry.json itself is not edited (its digest is pinned by every release). Consumer: compiler/web/chunks.py crop_terms_status / scratch_repo (chunk crops). Not legal advice.",
+ "rules": {
+  "window_crop": {
+   "applies_to": "a raster written by compiler/web/chunks.py crop_raster (producer web2-chunk-crop@1) or a re-indexed shore-cell file (producer web2-chunk-reindex@1)",
+   "conditions": [
+    "the parent file's sha256 is a product listed under the covering product-scoped terms record",
+    "the derived file's sidecar names the parent sha256, the window and the producer",
+    "raster: same CRS label, same pixel size and data type, window on the parent's pixel grid, values bit-identical to the parent window (chunks.verify_crops re-reads both)",
+    "shore cells: the parent's cells re-indexed to the chunk grid, values unchanged, cells outside dropped",
+    "the modification is described in the sidecar note (USGS 3DEP use constraint: describe modifications)"
+   ],
+   "effect": "the derived file is treated as a product of the parent's terms record, label DEDUCED, product text 'window crop of listed product <parent sha256> (rule window_crop@1)'",
+   "basis": "DEDUCED: a window with unchanged values is a subset of the listed product; the 3DEP use constraints (credit appreciated, describe modifications, no endorsement) attach to the data, not to a file name. The registry's own 3DEP note says 'any other tile or product needs its own evidence', so adopting this rule changes that policy."
+  }
+ },
+ "accepted": {},
+ "held": {
+  "window_crop": {
+   "since": "2026-12-14 (WEB-2 owner question 1); restated by CITY-1 2026-12-15",
+   "question": "May a window crop of a listed USGS 3DEP product (same values, same CRS and pixel grid, parent sha256 in the sidecar, modification described) carry the parent product's terms record without its own product entry in compiler/terms/registry.json? Yes = add 'window_crop' under 'accepted' with decided_by and date (city chunk crops then stop being LOCAL-PROOF); No = every chunk crop needs its own reviewed product record (about 2 per chunk, about 900-2,800 for the city).",
+   "effect_until_answered": "chunk builds run with LOCAL-PROOF product records in their scratch registry (as WEB-2/3); run.json and the stitch result say terms LOCAL-PROOF and publishable false"
+  }
+ }
+}

@@ -1,0 +1,211 @@
+"""CITY-1: the city build plan (research/places/city1/DESIGN_NOTES.md section 8). ONE configuration file per city
+(baltimore.json beside this module); `plan` prints the chunk table, time/disk estimates from the Fells measurements and the
+source files needed (no network); `city_build` / `city_stitch` run the chunk engine with the configured flags."""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+DEFAULT = HERE / "baltimore.json"
+
+
+class CityError(ValueError):
+    pass
+
+
+def load_config(path=DEFAULT) -> dict:
+    cfg = json.loads(Path(path).read_text())
+    if cfg.get("schema") != "o3e.web.city@1":
+        raise CityError("not a city configuration (schema o3e.web.city@1)")
+    sizes = [c for _, c in cfg["core_m_by_density"]]
+    if any(cfg["superblock_m"] % c or c % 128 for c in sizes) or cfg["superblock_m"] % 128:
+        raise CityError("core sizes must divide the superblock and lie on the 128 m grid")
+    if [t for t, _ in cfg["core_m_by_density"]] != sorted((t for t, _ in cfg["core_m_by_density"]), reverse=True) or \
+            cfg["core_m_by_density"][-1][0] != 0.0:
+        raise CityError("density thresholds must fall to 0.0")
+    if cfg["flags"].get("privacy_zone") != "off":
+        raise CityError("the city build runs with the privacy zone off (WEB-4 owner decision)")
+    if not 1 <= int(cfg["workers"]) <= 4:
+        raise CityError("workers must be 1..4 on this shared PC")
+    return cfg
+
+
+def frame_region(cfg: dict) -> dict:
+    """the minimal region that fixes the city frame (centre of frame_box_mm) for planning before the data exist; the real
+    city region JSON must carry the same bbox_mm and CRS (city_build checks it)"""
+    tmpl = json.loads((REPO / "compiler/real/regions/fellspoint_place3_cv9r.json").read_text())
+    return {"name": cfg["name"], "profile": tmpl["profile"], "crs_epsg": cfg["crs_epsg"],
+            "vertical_epsg": cfg["vertical_epsg"], "bbox_mm": list(cfg["frame_box_mm"]), "inputs": {}, "params": {}}
+
+
+def core_size(cfg: dict, rho: float) -> int:
+    for thr, c in cfg["core_m_by_density"]:
+        if rho >= thr:
+            return int(c)
+    return int(cfg["core_m_by_density"][-1][1])
+
+
+def plan_cores(cfg: dict, region: dict, density=None) -> list:
+    """superblocks of cfg.superblock_m on the region frame's 128 m grid, each split uniformly into cores of one size chosen
+    by its density rho (buildings per km2 / reference; density: callable (x0, y0, x1, y1) local metres -> rho, None = the
+    configured default, an upper bound). Cores whose rectangle meets the region polygon (grown 1 m) are kept; every point
+    of the region lies in exactly one kept core (half-open rectangles of one tiling). -> chunk dicts as plan_grid."""
+    import shapely
+    from .. import chunks as C
+    A, b = C.utm_affine(region, tol=0.5)      # 0.31 m over the city frame (LOCAL-MEASURED); boxes carry a 128 m halo
+    bb = np.asarray(region["bbox_mm"], np.float64) / 1000.0
+    rp = shapely.Polygon(np.array([[bb[0], bb[1]], [bb[2], bb[1]], [bb[2], bb[3]], [bb[0], bb[3]]]) @ A.T + b)
+    rpb = rp.buffer(1.0)
+    x0, y0, x1, y1 = rp.bounds
+    S = float(cfg["superblock_m"])
+    Ainv = np.linalg.inv(A)
+    halo = float(cfg["halo_m"])
+    out = []
+    for sy in range(math.floor(y0 / S), math.floor(y1 / S) + 1):
+        for sx in range(math.floor(x0 / S), math.floor(x1 / S) + 1):
+            sb = (sx * S, sy * S, (sx + 1) * S, (sy + 1) * S)
+            if not shapely.box(*sb).intersects(rpb):
+                continue
+            rho = cfg["density_default_rho"] if density is None else float(density(*sb))
+            c = core_size(cfg, rho)
+            n = int(S // c)
+            for j in range(n):
+                for i in range(n):
+                    core = [sb[0] + i * c, sb[1] + j * c, sb[0] + (i + 1) * c, sb[1] + (j + 1) * c]
+                    cp = rp.intersection(shapely.box(*core))
+                    if cp.is_empty and not shapely.box(*core).intersects(rpb):
+                        continue
+                    if cp.is_empty:
+                        cp = rpb.intersection(shapely.box(*core))
+                    u = (np.asarray(shapely.get_coordinates(cp)) - b) @ Ainv.T     # a touching core gives a line
+                    lo, hi = u.min(axis=0) - halo, u.max(axis=0) + halo
+                    box = [max(int(region["bbox_mm"][0]), int(math.floor(lo[0])) * 1000),
+                           max(int(region["bbox_mm"][1]), int(math.floor(lo[1])) * 1000),
+                           min(int(region["bbox_mm"][2]), int(math.ceil(hi[0])) * 1000),
+                           min(int(region["bbox_mm"][3]), int(math.ceil(hi[1])) * 1000)]
+                    gx, gy = int(round(core[0] / 128)), int(round(core[1] / 128))
+                    out.append({"name": f"c{gx:+d}{gy:+d}", "i": gx, "j": gy, "core": core, "box_mm": box,
+                                "rho": round(rho, 3), "core_m": c, "superblock": [sx, sy]})
+    C.check_unique(out)
+    # partition check on a 64 m lattice of region points: exactly one core each
+    xs = np.arange(x0 + 32, x1, 64.0)
+    ys = np.arange(y0 + 32, y1, 64.0)
+    g = np.array([[x, y] for y in ys for x in xs])
+    if len(g):
+        g = g[shapely.contains_xy(rp, g[:, 0], g[:, 1])]
+        cnt = np.zeros(len(g), int)
+        for ch in out:
+            cnt += C.in_core(ch["core"], g)
+        if (cnt != 1).any():
+            raise CityError("the cores do not partition the city")
+    return out
+
+
+def estimate(cfg: dict, chunks: list) -> dict:
+    """time and disk from the Fells measurements (ESTIMATE): per chunk time = fixed + rate x box km2 x rho; disk peak =
+    stores of every done chunk + intermediates of the running ones + the site; stitch memory measured flat"""
+    m = cfg["measurements"]
+    t_core = 0.0
+    store_mb = site_mb = 0.0
+    inter = []
+    for c in chunks:
+        bx = c["box_mm"]
+        box_km2 = (bx[2] - bx[0]) * (bx[3] - bx[1]) / 1e12
+        core_km2 = (c["core_m"] / 1000.0) ** 2
+        rho = c["rho"]
+        t_core += m["time_s_fixed_per_chunk"] + m["time_s_per_km2_box_at_rho1"] * box_km2 * rho * \
+            m.get("facade_truth_time_factor", 1.0)
+        store_mb += m["store_mb_per_km2_core_at_rho1"] * core_km2 * rho
+        site_mb += m["site_mb_per_km2_core_at_rho1"] * core_km2 * rho
+        inter.append(m["intermediates_mb_per_km2_box_at_rho1"] * box_km2 * rho)
+        c["est_s"] = round(m["time_s_fixed_per_chunk"] + m["time_s_per_km2_box_at_rho1"] * box_km2 * rho, 0)
+        c["est_rss_gb"] = round(m["build_peak_rss_gb"]["fixed"] + m["build_peak_rss_gb"]["per_km2_box_at_rho1"] *
+                                box_km2 * rho, 2)
+    w = int(cfg["workers"])
+    inter_peak = sum(sorted(inter, reverse=True)[:w])
+    return {"label": "ESTIMATE (Fells-measured rates x box area x density)", "chunks": len(chunks),
+            "core_hours": round(t_core / 3600, 1), "wall_hours_at_workers": round(t_core / 3600 / (w * 0.85), 1),
+            "workers": w, "stores_gb": round(store_mb / 1024, 1), "site_gb": round(site_mb / 1024, 2),
+            "intermediates_peak_gb": round(inter_peak / 1024, 1),
+            "disk_peak_gb": round((store_mb + site_mb + inter_peak) / 1024, 1),
+            "max_chunk_rss_gb": max((c["est_rss_gb"] for c in chunks), default=0.0)}
+
+
+def plan(cfg_path=DEFAULT, density_file=None, data_root=None) -> dict:
+    """the `plan` command: chunk table, estimates, source list. No network, no data needed."""
+    cfg = load_config(cfg_path)
+    region = frame_region(cfg)
+    dens = None
+    if density_file:
+        d = json.loads(Path(density_file).read_text())
+        cell = float(d["cell_m"])
+        counts = {tuple(k): v for k, v in d["counts"]}           # [[[cx, cy], buildings], ...] in region-local cells
+
+        def dens(x0, y0, x1, y1):
+            n = sum(v for (cx, cy), v in counts.items() if x0 <= cx * cell < x1 and y0 <= cy * cell < y1)
+            return n / ((x1 - x0) * (y1 - y0) / 1e6) / cfg["density_reference_buildings_per_km2"]
+    chunks = plan_cores(cfg, region, dens)
+    est = estimate(cfg, chunks)
+    mix = []
+    for share, rho in cfg["web3_area_mix"]:
+        mix.append({"area_share": share, "rho": rho, "core_m": core_size(cfg, rho)})
+    # second estimate (ESTIMATE): the WEB-3 area mix over the city LAND area (about 210 km2 of the frame box), each
+    # class with its own core size; frame-box area outside the city counted as empty (rho 0)
+    land_km2 = float(cfg.get("land_km2", 210.0))
+    box_km2 = (cfg["frame_box_mm"][2] - cfg["frame_box_mm"][0]) * (cfg["frame_box_mm"][3] - cfg["frame_box_mm"][1]) / 1e12
+    mix_est = {"label": "ESTIMATE (WEB-3 area mix over the land area)", "core_hours": 0.0, "chunks": 0, "stores_gb": 0.0,
+               "site_gb": 0.0}
+    m = cfg["measurements"]
+    for share, rho in cfg["web3_area_mix"]:
+        c = core_size(cfg, rho)
+        area = land_km2 * share
+        n = area / (c / 1000.0) ** 2
+        box = ((c + 2 * cfg["halo_m"]) / 1000.0) ** 2
+        mix_est["chunks"] += n
+        mix_est["core_hours"] += n * (m["time_s_fixed_per_chunk"] + m["time_s_per_km2_box_at_rho1"] * box * rho *
+                                      m.get("facade_truth_time_factor", 1.0)) / 3600
+        mix_est["stores_gb"] += area * rho * m["store_mb_per_km2_core_at_rho1"] / 1024
+        mix_est["site_gb"] += area * rho * m["site_mb_per_km2_core_at_rho1"] / 1024
+    mix_est = {k: (round(v, 1) if isinstance(v, float) else v) for k, v in mix_est.items()}
+    mix_est["chunks"] = int(round(mix_est["chunks"]))
+    mix_est["wall_hours_at_workers"] = round(mix_est["core_hours"] / (int(cfg["workers"]) * 0.85), 1)
+    mix_est["frame_box_km2"] = round(box_km2, 1)
+    by_size = {}
+    for c in chunks:
+        by_size[c["core_m"]] = by_size.get(c["core_m"], 0) + 1
+    src_lo = sum(s["size_gb"][0] for s in cfg["sources"] if s["needed"].startswith("yes"))
+    src_hi = sum(s["size_gb"][1] for s in cfg["sources"] if s["needed"].startswith("yes"))
+    from .. import chunks as C
+    return {"city": cfg["name"], "frame_box_mm": cfg["frame_box_mm"], "density": "file" if density_file else
+            f"default rho {cfg['density_default_rho']} everywhere (upper bound; no footprint layer yet)",
+            "chunks_by_core_m": by_size, "estimate": est, "estimate_web3_mix": mix_est, "web3_area_mix": mix,
+            "flags": cfg["flags"],
+            "terms": C.crop_terms_status(),
+            "sources": cfg["sources"], "sources_needed_gb": [round(src_lo, 1), round(src_hi, 1)],
+            "table": [{k: c[k] for k in ("name", "core", "box_mm", "rho", "core_m", "est_s", "est_rss_gb")} for c in chunks]}
+
+
+def city_build(cfg_path, region_path, work, data_root, py, log=print, density=None) -> dict:
+    """the chunked city build with the configured flags (resumable: rerun the same command)"""
+    from .. import chunks as C
+    cfg = load_config(cfg_path)
+    region = json.loads(Path(region_path).read_text())
+    if list(region["bbox_mm"]) != list(cfg["frame_box_mm"]) or int(region["crs_epsg"]) != int(cfg["crs_epsg"]):
+        raise CityError("the region JSON is not the configured city frame (bbox_mm and CRS must equal the config)")
+    chunks = plan_cores(cfg, region, density)
+    fl = cfg["flags"]
+    flags = C.chunk_safe_flags(data_root, stable_seed=bool(fl["stable_seed"]))
+    city = {"chunks": chunks, "snap": True, "store": True, "lazy": True, "osm_margin_m": cfg["osm_margin_m"],
+            "facade_truth": bool(fl["facade_truth"]), "signals": True, "renice": True, "version_lock": True,
+            "mem_job_mb": cfg["mem_job_mb"], "mem_reserve_mb": cfg["mem_reserve_mb"], "mem_floor_mb": cfg["mem_floor_mb"],
+            "threads_per_job": cfg["threads_per_job"], "load_aware": bool(cfg["load_aware"]),
+            "disk_job_mb": cfg["disk_job_mb"], "disk_reserve_mb": cfg["disk_reserve_mb"]}
+    return C.build_run(region_path, 0, 0, cfg["halo_m"], work, data_root, py, flags, log=log,
+                       overlay=C.dirty_overlay(), workers=int(cfg["workers"]),
+                       hold_paths=[str(Path(p).expanduser()) for p in cfg["hold_files"]],
+                       max_attempts=int(cfg["max_attempts"]), city=city)

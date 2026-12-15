@@ -50,7 +50,7 @@ function parse(buf){return new Promise(function(ok,no){gltfLoader.parse(buf,'',o
 
 // ---- INSTR-3 facades from instruction objects (research/places/instr3/DESIGN_NOTES.md): one brotli-encoded O3I object per
 // L2 tile, decoded by the HTTP layer (Content-Encoding: br), checked and expanded in a module worker, quantised meshes.
-const REQUIRES=['o3e-facades-o3i@1'],FQ=Q.get('fq')!=='0';   // ?fq=0: unquantised Float32 facades (comparison only)
+const REQUIRES=['o3e-facades-o3i@1','o3e-facade-frame@1'],FQ=Q.get('fq')!=='0';   // ?fq=0: unquantised Float32 facades (comparison only)
 const O3I_MAGIC=[0x89,0x4f,0x33,0x49,0x0d,0x0a,0x1a,0x0a];
 let facW=[],facReady=null,facSeq=0;const facWait={};
 const FAC_WORKERS=Math.max(1,Math.min(4,((navigator.hardwareConcurrency||2)>>1)));   // tiles expand in parallel, nearest first
@@ -83,6 +83,8 @@ async function loadFacades(n){const t0=performance.now();await facInit();
   w.postMessage({type:'tile',id:id,buf:b,root:n.fac.root,origin:n.fac.origin,quant:FQ,half:renderer.capabilities.isWebGL2},[b]);
   const m=await res;m.t0=t0;return m;}
 function addFacades(o,n,m){const og=L(n.fac.origin);let bytes=0;
+  // CITY-1: records of a chunk build stay in the chunk's frame; fac.frame (glTF axes, column-major) places them in the site frame
+  if(n.fac.frame){const g=new THREE.Group();g.matrix.fromArray(n.fac.frame);g.matrixAutoUpdate=false;g.userData.fac=true;o.add(g);o=g;}
   m.meshes.forEach(function(d){const g=new THREE.BufferGeometry();
     if(d.pos){g.setAttribute('position',new THREE.BufferAttribute(d.pos,4));g.setAttribute('normal',new THREE.BufferAttribute(d.nrm,4,true));
       g.setAttribute('uv',d.uvHalf?new THREE.Float16BufferAttribute(d.uv,2):new THREE.BufferAttribute(d.uv,2));}

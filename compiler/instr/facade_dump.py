@@ -13,7 +13,7 @@ Recorded per building (generate order = sorted feature ids):
 Files (out dir): truth.json (index), in.f64, outP.f64, outN.f64, outUV.f64, outT.u32 (little-endian).
 
 Usage (heavy: about 4 min, under the shared heavy lock):
-  flock -w 3000 /tmp/o3e-heavy.lock nice -n 19 <py> -I -B compiler/instr/facade_dump.py <out_dir> <build args...>
+  flock -w 3000 /tmp/o3e-heavy.lock nice -n 19 <py> -I -B compiler/instr/facade_dump.py [--continue] <out_dir> <build args...>
 """
 from __future__ import annotations
 
@@ -33,7 +33,15 @@ class _Done(Exception):
     pass
 
 
+# CITY-1 (research/places/city1/DESIGN_NOTES.md section 5): with --continue as the first argument the build is NOT stopped
+# after Facades.generate: one adapter run gives the whole build and the truth dump (the wrappers only record).
+CONTINUE = False
+
+
 def main(argv):
+    global CONTINUE
+    if argv and argv[0] == "--continue":
+        CONTINUE, argv = True, argv[1:]
     out_dir = Path(argv[0])
     out_dir.mkdir(parents=True, exist_ok=True)
     from beamng import facade as FA
@@ -113,13 +121,20 @@ def main(argv):
                "buildings": recs}
         (out_dir / "truth.json").write_text(json.dumps(doc, separators=(",", ":")))
         print(f"facade truth: {len(recs)} buildings, generate {tg:.1f} s", flush=True)
+        if CONTINUE:                    # CITY-1: let the build finish (build + truth from one adapter run)
+            return rep
         raise _Done()
 
     FA.Facades._building, FA.Facades._build, FA.Facades.generate = building_wrap, build_wrap, generate_wrap
     try:
-        RUN.main(argv[1:])
+        rc = RUN.main(argv[1:])
     except _Done:
         return 0
+    if CONTINUE:
+        if not (out_dir / "truth.json").is_file():
+            print("the build ended without reaching Facades.generate", file=sys.stderr)
+            return 1
+        return int(rc or 0)
     print("the build ended without reaching Facades.generate", file=sys.stderr)
     return 1
 

@@ -77,6 +77,13 @@ def main(argv=None):
     c.add_argument("--workers", type=int, default=1, help="WEB-3: chunks built at once (job table, resumable)")
     c.add_argument("--hold", action="append", default=[],
                    help="WEB-3: hold file(s); while one exists no chunk starts (content 'hard': running chunks stop)")
+    c.add_argument("--city-mode", action="store_true",
+                   help="CITY-1: chunk stores, lazy per-chunk inputs, OSM cut per chunk, signals, code-version lock, "
+                        "load-aware workers (the city scheduler on a region grid)")
+    c.add_argument("--facade-truth", action="store_true",
+                   help="CITY-1: facade instruction objects per region L2 tile (needs --city-mode)")
+    c.add_argument("--osm-margin", type=float, default=500.0, help="CITY-1: OSM cut margin (m) in --city-mode")
+    c.add_argument("--poll", type=float, default=5.0, help="CITY-1: scheduler poll interval (s) in --city-mode")
     t = sub.add_parser("chunk-stitch")
     t.add_argument("--work", required=True)
     t.add_argument("--region", required=True)
@@ -85,20 +92,77 @@ def main(argv=None):
     t.add_argument("--three", default=str(DATA / "cache" / "three-0.147.0"))
     t.add_argument("--zone-edge", choices=("blend", "hard"), default="blend")
     t.add_argument("--privacy-zone", choices=("off", "on"), default="off")
+    t.add_argument("--stream", action="store_true", help="CITY-1: streaming stitch from chunk stores (bounded memory)")
+    t.add_argument("--packs-only", action="store_true", help="CITY-1: no per-tile files (packs only; needs --stream)")
+    t.add_argument("--data-root", default=str(DATA))
+    t.add_argument("--area", default="fellspoint_chunked")
+    pl = sub.add_parser("plan", help="CITY-1: city chunk table, estimates and source list (no network)")
+    pl.add_argument("--config", default=None)
+    pl.add_argument("--density", default=None, help="JSON {cell_m, counts: [[[cx, cy], buildings], ...]} (region-local)")
+    pl.add_argument("--table", action="store_true", help="print every chunk row")
+    cb = sub.add_parser("city-build", help="CITY-1: the chunked city build with the configured flags (resumable)")
+    cb.add_argument("--config", default=None)
+    cb.add_argument("--region", required=True)
+    cb.add_argument("--work", required=True)
+    cb.add_argument("--data-root", default=str(DATA))
+    cb.add_argument("--python", default=sys.executable)
+    cs = sub.add_parser("city-stitch", help="CITY-1: streaming stitch of a finished city build")
+    cs.add_argument("--config", default=None)
+    cs.add_argument("--work", required=True)
+    cs.add_argument("--region", required=True)
+    cs.add_argument("--out", required=True)
+    cs.add_argument("--denylist", default=str(DATA / "private" / "denylist.json"))
+    cs.add_argument("--three", default=str(DATA / "cache" / "three-0.147.0"))
+    cs.add_argument("--data-root", default=str(DATA))
     m = sub.add_parser("chunk-compare")
     m.add_argument("--single", required=True)
     m.add_argument("--chunked", required=True)
     a = ap.parse_args(argv)
+    if a.cmd in ("plan", "city-build", "city-stitch"):
+        from . import city as CT
+        cfg_path = a.config or CT.DEFAULT
+        if a.cmd == "plan":
+            r = CT.plan(cfg_path, a.density)
+            if not a.table:
+                r["table"] = r["table"][:5] + ([{"...": f"{len(r['table']) - 5} more rows (--table)"}]
+                                               if len(r["table"]) > 5 else [])
+        elif a.cmd == "city-build":
+            r = CT.city_build(cfg_path, a.region, a.work, a.data_root, a.python)
+        else:
+            from . import stream as ST
+            cfg = CT.load_config(cfg_path)
+            r = ST.stitch_streamed(a.work, a.region, a.out, a.denylist, a.three, a.data_root, area=cfg["area"],
+                                   area_title=cfg["area_title"], tile_files=bool(cfg["flags"]["tile_files"]))
+            from . import chunks as C
+            r["terms"] = C.crop_terms_status()
+        print(json.dumps(r, indent=1, default=str))
+        return 0
     if a.cmd.startswith("chunk-"):
         from . import chunks as C
         if a.cmd == "chunk-build":
             nx, ny = (int(v) for v in a.grid.lower().split("x"))
+            if a.facade_truth and not a.city_mode:
+                raise SystemExit("--facade-truth needs --city-mode")
+            city = {"store": True, "lazy": True, "osm_margin_m": a.osm_margin, "facade_truth": a.facade_truth,
+                    "signals": True, "renice": True, "version_lock": True, "load_aware": True, "mem_floor_mb": 3000.0,
+                    "disk_job_mb": 4000.0, "disk_reserve_mb": 20000.0, "poll_s": a.poll} if a.city_mode else None
             r = C.build_run(a.region, nx, ny, a.halo, a.work, a.data_root, a.python,
                             C.chunk_safe_flags(a.data_root, stable_seed=a.stable_seed), keep=a.keep,
-                            overlay=C.dirty_overlay() if a.overlay_dirty else (), workers=a.workers, hold_paths=a.hold)
+                            overlay=C.dirty_overlay() if a.overlay_dirty else (), workers=a.workers, hold_paths=a.hold,
+                            city=city)
         elif a.cmd == "chunk-stitch":
-            r = C.stitch(a.work, a.region, a.out, a.denylist, a.three, zone_edge=a.zone_edge,
-                         privacy_zone=a.privacy_zone)
+            if a.stream:
+                from . import stream as ST
+                if a.privacy_zone != "off":
+                    raise SystemExit("--stream needs --privacy-zone off")
+                r = ST.stitch_streamed(a.work, a.region, a.out, a.denylist, a.three, a.data_root, area=a.area,
+                                       tile_files=not a.packs_only)
+                r["terms"] = C.crop_terms_status()
+            else:
+                if a.packs_only:
+                    raise SystemExit("--packs-only needs --stream")
+                r = C.stitch(a.work, a.region, a.out, a.denylist, a.three, zone_edge=a.zone_edge,
+                             privacy_zone=a.privacy_zone)
         else:
             r = C.compare(a.single, a.chunked)
         print(json.dumps(r, indent=1, default=str))

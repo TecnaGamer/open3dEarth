@@ -413,8 +413,19 @@ def scan_facades(site: Path, base: Path, index: dict, zone, deny) -> int:
     from ..instr import records as R
     from ..instr.codec import InstrError
     from . import facades as FC
-    if index.get("requires") != [FC.REQUIRES] or "facades" not in index:
+    framed = [n for n in index["nodes"] if "fac" in n and "frame" in n["fac"]]
+    want = [FC.REQUIRES] + (["o3e-facade-frame@1"] if framed else [])   # CITY-1: chunk-frame records placed by a frame
+    if index.get("requires") != want or "facades" not in index:
         raise ScanError("index: facade objects without the facades block and requirement")
+    for n in framed:
+        fr = n["fac"]["frame"]
+        if not isinstance(fr, list) or len(fr) != 16 or not all(isinstance(v, (int, float)) and math.isfinite(v)
+                                                                 for v in fr):
+            raise ScanError(f"{n['id']}: facade frame is not 16 finite numbers")
+        m4 = np.asarray(fr, np.float64).reshape(4, 4).T
+        if np.abs(m4[3] - [0, 0, 0, 1]).max() > 0 or np.abs(m4[:3, :3] @ m4[:3, :3].T - np.eye(3)).max() > 1e-9 or \
+                np.linalg.det(m4[:3, :3]) < 0:
+            raise ScanError(f"{n['id']}: facade frame is not a rigid motion")
     fb = index["facades"]
     tab = site / fb["tables"]
     if not tab.is_file() or hashlib.sha256(tab.read_bytes()).hexdigest() != fb["tables_sha256"]:
@@ -486,17 +497,38 @@ def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRe
             if zone is not None and not zone.point_clear(v["target"][0], v["target"][1]) \
                     or zone is not None and not zone.point_clear(v["eye"][0], v["eye"][1]):
                 raise ScanError("a start view lies near the private zone")
-        seen = {}
+        # CITY-1: a sha256 per scanned tile instead of the raw bytes (same check, memory O(nodes)); a packs-only site
+        # (no node names a tile file) is scanned from its packs, each index node exactly once, at its index offset
+        has_file = [("file" in n) for n in index["nodes"]]
+        if any(has_file) and not all(has_file):
+            raise ScanError("index mixes tile files and packs-only nodes")
+        seen, packs_only = {}, not any(has_file)
         for node in index["nodes"]:
+            if packs_only:
+                continue
             raw = zlib.decompress((base / node["file"]).read_bytes())
             stats["triangles"] += scan_tile(raw, zone, deny, library, node["id"], generic, marks)["triangles"]
             stats["tiles"] += 1
-            seen[node["id"]] = raw
+            seen[node["id"]] = hashlib.sha256(raw).digest()
+        byid = {n["id"]: n for n in index["nodes"]}
+        in_pack = set()
         for pp in sorted(base.glob("packs/*.o3p")):
-            for tid, raw in read_pack(pp.read_bytes()).items():
-                if seen.get(tid) != raw:
+            data = pp.read_bytes()
+            for tid, raw in read_pack(data).items():
+                if packs_only:
+                    n = byid.get(tid)
+                    if n is None or tid in in_pack or n.get("pack") != f"packs/{pp.name}" or \
+                            zlib.decompress(data[n["off"]:n["off"] + n["len"]]) != raw:
+                        raise ScanError(f"{pp.name}: pack tile not named by the index at its offset")
+                    stats["triangles"] += scan_tile(raw, zone, deny, library, tid, generic, marks)["triangles"]
+                    stats["tiles"] += 1
+                    in_pack.add(tid)
+                elif seen.get(tid) != hashlib.sha256(raw).digest():
                     raise ScanError(f"{pp.name}: pack tile differs from the scanned tile file")
                 stats["pack_tiles"] += 1
+            del data
+        if packs_only and in_pack != set(byid):
+            raise ScanError("an index node is in no pack")
         if stats["pack_tiles"] != stats["tiles"]:
             raise ScanError("pack tiles and tile files differ in number")
         if "facades" in index or (base / "f").exists() or any("fac" in n for n in index["nodes"]):
