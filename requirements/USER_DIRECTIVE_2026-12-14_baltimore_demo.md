@@ -61,3 +61,9 @@
 - One source: the instruction files are the only runtime input of every reader (browser, BeamNG); generator emits them; no second baked format.
 - Target: world appears with no perceptible loading (LOD streaming ahead of the camera, no pop-in, no hitches); BeamNG feel = prebaked map.
 - Faster languages/libraries allowed where they win: Rust (native reader core, WASM for the browser, native/FFI/plugin for BeamNG), SIMD, GPU compute expansion.
+
+## 2026-12-15 owner answers after READER-1
+- APPROVED: download the Rust wasm32-unknown-unknown target (rustup component, est. 20-40 MB) for the browser reader core. Nothing else.
+- BeamNG host: Rust helper + disposable cache (a native helper expands instruction files into a cache keyed by file digest; a small Lua streamer places it). Not a DLL in the mod zip.
+- A reader MAY keep a local disposable cache of expanded tiles (keyed by content digest, always rebuildable from the instruction files; the instruction files stay the only source).
+- Models: fable or Codex may plan/program.
