@@ -11,9 +11,10 @@ import zlib from "node:zlib";
 import { readO3I } from "./o3i_read.mjs";
 import { decodeGeom, decodeNames, gpuMesh } from "./geom_decode.mjs";
 import { hgrdDecode } from "./geom_l0.mjs";
+import { decodeGeo2 } from "./geo2_decode.mjs";          // INSTR-5: GEOM v2 (GEO2) objects
 
 const man = JSON.parse(readFileSync(process.argv[2], "utf8"));
-const KNOWN = new Set(["GEOM", "GMAT", "HGRD"]);
+const KNOWN = new Set(["GEOM", "GEO2", "GMAT", "HGRD"]);
 const rep = { pass: true, problems: [], objects: [], totals: { objects: 0, meshes: 0, triangles: 0, max_dP_mm: 0, normals_differing: 0,
   max_dUV: 0, max_gpu_dP_mm: 0, gpu_bytes: 0, ms_decode: 0 } };
 const bad = (s) => { rep.pass = false; if (rep.problems.length < 50) rep.problems.push(s); };
@@ -32,8 +33,9 @@ for (const o of man) {
     by[e.type] = e;
   }
   const dec = [];                         // [{material, m (decoder mesh), qUm, uvUnits}]
-  if (by.GEOM) {
-    const names = decodeNames(by.GMAT.payload), g = decodeGeom(by.GEOM.payload);
+  if (by.GEOM && by.GEO2) bad(`${o.file}: GEOM and GEO2 in one object`);
+  if (by.GEOM || by.GEO2) {
+    const names = decodeNames(by.GMAT.payload), g = by.GEO2 ? decodeGeo2(by.GEO2.payload) : decodeGeom(by.GEOM.payload);
     if (names.length !== g.meshes.length) bad(`${o.file}: GMAT/GEOM counts`);
     g.meshes.forEach((m, k) => dec.push({ material: names[k], m, qUm: g.qUm, uvUnits: g.uvUnits }));
   }

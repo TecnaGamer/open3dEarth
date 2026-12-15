@@ -1,0 +1,68 @@
+INSTR-5b browser verification of the INSTR-5 format-2 site (merged one-object-per-tile, GEO2)   2026-12-15
+==========================================================================================================
+Verdict: PASS. Max 0.0002 % of pixels differ by > 24 (acceptance <= 0.06 %). 0 console errors, S.errors empty in every load.
+Labels: LOCAL-MEASURED unless marked. Times are noisy single cold loads (machine shared with BeamNG runs, load avg 4-6).
+
+Setup (LOCAL-MEASURED)
+- Site <data>/instr5/site (build 540246d32cfcee29). INSTR-4 reference: <data>/instr4/site_all (1232a65527d6716b) and
+  its shots_raw/*_all.png. Chrome 157, window 2226 x 1125 CSS px, DPR 1.15, canvas 2559 x 1293 (same as INSTR-4).
+- compiler/web/serve.py on 127.0.0.1, one new port per load (cold cache), native Content-Encoding: br (checked by curl).
+- Capture: after S.viewCompleteMs is set + 1.5 s, O3E_STATS.shot('image/png') (re-renders the frame, returns the canvas
+  PNG) was POSTed to a capture sink on 127.0.0.1. Raw PNG/JSON: <data>/instr5/shots_raw/, diff stats
+  <data>/instr5/browser_verify.json. Pixel rule as INSTR-4: max over RGB of |a-b| > 24, PSNR over RGB. The method was
+  checked by recomputing INSTR-4's own instr3-vs-all numbers from its raw PNGs: same to the 0.001 % and 0.1 dB.
+- One warm-up load before the measured loads (INSTR-4 saw a 3.9 s first-of-session outlier; here 3.07 s / 0.57 s).
+
+Cameras (correction, DEDUCED + LOCAL-MEASURED): the hashes in DESIGN_NOTES 6.4 are the reader's rewritten URL
+(1 decimal, after OrbitControls lifts the eye), not the input cameras. Loading them moves the L2 views by a few cm and
+gave 4.5 % / 11.6 % / 9.5 % pixels > 24 on Pendry / Street 1 / Street 5 (pass 1, archived in shots_raw/
+pass1_rounded_hash/): a camera change, not a render change (same GPU bytes, triangles, draw calls). Pass 2 used the
+INSTR-4 inputs: Pendry #v=107.0,-199.0,4.0,107.0,-226.0,10.0 (WEB-4 camera); Overview = start view (no hash);
+Street 1 #v=223.37,217.41,7.82,183.42,215.34,7.32, Overview east #v=301.61,-100.0,150.0,100.0,-200.0,0.0 and Street 5
+#v=-20.03,147.87,6.03,-18.42,107.9,5.53 (index.json start views).
+
+Pixels, INSTR-5 format 2 vs INSTR-4 all_objects (pass 2)                 | INSTR-4 table (GLB vs all_objects)
+View            | > 24 px          | any diff px | max | PSNR    |          | > 24 px  | PSNR
+Pendry front    | 0.0000 % (0)     | 0           | 0   | inf     |          | 0.021 %  | 51.6 dB
+Overview        | 0.0000 % (0)     | 580         | 14  | 82.5 dB |          | 0.005 %  | 56.2 dB
+Street 1        | 0.0000 % (0)     | 0           | 0   | inf     |          | 0.027 %  | 46.0 dB
+Terrain-heavy   | 0.0000 % (0)     | 550         | 24  | 84.3 dB |          | 0.036 %  | 51.3 dB
+Road-heavy      | 0.0002 % (5)     | 550         | 45  | 73.7 dB |          | 0.057 %  | 44.2 dB
+Pendry and Street 1 are bit-identical. The 550-580 residual pixels in the other three are scattered over the whole
+frame, 97 % of them <= 9 levels (HYPOTHESIS: GPU rasterisation/shadow-map noise between sessions; no element moved).
+
+Load metrics (pass 2; S = window.O3E_STATS)                         INSTR-4 all_objects (6.3 table / shots_raw json)
+View          | S.netBytes MB | ff ms | vc ms | GPU S.gpu total | tris    | calls | obj req | ff / vc ms | netBytes MB | obj req
+Pendry front  | 7.48          | 107   | 637   | 13,869,450 =    | 270,338 | 99    | 9       | 98 / 827   | 7.36        | 14 (5 f + 9 g)
+Overview      | 2.57          | 110   | 221   | 5,053,442 =     | 408,825 | 37    | 8       | 98 / 206   | 2.25        | 8
+Street 1      | 8.51          | 104   | 1,070 | 28,719,614 =    | 806,052 | 433   | 12      | 91 / 1,095 | 8.45        | 18 (6 f + 12 g)
+Terrain-heavy | 2.57          | 107   | 219   | 5,053,442 =     | 408,825 | 37    | 8       | 101 / 250  | 2.25        | 8
+Road-heavy    | 8.42          | 112   | 1,066 | 24,982,914 =    | 561,912 | 174   | 14      | 72 / 1,270 | 8.38        | 20 (6 f + 14 g)
+GPU bytes, triangles and draw calls equal INSTR-4 in every view. Object requests -29 to -36 % on L2 views.
+
+S.netBytes overcounts (finding, LOCAL-MEASURED): it sums encodedBodySize of every resource entry, and each module
+worker's import appears once per worker although only the first is transferred (transferSize 0 for the rest). INSTR-5
+has 4 tile workers that each import all decoders (facade_expand 57 KB counted 4x), INSTR-4 had 2 + 2, so S.netBytes
+shows +0.5 % to +13.8 % where the wire shows less. Wire bytes = encodedBodySize of entries with transferSize > 0,
+pass 3 (cold, fresh port each, INSTR-4 and INSTR-5 loaded back to back):
+View          | wire MB i4 -> i5      | wire requests i4 -> i5 | tile object bytes i4 -> i5  | vc ms i4 / i5
+Pendry front  | 7.238 -> 7.124 (-1.6 %) | 171 -> 166           | 1,317,070 -> 1,191,734 (-9.5 %)  | 690 / 846
+Overview      | 2.231 -> 2.205 (-1.2 %) | 23 -> 28             | 1,354,589 -> 1,231,802 (-9.1 %)  | 220 / 235
+Street 1      | 8.332 -> 8.151 (-2.2 %) | 187 -> 181           | 2,175,712 -> 1,982,275 (-8.9 %)  | 1,066 / 1,074
+Terrain-heavy | 2.231 -> 2.205 (-1.2 %) | 23 -> 28             | 1,354,589 -> 1,231,802 (-9.1 %)  | 201 / 226
+Road-heavy    | 8.259 -> 8.056 (-2.5 %) | 179 -> 173           | 2,310,880 -> 2,096,823 (-9.3 %)  | 982 / 1,159
+Rest of each view is textures (WebP) and three.js, unchanged. On the L0/L1-only views the wire gain is small because
+the single tile worker loads the facade decoders too (+5 module requests, DEDUCED about +97 KB: overview wire
+-25,976 = objects -122,787 + reader.js +2,550 + index.json -2,247 + modules +96,508). Lazy facade imports in
+tile_worker.mjs would remove that (ESTIMATE ~ -97 KB on L0/L1 views); S.netBytes should count transferSize > 0 entries.
+View complete: no consistent change (+/- 15 % between single loads; pass 2 was faster than INSTR-4 on 4 of 5 views,
+pass 3 slower on 5 of 5, by 1 to 23 %); a benchmark (repeated loads) would be needed to claim a time difference.
+
+Console: read_console_messages(onlyErrors) after every measured load: none. Server logs: every request 200 except
+/favicon.ico 404 (no favicon in the site; Chrome request, not the reader; same in INSTR-4).
+
+Shots (research/places/instr5/shots/): 01 pendry, 03 overview, 05 street1, 07 terrain, 09 road = *_instr5_format2.jpg
+(JPEG q90 of the raw PNG); 02/04/06/08/10 = *_diff_mask_over24_vs_instr4.png (1-bit, white = > 24; all black except
+5 pixels in 10). Compare with research/places/instr4/shots 02/05/08/11/14.
+Processes: every serve.py and the capture sink started here were stopped (pids in <data>/instr5/verify_http*.pids);
+all browser tabs created here were closed.

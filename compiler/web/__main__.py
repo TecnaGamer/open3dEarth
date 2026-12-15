@@ -55,6 +55,8 @@ def main(argv=None):
     b.add_argument("--instr-classes", default=None,
                    help="INSTR-4 (opt-in): tile classes drawn from geometry instruction objects instead of GLB tiles: 'all' or "
                         "a comma list of compiler/web/geoms.TOKENS (L2 classes, L1, L0)")
+    b.add_argument("--instr-format", type=int, choices=(1, 2), default=1,
+                   help="INSTR-5 (opt-in): 2 = codec GEO2 and ONE object per tile (facade + geometry chunks); needs --instr-classes")
     b.add_argument("--generic-build", default=None,
                    help="WEB-3: fact-free adapter level of the same release (needed by --zone-core generic)")
     s = sub.add_parser("scan-site")
@@ -190,7 +192,8 @@ def main(argv=None):
                              photo_fact_sources=() if a.photo_fact_sources.strip().lower() == "none" else
                              tuple(x.strip() for x in a.photo_fact_sources.split(",") if x.strip()),
                              **({"facade_truth": a.facade_truth} if a.facade_truth else {}),
-                             **({"instr_classes": a.instr_classes} if a.instr_classes else {}))
+                             **({"instr_classes": a.instr_classes} if a.instr_classes else {}),
+                             **({"instr_format": a.instr_format} if a.instr_format != 1 else {}))
         else:
             zone, deny = Zone.load(a.denylist, json.loads(Path(a.region).read_text()), a.frame)
             if a.privacy_zone == "off":

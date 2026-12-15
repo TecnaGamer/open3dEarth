@@ -620,7 +620,7 @@ def short_attribution(doc: dict) -> list:
 def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, three_dir, data_root, area="fellspoint",
                log=print, zone_edge="blend", zone_core="massing", generic_build=None, privacy_zone=PRIVACY_ZONE,
                photo_sections=PHOTO_SECTIONS, section_specs=None, photo_fact_sources=PHOTO_FACT_SOURCES,
-               facade_truth=None, instr_classes=None) -> dict:
+               facade_truth=None, instr_classes=None, instr_format=1) -> dict:
     """privacy_zone (WEB-4): "off" (default: no zone geometry; the denylist is loaded for the text rule only) or "on" (the
     WEB-1/2/3 zone with the options below; they are refused with "off", where they would do nothing).
     photo_sections (WEB-4): report sections accepted although their input file is not OPEN class; each needs its input
@@ -637,7 +637,10 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     None (default): unchanged.
     instr_classes (INSTR-4, opt-in; research/places/instr4/DESIGN_NOTES.md): tile classes ('all' or a list of
     compiler/web/geoms.TOKENS) whose primitives leave the GLB tiles for one brotli instruction object per tile
-    (g/<lvl>_<x>_<y>.o3i.br, compiler/web/geoms.py). None (default): unchanged."""
+    (g/<lvl>_<x>_<y>.o3i.br, compiler/web/geoms.py). None (default): unchanged.
+    instr_format (INSTR-5, opt-in; research/places/instr5/DESIGN_NOTES.md): 1 (default, INSTR-3/4 objects) or 2: geometry
+    codec GEO2 and ONE object per tile o/<lvl>_<x>_<y>.o3i.br holding the facade and geometry chunks
+    (compiler/web/objects5.py); needs instr_classes."""
     if privacy_zone not in ("off", "on"):
         raise BuildError("privacy_zone must be off or on")
     if privacy_zone == "off" and (zone_edge != "blend" or zone_core != "massing" or generic_build is not None):
@@ -652,6 +655,8 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
         raise BuildError("the generic zone core uses the blended edge plan")
     if facade_truth is not None and privacy_zone != "off":
         raise BuildError("facade instruction objects need privacy_zone off (the zone cut works on baked triangles)")
+    if instr_format not in (1, 2) or instr_format == 2 and instr_classes is None:
+        raise BuildError("instr_format is 1, or 2 together with instr_classes")
     if instr_classes is not None and privacy_zone != "off":
         raise BuildError("geometry instruction objects need privacy_zone off (the zone cut works on baked triangles)")
     from .. import attribution as A
@@ -718,7 +723,7 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     if instr_classes is not None:                        # INSTR-4
         from . import geoms as GM
         try:
-            gplan = GM.Plan(instr_classes, log)
+            gplan = GM.Plan(instr_classes, log, fmt=instr_format)
         except GM.GeomError as e:
             raise BuildError(str(e)) from None
 
@@ -1095,7 +1100,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                 fac_info = facades.write_objects(stage / ".fac_objects", deny, have, log)
             except FC.FacadeError as e:
                 raise BuildError(str(e)) from None
-            fac_files = FC.site_files(stage)
+            fac_files = FC.site_files(stage) if geoms is None or geoms.fmt == 1 else None
             for (tx, ty), v in sorted(fac_info.items()):
                 n = byid[f"2_{tx}_{ty}"]
                 n["fac"] = {"file": "f/" + v["file"], "root": v["root"], "bytes": v["bytes"], "raw": v["raw"],
@@ -1110,7 +1115,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                 geo_info = geoms.write_objects(stage / ".geo_objects", deny, log)
             except GM.GeomError as e:
                 raise BuildError(str(e)) from None
-            geo_files = GM.site_files(stage)
+            geo_files = GM.site_files(stage) if geoms.fmt == 1 else None
             for (lv, tx, ty), v in sorted(geo_info.items()):
                 n = byid.get(f"{lv}_{tx}_{ty}")
                 if n is None:
@@ -1122,17 +1127,40 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                     [round(max(b[i], fb[i]), 2) for i in range(3, 6)]
             if any(n["bbox"] is None for n in index_nodes):
                 raise BuildError("a tile has neither a GLB nor a geometry object")
+        obj_info, obj_files = None, None
+        if geoms is not None and geoms.fmt == 2:         # INSTR-5: one object per tile (facade + geometry chunks)
+            from . import objects5 as O5
+            try:
+                obj_info, obj_rep = O5.merge(stage / ".obj_objects", stage / ".fac_objects" if fac_info else None, fac_info,
+                                             stage / ".geo_objects", geo_info,
+                                             GM.JS / "facade_tables.json" if fac_info else None, log)
+            except O5.ObjectError as e:
+                raise BuildError(str(e)) from None
+            obj_files = O5.site_files(stage)
+            for (lv, tx, ty), v in sorted(obj_info.items()):
+                n = byid[f"{lv}_{tx}_{ty}"]
+                n["obj"] = {"file": f"{O5.DIR}/" + v["file"], "root": v["root"], "bytes": v["bytes"], "raw": v["raw"]}
+                for part in ("fac", "geo"):
+                    if part in n:
+                        n[part] = {k: n[part][k] for k in ("origin", "gpu", "frame") if k in n[part]}
+            for d in (".fac_objects", ".geo_objects"):
+                if (stage / d).exists():
+                    shutil.rmtree(stage / d)
         h = hashlib.sha256()
         for nid in sorted(blobs):
             h.update(nid.encode() + hashlib.sha256(blobs[nid]).digest())
-        if fac_info is not None:
+        if fac_info is not None and obj_info is None:
             for k in sorted(fac_info):
                 h.update(("f/" + fac_info[k]["file"]).encode() + bytes.fromhex(fac_info[k]["sha256"]))
             h.update(json.dumps(fac_files).encode())
-        if geo_info is not None:
+        if geo_info is not None and obj_info is None:
             for k in sorted(geo_info):
                 h.update(("g/" + geo_info[k]["file"]).encode() + bytes.fromhex(geo_info[k]["sha256"]))
             h.update(json.dumps(geo_files).encode())
+        if obj_info is not None:
+            for k in sorted(obj_info):
+                h.update((f"{O5.DIR}/" + obj_info[k]["file"]).encode() + bytes.fromhex(obj_info[k]["sha256"]))
+            h.update(json.dumps(obj_files).encode())
         h.update(json.dumps(library, sort_keys=True).encode())
         # start views (route cameras and overviews kept only when clear of the zone) are part of the build identity
         views = views_fn(lo, hi)
@@ -1162,28 +1190,36 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             hj = json.dumps(head, separators=(",", ":")).encode()
             hj = hj + b" " * (hdr_guess - 8 - len(hj))
             _write(stage / base / f"packs/{k[0]}_{k[1]}.o3p", b"O3P1" + len(hj).to_bytes(4, "little") + hj + b"".join(body))
-        if fac_info is not None:                         # INSTR-3: one object per L2 tile (no pack, no ranges: br encoded)
+        if fac_info is not None and obj_info is None:    # INSTR-3: one object per L2 tile (no pack, no ranges: br)
             (stage / base / "f").mkdir(parents=True, exist_ok=True)
             for v in fac_info.values():
                 (stage / ".fac_objects" / v["file"]).rename(stage / base / "f" / v["file"])
             (stage / ".fac_objects").rmdir()
-        if geo_info is not None:                         # INSTR-4: one object per tile, brotli encoded
+        if geo_info is not None and obj_info is None:    # INSTR-4: one object per tile, brotli encoded
             (stage / base / "g").mkdir(parents=True, exist_ok=True)
             for v in geo_info.values():
                 (stage / ".geo_objects" / v["file"]).rename(stage / base / "g" / v["file"])
             (stage / ".geo_objects").rmdir()
+        if obj_info is not None:                         # INSTR-5: one object per tile, brotli encoded
+            (stage / base / O5.DIR).mkdir(parents=True, exist_ok=True)
+            for v in obj_info.values():
+                (stage / ".obj_objects" / v["file"]).rename(stage / base / O5.DIR / v["file"])
+            (stage / ".obj_objects").rmdir()
         index = {"schema": "o3e.web.index", "version": 1, "build": build_id, "area": area,
                  "axes": "glTF (x, y, z) = (east, up, -north) metres, level frame",
                  "roots": [n["id"] for n in index_nodes if n["lvl"] == 0], "nodes": index_nodes, "views": views,
                  "sun": {k: daylight["sun"][k] for k in ("elevation_deg", "azimuth_deg")}
                  if daylight else {"elevation_deg": 48.0, "azimuth_deg": 215.0},
                  "attribution": short_attribution(doc), "disclaimer": DISCLAIMER, "materials": "materials.json"}
-        if fac_info is not None:
+        if fac_info is not None and obj_info is None:
             index["requires"] = [FC.REQUIRES]
             index["facades"] = FC.index_block(fac_files)
-        if geo_info is not None:
+        if geo_info is not None and obj_info is None:
             index["requires"] = index.get("requires", []) + [GM.REQUIRES]
             index["geoms"] = GM.index_block(geoms.classes, geo_files)
+        if obj_info is not None:
+            index["requires"] = [O5.REQUIRES]
+            index["objects"] = O5.index_block(geoms.classes, obj_files, any(v["fac"] for v in obj_info.values()))
         _write(stage / base / "index.json", json.dumps(index, separators=(",", ":")))
         _write(stage / base / "materials.json", json.dumps(library, separators=(",", ":"), sort_keys=True))
         _write(stage / f"tiles/{area}/latest.json", json.dumps({"build": build_id}))
@@ -1227,6 +1263,10 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                           "by_level": {lv: sum(v["bytes"] for k, v in geo_info.items() if k[0] == lv) for lv in (0, 1, 2)},
                           "taken_triangles": dict(sorted(geoms.taken.items())),
                           "check": geoms.check_report["totals"]}} if geo_info is not None else {}),
+            **({"objects": {"format": 2, "objects": len(obj_info), "object_bytes": sum(v["bytes"] for v in obj_info.values()),
+                            "object_raw_bytes": sum(v["raw"] for v in obj_info.values()),
+                            "by_level": {lv: sum(v["bytes"] for k, v in obj_info.items() if k[0] == lv) for lv in (0, 1, 2)},
+                            "check": obj_rep["totals"]}} if obj_info is not None else {}),
             "seconds": round(time.time() - t0, 1)}
 
 

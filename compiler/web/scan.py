@@ -549,6 +549,130 @@ def scan_geoms(site: Path, base: Path, index: dict, library: dict, deny) -> int:
     return len(named)
 
 
+def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny) -> dict:
+    """INSTR-5 (format 2): ONE instruction object per tile o/<lvl>_<x>_<y>.o3i.br (research/places/instr5/DESIGN_NOTES.md).
+    The index names exactly the format-2 requirement and the objects block; the reader files are the pinned ones; no
+    INSTR-3/4 object folder or per-part file is left; every object named by a node exists and nothing else is in o/;
+    brotli decodes; the container validates (CRC, raw sha256, root) and root, stored and raw sizes equal the index; every
+    chunk is keyed to the node's (level, x, y), no type twice, only known types; the facade set (FACD, BSHL, FMAT critical,
+    IDS ancillary) exactly when the node names facades, GEO2 with GMAT (or HGRD) exactly when it names geometry; the
+    denylist TEXT rule on every payload and the decoded facade records; material names in the library and public.
+    -> {"objects", "facade_parts", "geometry_parts"}. Fails closed (ScanError)."""
+    import tempfile
+    from ..instr import container as K
+    from ..instr import facade_file as F
+    from ..instr import geom_l0 as H
+    from ..instr import records as R
+    from ..instr.codec import InstrError
+    from . import facades as FC
+    from . import objects5 as O5
+    ob = index.get("objects")
+    if (index.get("requires") or []) != [O5.REQUIRES] or not isinstance(ob, dict) or ob.get("format") != O5.FORMAT \
+            or "facades" in index or "geoms" in index:
+        raise ScanError("index: tile objects without exactly the format-2 block and requirement")
+    if (base / "f").exists() or (base / "g").exists():
+        raise ScanError("a format-2 build with INSTR-3/4 object folders")
+    for name, sha in sorted(ob.get("files", {}).items()):
+        p = site / name
+        if not p.is_file() or hashlib.sha256(p.read_bytes()).hexdigest() != sha:
+            raise ScanError(f"{name}: not the pinned tile reader file")
+    for name in O5.SITE_JS:
+        if f"{O5.SITE_DIR}/{name}" not in ob.get("files", {}):
+            raise ScanError(f"{O5.SITE_DIR}/{name}: tile reader file not pinned")
+    if ob.get("worker") != f"{O5.SITE_DIR}/tile_worker.mjs":
+        raise ScanError("index: the tile worker is not the pinned one")
+    for n in index["nodes"]:
+        if any("file" in n.get(k, {}) or "root" in n.get(k, {}) for k in ("fac", "geo")):
+            raise ScanError(f"{n['id']}: a per-part object in a format-2 build")
+        if any(k in n.get("fac", {}) for k in ("frame",)):
+            raise ScanError(f"{n['id']}: framed facades are not supported in format 2")
+        if ("obj" in n) != ("fac" in n or "geo" in n):
+            raise ScanError(f"{n['id']}: tile object and its parts disagree")
+    named = {n["obj"]["file"]: n for n in index["nodes"] if "obj" in n}
+    on_disk = {p.relative_to(base).as_posix() for p in (base / O5.DIR).rglob("*") if p.is_file()} \
+        if (base / O5.DIR).exists() else set()
+    if on_disk != set(named):
+        raise ScanError("tile objects on disk and in the index differ")
+    if any(n["lvl"] != 2 for n in named.values() if "fac" in n):
+        raise ScanError("a facade part on a non-L2 tile")
+    if any("fac" in n for n in named.values()):
+        tab = site / ob.get("tables", "")
+        if not ob.get("tables") or not tab.is_file() or hashlib.sha256(tab.read_bytes()).hexdigest() != ob.get("tables_sha256"):
+            raise ScanError("tile objects: not the pinned expander tables")
+    if zone is not None and not zone.empty:
+        raise ScanError("tile objects (format 2) need privacy_zone off")
+    known = frozenset(O5.ALLOWED_TYPES)
+    geo_types = {b"GEO2", b"GMAT", b"HGRD"}
+    out = {"objects": len(named), "facade_parts": 0, "geometry_parts": 0}
+    with tempfile.TemporaryDirectory(prefix="o3e_obj_scan_") as td:
+        pairs = [(base / f, Path(td) / f"{i}.o3i") for i, f in enumerate(sorted(named))]
+        try:
+            FC.brotli(pairs, "decompress")
+        except FC.FacadeError:
+            raise ScanError("a tile object is not a valid brotli stream") from None
+        for (src, dst), f in zip(pairs, sorted(named)):
+            n, buf = named[f], dst.read_bytes()
+            rel = src.relative_to(site).as_posix()
+            if src.stat().st_size != n["obj"]["bytes"] or len(buf) != n["obj"]["raw"]:
+                raise ScanError(f"{rel}: size differs from the index")
+            try:
+                t = K.read(buf, known)
+            except InstrError:
+                raise ScanError(f"{rel}: invalid instruction container") from None
+            if t["root"].hex() != n["obj"]["root"]:
+                raise ScanError(f"{rel}: not the object the index names (root digest)")
+            types = [c["type"] for c in t["chunks"]]
+            if len(set(types)) != len(types) or any(not c["known"] for c in t["chunks"]):
+                raise ScanError(f"{rel}: unknown or doubled chunks")
+            if any(f"{c['level']}_{c['x']}_{c['y']}" != n["id"] for c in t["chunks"]):
+                raise ScanError(f"{rel}: chunks not keyed to their tile")
+            crit = {c["type"]: bool(c["flags"] & K.CRITICAL) for c in t["chunks"]}
+            fac_t = sorted(x for x in types if x in FC.ALLOWED_TYPES)
+            geo_t = {x for x in types if x in geo_types}
+            if "fac" in n:
+                if sorted(x for x in fac_t if x in FC.CRITICAL_TYPES) != sorted(FC.CRITICAL_TYPES) or \
+                        not all(crit[x] for x in FC.CRITICAL_TYPES):
+                    raise ScanError(f"{rel}: facade chunks missing or not critical")
+                out["facade_parts"] += 1
+            elif fac_t:
+                raise ScanError(f"{rel}: facade chunks the index does not name")
+            if "geo" in n:
+                if (b"GEO2" in geo_t) != (b"GMAT" in geo_t) or not (geo_t & {b"GEO2", b"HGRD"}) or \
+                        not all(crit[x] for x in geo_t):
+                    raise ScanError(f"{rel}: geometry chunks missing or not critical")
+                out["geometry_parts"] += 1
+            elif geo_t:
+                raise ScanError(f"{rel}: geometry chunks the index does not name")
+            for c in t["chunks"]:
+                if text_denied(deny, bytes(c["payload"])):
+                    raise ScanError(f"{rel}: contains a denied identifier")
+            if "fac" in n:
+                try:
+                    F.text_gate([{"type": c["type"], "payload": c["payload"]} for c in t["chunks"]
+                                 if c["type"] in FC.ALLOWED_TYPES], deny)
+                except F.DeniedText:
+                    raise ScanError(f"{rel}: contains a denied identifier") from None
+                for c in t["chunks"]:
+                    if c["type"] in FC.ALLOWED_TYPES and c["type"] != b"BSHL":
+                        doc = json.dumps(R.decode_records(c["payload"]), ensure_ascii=False, sort_keys=True)
+                        if text_denied(deny, doc.encode()) or public_text_problems(doc.replace("},", "},\n")):
+                            raise ScanError(f"{rel}: decoded records fail the text rules")
+            names = []
+            for c in t["chunks"]:
+                try:
+                    if c["type"] == b"GMAT":
+                        names += json.loads(c["payload"].decode("utf-8"))
+                    elif c["type"] == b"HGRD":
+                        names += H.decode(c["payload"])[6]
+                except (InstrError, ValueError):
+                    raise ScanError(f"{rel}: unreadable material names") from None
+            if any(not isinstance(x, str) or x not in library for x in names):
+                raise ScanError(f"{rel}: a material not in the library")
+            if public_text_problems("\n".join(names)):
+                raise ScanError(f"{rel}: material names fail the public-text check")
+    return out
+
+
 def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRef | None = None) -> dict:
     site = Path(site)
     marks = {}
@@ -604,10 +728,14 @@ def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRe
             raise ScanError("an index node is in no pack")
         if stats["pack_tiles"] != stats["tiles"]:
             raise ScanError("pack tiles and tile files differ in number")
-        if "facades" in index or (base / "f").exists() or any("fac" in n for n in index["nodes"]):
+        if "objects" in index or (base / "o").exists() or any("obj" in n for n in index["nodes"]):
+            r5 = scan_objects(site, base, index, library, zone, deny)       # INSTR-5 format 2
+            for k, v in r5.items():
+                stats["tile_" + k] = stats.get("tile_" + k, 0) + v
+        elif "facades" in index or (base / "f").exists() or any("fac" in n for n in index["nodes"]):
             n_obj = scan_facades(site, base, index, zone, deny)          # INSTR-3
             stats["facade_objects"] = stats.get("facade_objects", 0) + n_obj
-        if "geoms" in index or (base / "g").exists() or any("geo" in n for n in index["nodes"]):
+        if "objects" not in index and ("geoms" in index or (base / "g").exists() or any("geo" in n for n in index["nodes"])):
             stats["geometry_objects"] = stats.get("geometry_objects", 0) + scan_geoms(site, base, index, library, deny)
     check_markers(marks.get("zone", set()), marks.get("far", set()))
     for p in sorted(site.rglob("*")):

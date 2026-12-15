@@ -50,7 +50,7 @@ function parse(buf){return new Promise(function(ok,no){gltfLoader.parse(buf,'',o
 
 // ---- INSTR-3 facades from instruction objects (research/places/instr3/DESIGN_NOTES.md): one brotli-encoded O3I object per
 // L2 tile, decoded by the HTTP layer (Content-Encoding: br), checked and expanded in a module worker, quantised meshes.
-const REQUIRES=['o3e-facades-o3i@1','o3e-facade-frame@1','o3e-geom-o3i@1'],FQ=Q.get('fq')!=='0';   // ?fq=0: unquantised Float32 facades (comparison only)
+const REQUIRES=['o3e-facades-o3i@1','o3e-facade-frame@1','o3e-geom-o3i@1','o3e-tile-o3i@2'],FQ=Q.get('fq')!=='0';   // ?fq=0: unquantised Float32 facades (comparison only)
 const O3I_MAGIC=[0x89,0x4f,0x33,0x49,0x0d,0x0a,0x1a,0x0a];
 let facW=[],facReady=null,facSeq=0;const facWait={};
 const FAC_WORKERS=Math.max(1,Math.min(4,((navigator.hardwareConcurrency||2)>>1)));   // tiles expand in parallel, nearest first
@@ -133,6 +133,35 @@ function addGeoms(o,n,m){const og=L(n.geo.origin);let bytes=0;
     x.position.set(og.x+d.lo[0],og.y+d.lo[1],og.z+d.lo[2]);x.scale.setScalar(d.step);
     x.userData.geo=true;x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();o.add(x);bytes+=d.bytes;});
   n.geoBytes=bytes;S.geo.gpuBytes+=bytes;S.geo.tiles++;S.geo.ms.push(Math.round(performance.now()-m.t0));S.geo.worker.push(m.stats);}
+// ---- INSTR-5 (format 2, research/places/instr5/DESIGN_NOTES.md): ONE object per tile (o/<lvl>_<x>_<y>.o3i.br: facade and
+// geometry chunks together): one fetch, one container check, one tile worker pool (<= FAC_WORKERS). The INSTR-3/4 paths
+// above serve only indexes without an "objects" block (format 1).
+let objW=[],objReady=null,objSeq=0;const objWait={};
+S.obj={tiles:0,objectBytes:0,decodedBytes:0,ms:[],worker:[]};
+function objInit(){if(objReady)return objReady;
+  const all=[],ix=index.objects;
+  for(let i=0;i<FAC_WORKERS;i++){const w=new Worker(ix.worker,{type:'module'});w.busy=0;objW.push(w);
+    all.push(new Promise(function(ok,no){
+      w.onmessage=function(ev){const m=ev.data;
+        if(m.type==='ready'){ok();return;}
+        if(m.type==='error'&&m.id===undefined){no(new Error(m.error));return;}
+        const q=objWait[m.id];if(!q)return;delete objWait[m.id];w.busy--;
+        if(m.type==='error')q[1](new Error('tile object: '+m.error));else q[0](m);};
+      w.onerror=function(e){no(new Error('tile worker: '+(e.message||'failed')));
+        Object.keys(objWait).forEach(function(k){if(objWait[k][2]===w){objWait[k][1](new Error('tile worker: '+(e.message||'failed')));delete objWait[k];}});};
+      w.postMessage({type:'init',tablesUrl:ix.tables?new URL(ix.tables,location.href).href:null,tablesSha256:ix.tables_sha256||null});}));}
+  objReady=Promise.all(all);return objReady;}
+async function loadObject(n){const t0=performance.now();await objInit();
+  const r=await fetch(base+n.obj.file);if(!r.ok)throw new Error('tile object '+n.id+' '+r.status);
+  let b=await r.arrayBuffer();S.requests++;S.obj.objectBytes+=b.byteLength;
+  const h=new Uint8Array(b,0,Math.min(8,b.byteLength));if(!O3I_MAGIC.every(function(v,i){return h[i]===v;}))b=await unbrotli(b);
+  S.obj.decodedBytes+=b.byteLength;
+  const w=objW.reduce(function(a,x){return x.busy<a.busy?x:a;});w.busy++;
+  const id=++objSeq,res=new Promise(function(ok,no){objWait[id]=[ok,no,w];});
+  w.postMessage({type:'tile',id:id,buf:b,root:n.obj.root,facOrigin:n.fac?n.fac.origin:null,quant:FQ,half:renderer.capabilities.isWebGL2},[b]);
+  const m=await res;S.obj.tiles++;S.obj.ms.push(Math.round(performance.now()-t0));S.obj.worker.push(m.stats);
+  if(!!m.fac!==!!n.fac||!!m.geo!==!!n.geo)throw new Error('tile object '+n.id+' does not hold the parts the index names');
+  if(m.fac)m.fac.t0=t0;if(m.geo)m.geo.t0=t0;return m;}
 // GPU-side estimate: bytes of every attribute array and index uploaded for loaded tiles (facade meshes and tile meshes)
 S.gpu=function(){const seen=new Set(),out={facade:0,tiles:0,geo:0,meshes_facade:0,meshes_tiles:0,meshes_geo:0};
   root.traverse(function(x){if(!x.isMesh)return;const k=x.userData.fac?'facade':x.userData.geo?'geo':'tiles';out['meshes_'+k]++;const g=x.geometry;
@@ -144,11 +173,12 @@ S.gpu=function(){const seen=new Set(),out={facade:0,tiles:0,geo:0,meshes_facade:
 S.shot=function(type,q){renderer.render(Lk.scene,cam);return renderer.domElement.toDataURL(type||'image/png',q);};
 
 async function load(n){n.state='loading';inflight++;
-  try{const fp=n.fac?loadFacades(n):null,gp=n.geo?loadGeoms(n):null;
+  try{const op=n.obj?loadObject(n):null,fp=!op&&n.fac?loadFacades(n):null,gp=!op&&n.geo?loadGeoms(n):null;
     const o=n.file||n.pack?(await parse(await fetchTile(n))).scene:new THREE.Group();
     o.traverse(function(x){if(!x.isMesh)return;const old=x.material;x.material=material(old.name);old.dispose();
       if(x.material.aoMap&&x.geometry.attributes.uv)x.geometry.setAttribute('uv2',x.geometry.attributes.uv);
       x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();});
+    if(op){const m=await op;if(m.fac)addFacades(o,n,m.fac);if(m.geo)addGeoms(o,n,m.geo);}
     if(fp)addFacades(o,n,await fp);
     if(gp)addGeoms(o,n,await gp);
     o.visible=false;root.add(o);o.updateMatrixWorld(true);n.obj=o;n.state='ready';n.used=performance.now();S.tilesLoaded++;

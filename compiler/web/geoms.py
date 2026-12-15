@@ -23,6 +23,7 @@ import numpy as np
 
 from ..instr import container as K
 from ..instr import geom as G
+from ..instr import geom2 as G2
 from ..instr import geom_l0 as H
 from ..instr.inventory4 import CLASSES, class_of
 from .dae_read import level_to_gl
@@ -33,7 +34,7 @@ JS = REPO / "compiler" / "instr" / "js"
 SITE_JS = ("geom_worker.mjs", "geom_decode.mjs", "geom_l0.mjs", "o3i_read.mjs")
 SITE_DIR = "instr"
 SUFFIX = ".o3i.br"
-ALLOWED_TYPES = (b"GEOM", b"GMAT", b"HGRD")
+ALLOWED_TYPES = (b"GEOM", b"GEO2", b"GMAT", b"HGRD")
 REQUIRES = "o3e-geom-o3i@1"
 L2_CLASSES = tuple(c for c, _ in CLASSES) + ("other",)
 TOKENS = L2_CLASSES + ("L1", "L0")
@@ -76,8 +77,11 @@ def gl_to_level(p):
 class Plan:
     """collects the switched primitives per (level, tile, material) while build.assemble runs, then writes the objects"""
 
-    def __init__(self, classes, log=print):
+    def __init__(self, classes, log=print, fmt=1):
         self.classes = parse_classes(classes)
+        if fmt not in (1, 2):
+            raise GeomError(f"unknown instruction object format {fmt}")
+        self.fmt = fmt                  # 1: GEOM (INSTR-4); 2: GEO2 (INSTR-5 codec v2, merged tile objects)
         self.l2 = frozenset(c for c in self.classes if c in L2_CLASSES)
         self.l1, self.l0 = "L1" in self.classes, "L0" in self.classes
         self.tiles = {}                 # (lvl, x, y) -> {mat: [(P level abs, N8 level | None, UV | None, T)]}
@@ -188,7 +192,8 @@ class Plan:
                         truth.append((m, t))
                     chunks.append(dict(common, type=b"GMAT",
                                        payload=json.dumps(names, separators=(",", ":"), ensure_ascii=False).encode()))
-                    chunks.append(dict(common, type=b"GEOM", payload=G.encode_tile(enc)))
+                    chunks.append(dict(common, type=b"GEO2", payload=G2.encode_tile(enc)) if self.fmt == 2 else
+                                  dict(common, type=b"GEOM", payload=G.encode_tile(enc)))
                     tm += truth
                 if tk in self.hgrd:
                     payload, truth = self.hgrd[tk]
