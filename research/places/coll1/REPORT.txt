@@ -1,0 +1,333 @@
+# RESEARCH REPORT: COLL-1, can we build our own collision system for driving on the instruction-file world in BeamNG?
+
+- Task: COLL-1   Workstream: reader / BeamNG   Author model: claude-fable-5-2   Date: 2026-12-15
+- Evidence labels: PUBLISHED | LOCAL-MEASURED | DEDUCED | ESTIMATE | HYPOTHESIS | SPECULATION
+- Read-only research. HOLD respected: nothing built, benchmarked, launched, downloaded or committed. Only greps and
+  file reads. No web pages were read today (outward contact is not authorised), so nothing here is labelled PUBLISHED
+  unless it is a file on this PC. Claims I only remember from BeamNG's public documentation are labelled HYPOTHESIS.
+- Sources and their labels:
+  - "GAME" = the installed game's own Lua, read-only, BeamNG.drive under the Steam library path recorded in
+    BeamNG.Earth docs/ARCHITECTURE.md line 7. What a file says is LOCAL-MEASURED in the sense "read on this PC"; what
+    the closed engine does behind a call is DEDUCED.
+  - "BNE" = BeamNG.Earth docs (owner's sibling checkout, docs only): docs/ARCHITECTURE.md, tools/gcpatch/README.md,
+    SECURITY.md. Its numbers are LOCAL-MEASURED BY BNE in game (2026-10/11), on BNE's shapes, not ours.
+  - Every per-step cost in this report is an ESTIMATE. None was measured. Experiments C-1..C-4 exist to replace them.
+
+## 1. Executive summary
+1. Collision in BeamNG is contact generation inside the closed physics core: per vehicle node, against one global
+   static triangle tree plus one heightfield (TerrainBlock). The tyre is not a special object: it is nodes whose
+   friction model (Stribeck, load sensitivity, ground model) is native. Lua gets the results, not the queries (GAME).
+2. A mod CAN add its own forces per node at the physics rate (GAME: `onPhysicsStep` extension hook,
+   `obj:applyForceVector`, node position/velocity getters; the stock walking "unicycle" does this). A mod CANNOT
+   replace the engine's contact solver, hand it a custom shape type, or make it call back into Lua for a query.
+3. So a full Lua contact provider (path C) is mechanically possible but would re-implement the tyre: every car would
+   handle differently, and ABS/ESC, tyre sound, skid marks, particles, AI rays and the camera would see no ground.
+   It is not a route to "better". Cost ESTIMATE: 9 to 27 % of the 500 us step for wheel nodes only, 36 to 108 % for a
+   whole car, per vehicle, dominated by Lua-to-engine calls, not by our queries.
+4. What IS better than a rebuilt global tree, and stays inside the engine's own solver: (i) put everything possible in
+   the ONE heightfield, because BNE measured that heightfield edits reach physics with no rebuild; (ii) keep triangles
+   only for what a heightfield cannot be (bridges, overhangs, thin walls); (iii) make the collision data parametric in
+   the instruction files so every host derives it. That is path B, with one new idea to test: buildings stamped into
+   the heightfield (experiment B-8).
+5. A narrow Lua provider is worth one experiment: walls only (building prisms as analytic penalty contacts), ground
+   left to the engine. Walls do not need tyre fidelity, and the cost is paid only while a car overlaps a building's
+   box. It matters for streaming beyond a static level (Maryland), not for the Baltimore demo.
+6. Native code (path D) is not "impossible": BNE already ships optional in-memory engine patches (tools/gcpatch:
+   Linux preload library, Windows launcher patch). A collision hook would be far more invasive than those. Out of
+   scope for this project unless the owner asks (Q3).
+7. Ranking: A (static level, engine collision) first and unchanged; B (heightfield + load-time prisms) as its
+   collision content; C-walls as research; C-full rejected on fidelity; D owner decision only.
+8. Collision should live in the instruction files as a small COLL class that mostly REFERENCES existing records
+   (heightfield, building footprints, road records) and adds only physics attributes. Sketch in section 4.5.
+
+## 2. Requirements and problem IDs
+- Owner goal 2026-12-15: research a custom collision system, better than BNE's (global tree rebuilt by a blocking call
+  at about 0.15 ms per 1,000 triangles). Starting design stays the static Baltimore level (H1 in READER-2).
+- R7 (READER-2): no runtime collision rebuild while driving. R1 (READER-1): one source, the instruction files.
+- Gap recorded by READER-1 (line 64, 389): collision is NOT in the instruction files yet.
+- Invariants this report proposes (to be confirmed by a design note, not decided here):
+  - I-C1 One source: collision is derived from instruction records by a fixed rule; no reader invents it.
+  - I-C2 One owner per surface: every drivable point is owned by exactly one collision mechanism (heightfield OR
+    triangle OR analytic prism), never two (double contact = bumps and launches).
+  - I-C3 Visual/collision distance on drivable classes <= 20 mm (READER-2's number, an ESTIMATE set before measuring).
+  - I-C4 Tile seams: shared edge samples are bit-identical between neighbours.
+  - I-C5 One-sided winding: every collision triangle faces up/out (BNE probe: wrong winding = fall through).
+
+## 3. Existing research and implementations (deliverable 1: what "collision" means here)
+
+### 3.1 What the engine does (GAME, with what is DEDUCED marked)
+| Item | Evidence | Label |
+|---|---|---|
+| Each node is pushed to the core with its contact parameters: `obj:setNode(cid, x,y,z, weight, type, frictionCoef, slidingFrictionCoef, stribeckExponent, stribeckVelMult, noLoadCoef, fullLoadCoef, loadSensitivitySlope, softnessCoef, treadCoef, tag, couplerStrength, firstGroup, selfCollision, collision, staticCollision, nodeMaterial)` | lua/vehicle/jbeam/stage2.lua:158-213 | LOCAL-MEASURED (file) |
+| So friction, load sensitivity and tread behaviour are per-node inputs to a NATIVE contact model; there is no Lua friction code | same; no friction solver found in lua/vehicle | DEDUCED |
+| A node can opt out of static collision at build time: jbeam `staticCollision` (default = `collision`, default true) | stage2.lua:180-185; common/jbeam/loader.lua:400-404 | LOCAL-MEASURED (file) |
+| Physics step hook: the core calls `onPhysicsStep(dtPhys)` in each vehicle's Lua VM only when `obj:setPhysicsStepEnabled(true)`; extensions join with `enablePhysicsStepHook()` and receive `onPhysicsStep` | lua/vehicle/main.lua:55-84 | LOCAL-MEASURED (file) |
+| Step rate 2000 Hz (dt 0.5 ms) | task statement; `obj:getPhysicsDt()` exists (main.lua:55); value not read from a file | HYPOTHESIS until C-1 prints it |
+| Forces from Lua: `obj:applyForceVector(node, vec)`, `obj:applyForce(n1, n2, f)`, `applyForceVectorTime`, `apply3nodeTorque`; state: `getNodePosition`, `getNodePositionRelativeXYZ`, `getNodeVelocityVector`, `getNodeForceVector(XYZ)`, `isNodeColliding` | lua/vehicle/controller/playerController.lua:150-205, 377; grep counts over lua/vehicle | LOCAL-MEASURED (file) |
+| Stock precedent for Lua-injected forces at step rate: the walking player (unicycle) is stabilised, turned and made to jump by Lua forces | playerController.lua | LOCAL-MEASURED (file) |
+| No batch getter/setter for all nodes was found (calls are one node at a time) | grep of `obj:` methods in lua/vehicle | DEDUCED (absence in Lua use is not proof of absence in the binding) |
+| The core reports contacts back: `onNodeCollision(id1, pos, normal, nodeVel, perpendicularVel, slipVec, slipVel, slipForce, normalForce, depth, materialId1, materialId2)` (used for particles) | lua/vehicle/main.lua:491-494; particlefilter.lua | LOCAL-MEASURED (file) |
+| Wheels read contact results from the core each graphics step: `wd.obj:getSlipVelEnergyDownPeakForceDepthMats()` gives slip, side slip, slip energy, down force, peak force, contact depth, two contact material ids | lua/vehicle/wheels.lua:374 | LOCAL-MEASURED (file) |
+| Ground models are native tables set from Lua: `be:setGroundModel(name, gm)` with roughnessCoefficient, defaultDepth, static/slidingFrictionCoefficient, hydrodynamicFriction, stribeckVelocity, strength, collisiontype, fluidDensity, flowConsistencyIndex, flowBehaviorIndex, dragAnisotropy, skidMarks, shearStrength | lua/ge/extensions/core/environment.lua:1578-1660 | LOCAL-MEASURED (file) |
+| Ground model values CAN be changed by a mod; the model that uses them cannot | same | DEDUCED |
+| Static queries offered to Lua: GE `castRayStatic` (101 uses), `Engine.castRay`, `be:getSurfaceHeightBelow`, `castRayDown/Rendered/Location`, `be:castRay`; vehicle `obj:castRayStatic`, `obj:getSurfaceHeightBelow` (AI, script AI, map tracking) | grep counts over lua/ge and lua/vehicle | LOCAL-MEASURED (file) |
+| Static collision set: `be:reloadCollision` (65 uses), `be:setDynamicCollisionEnabled`; `collisionType` 'Collision Mesh' / 'None' on TSStatic | grep | LOCAL-MEASURED (file) |
+| FFI in the vehicle VM: `ffi.cdef` and `ffi.new` are used by stock code (protocols.lua:159-162, ve_utils.lua:242) | file | LOCAL-MEASURED (file); `ffi.load` denied and `ffi.cast` a stub are BNE probes in GE Lua |
+
+### 3.2 What BNE measured (LOCAL-MEASURED BY BNE; see READER-2 section 4.2 for the full table)
+- One global kd-tree for static triangles, rebuilt only by `be:reloadCollision()`, blocking, linear in ALL collidable
+  triangles: about 0.15 ms per 1,000 (TSStatic), 0.31 (ProceduralMesh); 37 M triangles build in 1.5 s at level load.
+  All variants of the call cost the same; `prebuildCollisionData` does not help.
+- The TerrainBlock does NOT go through the triangle tree. `setHeight` costs about 0.1 us per sample and physics picks
+  the edit up by itself within 0.5 s with no reload. Collision is exactly bilinear per cell. Render can be disabled
+  and it stays collidable. Only ONE block collides; a second one drops the car through the ground. Size limit: power
+  of two up to 8,192 squared, heights >= 0, flat and axis-aligned.
+- BNE context (requirements/source/worldgen-hard-list-1202.md:137, 275): "block collides about +-512 m around centre".
+  BNE's blocks are about 1 km wide, so this may be the block size or an engine limit. UNRESOLVED; B-4 must answer it.
+- Static collision is one-sided.
+- BNE already patches the running engine natively (tools/gcpatch/README.md): a Linux preload library and a Windows
+  launcher that write to the game's memory after matching masked code signatures; five patches (grass, texkeep,
+  terfast, dtsmooth, cloudctl); each has an off switch, acts only on BNE's level, changes nothing on disk; "Unsupported
+  by BeamNG. A wrong patch crashes the game." BNE notes the mod's Lua cannot do this (FFI refuses C function
+  declarations), so the native code comes from OUTSIDE the mod: a launch option or the launcher.
+
+### 3.3 Replaceable from a mod, or closed?
+| Hook | From Lua / mod level | Label |
+|---|---|---|
+| Which static shapes exist (TSStatic, ProceduralMesh, TerrainBlock) and their collision type | yes | BNE |
+| Heightfield samples at runtime (`setHeight`, `updateGrid`) | yes, no rebuild | BNE |
+| Ground model parameter values; ground model per terrain material / mesh material (`groundType`) | yes | GAME, BNE |
+| Extra forces per node per physics step | yes | GAME |
+| Node static collision on/off | only in jbeam at vehicle build (`staticCollision`); no runtime call seen. Changing it for stock cars means overriding their jbeam, which the game's NOTE_FOR_MODDERS.md forbids ("no overrides") | GAME, DEDUCED |
+| The static tree's structure, build, incremental update or threading | closed | BNE ("no cheaper path") |
+| The contact solver (normal force, friction, tyre behaviour) | closed | DEDUCED |
+| A custom collision primitive (box, prism, analytic heightfield tile) or a query callback into Lua | none found | DEDUCED |
+| What `castRayStatic` / `getSurfaceHeightBelow` see | only by adding engine shapes | DEDUCED |
+
+### 3.4 Who else reads static collision (every one of these goes blind under a Lua-only provider)
+Vehicle nodes (all vehicles, traffic and props included, each in its own Lua VM); the wheel data path (ABS, ESC,
+traction control, tyre sound, skid marks, punctures); particles; AI and traffic rays; `getSurfaceHeightBelow` users
+(spawn, recovery, map tracking); the camera; the walking player; BNE's own guards (deck guard, parking guard). DEDUCED
+from the grep counts in 3.1.
+
+## 4. Candidate approaches
+
+### 4.1 Path A: static level, engine collision (current default, H1)
+All collision built before load from the instruction files; streamed tiles are render-only. No custom system. Open
+points are B-1..B-6 of READER-2. Nothing new here except the content of the collision set (path B).
+
+### 4.2 Path B: hybrid inside the engine's own solver (recommended content for A)
+- Ground: ONE render-disabled TerrainBlock from the instruction heightfield. Full native tyre model, no triangles.
+- Buildings, variant B-tri: prisms from the building records, written as merged collision-only shapes per 1 km block
+  at load. Size: Fells has 1,177 buildings on 0.375 km2 (LOCAL-MEASURED in READER-1/INSTR-2). ESTIMATE for the city:
+  about 250,000 buildings x about 24 triangles = about 6 M triangles. At BNE's rates that is 0.25 s (37 M in 1.5 s) to
+  0.9 s (0.15 ms per 1,000) once, at load (DEDUCED from BNE numbers; RAM unmeasured -> B-7).
+- Buildings, variant B-stamp (new): raise the heightfield cells under each building to roof height. A wall becomes a
+  one-cell-wide ramp: at 2 m cells and a 10 m building, about 79 degrees. No triangles, no tree, and it streams through
+  `setHeight` with no rebuild, which the triangle tree cannot do. Costs: wall position error up to one cell unless the
+  generator places the ramp on the wall line; nothing can be driven under (2.5D); a narrow alley under 2 cells closes.
+  HYPOTHESIS until B-8: a near-vertical bilinear ramp may launch or trap cars instead of stopping them.
+- Kerbs: a 150 mm kerb in a 2 m heightfield is a ramp (instr1: p99 142 mm error at 1 m). Options: accept (B-6), or
+  decimated kerb ribbons as triangles at load.
+- Bridges, overpasses, thin walls, railings: always triangles at load. A heightfield cannot hold two levels.
+- Extent: 8,192 samples x 2 m = 16.4 km; x 2.5 m = 20.5 km. Whether Baltimore fits one block, and whether a block
+  collides across its whole extent, is B-4.
+- Ground-triangle alternative is ruled out at city scale: Fells drivable + kerb classes are 389,648 triangles on
+  0.375 km2 (READER-2), about 1.04 M per km2, so about 250 M for about 240 km2 (ESTIMATE of city land area): far past
+  the 37 M BNE has seen build. Decimated road meshes would need their own budget (B-2).
+
+### 4.3 Path C: Lua contact provider (deliverable 2)
+Mechanism (HYPOTHESIS until C-1/C-2): a vehicle Lua extension enables the physics-step hook; each step it reads node
+positions and velocities, queries our own structure held in FFI arrays inside that vehicle's VM, and applies penalty
+and friction forces with `obj:applyForceVector`. The engine's own contact must be absent for the surfaces we own
+(I-C2): no engine shape there.
+
+Cost per physics step (ALL ESTIMATES; 500 us is the whole budget of one step at real time):
+| Part | LuaJIT in the vehicle VM | Native (if it existed) |
+|---|---|---|
+| Engine call per node read or force write (binding crossing; XYZ getters avoid a vec3 allocation) | 0.1 to 0.3 us each, 3 per node | none: direct memory |
+| Bilinear heightfield sample from an FFI int16 array | 10 to 20 ns | 3 to 5 ns |
+| Prism test via a tile cell grid (bbox reject, 8-edge crossing test, nearest edge) | 60 to 150 ns | 20 to 40 ns |
+| Broadphase: car box against the tile's occupied-cell bitmap | about 0.2 us per step | about 20 ns |
+| Wheel nodes only, about 150 nodes (ESTIMATE of node count) | 45 to 135 us = 9 to 27 % of the step | 3 to 8 us |
+| Whole car, about 600 nodes (ESTIMATE) | 180 to 540 us = 36 to 108 % of the step | 15 to 30 us |
+The engine calls dominate: our queries are 10 to 30 % of the LuaJIT figure. A slow step does not hitch a frame, it
+slows that vehicle's simulation below real time (DEDUCED). Traffic multiplies the cost: one VM per vehicle. Garbage:
+any vec3 allocated per node per step would trigger the collector at 2000 Hz; the code must use the XYZ forms and
+preallocated FFI scratch only.
+
+Why C-full (ground and tyres from Lua) is rejected even if C-1 is fast:
+- The native contact model per node (Stribeck curve, load sensitivity, softness and tread coefficients, ground model
+  flow terms for mud and sand) is closed. A Lua copy is a different tyre. "Better collision" would mean "every car
+  drives differently from stock". DEDUCED from 3.1.
+- Stick friction by penalty needs an anchor per node and is the classic source of jitter at rest. Explicit penalty
+  normal forces are stable only below about k = 4 m / dt^2 (3.2e7 N/m for a 2 kg node at 0.5 ms; DEDUCED from
+  explicit-integration stability; whether a Lua force lands in the same step or the next is unknown -> C-1).
+- Everything in 3.4 goes blind: wheel contact data are zero, so ABS/ESC, sounds, skid marks and particles stop, and
+  fixing that means overriding stock wheels.lua (forbidden by the modding note).
+- Data must be pushed into every vehicle VM (strings through `queueLuaCommand`, then `ffi.copy`; rate unmeasured -> C-4).
+
+C-walls (the part worth testing): engine keeps the ground (TerrainBlock). Lua owns only building walls as analytic
+prisms. Normal driving costs one broadphase check per step (about 0.2 us). Node loops run only while the car's box
+overlaps a building's box, that is during a crash, where 0.2 to 0.5 ms per step means brief slow motion, which BeamNG
+players already know from heavy crashes (SPECULATION on acceptability). Walls need only a normal force and simple
+Coulomb friction, where fidelity matters far less than under a tyre. Blind spots remain: rays, camera, AI see no
+building unless a coarse engine shape also exists, which would break I-C2. For the static Baltimore level B-tri is
+simply cheaper and complete, so C-walls only earns its place for unbounded streaming (Maryland), and there it competes
+with B-stamp, which keeps the engine's solver and rays.
+
+### 4.4 Path D: native code in the engine
+Hooking the static-collision query or making the tree build incremental or threaded would be the only way to get a
+truly custom provider with native tyres. Precedent exists (BNE gcpatch), but those patches replace small, pure
+functions with bit-identical results and are verified by signature; a collision hook needs the closed physics core's
+data layout reverse-engineered, per game build, per OS. See section 6. Not a mod: it needs a launcher or launch option.
+
+### 4.5 Collision in the instruction files (deliverables 3 and 5)
+Principle: the collision geometry IS the instruction records. A triangle tree is one possible materialisation of them
+(engine path), an analytic query structure another (custom path). The file stores the parametric form only.
+
+Rule of derivation (one source): the generator emits COLL in the same pass and from the same records as the visuals.
+A reader never computes collision from visual triangles. A build check compares the two (I-C3) and fails the build.
+
+Data structures a custom system would use, per 128 m L2 tile (query costs are the ESTIMATES of 4.3):
+| Structure | Content | Build per tile | Query |
+|---|---|---|---|
+| Height grid | 257 x 257 samples at 0.5 m (or 129 at 1 m), int16 units above a tile base | none: the decoded stream is the structure (a memcpy, tens of us for 132 KB) | O(1) bilinear, 3 to 20 ns |
+| Breaklines | kerb and wall-foot polylines with a step height, so the grid stays smooth and the kerb is an exact step | bin segments into 8 m cells: microseconds | nearest segment in one cell: 30 to 100 ns |
+| Prisms | footprint polygon + base z + height, from the building record | bbox into a 16 x 16 cell grid; Fells has 47 buildings per tile, about 200 inserts: 2 to 10 us (ESTIMATE) | bbox reject + n-edge loop: 20 to 150 ns |
+| Cylinders | poles and trunks: radius and height per ASSET in the asset library, positions from the existing instance tables | none | distance test: under 10 ns each after cell lookup |
+| Slabs | bridge decks: quads with thickness | list | a few per tile |
+| Ground model map | palette index per 2 m cell (or per record) | none | O(1) |
+Against a global tree: per-tile build in microseconds instead of 0.15 ms per 1,000 triangles over everything; adding
+or dropping a tile touches nothing else; memory for a 5 x 5 tile window at 0.5 m is about 3.3 MB of heights (DEDUCED:
+25 x 132 KB). These advantages are real ONLY for a provider that answers queries itself (C or D), or for B-stamp where
+the heights go to `setHeight`. For B-tri the engine still builds its tree, once, at load.
+
+Format sketch (fits the INSTR-1 container: FourCC chunk table, stream sets, canonical varints; all integers
+little-endian; a sketch to be fixed by a design note, not a decision):
+  Chunk type 'COLL', one per L2 tile. Flag CRITICAL = 0 so the browser skips it; a driving reader REQUIRES it and
+  refuses a tile without it.
+  Head (fixed 16 bytes):
+    u8  version (0)
+    u8  flags            bit0 heights by reference to the tile's heightfield class; bit1 has breaklines; bit2 has slabs
+    u8  grid_log2        samples per side = 2^n + 1 (8 -> 257 at 0.5 m, 7 -> 129 at 1 m)
+    u8  gm_log2          ground-model cells per side (6 -> 64 cells of 2 m)
+    i32 z_base_mm        tile height base
+    u16 z_unit_um10      height unit in 0.01 mm steps (100 = 1 mm; range 65.5 m at 1 mm)
+    u16 prism_count
+    u16 breakline_count
+    u16 slab_count
+  Stream H (absent if flags bit0): (2^n + 1)^2 heights, u16 units, plane-predicted from left/up/up-left, zigzag varint.
+    The last row and column repeat the neighbour's first (I-C4).
+  Stream G: ground-model palette index, u8 per cell, run-length coded; the palette (ground model names) lives once in
+    the set index. Alternative to test: no raster, a u8 ground model per road/ground RECORD.
+  Stream K: breaklines. Per line: uvarint point count; u8 step height in 2 mm units; u8 flags (side, mountable);
+    points as u16 x, u16 y in tile/65536 units (1.95 mm at 128 m), delta zigzag varint after the first.
+  Stream P: prisms. Per prism: u8 flags (bit0 footprint by reference, bit1 roof drivable, bit2 courtyard hole follows,
+    bit3 no collision); i16 base in cm above z_base; u16 height in cm; then EITHER uvarint building record index in
+    this tile (bit0 set: about 5 bytes per building in total) OR uvarint n + n points coded as in K.
+  Stream S: slabs. Per slab: 4 x (u16 x, u16 y, i16 z cm), u8 thickness in 2 cm units, u8 ground-model index.
+  Cylinders: no stream. Two fields per asset in the asset library (u8 radius cm, u16 height cm) plus a flag bit.
+Size ESTIMATE per tile when heights are by reference: 47 prisms x 5 bytes + breaklines + G raster, about 1 to 3 KB
+before brotli. With stored heights add an unmeasured 10 to 25 KB (ESTIMATE; measure on Fells before quoting).
+Fallback for classes that are still stored geometry (INSTR-4): READER-1's proposal stands (collidable GEOM triangles
+at 1 mm + a ground model per material) until the class has a parametric rule.
+Materialisation per host: engine path = the helper turns H into the .ter (resampled to the block grid), P and S into
+collision-only shapes, before load, in the disposable cache keyed by digest. Custom path = the streams are the
+runtime structure. Same chunk, same rule.
+
+## 5. Comparative evaluation (deliverable 4: honest ranking)
+| Rank | Path | Feasible from a mod | Fidelity | Runtime hitch | Scales past a static city | Verdict |
+|---|---|---|---|---|---|---|
+| 1 | A static level, engine collision | yes (HYPOTHESIS until B-1) | stock | none while driving | no (needs BNE's rebase, H2) | build first, as decided |
+| 2 | B hybrid: TerrainBlock ground + prisms (B-tri at load; B-stamp as the streaming candidate) | yes (BNE probes; B-4, B-7, B-8 open) | stock tyres; kerbs soft; 2.5D for stamped parts | none (setHeight path) | B-stamp could, inside BNE's moving block | the collision content of A; B-stamp is the best "better than a rebuilt tree" bet |
+| 3 | C-walls: Lua analytic prisms, engine ground | probably (HYPOTHESIS: C-1, C-2) | stock tyres; crude but adequate walls; rays blind | none; slow motion in crashes | yes | research only; decide after C-1/C-2 |
+| 4 | C-full: Lua ground and tyres | mechanically (HYPOTHESIS) | not stock: a different tyre | none, but 9 to 108 % of the step | yes | reject; C-3 only if the owner wants proof |
+| 5 | D native hook | not a mod; needs launcher or preload | stock if done right | could remove rebuild cost | yes | out of scope; owner decision (Q3) |
+"Better than BNE" in plain terms: BNE pays 20 to 30 ms per rebuild at 100 k triangles and 45 to 63 ms per terrain
+commit. A pays zero while driving by not streaming collision at all. B-stamp is the only mod-level way found to STREAM
+collision with zero rebuilds and stock physics. Neither is a "custom collision system from the ground up" in the sense
+of our own solver; the evidence says that sense is closed to mods, and where it is open (C) it is worse, not better.
+
+## 6. Failure modes, limitations, risks (deliverable 6)
+- Path B: one block only; +-512 m question; float32 at 10 km (B-5); kerb ramps; stamped walls may launch cars; alleys
+  close at coarse cells; two owners of one surface (a stamped building AND a prism) breaks I-C2; heights >= 0 means the
+  generator must offset below-datum ground; .ter resampling adds error against I-C3 (20 mm is unlikely at 2 m cells on
+  crowned roads: measure, and state the real number rather than keep an unreachable limit).
+- Path C: handling drift from stock; tunnelling at speed (82 m/s = 41 mm per step, fine for walls, marginal for thin
+  objects); crash slow motion; per-VM data copies; game updates changing `obj:` methods; traffic cost; replays and
+  BeamMP see forces only on the owning client (HYPOTHESIS: each client simulates its own car); any stock file override
+  breaks the modding note and repository acceptance.
+- Path D, native code, legal and safety (not legal advice; the game's EULA.pdf was NOT read for this report):
+  - Reverse engineering and in-memory modification of a closed binary is the kind of act EULAs commonly restrict.
+    BNE's patches already sit in that position; a collision hook would widen it. Someone must read the EULA before any
+    such work, and asking BeamNG is outward contact the owner has not authorised.
+  - Safety: native code in the game process has the user's full rights; a wrong write crashes the game or corrupts a
+    session; anti-virus false positives (BNE F8); it must be signed and reproducible to be trusted; per-build
+    signatures break on every game update and must fail closed (BNE's rule: no single match = no patch).
+  - Distribution: cannot ship in a mod zip or the official repository; needs a launcher. Our decided BeamNG host is a
+    helper PROCESS plus Lua (owner, after READER-1: "Not a DLL in the mod zip"). A helper process is ordinary native
+    code outside the game and carries none of these risks beyond normal supply-chain care.
+  - Multiplayer: altered physics on one client is a fairness and desync question for BeamMP servers.
+- Evidence limits: no in-game measurement was made for this report; node counts, call costs and the city building
+  count are ESTIMATES; engine internals are DEDUCED from Lua call sites; BNE numbers are from game builds of 2026-10/11.
+
+## 7. Cross-system dependencies
+- Generator: must emit COLL from the same records as visuals; needs ground-model assignment per surface class.
+- Instruction container (INSTR): one new chunk class and two asset-library fields; index must list COLL presence.
+- Reader core (Rust): COLL decode + the two materialisers (engine shapes; analytic structure). Browser ignores COLL.
+- BeamNG.Earth session: owns every game experiment; BNE's cdae writer, .ter handling and probes are the reuse base.
+- READER-2 R6 ("collision design note, R7 invariant") is the consumer of this report.
+
+## 8. Recommended experiments and acceptance criteria (set before running; specs only, for the BNE session)
+Existing B-1..B-6 (READER-2 8.3) stand. B-1 remains the first gate. Additions and extensions:
+| Id | Question | Method | Decision rule |
+|---|---|---|---|
+| B-4x (extends B-4) | Does ONE block collide across its full extent, or only +-512 m? | 8,192 px at 2 m, render off; drop a car at the centre, at 1, 4 and 8 km from it, and at the corners; record rest height against `getHeight` | all points rest within 0.3 m of the surface -> one block for the city; else district blocks or BNE's moving block |
+| B-7 (extends B-2) | Load cost and RAM of city building prisms | 250,000 prisms, about 6 M triangles, as collision-only shapes merged per 1 km block (and once unmerged per building, for comparison); record load time, RSS, and physics time driving beside them | B-tri if added load <= 10 s and added RSS <= 1.5 GB; else decimate or district |
+| B-8 (new) | Are buildings stamped into the heightfield a usable wall? | flat block, a 10 m "building" stamped at 1 m and at 2 m cells; hit it head-on and at 30 degrees, at 15 and 30 m/s, 20 runs each; control: the same wall as a TSStatic box. Then stamp 20,000 samples per frame with `setHeight` while driving and record frame times | usable if the car stops within 1 cell of the wall line, never climbs above 1 m, never tunnels, damage within +-25 % of the control; streaming passes if added frame p99 <= 2 ms and no frame over 33 ms |
+| B-9 (new, cheap) | Do other `collisionType` values exist for vehicles (for example a bounds box) and do they cost less in the tree? | one TSStatic per candidate value listed by the editor's field; `castRayStatic` and a car against it; rebuild time for 10,000 of them | information only: a box primitive would shrink B-tri |
+| C-1 (new, decides C at all) | What does the per-node Lua round trip cost at step rate? | empty level, one stock car, a vehicle extension with `onPhysicsStep` that for N = 0, 50, 150, 600 nodes reads position (XYZ form) and velocity and applies a zero force; print `obj:getPhysicsDt()`; record the vehicle's physics time from the game profiler and the real-time factor, 60 s each; then one run applying a known upward force for one step to see in which step the node responds | C-walls stays alive if N = 600 costs <= 250 us per step; C-full is closed for good if N = 150 costs > 100 us |
+| C-2 (only if C-1 passes) | Is a Lua analytic wall a believable wall? | no building shape in the level; one prism in an FFI array; penalty normal force + Coulomb friction from Lua; same runs and control as B-8 | same rule as B-8, plus zero instability resets in 100 runs, plus normal-driving overhead <= 1 us per step |
+| C-3 (optional, expected to fail) | Can Lua ground match native tyres? | flat analytic ground from Lua against flat TerrainBlock: 100-0 km/h braking distance, steady-state skidpad lateral g, standstill jitter; check the wheel data stream and ABS | within 3 % on both and no jitter, or C-full is recorded as rejected by measurement |
+| C-4 (only if C-2 passes) | Data path into a vehicle VM | send 132 KB and 3.3 MB of binary to a vehicle VM (string command, then `ffi.copy`), 20 times | usable if 3.3 MB arrives in <= 50 ms spread over frames with no frame over 33 ms |
+Every run records game version, OS, GPU, and includes the READER-2 control that must show a hitch (131 k-triangle DAE).
+Order: B-1, B-4x, B-7, B-8 first (they shape the demo); C-1 is 30 minutes and can ride along; the rest only on demand.
+
+## 9. Recommendations supported by evidence
+1. Keep the decided start: static Baltimore level, collision built before load (A).
+2. Define collision as path B content: heightfield ground in one TerrainBlock, prisms from building records as
+   load-time shapes, triangles only for multi-level structures. Supported by BNE's probes; open on B-4x and B-7.
+3. Treat B-stamp as the ambitious candidate for "better than BNE": it is the only mod-level route found that streams
+   collision with no rebuild and stock physics. HYPOTHESIS until B-8.
+4. Do not build a Lua tyre/ground provider. Evidence: the contact model is native per node (3.1) and its consumers
+   (3.4) cannot be redirected without overriding stock files.
+5. Run C-1 once; it is cheap and turns the largest ESTIMATE in this report into a measurement. C-walls is decided by it.
+6. Put collision into the instruction files as a COLL class that references existing records (4.5) before the BeamNG
+   materialiser is written, so the engine path and any later custom path read the same data.
+7. Insufficient evidence to recommend for or against native engine work; it is an owner and legal question (Q3).
+
+## 10. Unresolved questions, and owner questions (deliverable 7; at most 3, each with a default)
+Unresolved: the +-512 m terrain collision range; whether Lua forces apply in the same physics step; real node counts
+and call costs; RAM of 6 M static collision triangles; whether a stamped wall behaves; the city's real building count
+and whether Baltimore fits 16.4 or 20.5 km; whether 20 mm visual/collision distance is reachable on a 2 m block grid.
+Q1. May the BeamNG.Earth session add B-4x, B-7, B-8 and the 30-minute C-1 to the B-1..B-6 list when it is free?
+    Default: yes; C-2..C-4 only if C-1 passes and you ask for them.
+Q2. Is "2.5D" collision acceptable where it applies: stamped or prism buildings you cannot drive under or into, kerbs
+    as short ramps, with real triangle collision only for bridges and overpasses? Default: yes for the demo; kerb
+    feel is then settled by B-6.
+Q3. Native engine patching for collision (the BNE gcpatch style: launcher or preload library, per game build)?
+    Default: no, not researched further and not part of this project; revisit only if B-8 and C-1 both fail and you
+    still want streamed collision better than BNE's, and only after the EULA has been read.
+
+## 11. Primary-source references (all local files, read 2026-12-15; no web access used)
+- Game Lua (bCDDL-1.1, read-only, nothing copied beyond call signatures): lua/vehicle/main.lua:55-84, 491-494;
+  lua/vehicle/jbeam/stage2.lua:158-213; lua/common/jbeam/loader.lua:400-404; lua/vehicle/wheels.lua:374;
+  lua/vehicle/controller/playerController.lua:150-205, 377; lua/vehicle/protocols.lua:159-162;
+  lua/vehicle/ai.lua:481; lua/vehicle/mapmgr.lua:212; lua/ge/extensions/core/environment.lua:1578-1660;
+  lua/ge/main.lua:331; NOTE_FOR_MODDERS.md (sections 1 to 3). EULA.pdf seen in the listing, not read.
+- BeamNG.Earth (MIT, owner's checkout, docs only, nothing edited): docs/ARCHITECTURE.md lines 7-8, 28-80, 1126-1152;
+  tools/gcpatch/README.md (first 60 lines); SECURITY.md.
+- This repo: research/places/reader2/REVIEW.md (4.2, 8.3); research/places/reader1/DESIGN_NOTES.md (1.1, 3, lines 64,
+  389); research/places/instr1/DESIGN.md (container, lines 104-129); requirements/source/worldgen-hard-list-1202.md
+  (lines 137, 275); requirements/USER_DIRECTIVE_2026-12-14_baltimore_demo.md (2026-12-15 sections).
