@@ -42,3 +42,8 @@
 - Owner: INCLUDE the waterfront facts, pavilion facts and plaza paving facts (street-photo-derived, classed PRIVATE by the earlier open-only gate) in the demo. Reason: the Pendry (Recreation Pier building) lost its pillars and arch on the front facade in the open-only demo build; licence type is not a criterion, only whether we are allowed to use the data, and the project is non-commercial.
 - The WEB open-only gate and the attribution distributable gate (ATTR-4) must therefore accept these inputs with their credits; they stay out only if a source's terms actually forbid use (check recorded terms). Roof colour facts (MD iMAP 3-inch) stay excluded until the owner says otherwise.
 - Acceptance: a before/after render shows the Pendry front facade pillars and arch restored in the browser reader.
+
+## Later 2026-12-14 (after WEB-4), owner answers
+- Include the street-photo facade facts (Mapillary-derived, e.g. storey counts that give the Pendry its arch and 6 columns) in the demo with credits; Mapillary Terms s.11 asks for its logo: add it.
+- Use the pavilion facts and plaza paving inputs (owner-supplied reference observations of third-party imagery; provider/terms not recorded): credit as owner-supplied reference observations.
+- WEB-4 facts: privacy zone off by default (commit afc8c7b); waterfront facts accepted via compiler/terms/level_sections.json (sha-pinned); Pendry still lacked arch/columns after WEB-4 because floors=2 comes from the Mapillary facade facts that --facade-observations-open-only drops.
