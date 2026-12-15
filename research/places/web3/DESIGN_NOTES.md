@@ -223,3 +223,9 @@ recovers the job, but the step must be stopped too (found while stopping a WEB-3
 - 105 identical L2 triangles kept by two chunks (new; 0 in WEB-2 because halo copies used to differ): HYPOTHESIS a
   facade element more than 3 m from its footprint, drawn identically by the owner and the halo copy, with its centroid
   on a seam within float jitter. Residual for the stitch (deduplicate exact repeats across chunks).
+
+## WEB-4 update (2026-12-14)
+Owner clarified the privacy scope: only the street address stays out of public text; the house is a normal building. The zone
+machinery described here is OFF by default since WEB-4 (`--privacy-zone on` restores it as opt-in tooling); the denylist text
+rule and tools/check_public_text.py are the privacy gate. The waterfront section is accepted with its credits by default
+(owner decision); see research/places/web4/DESIGN_NOTES.md.

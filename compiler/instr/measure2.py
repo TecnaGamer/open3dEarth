@@ -1,4 +1,6 @@
-"""INSTR-2 measurement driver: facades-from-records file for Fells Point (zone-gated), sizes per chunk type.
+"""INSTR-2 measurement driver: facades-from-records file for Fells Point, sizes per chunk type.
+WEB-4: no zone by default (every building carries its facade records); the denylist TEXT gate runs on every chunk.
+`main(privacy_zone=True)` restores the INSTR-2 zone-gated run (opt-in tooling).
 
 Reads (read only): the facade truth dump (<data>/instr2/tmp/truth, facade_dump.py), the cv9 release, the owner's
 denylist (pinned, through compiler/web/zone.Zone.load; nothing from it is printed or written: only counts).
@@ -38,7 +40,7 @@ def stable_ids(fids) -> dict:
     return out
 
 
-def main():
+def main(privacy_zone=False):
     sys.path[:0] = [str(REPO)]
     from compiler.web.zone import Zone
     rep = {}
@@ -46,7 +48,9 @@ def main():
     bs, lib = F.load_truth(TRUTH)
     fps = F.release_footprints(REL, {b["fid"] for b in bs})
     rep["load_s"] = round(time.perf_counter() - t0, 1)
-    zone, _deny = Zone.load(DATA / "private" / "denylist.json", json.loads(REGION.read_text()), FRAME)
+    zone, deny = Zone.load(DATA / "private" / "denylist.json", json.loads(REGION.read_text()), FRAME)
+    if not privacy_zone:
+        zone = None                                   # WEB-4 default: no zone gate
     keep, held = F.select_public(bs, fps, zone)
     rep["buildings"] = {"records": len(bs), "public_with_facades": len(keep), "held_back_massing": held,
                         "no_footprint": sum(b["fid"] not in fps for b in bs)}
@@ -75,7 +79,7 @@ def main():
             (dump / "index.json").write_text(json.dumps(idx))
             zch = [dict(c, codec=C.ZSTD) for c in ch]
             t1 = time.perf_counter()
-            rep["write"] = F.write_file(OUT / "fells_facades_v1.o3i", zch, zone, fps, keep)
+            rep["write"] = F.write_file(OUT / "fells_facades_v1.o3i", zch, zone, fps, keep, deny=deny)
             rep["write"]["write_and_scan_s"] = round(time.perf_counter() - t1, 1)
             rep["write"]["sha256"] = hashlib.sha256((OUT / "fells_facades_v1.o3i").read_bytes()).hexdigest()
     rep["sizes"] = sizes

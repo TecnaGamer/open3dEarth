@@ -7,7 +7,11 @@ representative point; the whole building comes from that tile):
   FMAT  CRITICAL   {"lib": {stone_repeat, uv_scale of the names used}, "b": [{"mats", "roof"?}]} (records codec)
   IDS   ancillary  [[class, source, key] ...] stable ids of the same buildings (records codec; editor use)
 
-THE privacy rule (owner decision 2026-12-14, WEB-1 zone.py: "denylist zone = public massing only"; WEB-1 cut_region):
+WEB-4 (owner 2026-12-14, privacy scope clarified): by default there is NO zone gate (zone=None): the house is a normal
+building and only the street address stays out of public text. The privacy gate is then the denylist TEXT rule over every
+chunk payload (`deny=`, export_package.FoldedDenylist), run before any byte is written. The zone gate below is opt-in
+tooling (pass a Zone):
+the zone rule (WEB-1 zone.py: "denylist zone = public massing only"; WEB-1 cut_region):
 a building whose released footprint grown by FOOTPRINT_PAD_M meets Z is public massing only, so it may have NO
 FACD / BSHL / FMAT / IDS record. Two independent checks, both fail closed and print no geometry:
   1. write gate   (zone_gate): refuses any record whose building footprint (+ pad) meets Z, before any byte is written;
@@ -97,8 +101,28 @@ def tile_of(fp) -> tuple:
 
 # ---- THE privacy rule ------------------------------------------------------------------------------------------------
 def private(fp, zone) -> bool:
-    """True when the building must be public massing only: its footprint grown by FOOTPRINT_PAD_M meets Z."""
-    return (not zone.empty) and fp.buffer(FOOTPRINT_PAD_M).intersects(zone.geom)
+    """True when the building must be public massing only: its footprint grown by FOOTPRINT_PAD_M meets Z (never without a
+    zone: WEB-4 default zone=None)."""
+    return zone is not None and (not zone.empty) and fp.buffer(FOOTPRINT_PAD_M).intersects(zone.geom)
+
+
+class DeniedText(InstrError):
+    """A chunk payload holds a denylisted identifier (no matched text in the message)."""
+
+
+def text_gate(chunks, deny):
+    """WEB-4 privacy gate: refuse when any chunk payload contains a denylisted identifier (FoldedDenylist text rule: NFKC +
+    case fold, escaped spellings decoded). deny None: nothing to check."""
+    if deny is None:
+        return
+    from ..ops.export_package import FoldedDenylist
+    f = FoldedDenylist.of(deny)
+    for c in chunks:
+        raw = bytes(c["payload"])
+        if f.text_denied(raw):
+            raise DeniedText("a chunk payload contains a denied identifier")
+        if c["type"] != b"BSHL" and f.obj_denied(R.decode_records(raw)):     # records chunks: decoded keys and values too
+            raise DeniedText("a chunk payload contains a denied identifier")
 
 
 def select_public(buildings, fps, zone):
@@ -186,6 +210,8 @@ def scan_file(path, zone, fps=None, node="node") -> dict:
     for _tx, _ty, _i, fid, xy in expand_file_node(path, node):
         nb += 1
         nt += len(xy)
+        if zone is None:                       # WEB-4 default: no zone; the decode itself is still checked
+            continue
         if fps is not None and (fps.get(fid) is None or private(fps[fid], zone)):
             raise ZoneRefusal("file holds a facade record for a building in the private zone (public massing only)")
         if not zone.empty and zone.tri_hits(xy).any():
@@ -193,10 +219,13 @@ def scan_file(path, zone, fps=None, node="node") -> dict:
     return {"buildings": nb, "triangles": nt, "zone_hits": 0}
 
 
-def write_file(path, chunks, zone, fps, buildings, node="node", force_unsafe_for_test=False) -> dict:
-    """Write gate, staging write, read-time scan, then atomic rename. `force_unsafe_for_test` skips ONLY the write gate
-    (tests use it to show the read check alone catches a private record); the read check is never skipped."""
-    if not force_unsafe_for_test:
+def write_file(path, chunks, zone=None, fps=None, buildings=None, node="node", force_unsafe_for_test=False,
+               deny=None) -> dict:
+    """Denylist text gate, (zone gate when a zone is given), staging write, read-time scan, then atomic rename.
+    zone None (WEB-4 default): no zone gate and no zone check in the read-time scan. `force_unsafe_for_test` skips ONLY the
+    zone write gate (tests use it to show the read check alone catches a private record); the read check is never skipped."""
+    text_gate(chunks, deny)
+    if zone is not None and not force_unsafe_for_test:
         zone_gate(buildings, fps, zone)
     buf = K.write(chunks)
     path = Path(path)

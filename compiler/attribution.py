@@ -459,6 +459,114 @@ def _facts(fx, fact_rules, now: TermsRegistry):
     return sources, credits, blockers
 
 
+# ---- WEB-4: level sections from non-OPEN input files accepted by owner decision (research/places/web4/DESIGN_NOTES.md 2)
+SECTIONS_PATH = Path(__file__).resolve().parent / "terms" / "level_sections.json"
+_SHA = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+def _load_sections(path: Path) -> tuple:
+    raw, doc = _json(Path(path), "SECTION_RULES_UNREADABLE")
+    if doc.get("schema") != "o3e.level_sections" or doc.get("schema_version") != 1:
+        _fail("SECTION_RULES_UNREADABLE", "unsupported level sections schema")
+    out = {}
+    for name, e in (doc.get("sections") or {}).items():
+        src = e.get("sources") if isinstance(e, dict) else None
+        if not (_text(e.get("style")) and _text(e.get("decision")) and isinstance(e.get("spec_sha256"), list)
+                and e["spec_sha256"] and all(isinstance(d, str) and _SHA.fullmatch(d) for d in e["spec_sha256"])
+                and isinstance(src, dict) and src
+                and all(isinstance(s, dict) and _text(s.get("terms")) and _text(s.get("report_attribution"))
+                        and (s.get("photo_ref_prefix") is None or _text(s["photo_ref_prefix"])) for s in src.values())):
+            _fail("SECTION_RULES_UNREADABLE", f"section {name!r} needs style, decision, spec digests and sources")
+        out[name] = e
+    return canon.digest_bytes(raw), out
+
+
+def sections_from_report(report: dict, specs: dict) -> list:
+    """WEB-4: the named build-report sections with their pinned input files read as data (no adapter import).
+    specs: {section name: path of the input file the level was built with}; the file's sha256 must equal the
+    report's spec_sha256 (fail closed SECTION_SPEC_CHANGED). -> [{name, style, licence_class, spec_sha256,
+    attribution: [report lines], photos: [(ref, creator, date)]}] (photos: every {ref, creator} record of the file)."""
+    out = []
+    for name in sorted(specs):
+        sec = report.get(name)
+        if not isinstance(sec, dict):
+            _fail("SECTION_MISSING", f"the build report has no section {name!r}")
+        try:
+            raw = Path(specs[name]).read_bytes()
+        except OSError:
+            _fail("SECTION_SPEC_MISSING", f"section {name!r}: its input file cannot be read")
+        dig = "sha256:" + hashlib.sha256(raw).hexdigest()
+        if "sha256:" + str(sec.get("spec_sha256")) != dig:
+            _fail("SECTION_SPEC_CHANGED", f"section {name!r}: the input file is not the one the level was built with")
+        photos = set()
+
+        def walk(o):
+            if isinstance(o, dict):
+                if _text(o.get("ref")) and _text(o.get("creator")):
+                    photos.add((o["ref"], o["creator"], str(o.get("date") or "")))
+                for v in o.values():
+                    walk(v)
+            elif isinstance(o, list):
+                for v in o:
+                    walk(v)
+        walk(json.loads(raw))
+        at = sec.get("attribution") or []
+        at = [at] if isinstance(at, str) else at
+        if not (isinstance(at, list) and at and all(_text(a) for a in at)):
+            _fail("SECTION_MALFORMED", f"section {name!r} states no attribution lines")
+        out.append({"name": name, "style": sec.get("style"), "licence_class": sec.get("licence_class"),
+                    "spec_sha256": dig, "attribution": sorted(set(at)), "photos": sorted(photos)})
+    return out
+
+
+def _sections(secs, srules, now: TermsRegistry):
+    """-> (level_sections entries, {terms: [per-photo credit lines]}, blockers). Fail closed on anything unreviewed."""
+    entries, credits, blockers = [], {}, []
+    for s in secs:
+        rule = srules.get(s["name"])
+        if rule is None:
+            _fail("SECTION_UNKNOWN", f"section {s['name']!r} has no reviewed entry in level_sections.json")
+        if s["style"] != rule["style"] or s["spec_sha256"] not in rule["spec_sha256"]:
+            _fail("SECTION_UNREVIEWED", f"section {s['name']!r}: style or input file is not a reviewed one")
+        by_line = {v["report_attribution"]: k for k, v in rule["sources"].items()}
+        used = {}
+        for line in s["attribution"]:
+            if line not in by_line:
+                _fail("SECTION_SOURCE_UNMAPPED", f"section {s['name']!r}: attribution line {line!r} maps to no "
+                                                 "reviewed source")
+            used[by_line[line]] = rule["sources"][by_line[line]]
+        by_prefix = {v["photo_ref_prefix"]: k for k, v in used.items() if v.get("photo_ref_prefix")}
+        lines = {}
+        for ref, creator, date in s["photos"]:
+            k = next((k for p, k in by_prefix.items() if ref.startswith(p)), None)
+            if k is None:
+                _fail("SECTION_SOURCE_UNMAPPED", f"section {s['name']!r}: photo {ref!r} has no stated, reviewed source")
+            pid = ref.split(":", 1)[1]
+            lines.setdefault(used[k]["terms"], set()).add(
+                f"{creator} (Mapillary image {pid}" + (f", captured {date})" if date else ")")
+                if k == "mapillary" else f"{creator} ({ref})")
+        srcs = []
+        for k in sorted(used):
+            t = used[k]["terms"]
+            trec = now.records.get(t)
+            if trec is None:
+                _fail("UNKNOWN_TERMS", f"section {s['name']!r}: unresolvable terms record {t!r}")
+            redis = (trec.get("permissions") or {}).get("redistribute_compiled")
+            ok = redis is None or redis in GRANTS
+            if not ok:
+                blockers.append({"id": "NOT_DISTRIBUTABLE_SECTION_" + re.sub(r"[^A-Z0-9]+", "_", s["name"].upper()),
+                                 "key": k, "terms": t,
+                                 "text": f"Level section {s['name']!r} uses {t}, which grants redistribute_compiled "
+                                         f"{redis!r}."})
+            credits.setdefault(t, set()).update(lines.get(t, set()))
+            srcs.append({"key": k, "terms": t, "report_attribution": used[k]["report_attribution"],
+                         "credits": sorted(lines.get(t, set())), "distributable": ok})
+        entries.append({"name": s["name"], "style": s["style"], "licence_class": s["licence_class"],
+                        "spec_sha256": s["spec_sha256"], "decision": rule["decision"], "use": rule.get("use", ""),
+                        "sources": srcs})
+    return entries, {t: sorted(v) for t, v in credits.items()}, blockers
+
+
 def _collapse(strings, aliases) -> list:
     out = []
     for s in strings:
@@ -470,11 +578,13 @@ def _collapse(strings, aliases) -> list:
 
 def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, texture_sets=None,
           registry_path: Path = REGISTRY_PATH, snapshot_dir: Path = SNAPSHOT_DIR, facts=None,
-          distributable: bool = False) -> dict:
+          distributable: bool = False, sections=None, sections_path: Path = SECTIONS_PATH) -> dict:
     """-> the attribution manifest document (without the text digest). Raises AttributionError.
     `texture_sets`: material sets an adapter applied on top of the release (build report texture_sets_used).
     `facts`: facts_from_report() of the level's build report (ATTR-4). `distributable`: refuse (NOT_DISTRIBUTABLE)
-    when any content is not distributable; this never lifts the constant BLOCKED status."""
+    when any content is not distributable; this never lifts the constant BLOCKED status.
+    `sections` (WEB-4): sections_from_report() of report sections accepted by owner decision; each needs a reviewed
+    entry in `sections_path` (pinned input file, every attribution line mapped to a terms record). None: unchanged."""
     release_dir, data_root = Path(release_dir), Path(data_root)
     try:
         chk = check_release(release_dir)
@@ -533,6 +643,11 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
     assets = _assets(texture_sets, rules, registry)
     fx = facts or {"report": None, "facts": [], "sources": {}, "credits": []}
     fact_sources, fact_credits, blockers = _facts(fx, fact_rules, now)
+    sect_entries, sect_credits = None, {}
+    if sections is not None:
+        _, srules = _load_sections(sections_path)
+        sect_entries, sect_credits, sblock = _sections(sections, srules, now)
+        blockers += sblock
     if fx.get("release") is not None and fx["release"] != canon.hex_of(chk["manifest_digest"]):
         blockers.insert(0, {"id": "REPORT_RELEASE_MISMATCH", "key": "", "terms": "",
                             "text": f"The build report names release {str(fx['release'])[:16]}..., not this release; "
@@ -554,7 +669,7 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
         used_terms |= set(p["terms"])
     # facade-fact records the release does not read are answered by the current registry (the facts are a level
     # build input, not bound to the release's registry); a record the release also reads stays pinned
-    fact_terms = {s["terms"] for s in fact_sources}
+    fact_terms = {s["terms"] for s in fact_sources} | {x["terms"] for e in (sect_entries or []) for x in e["sources"]}
     fact_only = fact_terms - used_terms
     used_terms |= fact_terms
 
@@ -653,6 +768,14 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
                 (mandatory if req else courtesy).add(a)
                 if a not in info["mandatory"] + (info["courtesy"] if not req else []):
                     (info["mandatory"] if req else info["courtesy"]).append(a)
+    for t, lines in sorted(sect_credits.items()):         # WEB-4: per-photo credits of accepted level sections
+        req = bool(now.records[t].get("attribution_required") if t in fact_only
+                   else registry.record(t).get("attribution_required"))
+        info = terms_out[t]
+        for a in lines:
+            (mandatory if req else courtesy).add(a)
+            if a not in info["mandatory"] + (info["courtesy"] if not req else []):
+                (info["mandatory"] if req else info["courtesy"]).append(a)
     for t in sorted(used_terms):                          # EDIT-3: local-only terms (edit layers) never distribute
         trec = now.records[t] if t in fact_only else registry.record(t)
         if trec.get("local_only"):
@@ -677,7 +800,7 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
         info["mandatory"] = _collapse(info["mandatory"], aliases)
         info["courtesy"] = [x for x in _collapse(info["courtesy"], aliases) if x not in info["mandatory"]]
 
-    return {"schema": "o3e.attribution_manifest", "schema_version": 1, "region": man["region"],
+    doc = {"schema": "o3e.attribution_manifest", "schema_version": 1, "region": man["region"],
             "release_manifest": chk["manifest_digest"], "terms_registry": now.digest,
             "release_terms_registry": then.digest, "terms_records": pins,
             "attribution_rules": rules_digest, "distribution_status": DISTRIBUTION_STATUS,
@@ -691,6 +814,9 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
             "unresolved": [unresolved[k] for k in sorted(unresolved)],
             "build_report": fx["report"], "fact_sources": fact_sources, "fact_credits": fact_credits,
             "distribution_blockers": blockers}
+    if sect_entries is not None:
+        doc["level_sections"] = sect_entries
+    return doc
 
 
 def render_text(doc: dict) -> bytes:
@@ -729,6 +855,10 @@ def render_text(doc: dict) -> bytes:
         for c in doc["fact_credits"]:
             lines += [f"  {c['source']} ({c['licence_class']}, {c['facts']} facts) [{', '.join(c['terms'])}]"]
             lines += [f"    {a}" for a in c["attribution"]]
+    for e in doc.get("level_sections") or []:
+        lines += ["", f"Level section {e['name']} ({e['licence_class']} input file, accepted: {e['decision']}):"]
+        for x in e["sources"]:
+            lines += [f"  {x['report_attribution']} [{x['terms']}]"] + [f"    {a}" for a in x["credits"]]
     lines += ["", "Unresolved:"] + [f"  {u['id']}: {u['text']}" for u in doc["unresolved"]]
     lines += ["", f"Sources, versions and URLs: {MANIFEST_NAME}"]
     return ("\n".join(lines) + "\n").encode()

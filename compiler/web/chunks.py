@@ -998,14 +998,19 @@ def load_run(work: Path) -> tuple:
 
 
 def stitch(work, region_path, out_dir, denylist_path, three_dir, area="fellspoint_chunked", zone_edge="blend",
-           log=print) -> dict:
-    """one site from the owned geometry of every chunk (build.assemble: same tiles, zone rule and scans as build_site)"""
+           log=print, privacy_zone="off") -> dict:
+    """one site from the owned geometry of every chunk (build.assemble: same tiles, zone rule and scans as build_site).
+    privacy_zone (WEB-4): "off" (default, no zone geometry; denylist text rule only) or "on" (WEB-2 zone)."""
     from .zone import Zone
     work = Path(work)
     meta, parts = load_run(work)
     region = json.loads(Path(region_path).read_text())
     _, fr = region_frame(region)
+    if privacy_zone not in ("off", "on") or (privacy_zone == "off" and zone_edge != "blend"):
+        raise ChunkError("privacy_zone must be off or on; zone options need on")
     zone, deny = Zone.load(denylist_path, region, fr.digest)
+    if privacy_zone == "off":
+        zone = Zone(None)
     amats, relmats, feats, l2 = {}, {}, [], {}
     for p in parts:
         if p["open_only"]:

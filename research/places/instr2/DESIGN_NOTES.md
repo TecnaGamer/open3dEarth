@@ -219,3 +219,9 @@ missing LICENSE file must be resolved first (MIT per its metadata; take the lice
 - WEB-2 blend band and fade variants are not carried by FMAT (section 3).
 - mesh v2 has no JS decoder yet (the gain is 1.8 %). LZMA and the dictionary transport are unmeasured in a browser.
 - No browser measurement of anything in this task.
+
+## WEB-4 update (2026-12-14)
+The zone-gated writer is OFF by default since WEB-4 (owner: the house is a normal building; only the street address stays out of
+public text): `write_file(..., zone=None)` writes every building and runs the denylist TEXT gate (`deny=`, FoldedDenylist on every
+chunk payload and decoded record) instead; passing a Zone restores the gate below. measure2.main() defaults to no zone.
+See research/places/web4/DESIGN_NOTES.md.

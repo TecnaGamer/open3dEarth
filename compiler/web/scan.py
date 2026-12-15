@@ -4,7 +4,11 @@
                 spellings decoded), public-text patterns (tools/check_public_text.py), closed container subset (gltf.read_tile),
                 and the zone rule: no triangle of a non-base material meets Z (zone.py).
   scan_library  the shared material library: base materials are flat (no texture), every texture path is a library file.
-  open_only_problems  the build report of the level: no PRIVATE-class fact, no non-open input section (fail closed).
+  open_only_problems  the build report of the level: no PRIVATE-class fact, no non-open input section (fail closed), except
+                the sections the caller accepts by name (WEB-4: owner decision; attribution.py then requires a reviewed
+                entry with credits for each, compiler/terms/level_sections.json).
+WEB-4: the zone rule and the start-view distance rule apply only when a zone is given (build privacy_zone "on"); by default
+the zone is empty and the denylist text rule + public-text rule are the privacy gate.
   scan_site     all of the above over a written site directory, plus every text file and the start views.
 Messages are fixed text plus file names inside the site; never denylist content."""
 from __future__ import annotations
@@ -250,10 +254,17 @@ def scan_library(library: dict, site: Path | None = None) -> None:
 
 
 # ---- the open-only gate over the level's build report ------------------------------------------------------------------
-def open_only_problems(report: dict, layouts=None) -> list:
+def open_only_problems(report: dict, layouts=None, accept=()) -> list:
     """-> list of fixed-text problems; empty = the level was built from open-class facts only (as far as the report and the
     facade layouts state; an input the report does not describe cannot be judged here: build.py also runs
-    attribution.build(distributable=True))."""
+    attribution.build(distributable=True)). accept (WEB-4): top-level report sections accepted by owner decision although
+    their input is not OPEN class (skipped here; attribution.build(sections=...) must then accept each one with credits).
+    Only sections a reviewed entry could cover may be named: never a refused section (imagery) or the facade facts."""
+    accept = tuple(accept or ())
+    bad = [k for k in accept if k in REFUSED_SECTIONS or k in ("facades", "height_facts", "building_shapes")]
+    if bad:
+        return [f"accept names a section that cannot be accepted here: {k}" for k in bad]
+    report = {k: v for k, v in report.items() if k not in accept}
     probs = []
 
     def walk(o, path):

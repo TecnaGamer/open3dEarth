@@ -4,7 +4,10 @@ credits). research/places/web1/DESIGN_NOTES.md.
   L2 (128 m)  the adapter's look: its DAE tiles converted to quantised GLB (DAE -> GLB of our own DAE subset; collision dropped)
   L1 (512 m)  the release's own geometry (buildings, roads, kerbs, terrain, water; no trees), flat public-base materials
   L0 (2048 m) buildings as prisms over a 16 m ground grid, flat public-base materials
-Inside the private zone (zone.py) L2 holds only public-base geometry from the release. Each tile is zlib-compressed and
+WEB-4 (research/places/web4/DESIGN_NOTES.md): by default there is NO private zone (owner 2026-12-14: only the street address
+stays out of public text; the house is a normal building). The denylist text rule and tools/check_public_text.py stay the
+privacy gate on every published file. `privacy_zone="on"` restores the WEB-1/2/3 zone (opt-in tooling): inside the private
+zone (zone.py) L2 then holds only public-base geometry from the release. Each tile is zlib-compressed and
 written twice: as its own file (plain static servers answer no byte ranges) and inside a pack per 1,024 m block (range
 requests on object storage). Nothing is written unless every tile, the material library, every text file and the start views
 pass the scans (scan.py), the build report passes the open-only gate, and attribution.build(distributable=True) succeeds.
@@ -51,6 +54,13 @@ INTERIM_FACT_SOURCES = {"usgs_3dep": {
     "terms": "us.usgs.3dep@3",
     "source_records": ["sha256:2cee7595c4672494ef5ea0884960405d49375080b831705f34c1570293211719"],
     "evidence": "WEB-1 interim (pending review): HGT-1 height fact, USGS 3DEP lidar MD_4County_D24, licence_class OPEN."}}
+
+
+# WEB-4 defaults (compiler/web only): no privacy zone; report sections from non-OPEN input files accepted by owner decision
+# (USER_DIRECTIVE_2026-12-14_baltimore_demo.md "photo-derived facts in the demo") WITH credits through the reviewed
+# compiler/terms/level_sections.json; pavilion facts and plaza paving are held there (source terms not recorded).
+PRIVACY_ZONE = "off"
+PHOTO_SECTIONS = ("waterfront",)
 
 
 class BuildError(ValueError):
@@ -552,6 +562,20 @@ def credits_html(doc: dict, extra: dict) -> str:
         out += ["<h2>Facade facts</h2><ul>"]
         out += [f"<li>{e(c['source'])}: {e('; '.join(c['attribution']))}</li>" for c in doc["fact_credits"]]
         out += ["</ul>"]
+    if doc.get("level_sections"):                       # WEB-4: photo-derived facts accepted by owner decision
+        out += ["<h2>Photo-derived facts</h2>"]
+        for sec in doc["level_sections"]:
+            out += [f"<h3>{e(sec['name'])}</h3><ul>"]
+            for x in sec["sources"]:
+                pub = doc["terms"].get(x["terms"], {}).get("publisher", x["terms"])
+                out += [f"<li>{e(pub)}: {e(x['report_attribution'])}"]
+                if x["credits"]:
+                    out += ["<ul>"] + [f"<li>{e(c)}</li>" for c in x["credits"]] + ["</ul>"]
+                out += ["</li>"]
+            out += ["</ul>"]
+        out += ['<p>Street photos: <a href="https://www.mapillary.com" rel="noopener">Mapillary</a> (facts read from '
+                'the photos; no photo is published).</p>'] if any(x["terms"] == "com.mapillary@1" for s in
+                                                                   doc["level_sections"] for x in s["sources"]) else []
     if doc["courtesy_attribution"]:
         out += ["<h2>Also thanks to</h2><ul>"] + [f"<li>{e(s)}</li>" for s in doc["courtesy_attribution"]] + ["</ul>"]
     out += ["<h2>Software</h2><ul><li>three.js (MIT licence): <a href=\"../vendor/THREE_LICENSE.txt\">licence</a></li>",
@@ -568,10 +592,20 @@ def short_attribution(doc: dict) -> list:
 
 
 def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, three_dir, data_root, area="fellspoint",
-               log=print, zone_edge="blend", zone_core="massing", generic_build=None) -> dict:
-    """zone_edge: "blend" (WEB-2 default, EdgePlan) or "hard" (the WEB-1 flat patch, byte-identical to WEB-1).
+               log=print, zone_edge="blend", zone_core="massing", generic_build=None, privacy_zone=PRIVACY_ZONE,
+               photo_sections=PHOTO_SECTIONS, section_specs=None) -> dict:
+    """privacy_zone (WEB-4): "off" (default: no zone geometry; the denylist is loaded for the text rule only) or "on" (the
+    WEB-1/2/3 zone with the options below; they are refused with "off", where they would do nothing).
+    photo_sections (WEB-4): report sections accepted although their input file is not OPEN class; each needs its input
+    file in section_specs {name: path} (pinned by the report digest; creator credits) and a reviewed entry in
+    compiler/terms/level_sections.json (attribution.py). () = the strict WEB-1 open-only gate.
+    zone_edge: "blend" (WEB-2 default, EdgePlan) or "hard" (the WEB-1 flat patch, byte-identical to WEB-1).
     zone_core (WEB-3): "massing" (default, WEB-2 byte-identical) or "generic": the zone and the plan's drawn buildings come
     from `generic_build`, a fact-free adapter level of the same release (research/places/web3/DESIGN_NOTES.md B)."""
+    if privacy_zone not in ("off", "on"):
+        raise BuildError("privacy_zone must be off or on")
+    if privacy_zone == "off" and (zone_edge != "blend" or zone_core != "massing" or generic_build is not None):
+        raise BuildError("zone options need privacy_zone on")
     if zone_edge not in ("blend", "hard"):
         raise BuildError("zone_edge must be blend or hard")
     if zone_core not in ("massing", "generic"):
@@ -589,13 +623,20 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     raw_report = report_path.read_bytes()
     report = json.loads(raw_report)
     layouts = _json(build_dir / "facade_layouts.json") if (build_dir / "facade_layouts.json").is_file() else None
-    probs = scan.open_only_problems(report, layouts)
+    photo_sections = tuple(photo_sections or ())
+    probs = scan.open_only_problems(report, layouts, accept=photo_sections)
     if probs:
         raise BuildError("the level is not an open-only build: " + "; ".join(probs[:8]))
+    present = [k for k in photo_sections if k in report]
+    specs = dict(section_specs or {})
+    if sorted(specs) != sorted(present):
+        raise BuildError("every accepted photo section in the report needs its input file (section_specs), and only those")
     if report.get("release") != release_dir.name:
         raise BuildError("the release is not the one the level was built from")
     region = _json(region_path)
     zone, deny = Zone.load(denylist_path, region, report["frame"])
+    if privacy_zone == "off":
+        zone = Zone(None)                               # WEB-4: no zone geometry; `deny` keeps the text rule
     # attribution: fail closed on anything not distributable (PRIVATE facts, local-only layers)
     rules = json.loads(A.RULES_PATH.read_text())
     for k, v in INTERIM_FACT_SOURCES.items():
@@ -607,7 +648,8 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     try:
         doc = A.build(release_dir, region_path, data_root, rules_path=Path(fh.name),
                       texture_sets=A.texture_sets_from_report(report_path, report),
-                      facts=A.facts_from_report(report_path, (raw_report, report)), distributable=True)
+                      facts=A.facts_from_report(report_path, (raw_report, report)), distributable=True,
+                      **({"sections": A.sections_from_report(report, specs)} if present else {}))
     finally:
         Path(fh.name).unlink(missing_ok=True)
     log(f"attribution: {len(doc['mandatory_attribution'])} required credits, {len(doc['terms'])} terms records")

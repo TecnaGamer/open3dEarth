@@ -138,3 +138,9 @@ Shots of the stitched 2x2 site across the seams: research/places/web2/shots/04-0
 06 shows one large building that spans a seam, drawn whole from its owner chunk.
 Projection (ESTIMATE): with 1 km cores and the same 128 m halo the overlap factor is (1.256)^2 = 1.58 instead of 2.1, so
 about 23 core-min per km2 of region for this flag set, plus the unmeasured per-chunk measure chain.
+
+## WEB-4 update (2026-12-14)
+Owner clarified the privacy scope: only the street address stays out of public text; the house is a normal building. The zone
+machinery described here is OFF by default since WEB-4 (`--privacy-zone on` restores it as opt-in tooling); the denylist text
+rule and tools/check_public_text.py are the privacy gate. The waterfront section is accepted with its credits by default
+(owner decision); see research/places/web4/DESIGN_NOTES.md.

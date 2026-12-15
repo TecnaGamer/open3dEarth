@@ -3,9 +3,12 @@
   W='import sys; sys.path.insert(0, "."); from compiler.web.__main__ import main; sys.exit(main(sys.argv[1:]))'
   <venv python> -I -B -c "$W" build --build <adapter build out dir> --release <release dir> --region <region json>
         --out <site dir> [--denylist <data root>/private/denylist.json] [--three <three-0.147.0 dir>] [--data-root DIR]
-        [--zone-edge blend|hard]
+        [--photo-sections waterfront|none] [--section-spec waterfront=<input file>]
+        [--privacy-zone off|on [--zone-edge blend|hard] [--zone-core massing|generic --generic-build DIR]]
   <venv python> -I -B -c "$W" scan-site --site <site dir> --region <region json> --frame <sha256:...>
-        [--denylist ...]
+        [--denylist ...] [--privacy-zone off|on]
+WEB-4 defaults: no privacy zone (the denylist text rule and check_public_text are the privacy gate); the waterfront section
+accepted with its credits (needs --section-spec waterfront=<the waterfront spec the level was built with>).
 Serve the site with any static file server, e.g. `python3 -m http.server 8000 --directory <site dir>`."""
 from __future__ import annotations
 
@@ -16,6 +19,7 @@ import sys
 from pathlib import Path
 
 DATA = Path(os.environ.get("O3E_DATA_ROOT") or Path.home() / "open3dearth-data")
+PHOTO_SECTIONS_DEFAULT = ("waterfront",)          # = build.PHOTO_SECTIONS (kept import-free here; a test pins equality)
 
 
 def main(argv=None):
@@ -30,6 +34,12 @@ def main(argv=None):
     b.add_argument("--three", default=str(DATA / "cache" / "three-0.147.0"))
     b.add_argument("--data-root", default=str(DATA))
     b.add_argument("--area", default="fellspoint")
+    b.add_argument("--privacy-zone", choices=("off", "on"), default="off",
+                   help="WEB-4: off (default, no zone geometry) or on (the WEB-1/2/3 zone; zone options need it)")
+    b.add_argument("--photo-sections", default=",".join(PHOTO_SECTIONS_DEFAULT),
+                   help="WEB-4: report sections accepted with credits (comma list; 'none' = strict open-only)")
+    b.add_argument("--section-spec", action="append", default=[],
+                   help="WEB-4: NAME=PATH, the input file of an accepted section (pinned by the report digest)")
     b.add_argument("--zone-edge", choices=("blend", "hard"), default="blend",
                    help="WEB-2: blended zone edge (default) or the WEB-1 hard flat patch")
     b.add_argument("--zone-core", choices=("massing", "generic"), default="massing",
@@ -41,6 +51,7 @@ def main(argv=None):
     s.add_argument("--region", required=True)
     s.add_argument("--frame", required=True)
     s.add_argument("--denylist", default=str(DATA / "private" / "denylist.json"))
+    s.add_argument("--privacy-zone", choices=("off", "on"), default="off", help="WEB-4: zone rule off (default) or on")
     s.add_argument("--generic-build", default=None, help="WEB-3: the generic level a generic-core site was built with")
     s.add_argument("--generic-alias", default=None,
                    help="WEB-3: JSON {generic material: drawn material} (the build result's generic_alias; kept outside the site)")
@@ -65,6 +76,7 @@ def main(argv=None):
     t.add_argument("--denylist", default=str(DATA / "private" / "denylist.json"))
     t.add_argument("--three", default=str(DATA / "cache" / "three-0.147.0"))
     t.add_argument("--zone-edge", choices=("blend", "hard"), default="blend")
+    t.add_argument("--privacy-zone", choices=("off", "on"), default="off")
     m = sub.add_parser("chunk-compare")
     m.add_argument("--single", required=True)
     m.add_argument("--chunked", required=True)
@@ -77,7 +89,8 @@ def main(argv=None):
                             C.chunk_safe_flags(a.data_root, stable_seed=a.stable_seed), keep=a.keep,
                             overlay=C.dirty_overlay() if a.overlay_dirty else (), workers=a.workers, hold_paths=a.hold)
         elif a.cmd == "chunk-stitch":
-            r = C.stitch(a.work, a.region, a.out, a.denylist, a.three, zone_edge=a.zone_edge)
+            r = C.stitch(a.work, a.region, a.out, a.denylist, a.three, zone_edge=a.zone_edge,
+                         privacy_zone=a.privacy_zone)
         else:
             r = C.compare(a.single, a.chunked)
         print(json.dumps(r, indent=1, default=str))
@@ -88,10 +101,23 @@ def main(argv=None):
     from ..attribution import AttributionError
     try:
         if a.cmd == "build":
+            secs = () if a.photo_sections.strip().lower() == "none" else \
+                tuple(x.strip() for x in a.photo_sections.split(",") if x.strip())
+            specs = {}
+            for kv in a.section_spec:
+                k, sep, v = kv.partition("=")
+                if not sep or not k or not v or k in specs:
+                    raise B.BuildError("--section-spec needs NAME=PATH, once per section")
+                specs[k] = v
             r = B.build_site(a.build, a.release, a.region, a.out, a.denylist, a.three, a.data_root, a.area,
-                             zone_edge=a.zone_edge, zone_core=a.zone_core, generic_build=a.generic_build)
+                             zone_edge=a.zone_edge, zone_core=a.zone_core, generic_build=a.generic_build,
+                             privacy_zone=a.privacy_zone, photo_sections=secs, section_specs=specs)
         else:
             zone, deny = Zone.load(a.denylist, json.loads(Path(a.region).read_text()), a.frame)
+            if a.privacy_zone == "off":
+                if a.generic_build:
+                    raise B.BuildError("--generic-build needs --privacy-zone on")
+                zone = Zone(None)
             gref = None
             if a.generic_build:
                 rep = json.loads((Path(a.generic_build) / "build_report.json").read_text())

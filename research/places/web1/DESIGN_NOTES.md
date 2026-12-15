@@ -82,3 +82,9 @@ fps over an automatic orbit (`?bench=10`), open-only gate, scan_site result, che
 The renderer string is masked by the browser; GPU class not recorded. Site build 49 s; site 57 MB on disk (tiles stored twice).
 Fixed after the first browser run: base (L1/zone) colours linearised and the release's magenta kerb placeholder replaced; the
 "Loading" label stuck after the first view; start views named; build id covers views. Shots: research/places/web1/shots/01-04.
+
+## WEB-4 update (2026-12-14)
+Owner clarified the privacy scope: only the street address stays out of public text; the house is a normal building. The zone
+machinery described here is OFF by default since WEB-4 (`--privacy-zone on` restores it as opt-in tooling); the denylist text
+rule and tools/check_public_text.py are the privacy gate. The waterfront section is accepted with its credits by default
+(owner decision); see research/places/web4/DESIGN_NOTES.md.
