@@ -530,6 +530,16 @@
    "role": "world_prior",
    "value_sha256": "d9b8afff420fc66a2156b834b56012907489d7233fd8007ef1a2614fac815f10"
   },
+  "compiler/adapters/beamng/facade.py::SEED_ANCHOR_M": {
+   "calibration_target": null,
+   "evidence": "WEB-3 seed-key rule stable-key@1 (research/places/web3/DESIGN_NOTES.md A3): grid of the ECEF anchor that disambiguates buildings without a unique external key, and of the wall key. Part of the key format: changing it changes every such seed; not a tuning value.",
+   "file": "compiler/adapters/beamng/facade.py",
+   "kind": "py",
+   "label": "STANDARD",
+   "name": "SEED_ANCHOR_M",
+   "role": "format",
+   "value_sha256": "d0ff5974b6aa52cf562bea5921840c032a860a91a3512f7fe8f768f6bbe005f6"
+  },
   "compiler/adapters/beamng/facade.py::SEGMENTAL_RISE": {
    "calibration_target": null,
    "evidence": "In-code comment ESTIMATE or chosen detail dimension (metres); no measurement.",

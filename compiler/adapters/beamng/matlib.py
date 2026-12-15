@@ -128,6 +128,7 @@ class MaterialLibrary:
         self.choice = {}                                  # (fid, palette) -> (name or None, record)
         self.roofs = {}                                   # fid -> name or None
         self.buildings = {}                               # fid -> report record
+        self.seed_of = {}                                 # WEB-3 (opt-in): fid -> stable seed key (facade.seed_keys)
         self._src = {}
 
     def attach(self, obs, pool=()):
@@ -154,7 +155,7 @@ class MaterialLibrary:
     # structure set for one palette entry of one building
     def _structure(self, fid, palette, layout, info):
         kind = FT.ALL_WALLS[palette][0]
-        h = _h(fid)
+        h = _h(self.seed_of.get(fid, fid))
         if kind == "brick" and palette.startswith("brick_painted_"):
             return "brick_red_clean", "painted brick (palette class): clean brick relief under one paint colour"
         if kind == "render":
@@ -186,7 +187,7 @@ class MaterialLibrary:
             ev = f"OBSERVED wall colour ({w.get('licence_class')}), snapped to the tint grid"
         bounded = ev is None and self.bounds is not None and FT.ALL_WALLS[palette][0] == "brick"     # COLOR-2: priors only, observed walls never clamped
         if ev is None:
-            kL, kb = (_h(fid)[1] % 5 - 2 if bounded else _h(fid)[1] % 3 - 1), 0
+            kL, kb = (_h(self.seed_of.get(fid, fid))[1] % 5 - 2 if bounded else _h(self.seed_of.get(fid, fid))[1] % 3 - 1), 0
             ev = "PRIOR: palette entry + per-building value step from the building id (no ortho/lidar colour class " \
                  "for walls)"
         name = f"{PREFIX}wall_{palette}_{s}_{(K5 if bounded else K)[kL]}{K[kb]}" + ("c" if bounded else "")

@@ -659,6 +659,55 @@ def _house_rng(key, h):
     return np.random.Generator(np.random.PCG64(int.from_bytes(d[:8], "little")))
 
 
+# ---- WEB-3 opt-in stable seed (research/places/web3/DESIGN_NOTES.md A3; flag --facade-stable-seed, default off) ---------
+SEED_RULE = "stable-key@1"
+SEED_ANCHOR_M = 1.0            # fallback anchor grid (ECEF metres)
+
+
+def seed_keys(features) -> tuple:
+    """-> ({feature id: stable seed key} of every released building, number of fallback keys). Key = "building|" + the
+    sorted external keys; a building without a key, or sharing its key string with another released building, gets
+    "#" + its ECEF anchor (mean of its integer ECEF quanta floored to SEED_ANCHOR_M): no feature id, no region frame."""
+    from compiler.coordinates import Q
+    base, anchor = {}, {}
+    for f in features:
+        if f.get("class") != "building":
+            continue
+        fid = f["feature_id"]
+        base[fid] = "building|" + "|".join(sorted(f"{s}:{k}" for s, k in (f.get("external_keys") or [])))
+        q = f.get("positions_q")
+        q = np.asarray([] if q is None else q, np.int64).reshape(-1, 3)
+        if len(q):
+            m = q.sum(axis=0) // len(q)                   # exact integer mean (floored), quanta
+            step = int(round(SEED_ANCHOR_M / Q))
+            anchor[fid] = ",".join(str(int(v) // step) for v in m)
+        else:
+            anchor[fid] = "none"
+    count = defaultdict(int)
+    for k in base.values():
+        count[k] += 1
+    out, fb = {}, 0
+    for fid, k in base.items():
+        if k == "building|" or count[k] > 1:
+            out[fid] = f"{k}#{anchor[fid]}"
+            fb += 1
+        else:
+            out[fid] = k
+    return out, fb
+
+
+def ecef_wall_key(frame, seg) -> str:
+    """a wall segment as frame-free numbers: the mean of its released vertices in ECEF, floored to SEED_ANCHOR_M. The
+    vertices are the same physical points in any frame (float32 noise ~1e-5 m), so the key is the same for any chunk grid,
+    and an edit of one wall changes only that wall's key (FAC-FP: no other wall's or house's draws move)."""
+    from compiler.coordinates import Q
+    B = np.asarray(frame.basis, np.float64)                  # rows E, N, U as ECEF unit vectors
+    o = np.asarray(frame.origin_q, np.float64) * Q
+    V = np.asarray(seg.src, np.float64).reshape(-1, 3)
+    m = o + V.mean(axis=0) @ B
+    return ",".join(str(int(math.floor(v / SEED_ANCHOR_M))) for v in m)
+
+
 def _pick(rng, weights):
     keys = sorted(weights)
     p = np.array([float(weights[k]) for k in keys])
@@ -1660,7 +1709,8 @@ class Facades:
     generate() draws the facades; arrays() hands per-material meshes to the collector."""
 
     def __init__(self, rel, features, tex, lane=None, lane_s=None, style_set=DEFAULT_STYLE, roof_nz=0.7,
-                 log=print, observations=None, open_only=False, scale=False, matlib=None, order=False, roof_colour=None):
+                 log=print, observations=None, open_only=False, scale=False, matlib=None, order=False, roof_colour=None,
+                 stable_seed=False):
         if style_set not in STYLE_SETS:
             raise ValueError(f"unknown facade style set {style_set!r}; known: {sorted(STYLE_SETS)}")
         self.style_name, self.style = style_set, STYLE_SETS[style_set]
@@ -1718,6 +1768,20 @@ class Facades:
                        "skipped": defaultdict(int)}
         if self.obs_report is not None:
             self.report["observations"] = self.obs_report
+        # WEB-3 (opt-in): seeds from the building's stable source key and a frame-free wall plane, not the feature id
+        self.seed, self._seed_frame = None, None
+        if stable_seed:
+            self.seed, fb = seed_keys(features)
+            self._seed_frame = rel.frame
+            self.report["seed"] = {"rule": SEED_RULE, "fallback": fb}
+            self.report["appearance"] = self.report["appearance"].replace("seeded by building id",
+                                                                          "seeded by the building's stable source key")
+            if matlib is not None:
+                matlib.seed_of = dict(self.seed)
+
+    def _seed(self, fid):
+        """the key every per-building draw is seeded by: the feature id (default) or the stable key (WEB-3 flag)"""
+        return fid if self.seed is None else self.seed.get(fid, fid)
 
     # -- collection -------------------------------------------------------------------------------------------------
     def take(self, vm, T):
@@ -2418,7 +2482,7 @@ class Facades:
         segs = wall_segments(C)
         if layout is None:
             grp = (self.obs or {}).get(fid, {}).get("group")       # FELLS-4: one appearance for one property
-            rng = _rng(grp["value"]["key"] if grp else fid)
+            rng = _rng(grp["value"]["key"] if grp else self._seed(fid))
             base = float(C[:, :, 2].min()) if len(C) else 0.0
             B = self._plan(fid, segs, base, rng)
             layout = self._layout(fid, segs, B, rng)
@@ -2463,7 +2527,8 @@ class Facades:
 
     def _layout(self, fid, segs, B, rng):
         rec = {"kind": LAYOUT_KIND, "feature_id": fid,
-               "source": "INVENTED (procedural, seeded by building id; " + STYLE_VERSION + ")",
+               "source": ("INVENTED (procedural, seeded by building id; " if self.seed is None else
+                          "INVENTED (procedural, seeded by the building's stable source key; ") + STYLE_VERSION + ")",
                "wall_material": B["wall"],
                "floors": {"z0": B["z0"], "ground_m": B["g"], "storey_m": B["s"], "upper": B["n_up"]},
                "walls": []}
@@ -3849,7 +3914,8 @@ class Facades:
         sk = self.report["skipped"]
         self._occ, self._ori = [], []
         nums = [float(seg.n[0]), float(seg.n[1]), float(seg.d)]
-        key = f"{fid}:{nums[0]:.2f},{nums[1]:.2f},{nums[2]:.1f}"
+        key = f"{fid}:{nums[0]:.2f},{nums[1]:.2f},{nums[2]:.1f}" if self.seed is None else \
+            f"{self._seed(fid)}:{ecef_wall_key(self._seed_frame, seg)}"                   # WEB-3: frame-free house key
         width = float(obs.get("width_m") or _house_rng(key, "w").uniform(*R.get("width_m", (4.0, 5.0))))
         nh = max(1, int(round(L / width)))
         hw = L / nh

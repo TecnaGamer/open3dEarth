@@ -1,5 +1,6 @@
 {
  "exempt": {
+  "compiler/adapters/beamng/facade.py:SEED_ANCHOR_M": "format",
   "compiler/adapters/beamng/us_markings.py:EPS": "math",
   "compiler/real/bridges/release.py:SCHEMA_VERSION": "format",
   "compiler/real/detail/parent.py:ON_EPS": "math",

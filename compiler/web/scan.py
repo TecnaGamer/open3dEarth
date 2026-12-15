@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import zlib
 from pathlib import Path
 
@@ -74,8 +75,128 @@ def text_denied(deny, data) -> bool:
     return False
 
 
+# ---- WEB-3 generic zone core (research/places/web3/DESIGN_NOTES.md B) --------------------------------------------------------
+GENERIC_TOL_M = 0.005        # tile quantisation moves a vertex by <= half a step (about 1.1 mm for a 140 m tile)
+FAR_M = 150.0                # "far from Z": a triangle whose box lies this far outside Z's bounds (> EDGE_BAND_M + margin)
+# report sections that carry per-building OBSERVED facts or non-public inputs: none may exist in the generic level
+GENERIC_FORBIDDEN = ("building_shapes", "height_facts", "roof_colour", "ortho", "street", "waterfront", "plaza_paving",
+                     "pavilions")
+
+
+def generic_problems(report: dict, layouts) -> list:
+    """-> fixed-text problems; empty = the level may supply the zone core: open-only, and no per-building observed fact of
+    any class (facade observations, lidar shapes, height facts, observed roof elements, pavilion facts/order, replacements),
+    every facade layout INVENTED"""
+    probs = list(open_only_problems(report, layouts))
+    for k in GENERIC_FORBIDDEN:
+        if report.get(k):
+            probs.append(f"report.{k}: per-building facts or non-public input in the generic level")
+    if (report.get("facades") or {}).get("observations"):
+        probs.append("report.facades.observations: observed facade facts in the generic level")
+    if report.get("replaced_features"):
+        probs.append("report.replaced_features: replaced features in the generic level")
+    re_ = report.get("roof_elements") or {}
+    if re_ and (re_.get("observations") or (re_.get("buildings_by_source") or {}).get("observed")):
+        probs.append("report.roof_elements: observed roof elements in the generic level")
+    if layouts is None:
+        probs.append("generic level without facade layouts")
+    else:
+        lays = layouts.get("layouts", {})
+        for rec in (lays.values() if isinstance(lays, dict) else lays):
+            src = str(rec.get("source", ""))
+            if not src.startswith("INVENTED") or "OBSERVED" in src.upper() or rec.get("observed"):
+                probs.append("layouts: a facade layout that is not INVENTED")
+                break
+    return sorted(set(probs))
+
+
+class GenericRef:
+    """the triangles of the generic level that meet Z (level metres, by material): the scanner's proof that a look triangle
+    inside Z is generic (same material, every vertex within GENERIC_TOL_M, any vertex order)"""
+
+    P = np.array([1000003, 2654435761, 40503, 97], np.int64)
+
+    def __init__(self, tris_by_mat: dict, tol_m: float = GENERIC_TOL_M):
+        self.tol = tol_m
+        self.cell = 0.01
+        self.codes = {m: i for i, m in enumerate(sorted(tris_by_mat))}
+        keys, verts = [], []
+        for m, t in tris_by_mat.items():
+            t = np.asarray(t, np.float64).reshape(-1, 3, 3)
+            if not len(t):
+                continue
+            keys.append(self._key(np.full(len(t), self.codes[m]), self._cells(t)))
+            verts.append(t)
+        self.n = int(sum(len(v) for v in verts))
+        self.alias = {}              # tile material -> generic materials it stands for (build.generic_alias; tint only)
+        if keys:
+            k, v = np.concatenate(keys), np.concatenate(verts)
+            o = np.argsort(k, kind="stable")
+            self.k, self.v = k[o], v[o]
+        else:
+            self.k, self.v = np.zeros(0, np.int64), np.zeros((0, 3, 3))
+
+    @property
+    def materials(self) -> set:
+        return set(self.codes) | set(self.alias)
+
+    def _cells(self, t):
+        return np.floor(t.mean(axis=1) / self.cell).astype(np.int64)
+
+    def _key(self, code, c):
+        return code * self.P[0] + c[:, 0] * self.P[1] + c[:, 1] * self.P[2] + c[:, 2] * self.P[3]
+
+    def covers(self, mat: str, tris_lvl: np.ndarray, probe: int = 8) -> np.ndarray:
+        import itertools
+        t = np.asarray(tris_lvl, np.float64).reshape(-1, 3, 3)
+        out = np.zeros(len(t), bool)
+        names = sorted(({mat} & set(self.codes)) | set(self.alias.get(mat, ())))
+        if not names or not len(self.k) or not len(t):
+            return out
+        if len(names) > 1:
+            for nm in names:
+                rest = ~out
+                out[rest] = self._covers1(nm, t[rest], probe)
+            return out
+        return self._covers1(names[0], t, probe)
+
+    def _covers1(self, mat, t, probe):
+        import itertools
+        out = np.zeros(len(t), bool)
+        if mat not in self.codes or not len(t):
+            return out
+        code = np.full(len(t), self.codes[mat])
+        c = self._cells(t)
+        perms = [list(p) for p in itertools.permutations(range(3))]
+        r = int(math.ceil(self.tol / self.cell))
+        for dx in range(-r, r + 1):
+            for dy in range(-r, r + 1):
+                for dz in range(-r, r + 1):
+                    todo = np.nonzero(~out)[0]
+                    if not len(todo):
+                        return out
+                    k = self._key(code[todo], c[todo] + np.array([dx, dy, dz]))
+                    pos = np.searchsorted(self.k, k)
+                    for j in range(probe):
+                        q = np.minimum(pos + j, len(self.k) - 1)
+                        ok = (pos + j < len(self.k)) & (self.k[q] == k)
+                        if not ok.any():
+                            break
+                        cand = self.v[q]
+                        d = np.min([np.abs(cand[:, p] - t[todo]).max(axis=(1, 2)) for p in perms], axis=0)
+                        out[todo[ok & (d <= self.tol)]] = True
+        return out
+
+
+def check_markers(zone_mats: set, far_mats: set) -> None:
+    """no revealing marker: every material drawn inside Z is also drawn far from Z (no name exists only near the zone)"""
+    if set(zone_mats) - set(far_mats):
+        raise ScanError("a material is used only near the private zone")
+
+
 # ---- tiles --------------------------------------------------------------------------------------------------------------
-def scan_tile(glb: bytes, zone, deny, library: dict, name="tile") -> dict:
+def scan_tile(glb: bytes, zone, deny, library: dict, name="tile", generic: GenericRef | None = None,
+              marks: dict | None = None) -> dict:
     js, doc, _ = gltf.split(glb)
     if text_denied(deny, js):
         raise ScanError(f"{name}: contains a denied identifier")
@@ -90,11 +211,29 @@ def scan_tile(glb: bytes, zone, deny, library: dict, name="tile") -> dict:
         if mat not in library:
             raise ScanError(f"{name}: material not in the shared library")
         tris += len(tri)
-        if mat.startswith(BASE_PREFIX) or zone is None or zone.empty:
+        if zone is None or zone.empty:
             continue
         xy = np.stack([pos[:, 0], -pos[:, 2]], axis=1)[tri]          # glTF (e, u, -n) -> level (e, n)
-        if zone.tri_hits(xy).any():
+        if marks is not None:                                          # WEB-3: where each material is drawn
+            x0, y0, x1, y1 = zone.geom.bounds
+            lo, hi = xy.min(axis=1), xy.max(axis=1)
+            far = (hi[:, 0] < x0 - FAR_M) | (lo[:, 0] > x1 + FAR_M) | (hi[:, 1] < y0 - FAR_M) | (lo[:, 1] > y1 + FAR_M)
+            if far.any():
+                marks.setdefault("far", set()).add(mat)
+        if mat.startswith(BASE_PREFIX) and generic is None:
+            continue
+        hit = zone.tri_hits(xy)
+        if not hit.any():
+            continue
+        if marks is not None:
+            marks.setdefault("zone", set()).add(mat)
+        if mat.startswith(BASE_PREFIX):
+            continue
+        if generic is None:
             raise ScanError(f"{name}: non-base geometry inside the private zone")
+        lvl = np.stack([pos[:, 0], -pos[:, 2], pos[:, 1]], axis=1)[tri[hit]]
+        if mat not in generic.materials or not generic.covers(mat, lvl).all():
+            raise ScanError(f"{name}: geometry inside the private zone that is not from the generic level")
     return {"triangles": tris}
 
 
@@ -163,8 +302,9 @@ def read_pack(data: bytes) -> dict:
     return out
 
 
-def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",)) -> dict:
+def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRef | None = None) -> dict:
     site = Path(site)
+    marks = {}
     stats = {"tiles": 0, "pack_tiles": 0, "text_files": 0, "triangles": 0}
     idx_paths = sorted(site.glob("tiles/*/*/index.json"))
     if not idx_paths:
@@ -181,7 +321,7 @@ def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",)) -> dict:
         seen = {}
         for node in index["nodes"]:
             raw = zlib.decompress((base / node["file"]).read_bytes())
-            stats["triangles"] += scan_tile(raw, zone, deny, library, node["id"])["triangles"]
+            stats["triangles"] += scan_tile(raw, zone, deny, library, node["id"], generic, marks)["triangles"]
             stats["tiles"] += 1
             seen[node["id"]] = raw
         for pp in sorted(base.glob("packs/*.o3p")):
@@ -191,6 +331,7 @@ def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",)) -> dict:
                 stats["pack_tiles"] += 1
         if stats["pack_tiles"] != stats["tiles"]:
             raise ScanError("pack tiles and tile files differ in number")
+    check_markers(marks.get("zone", set()), marks.get("far", set()))
     for p in sorted(site.rglob("*")):
         if not p.is_file() or p.suffix not in TEXT_SUFFIXES:
             continue

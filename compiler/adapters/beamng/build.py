@@ -227,7 +227,8 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
           pavilion_facts=None, plaza_paving=None, height_facts=None,
           height_facts_sha256=None, roof_colour_facts=None, roof_colour_facts_sha256=None,
           roof_colour_denylist=None, roof_colour_denylist_sha256=None, us_markings=None, osm_furniture=None, tree_policy=None,
-          brick_tint_bounds=False, require_bound_shapes=False, us_markings_surface_gate=False) -> dict:
+          brick_tint_bounds=False, require_bound_shapes=False, us_markings_surface_gate=False,
+          facade_stable_seed=False) -> dict:
     if not CK.LEVEL_ID_RE.match(level or ""):          # FELLS-8: the ONE level id names zip, folder and every path
         raise ValueError(f"level id {level!r} is not of the form [a-z0-9][a-z0-9_]*")
     if us_markings_surface_gate and us_markings is None:
@@ -297,12 +298,15 @@ def build(rel_dir, out_dir, route_file, materials_root=None, replacements_index=
         raise ValueError("--facade-order needs --facade-scale")
     if brick_tint_bounds and not material_library:                                    # COLOR-2
         raise ValueError("--brick-tint-bounds needs --material-library")
+    if facade_stable_seed and not facades:                                            # WEB-3
+        raise ValueError("--facade-stable-seed needs --facades")
     lib = ML.MaterialLibrary(material_library, log, ML.TINT_BOUNDS if brick_tint_bounds else None) \
         if material_library else None                                                 # DESIGN_TEX1.md
     fac = FA.Facades(rel, feats["features"], tex, rt["lane"], rt["s"], facades, LV.ROOF_NZ, log,
                      observations=facade_observations, open_only=facade_obs_open_only,
                      scale=facade_scale, **({"matlib": lib} if lib is not None else {}),
-                     **({"order": True} if facade_order else {}), **({"roof_colour": rc} if rc is not None else {})) \
+                     **({"order": True} if facade_order else {}), **({"roof_colour": rc} if rc is not None else {}),
+                     **({"stable_seed": True} if facade_stable_seed else {})) \
         if facades else None                                                                          # DESIGN.md 15
     fu = FU.Furniture(rel, furniture, rt["lane"], rt["s"], log) if furniture else None            # DESIGN.md 16
     ofu = OF.OsmFurniture(rel, osm_furniture, rt["lane"], rt["s"], log) if osm_furniture else None  # DESIGN_FURN1.md

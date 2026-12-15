@@ -568,10 +568,18 @@ def short_attribution(doc: dict) -> list:
 
 
 def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, three_dir, data_root, area="fellspoint",
-               log=print, zone_edge="blend") -> dict:
-    """zone_edge: "blend" (WEB-2 default, EdgePlan) or "hard" (the WEB-1 flat patch, byte-identical to WEB-1)"""
+               log=print, zone_edge="blend", zone_core="massing", generic_build=None) -> dict:
+    """zone_edge: "blend" (WEB-2 default, EdgePlan) or "hard" (the WEB-1 flat patch, byte-identical to WEB-1).
+    zone_core (WEB-3): "massing" (default, WEB-2 byte-identical) or "generic": the zone and the plan's drawn buildings come
+    from `generic_build`, a fact-free adapter level of the same release (research/places/web3/DESIGN_NOTES.md B)."""
     if zone_edge not in ("blend", "hard"):
         raise BuildError("zone_edge must be blend or hard")
+    if zone_core not in ("massing", "generic"):
+        raise BuildError("zone_core must be massing or generic")
+    if (zone_core == "generic") != (generic_build is not None):
+        raise BuildError("zone_core generic needs a generic level, and only then")
+    if zone_core == "generic" and zone_edge != "blend":
+        raise BuildError("the generic zone core uses the blended edge plan")
     from .. import attribution as A
     t0 = time.time()
     build_dir, release_dir, out = Path(build_dir), Path(release_dir), Path(out_dir)
@@ -623,15 +631,68 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
             yield key, [(mat, [(pos + offset, nrm, uv, idx) for pos, nrm, uv, idx in parts])
                         for mat, parts in sorted(read_visual(dae).items())]
 
+    generic = load_generic(generic_build, release_dir, report, zone, log) if zone_core == "generic" else None
     views = lambda lo, hi: start_views(build_dir, lo, hi, zone)       # noqa: E731
     return assemble(rel, l2_source(), amats, pkg, zone, deny, doc, report.get("daylight"), views, out, three_dir, area,
-                    "Fells Point, Baltimore", zone_edge, log, t0)
+                    "Fells Point, Baltimore", zone_edge, log, t0, generic=generic)
+
+
+def level_tiles(build_dir: Path):
+    """-> (package dir, level material dict, tile records) of an adapter build"""
+    pkg = Path(build_dir) / "package"
+    lvl = [p for p in (pkg / "levels").iterdir() if p.is_dir()]
+    if len(lvl) != 1:
+        raise BuildError("expected exactly one level")
+    amats = _json(lvl[0] / "art/o3e/main.materials.json")
+    tiles = sorted(_ndjson(lvl[0] / "main/MissionGroup/O3E_Tiles/items.level.json"), key=lambda t: t["name"])
+    return pkg, amats, tiles
+
+
+def load_generic(generic_build, release_dir, look_report, zone, log=print) -> dict:
+    """WEB-3: the generic level (fact-free, same release and frame) -> {"pkg", "amats", "tiles": {cell: [(mat, parts)]},
+    "ref": scan.GenericRef of its triangles meeting Z}. Refused (BuildError) unless scan.generic_problems is empty."""
+    gb = Path(generic_build)
+    rep = _json(gb / "build_report.json")
+    lays = _json(gb / "facade_layouts.json") if (gb / "facade_layouts.json").is_file() else None
+    probs = scan.generic_problems(rep, lays)
+    if probs:
+        raise BuildError("the generic level is not fact-free: " + "; ".join(probs[:8]))
+    if rep.get("release") != Path(release_dir).name or rep.get("frame") != look_report.get("frame"):
+        raise BuildError("the generic level is not built from the same release and frame")
+    if rep.get("tile_m") != look_report.get("tile_m"):
+        raise BuildError("the generic level uses another tile size")
+    pkg, amats, tiles = level_tiles(gb)
+    cells, in_z = {}, {}
+    # the proof set: generic triangles meeting Z grown by the quantisation margin (a triangle 0.5 mm outside Z can be moved
+    # inside by the tile's quantisation; LOCAL-MEASURED: 10 such triangles on the Fells site)
+    zq = None if zone.empty else zone.geom.buffer(QUANT_MARGIN_M)
+    for t in tiles:
+        offset = np.asarray(t["position"], np.float64)
+        key = _cell(offset[0] + 1e-6, offset[1] + 1e-6, L2_M)
+        dae = (pkg / t["shapeName"].lstrip("/")).resolve()
+        if not dae.is_relative_to(pkg.resolve()):
+            raise BuildError("tile reference outside the package")
+        parts = [(mat, [(pos + offset, nrm, uv, idx) for pos, nrm, uv, idx in ps]) for mat, ps in sorted(read_visual(dae).items())]
+        cells[key] = parts
+        if zone.empty:
+            continue
+        for mat, ps in parts:
+            for pos, _, _, idx in ps:
+                tri = pos[idx.reshape(-1, 3)]
+                hit = zone.tri_hits(tri[:, :, :2], zq)
+                if hit.any():
+                    in_z.setdefault(mat, []).append(tri[hit])
+    ref = scan.GenericRef({m: np.concatenate(v) for m, v in in_z.items()})
+    log(f"generic level: {len(cells)} tiles, {ref.n} triangles meet the zone, {len(ref.materials)} materials there")
+    return {"pkg": pkg, "amats": amats, "tiles": cells, "ref": ref}
 
 
 def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, out, three_dir, area, area_title,
-             zone_edge="blend", log=print, t0=None) -> dict:
+             zone_edge="blend", log=print, t0=None, generic=None) -> dict:
     """the site from loaded inputs (build_site for one adapter build; chunks.stitch for a chunked build).
-    l2_source yields (L2 cell key, [(adapter material, [(pos level metres, nrm, uv, idx)])]) in key order."""
+    l2_source yields (L2 cell key, [(adapter material, [(pos level metres, nrm, uv, idx)])]) in key order.
+    generic (WEB-3, load_generic): the plan's cut is filled from the generic level instead of public-base massing; no
+    texture fade; every tile is scanned against the generic level (scan.GenericRef) and for zone-only materials."""
     t0 = time.time() if t0 is None else t0
     plan = None
     if zone_edge == "hard":
@@ -640,6 +701,34 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
     else:
         plan = EdgePlan(zone, rel)
         R, inb, R_ground = plan.R, plan.base, plan.R_zone
+    msrc = {}                                            # WEB-3: material name -> (level materials, package) it is drawn from
+    gen_l2, gen_tris, checked, far_look, alias = {}, 0, set(), set(), {}
+    if generic is not None:
+        if plan is None or R is None:
+            raise BuildError("the generic zone core needs the blended edge plan and a zone")
+        gx0, gy0, gx1, gy1 = R.bounds
+        for key, mparts in sorted(generic["tiles"].items()):
+            for mat, parts in mparts:
+                for pos, nrm, uv, idx in parts:
+                    tris = idx.reshape(-1, 3)
+                    lo, hi = pos[:, :2].min(axis=0), pos[:, :2].max(axis=0)
+                    if hi[0] < gx0 or lo[0] > gx1 or hi[1] < gy0 or lo[1] > gy1:
+                        continue
+                    sel = plan.cut(mat, pos[tris][:, :, :2])
+                    used, tt = _keep_tris(pos, tris, sel)
+                    if used is None:
+                        continue
+                    gen_l2.setdefault(key, []).append((mat, pos[used], nrm[used], uv[used], tt))
+                    gen_tris += len(tt)
+                    if mat in checked:
+                        continue
+                    checked.add(mat)
+                    gm = generic["amats"][mat]
+                    if mat in amats and (adapter_material(amats[mat]) != adapter_material(gm) or
+                                         _map_digests(amats[mat], pkg) != _map_digests(gm, generic["pkg"])):
+                        raise BuildError("one material name, two looks in the look and the generic level")
+                    if mat not in amats:
+                        msrc[mat] = (generic["amats"], generic["pkg"])
 
     out.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".web1_", dir=out.parent))
@@ -650,7 +739,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
         # ---- L2: adapter look, zone replaced by public base
         base_l2 = {}
         for i, (cls, mat, pos, tris) in enumerate(rel["features"]):
-            if R is None:
+            if R is None or generic is not None:
                 break
             if i in inb:
                 c = pos[tris].reshape(-1, 3)[:, :2].mean(axis=0)
@@ -684,8 +773,15 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                         pos, nrm, uv = pos[used], nrm[used], uv[used]
                     if look is not None:
                         look.add(mat, pos, tris)
+                    if generic is not None and not zone.empty:      # WEB-3: look materials drawn far from Z
+                        t2 = pos[tris][:, :, :2]
+                        zx0, zy0, zx1, zy1 = zone.geom.bounds
+                        lo2, hi2 = t2.min(axis=1), t2.max(axis=1)
+                        if ((hi2[:, 0] < zx0 - scan.FAR_M) | (lo2[:, 0] > zx1 + scan.FAR_M) |
+                                (hi2[:, 1] < zy0 - scan.FAR_M) | (lo2[:, 1] > zy1 + scan.FAR_M)).any():
+                            far_look.add(mat)
                     lv = None
-                    if plan is not None and has_maps(amats[mat]) and not amats[mat].get("alphaTest"):
+                    if plan is not None and generic is None and has_maps(amats[mat]) and not amats[mat].get("alphaTest"):
                         lv = plan.levels(pos[tris][:, :, :2])
                     if lv is None or not lv.any():
                         prims.append({"mat": mat, "pos": level_to_gl(pos), "nrm": level_to_gl(nrm), "uv": uv,
@@ -701,13 +797,36 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                             faded_tris += len(tt) if k else 0
                     l2_tris += len(tris)
             prims += base_l2.pop(key, [])
+            prims += _generic_prims(gen_l2.pop(key, []), used_mats)
             if prims:
-                nodes[f"2_{key[0]}_{key[1]}"] = {"lvl": 2, "cell": key, "prims": merge_prims(prims)}
+                nodes[f"2_{key[0]}_{key[1]}"] = {"lvl": 2, "cell": key,
+                                                 "prims": prims if generic is not None else merge_prims(prims)}
+        for key in sorted(gen_l2):                       # WEB-3: a generic tile the look level has no tile for
+            nodes[f"2_{key[0]}_{key[1]}"] = {"lvl": 2, "cell": key, "prims": _generic_prims(gen_l2[key], used_mats)}
+        gen_l2 = {}
+        if generic is not None:
+            # WEB-3 no revealing marker: a generic material that no look triangle far from Z uses is drawn with the nearest
+            # far-used look material of the same textures (only the tint differs); the scanner accepts exactly this alias
+            gen_used = {p["mat"] for n in nodes.values() for p in n["prims"] if p.get("gen")}
+            alias = generic_alias(gen_used - far_look, far_look, amats, pkg, generic["amats"], generic["pkg"])
+            generic["ref"].alias = {}
+            for g, m in alias.items():
+                generic["ref"].alias.setdefault(m, set()).add(g)
+            used_mats = set()
+            for n in nodes.values():
+                for p in n["prims"]:
+                    if p.get("gen"):
+                        p["mat"] = alias.get(p["mat"], p["mat"])
+                    used_mats.add(p["mat"])
+                n["prims"] = merge_prims(n["prims"])
+            for m in set(alias.values()):
+                msrc.pop(m, None)
         if base_l2:
             raise BuildError("public-base geometry fell outside every L2 tile")
         log(f"L2: {len(nodes)} tiles, {l2_tris} adapter triangles kept")
         for name in sorted(used_mats):
-            library[name] = dict(adapter_material(amats[variant_base(name)[0]]), maps={})
+            library[name] = dict(adapter_material(msrc.get(variant_base(name)[0], (amats, pkg))[0][variant_base(name)[0]]),
+                                 maps={})
         if look is not None:
             library.update(look.materials())
         # ---- L1: release geometry per 512 m cell
@@ -751,7 +870,8 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
         tex_cache, tex_bytes = {}, 0
         for name in sorted(used_mats):
             bname, k = variant_base(name)
-            st = amats[bname]["Stages"][0]
+            m_amats, m_pkg = msrc.get(bname, (amats, pkg))
+            st = m_amats[bname]["Stages"][0]
             for key, (slot, px) in MAP_KEYS.items():
                 if key not in st:
                     continue
@@ -762,8 +882,8 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                         px = min(px, 256 if slot == "normalMap" else 128)
                     else:
                         continue
-                src = (pkg / st[key].lstrip("/")).resolve()
-                if not src.is_relative_to(pkg.resolve()) or not src.is_file():
+                src = (m_pkg / st[key].lstrip("/")).resolve()
+                if not src.is_relative_to(m_pkg.resolve()) or not src.is_file():
                     raise BuildError("texture reference outside the package")
                 ck = (str(src), px, bool(library[name]["alpha_test"]) and slot == "map")
                 if ck not in tex_cache:
@@ -775,17 +895,19 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                     tex_cache[ck] = fn
                 library[name]["maps"][slot] = tex_cache[ck]
         scan.scan_library(library, stage)
-        index_nodes, blobs = [], {}
+        index_nodes, blobs, marks = [], {}, {}
+        gref = generic["ref"] if generic is not None else None
         for nid in sorted(nodes, key=lambda k: (nodes[k]["lvl"], k)):
             n = nodes[nid]
             glb = gltf.write_tile(n["prims"], library)
-            scan.scan_tile(glb, zone, deny, library, nid)
+            scan.scan_tile(glb, zone, deny, library, nid, gref, marks)
             z = zlib.compress(glb, 9)
             blobs[nid] = z
             allp = np.concatenate([p["pos"] for p in n["prims"]])
             index_nodes.append({"id": nid, "lvl": n["lvl"], "err": ERR[n["lvl"]],
                                 "bbox": [round(float(v), 2) for v in list(allp.min(axis=0)) + list(allp.max(axis=0))],
                                 "bytes": len(z), "raw": len(glb), "children": []})
+        scan.check_markers(marks.get("zone", set()), marks.get("far", set()))
         byid = {n["id"]: n for n in index_nodes}
         for n in index_nodes:
             if n["lvl"] == 0:
@@ -847,7 +969,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
         cdoc = {k: v for k, v in doc.items() if k not in ("sources",)}
         _write(stage / "credits.json", json.dumps(cdoc, indent=1, sort_keys=True))
         _write(stage / "credits/index.html", credits_html(doc, {"area": area_title, "build": build_id}))
-        stats = scan.scan_site(stage, zone, deny)
+        stats = scan.scan_site(stage, zone, deny, generic=gref)
         # publish: replace the previous site (materials are content-addressed and can be shared)
         if out.exists():
             shutil.rmtree(out)
@@ -862,7 +984,57 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             "materials": len(library), "adapter_triangles_cut": cut_tris, "packs": len(packs), "scan": stats,
             "zone_buildings_as_base": len(inb), "zone_edge": zone_edge,
             "edge_massing_buildings": plan.massing if plan is not None else 0, "edge_faded_triangles": faded_tris,
+            **({"zone_core": "generic", "generic_triangles": gen_tris, "generic_alias": dict(sorted(alias.items()))}
+               if generic is not None else {}),
             "seconds": round(time.time() - t0, 1)}
+
+
+def _generic_prims(parts: list, used_mats: set) -> list:
+    out = []
+    for mat, pos, nrm, uv, tt in parts:
+        out.append({"mat": mat, "pos": level_to_gl(pos), "nrm": level_to_gl(nrm), "uv": uv, "idx": tt.ravel(), "gen": True})
+        used_mats.add(mat)
+    return out
+
+
+def generic_alias(zone_only: set, far: set, amats: dict, pkg, gamats: dict, gpkg) -> dict:
+    """WEB-3: generic material -> the far-used look material with the same texture files (same alpha and sidedness) and
+    the nearest base colour factor; fallback: same name family up to the wall palette (`o3e_v_lib_wall_`) by nearest
+    colour. No candidate: not remapped (the marker scan then refuses the site)."""
+    dig = {}
+
+    def d(name, mats, pk):
+        if (name, id(mats)) not in dig:
+            dig[(name, id(mats))] = json.dumps(_map_digests(mats[name], pk), sort_keys=True)
+        return dig[(name, id(mats))]
+
+    def col(m):
+        return np.asarray(m["Stages"][0].get("baseColorFactor", [1, 1, 1, 1])[:3], np.float64)
+
+    out = {}
+    far_look = sorted(m for m in far if m in amats and not m.startswith(BASE_PREFIX))
+    for g in sorted(zone_only):
+        gm, gsrc = (amats[g], (amats, pkg)) if g in amats else (gamats[g], (gamats, gpkg))
+        key = (bool(gm.get("alphaTest")), bool(gm.get("doubleSided")))
+        same = [m for m in far_look if (bool(amats[m].get("alphaTest")), bool(amats[m].get("doubleSided"))) == key
+                and d(m, amats, pkg) == d(g, *gsrc)]
+        if not same and g.startswith("o3e_v_lib_wall_"):
+            same = [m for m in far_look if m.startswith("o3e_v_lib_wall_") and
+                    (bool(amats[m].get("alphaTest")), bool(amats[m].get("doubleSided"))) == key]
+        if same:
+            out[g] = min(same, key=lambda m: (float(((col(amats[m]) - col(gm)) ** 2).sum()), m))
+    return out
+
+
+def _map_digests(m: dict, pkg: Path) -> dict:
+    """texture slot -> sha256 of the file (two levels name the same texture by different paths)"""
+    st = m["Stages"][0]
+    out = {}
+    for key in MAP_KEYS:
+        if key in st:
+            src = (Path(pkg) / st[key].lstrip("/")).resolve()
+            out[key] = hashlib.sha256(src.read_bytes()).hexdigest() if src.is_file() else None
+    return out
 
 
 def start_views(build_dir: Path, lo, hi, zone: Zone) -> list:

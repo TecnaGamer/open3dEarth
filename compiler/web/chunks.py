@@ -317,8 +317,16 @@ def chunk_shore_obs(r: dict, chunk: dict, data_root: Path, rel_dir: str) -> tupl
     return (spec["source_id"], sha, parent)
 
 
-def scratch_repo(work: Path, products: list) -> Path:
-    """clean `git archive HEAD` copy; its terms registry gets LOCAL-PROOF product records for the chunk crops"""
+def dirty_overlay(prefixes=("compiler/adapters/", "compiler/web/")) -> list:
+    """WEB-3: tracked files under `prefixes` that differ from HEAD in the working tree (an opt-in flag under test lives there)"""
+    out = subprocess.run(["git", "-C", str(REPO), "diff", "--name-only", "HEAD", "--"] + list(prefixes), check=True,
+                         capture_output=True, text=True).stdout.split()
+    return sorted(p for p in out if (REPO / p).is_file())
+
+
+def scratch_repo(work: Path, products: list, overlay=()) -> Path:
+    """clean `git archive HEAD` copy; its terms registry gets LOCAL-PROOF product records for the chunk crops. `overlay`
+    (WEB-3): repository-relative tracked files copied from the working tree over the archive (recorded with sha256)."""
     repo = work / "repo"
     if repo.exists():
         shutil.rmtree(repo)
@@ -341,7 +349,15 @@ def scratch_repo(work: Path, products: list) -> Path:
         elif not any(p["sha256"] == parent for p in recs[0]["products"]):
             raise ChunkError("the parent raster of a crop is not a listed product")
     reg_p.write_text(json.dumps(reg, indent=1) + "\n")
-    (repo / "WEB2_SCRATCH.txt").write_text(f"git archive of {head.strip()} + LOCAL-PROOF registry products\n")
+    lines = [f"git archive of {head.strip()} + LOCAL-PROOF registry products"]
+    for rel in overlay:
+        src, dst = REPO / rel, repo / rel
+        if not src.resolve().is_relative_to(REPO) or not src.is_file() or rel.startswith("compiler/terms/"):
+            raise ChunkError("overlay file outside the repository or in the terms registry")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+        lines.append(f"overlay {rel} sha256:{sha256_file(src)}")
+    (repo / "WEB2_SCRATCH.txt").write_text("\n".join(lines) + "\n")
     return repo
 
 
@@ -472,7 +488,9 @@ def convert(chunks, k, region, creg, rel_dir: Path, build_dir: Path, texdir: Pat
                 dst = texdir / f"{h}{src.suffix}"
                 if not dst.exists():
                     texdir.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(src, dst)
+                    tmpd = dst.with_name(f".{dst.name}.{os.getpid()}.{id(m)}.tmp")
+                    shutil.copyfile(src, tmpd)
+                    os.replace(tmpd, dst)                 # WEB-3: parallel chunks may copy the same texture
                 st[key] = f"/{dst.name}"
         mats[name] = m
     # feature records for the count comparison (stable identity = class + external key; geometry in ECEF quanta)
@@ -511,25 +529,362 @@ def convert(chunks, k, region, creg, rel_dir: Path, build_dir: Path, texdir: Pat
             if sel.any():
                 recs["line"].setdefault(_bkey(f["class"], ext), 0.0)
                 recs["line"][_bkey(f["class"], ext)] += float(ln[sel].sum())
+    # WEB-3: frame-free facade signatures of the owned buildings (decisions + relative numbers), by stable identity
+    lay_p = build_dir / "facade_layouts.json"
+    if lay_p.is_file():
+        ext_of = {f["feature_id"]: "|".join(f"{s}:{x}" for s, x in f["external_keys"]) for f in pf.read_features(rel_dir)
+                  if f["class"] == "building"}
+        lays = WB._json(lay_p)["layouts"]
+        lays = lays.values() if isinstance(lays, dict) else lays
+        recs["facade"] = {}
+        for lay in lays:
+            ext = ext_of.get(lay.get("feature_id"))
+            if ext is not None and ext in recs["building"]:
+                recs["facade"].setdefault(ext, []).append(facade_signature(lay))
+                recs.setdefault("facade_layouts", {}).setdefault(ext, []).append(lay)
     report = WB._json(build_dir / "build_report.json")
     return {"chunk": chunks[k]["name"], "features": feats, "materials": rel["materials"], "l2": l2, "amats": mats,
             "recs": recs, "daylight": report.get("daylight"), "kept_tris": kept, "dropped_tris": dropped,
             "owned_buildings_clipped": clipped, "open_only": WB.scan.open_only_problems(report, None)}
 
 
+def facade_signature(layout: dict) -> tuple:
+    """WEB-3: a facade layout record as (digest of its DECISIONS, numbers relative to the building): every string, int and
+    bool in canonical order (wall material, storey count, element types and materials ...) hashed; every float made
+    frame-free (an element's u minus its wall's u start, v minus the building's z0; the wall plane and z0 themselves left
+    out) and listed in the same order. Two builds drew the same facade when digests are equal and numbers agree."""
+    z0 = float((layout.get("floors") or {}).get("z0") or 0.0)
+    disc, nums = [], []
+
+    def walk(o, key, u0):
+        if isinstance(o, dict):
+            for k in sorted(o):
+                if k in ("feature_id", "plane", "source") or (k == "z0" and key == "floors"):
+                    continue
+                if k == "u" and key == "wall":
+                    continue
+                walk(o[k], k, u0)
+        elif isinstance(o, list):
+            if key in ("u", "v") and len(o) == 2 and all(isinstance(x, (int, float)) for x in o):
+                ref = u0 if key == "u" else z0
+                disc.append(key)
+                nums.extend(float(x) - ref for x in o)
+                return
+            disc.append(f"[{len(o)}")
+            for x in o:
+                walk(x, key, u0)
+        elif isinstance(o, bool) or isinstance(o, str) or o is None:
+            disc.append(f"{key}={o!r}")
+        elif isinstance(o, (int, float)):              # ints too: a rounded absolute value may be written as an int
+            disc.append(key)
+            nums.append(float(o))
+
+    for w in layout.get("walls") or []:
+        disc.append("wall")
+        walk(w, "wall", float((w.get("u") or [0.0])[0]))
+    walk({k: v for k, v in layout.items() if k != "walls"}, "", 0.0)
+    return hashlib.sha256("\n".join(disc).encode()).hexdigest()[:16], [round(x, 4) for x in nums]
+
+
 # ---- the whole run -------------------------------------------------------------------------------------------------------
-def run_cmd(cmd, cwd, log_path, env_extra=None):
+def kill_session(sid: int, sig) -> int:
+    """signal every process of session `sid` (a step started with start_new_session: ours only; `timeout` moves its child
+    into another process group, so a process-group kill would miss it). -> number signalled"""
+    n = 0
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            st = (d / "stat").read_text()
+        except OSError:
+            continue
+        if int(st[st.rindex(")") + 2:].split()[3]) == sid:
+            try:
+                os.kill(int(d.name), sig)
+                n += 1
+            except OSError:
+                pass
+    return n
+
+
+def run_cmd(cmd, cwd, log_path, env_extra=None, stats=None, stop=None):
+    """-> wall seconds; `stats` (WEB-3) gets the peak RSS in MB of the step's process tree (wait4: the largest reaped
+    process of the tree, Linux). `stop` (WEB-3, threading.Event): when set, the step's own process group is terminated
+    and JobStopped raised (hard HOLD); the step runs in its own session so only its own processes are signalled."""
+    import signal
     env = dict(os.environ, **(env_extra or {}))
     t0 = time.time()
     with open(log_path, "w") as lf:
-        r = subprocess.run(cmd, cwd=cwd, stdout=lf, stderr=subprocess.STDOUT, env=env)
-    if r.returncode != 0:
-        raise ChunkError(f"step failed ({r.returncode}): see {log_path}")
+        p = subprocess.Popen(cmd, cwd=cwd, stdout=lf, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+        while True:
+            pid, status, ru = os.wait4(p.pid, 0 if stop is None else os.WNOHANG)
+            if pid == p.pid:
+                break
+            if stop is not None and stop.is_set():
+                kill_session(p.pid, signal.SIGTERM)
+                try:
+                    os.wait4(p.pid, 0)
+                except ChildProcessError:
+                    pass
+                raise JobStopped()
+            time.sleep(1.0)
+        p.returncode = os.waitstatus_to_exitcode(status)
+    if stats is not None:
+        stats["peak_rss_mb"] = round(ru.ru_maxrss / 1024.0, 1)
+    if p.returncode != 0:
+        raise ChunkError(f"step failed ({p.returncode}): see {log_path}")
     return round(time.time() - t0, 1)
 
 
-def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=False, log=print) -> dict:
-    """compile + build + convert every chunk one at a time; intermediates deleted after conversion"""
+# ---- WEB-3 resumable job table + scheduler (research/places/web3/DESIGN_NOTES.md C1) ------------------------------------------
+JOB_STATES = ("pending", "building", "done", "failed")
+JOB_SCHEMA = "o3e.web.jobs@1"
+
+
+def _proc_start(pid: int):
+    """process start time (clock ticks since boot, /proc/<pid>/stat field 22) or None when the process does not exist"""
+    try:
+        st = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    return int(st[st.rindex(")") + 2:].split()[19])
+
+
+def job_owner(token: str) -> dict:
+    import socket
+    return {"host": socket.gethostname(), "pid": os.getpid(), "start": _proc_start(os.getpid()), "token": token}
+
+
+def owner_alive(owner: dict) -> bool:
+    """True when the owner process still runs (same host, same pid, same start time: a reused pid is not the owner). An
+    owner on another host cannot be checked here and counts as alive."""
+    import socket
+    if not owner:
+        return False
+    if owner.get("host") != socket.gethostname():
+        return True
+    return _proc_start(int(owner.get("pid", -1))) == owner.get("start") is not None
+
+
+def atomic_write(path: Path, data: bytes) -> None:
+    """tmp file in the same directory, fsync, rename over the target, fsync the directory: a reader sees old or new bytes"""
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+class JobTable:
+    """one JSON table per run: {schema, plan: digest of the chunk plan, jobs: {name: {state, attempts, owner, output,
+    sha256, error, result, t}}}. Every change runs under an exclusive flock and is written atomically. States: pending ->
+    building -> done | failed (a failed job returns to pending while attempts < max_attempts)."""
+
+    def __init__(self, path, max_attempts: int = 3, log=print):
+        self.path, self.max_attempts, self.log = Path(path), max_attempts, log
+        self.lock_path = self.path.with_name(self.path.name + ".lock")
+
+    def _locked(self):
+        import contextlib
+        import fcntl
+
+        @contextlib.contextmanager
+        def cm():
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.lock_path, "a+") as lf:
+                fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+        return cm()
+
+    def read(self) -> dict:
+        return json.loads(self.path.read_text())
+
+    def _write(self, doc: dict) -> None:
+        atomic_write(self.path, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode())
+
+    def init(self, names, plan_digest: str) -> dict:
+        """create the table (all pending) or open the existing one; a table of another plan is refused"""
+        with self._locked():
+            if self.path.exists():
+                doc = self.read()
+                if doc.get("schema") != JOB_SCHEMA or doc.get("plan") != plan_digest or sorted(doc["jobs"]) != sorted(names):
+                    raise ChunkError("the job table belongs to another chunk plan")
+                return doc
+            doc = {"schema": JOB_SCHEMA, "plan": plan_digest,
+                   "jobs": {n: {"state": "pending", "attempts": 0, "order": i} for i, n in enumerate(names)}}
+            self._write(doc)
+            return doc
+
+    def recover(self, alive=owner_alive) -> list:
+        """restart safety: a building job whose owner is gone returns to pending; a done job whose output is missing or
+        changed returns to pending. -> [(name, reason)]"""
+        out = []
+        with self._locked():
+            doc = self.read()
+            for n, j in sorted(doc["jobs"].items()):
+                if j["state"] == "building" and not alive(j.get("owner")):
+                    j.update(state="pending", owner=None, error="owner gone (crash or kill); restarted")
+                    out.append((n, "stale building"))
+                elif j["state"] == "done":
+                    o = Path(j.get("output") or "")
+                    if not o.is_file() or sha256_file(o) != j.get("sha256"):
+                        j.update(state="pending", owner=None, error="output missing or changed")
+                        out.append((n, "done output missing or changed"))
+            if out:
+                self._write(doc)
+        return out
+
+    def claim(self, token: str):
+        """-> name of the next pending job (table order), now building and owned by this process; None when none"""
+        with self._locked():
+            doc = self.read()
+            for n, j in sorted(doc["jobs"].items(), key=lambda kv: kv[1]["order"]):
+                if j["state"] == "pending":
+                    j.update(state="building", owner=job_owner(token), attempts=j["attempts"] + 1, t=time.time())
+                    self._write(doc)
+                    return n
+        return None
+
+    def _own(self, doc, name, token):
+        j = doc["jobs"][name]
+        if j["state"] != "building" or (j.get("owner") or {}).get("token") != token:
+            raise ChunkError("job not building under this owner")
+        return j
+
+    def done(self, name: str, token: str, output, result=None) -> None:
+        with self._locked():
+            doc = self.read()
+            j = self._own(doc, name, token)
+            j.update(state="done", owner=None, output=str(output), sha256=sha256_file(Path(output)), error=None,
+                     result=result, t=time.time())
+            self._write(doc)
+
+    def fail(self, name: str, token: str, error: str, count: bool = True) -> str:
+        """-> the new state: failed after max_attempts, else pending (count=False: a HOLD release, attempt not counted)"""
+        with self._locked():
+            doc = self.read()
+            j = self._own(doc, name, token)
+            if not count:
+                j["attempts"] -= 1
+            st = "failed" if j["attempts"] >= self.max_attempts else "pending"
+            j.update(state=st, owner=None, error=str(error)[:300], t=time.time())
+            self._write(doc)
+            return st
+
+    def retry_failed(self) -> list:
+        with self._locked():
+            doc = self.read()
+            names = [n for n, j in doc["jobs"].items() if j["state"] == "failed"]
+            for n in names:
+                doc["jobs"][n].update(state="pending", attempts=0)
+            if names:
+                self._write(doc)
+            return names
+
+    def summary(self) -> dict:
+        doc = self.read()
+        return {s: sum(1 for j in doc["jobs"].values() if j["state"] == s) for s in JOB_STATES}
+
+
+def mem_available_mb() -> float:
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        if line.startswith("MemAvailable:"):
+            return int(line.split()[1]) / 1024.0
+    return 0.0
+
+
+def hold_state(paths) -> str | None:
+    """"hard" when a hold file says hard (stop now: own workers are stopped and their jobs released), "soft" when any hold
+    file exists (no new job), else None. HOLD messages from other users of the PC (BeamNG tests) are turned into such a
+    file by the coordinator; the GPU hold file of the GPU sharing protocol counts too."""
+    st = None
+    for p in paths or ():
+        p = Path(p).expanduser()
+        if p.exists():
+            try:
+                txt = p.read_text().strip().lower() if p.is_file() else ""
+            except OSError:
+                txt = ""
+            st = "hard" if txt.startswith("hard") else (st or "soft")
+    return st
+
+
+class JobStopped(Exception):
+    """raised inside a worker when a hard HOLD released its job (not a failure)"""
+
+
+def run_jobs(table: JobTable, work_fn, workers: int = 1, hold_paths=(), mem_job_mb: float = 4500.0,
+             mem_reserve_mb: float = 6000.0, poll_s: float = 5.0, log=print, stop_event=None, mem_fn=mem_available_mb,
+             max_wait_s: float | None = None) -> dict:
+    """claim and run jobs until none is pending. work_fn(name, token, stop_event) -> (output path, result dict); it raises
+    on failure (the job is retried up to max_attempts) or JobStopped after a hard HOLD (released, attempt not counted).
+    A new job starts only while no hold file exists, fewer than `workers` jobs run, and MemAvailable >= mem_job_mb +
+    mem_reserve_mb. Threads: each work_fn runs its heavy steps as child processes."""
+    import threading
+    import uuid
+    stop = stop_event or threading.Event()
+    table.recover()
+    running, lock, t_wait = {}, threading.Lock(), time.time()
+
+    def worker(name, token):
+        try:
+            out, res = work_fn(name, token, stop)
+            table.done(name, token, out, res)
+            log(f"{name}: done")
+        except JobStopped:
+            table.fail(name, token, "released by a hard HOLD", count=False)
+            log(f"{name}: released (HOLD)")
+        except Exception as e:                       # noqa: BLE001 - recorded in the table, retried
+            st = table.fail(name, token, f"{type(e).__name__}: {e}")
+            log(f"{name}: {st} ({type(e).__name__})")
+        finally:
+            with lock:
+                running.pop(name, None)
+
+    while True:
+        h = hold_state(hold_paths)
+        if h == "hard":
+            stop.set()
+        with lock:
+            n_run = len(running)
+        summ = table.summary()
+        if summ["pending"] == 0 and n_run == 0:
+            break
+        can = h is None and not stop.is_set() and n_run < workers and summ["pending"] > 0 and \
+            mem_fn() >= mem_job_mb + mem_reserve_mb
+        if can:
+            token = uuid.uuid4().hex
+            name = table.claim(token)
+            if name is not None:
+                th = threading.Thread(target=worker, args=(name, token), daemon=False)
+                with lock:
+                    running[name] = th
+                th.start()
+                t_wait = time.time()
+                continue
+        if stop.is_set() and n_run == 0:
+            break
+        if max_wait_s is not None and n_run == 0 and time.time() - t_wait > max_wait_s:
+            break
+        time.sleep(poll_s)
+    return table.summary()
+
+
+def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=False, log=print, overlay=(),
+              workers: int = 1, hold_paths=(), max_attempts: int = 2) -> dict:
+    """compile + build + convert every chunk; intermediates deleted after conversion. WEB-3: jobs run from a resumable job
+    table (work/jobs.json); a rerun of the same plan continues where it stopped (done chunks are kept after their output's
+    sha256 is checked). workers > 1 runs that many chunks at once (each heavy step under its own slot lock)."""
     region = json.loads(Path(region_path).read_text())
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
@@ -540,13 +895,29 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
         cr, pr = chunk_region(region, c, Path(data_root), rel_inputs)
         cregs.append(cr)
         products += pr
-    repo = scratch_repo(work, products)
+    overlay = list(overlay)
+    plan = {"region": json.loads(Path(region_path).read_text()), "chunks": chunks, "flags": flags, "halo_m": halo_m,
+            "overlay": {o: sha256_file(REPO / o) for o in overlay}}
+    digest = hashlib.sha256(json.dumps(plan, sort_keys=True, default=str).encode()).hexdigest()
+    table = JobTable(work / "jobs.json", max_attempts=max_attempts, log=log)
+    table.init([c["name"] for c in chunks], digest)
+    repo = scratch_repo(work, products, overlay)
     tmp = work / "tmp"
     tmp.mkdir(exist_ok=True)
-    env = {"O3E_TEST_TMP": str(tmp), "TMPDIR": str(tmp)}
-    timing = {}
-    for k, (c, cr) in enumerate(zip(chunks, cregs)):
-        cd = work / c["name"]
+    byname = {c["name"]: k for k, c in enumerate(chunks)}
+
+    def one(name, token, stop):
+        k = byname[name]
+        c, cr = chunks[k], cregs[k]
+        if stop.is_set():
+            raise JobStopped()
+        ctmp = tmp / name
+        ctmp.mkdir(exist_ok=True)
+        env = {"O3E_TEST_TMP": str(ctmp), "TMPDIR": str(ctmp)}
+        heavy = HEAVY if workers == 1 else [x if x != "/tmp/o3e-heavy.lock" else f"/tmp/o3e-heavy-web.{k % workers}.lock"
+                                            for x in HEAVY]
+        cd = work / name
+        st_c, st_b = {}, {}
         reuse = (cd / "region.json").is_file() and json.loads((cd / "region.json").read_text()) == cr and \
             (cd / "compile/releases").is_dir() and '"status": "OK"' in (cd / "compile.log").read_text()
         if not reuse:                                     # resume: a finished compile of the same chunk region is kept
@@ -554,38 +925,49 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
                 shutil.rmtree(cd)
             cd.mkdir()
             (cd / "region.json").write_text(json.dumps(cr, indent=1) + "\n")
-            tc = run_cmd(HEAVY + [py, "-I", "-B", "compiler", "compile-region", "--region", str(cd / "region.json"),
-                                  "--out", str(cd / "compile")], repo, cd / "compile.log", env)
+            tc = run_cmd(heavy + [py, "-I", "-B", "compiler", "compile-region", "--region", str(cd / "region.json"),
+                                  "--out", str(cd / "compile")], repo, cd / "compile.log", env, st_c, stop)
         else:
             tc = json.loads((cd / "compile.log").read_text().strip().splitlines()[-1]).get("wall_s")
             shutil.rmtree(cd / "build", ignore_errors=True)
+        if stop.is_set():
+            raise JobStopped()
         rels = sorted((cd / "compile/releases").iterdir())
         if len(rels) != 1:
             raise ChunkError("expected one release per chunk")
         route = make_route(rels[0], cr, c["core"], cd / "route.json")
-        tb = run_cmd(HEAVY + [py, "-I", "-B", "compiler/adapters/beamng/run.py", "build", "--release", str(rels[0]),
+        tb = run_cmd(heavy + [py, "-I", "-B", "compiler/adapters/beamng/run.py", "build", "--release", str(rels[0]),
                               "--out", str(cd / "build"), "--route", str(route)] + chunk_flags(flags, cr, data_root),
-                     repo, cd / "build.log", env)
+                     repo, cd / "build.log", env, st_b, stop)
         t1 = time.time()
         conv = convert(chunks, k, region, cr, rels[0], cd / "build", work / "texcache")
         conv["attribution"] = attribution(repo, py, rels[0], cd / "region.json", data_root, cd / "build", cd, env)
         tv = round(time.time() - t1, 1)
-        with open(work / f"{c['name']}.owned.pkl", "wb") as f:
-            pickle.dump(conv, f, protocol=5)
+        out = work / f"{name}.owned.pkl"
+        atomic_write(out, pickle.dumps(conv, protocol=5))
         sizes = {"compile_bytes": _du(cd / "compile"), "build_bytes": _du(cd / "build")}
         if not keep:
             shutil.rmtree(cd / "compile")
             shutil.rmtree(cd / "build")
-        timing[c["name"]] = {"compile_s": tc, "build_s": tb, "convert_s": tv, **sizes,
-                             "box_km2": round((c["box_mm"][2] - c["box_mm"][0]) * (c["box_mm"][3] - c["box_mm"][1]) / 1e12, 4),
-                             "kept_tris": conv["kept_tris"], "dropped_tris": conv["dropped_tris"],
-                             "owned_buildings_clipped": conv["owned_buildings_clipped"]}
-        log(f"{c['name']}: {timing[c['name']]}")
+        shutil.rmtree(ctmp, ignore_errors=True)
+        res = {"compile_s": tc, "build_s": tb, "convert_s": tv, **sizes,
+               "compile_peak_rss_mb": st_c.get("peak_rss_mb"), "build_peak_rss_mb": st_b.get("peak_rss_mb"),
+               "box_km2": round((c["box_mm"][2] - c["box_mm"][0]) * (c["box_mm"][3] - c["box_mm"][1]) / 1e12, 4),
+               "kept_tris": conv["kept_tris"], "dropped_tris": conv["dropped_tris"],
+               "owned_buildings_clipped": conv["owned_buildings_clipped"]}
+        log(f"{name}: {res}")
+        return out, res
+
+    summ = run_jobs(table, one, workers=workers, hold_paths=hold_paths, log=log)
     shutil.rmtree(repo)
     shutil.rmtree(tmp, ignore_errors=True)
+    doc = table.read()
+    if summ["done"] != len(chunks):
+        raise ChunkError(f"chunk run incomplete: {summ} (rerun the same command to resume; see {table.path})")
+    timing = {n: doc["jobs"][n]["result"] for n in (c["name"] for c in chunks)}
     meta = {"region": str(region_path), "grid": [nx, ny], "halo_m": halo_m, "chunks": chunks, "timing": timing,
-            "flags": flags, "products": products}
-    (work / "run.json").write_text(json.dumps(meta, indent=1, default=str) + "\n")
+            "flags": flags, "products": products, "overlay": plan["overlay"], "jobs": summ}
+    atomic_write(work / "run.json", (json.dumps(meta, indent=1, default=str) + "\n").encode())
     return meta
 
 
@@ -667,7 +1049,7 @@ def chunk_flags(flags: list, creg: dict, data_root) -> list:
     return out
 
 
-def chunk_safe_flags(data_root: Path) -> list:
+def chunk_safe_flags(data_root: Path, stable_seed: bool = False) -> list:
     """the adapter flag set used for the chunk proof: every look option that needs no id-bound derived input and no
     route corridor (facade observations, building shapes, roof elements, height facts, pavilion order, tree evidence and
     OSM furniture are left out: see the design notes)"""
@@ -675,7 +1057,8 @@ def chunk_safe_flags(data_root: Path) -> list:
     return ["--materials", str(d / "raw/materials"), "--facades", "midatlantic_rowhouse", "--facade-scale",
             "--road-look", "granite_curb", "--daylight", "--material-library", str(d / "raw/materials_new_2026-12-09"),
             "--brick-tint-bounds", "--facade-order", "--us-markings",
-            str(d / "raw/osm_fellspoint_north_2026-12-08/overpass.json"), "--level", "o3e_web2_chunk", "--no-zip"]
+            str(d / "raw/osm_fellspoint_north_2026-12-08/overpass.json"), "--level", "o3e_web2_chunk", "--no-zip"] + \
+        (["--facade-stable-seed"] if stable_seed else [])           # WEB-3 (opt-in): grid-independent facades
 
 
 # ---- comparison of a chunked run against the single-region run of the same box -----------------------------------------
@@ -690,6 +1073,50 @@ def _tri_rows(parts, mat_codes):
                 code = mat_codes.setdefault(mat, len(mat_codes))
                 rows.append(np.column_stack([np.full(len(t), code), t]))
     return np.concatenate(rows) if rows else np.zeros((0, 10), np.int64)
+
+
+def material_class(mat: str) -> str:
+    if mat.startswith(WB.EDGE_GROUND_PREFIX):
+        return "ground"
+    if mat.startswith(("o3e_v_tree", "o3e_v_bark")):
+        return "tree"
+    return "building_and_other"
+
+
+def tolerance_match(ra, rb, tol_cm=1, probe=4) -> np.ndarray:
+    """bool per row of rb: a row of ra with the same material whose sorted vertices all lie within tol_cm (per coordinate,
+    rows in cm). Candidates by centroid cell (tol_cm grid, 27 neighbours, up to `probe` per cell); an underestimate when
+    the vertex sort order differs between the two (near-equal x)."""
+    out = np.zeros(len(rb), bool)
+    if not len(ra) or not len(rb):
+        return out
+    P = np.array([1000003, 2654435761, 40503, 97], np.int64)
+
+    def cells(rows):
+        c = rows[:, 1:].reshape(-1, 3, 3).mean(axis=1)
+        return np.floor(c / tol_cm).astype(np.int64)
+
+    def key(code, c):
+        return code * P[0] + c[:, 0] * P[1] + c[:, 1] * P[2] + c[:, 2] * P[3]
+
+    ka = key(ra[:, 0], cells(ra))
+    o = np.argsort(ka, kind="stable")
+    ka, va = ka[o], ra[o, 1:]
+    cb = cells(rb)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                todo = np.nonzero(~out)[0]
+                if not len(todo):
+                    return out
+                k = key(rb[todo, 0], cb[todo] + np.array([dx, dy, dz]))
+                pos = np.searchsorted(ka, k)
+                for j in range(probe):
+                    q = np.minimum(pos + j, len(ka) - 1)
+                    ok = (pos + j < len(ka)) & (ka[q] == k)
+                    ok &= np.abs(va[q] - rb[todo, 1:]).max(axis=1) <= tol_cm
+                    out[todo[ok]] = True
+    return out
 
 
 def _tri_area(rows):
@@ -751,6 +1178,27 @@ def compare(single_work, chunk_work) -> dict:
             e["max_abs_key_diff"] = max(e["max_abs_key_diff"], abs(d))
         out["features"][kind] = {c: {k2: (round(v, 3) if isinstance(v, float) else v) for k2, v in e.items()}
                                  for c, e in sorted(cls.items())}
+    # WEB-3: frame-free facade signatures (present when both runs recorded them)
+    if all("facade" in p["recs"] for p in pa + pb):
+        A, B = {}, {}
+        for p in pa:
+            for kk, v in p["recs"]["facade"].items():
+                A.setdefault(kk, []).extend(v)
+        for p in pb:
+            for kk, v in p["recs"]["facade"].items():
+                B.setdefault(kk, []).extend(v)
+        common = sorted(set(A) & set(B))
+
+        def close(x, y):
+            return [d for d, _ in x] == [d for d, _ in y] and all(
+                len(a) == len(b) and (not a or float(np.max(np.abs(np.subtract(a, b)))) <= 0.01)
+                for (_, a), (_, b) in zip(x, y))
+        dec = sum(1 for kk in common if [d for d, _ in A[kk]] == [d for d, _ in B[kk]])
+        num = sum(1 for kk in common if close(A[kk], B[kk]))
+        out["facades"] = {"single": len(A), "chunked": len(B), "common": len(common), "same_decisions": dec,
+                          "same_decisions_and_numbers_1cm": num,
+                          "pct_same_decisions": round(100.0 * dec / max(len(common), 1), 2),
+                          "pct_same_1cm": round(100.0 * num / max(len(common), 1), 2)}
     # L2 triangles (1 cm grid, material + sorted vertices)
     codes = {}
     ra, rb = _tri_rows(pa, codes), _tri_rows(pb, codes)
@@ -780,6 +1228,25 @@ def compare(single_work, chunk_work) -> dict:
         "repeated_within_single": int(np.maximum(ca - 1, 0).sum()),
         "repeated_within_chunked": int(np.maximum(cb - 1, 0).sum()),
         "kept_by_more_than_one_chunk": _cross_chunk(pb, codes)}
+    # WEB-3: the same split by material class, and a per-vertex 1 cm tolerance match (separates frame jitter at the 1 cm
+    # rounding boundary from real differences)
+    inv_c = {v: k for k, v in codes.items()}
+    cls_u = np.array([material_class(inv_c[c]) for c in u[:, 0]])
+    by = {}
+    for name in sorted(set(cls_u.tolist())):
+        sel = cls_u == name
+        by[name] = {"single": int(ca[sel].sum()), "chunked": int(cb[sel].sum()),
+                    "matched_1cm_grid": int(np.minimum(ca, cb)[sel].sum()),
+                    "pct_matched_1cm_grid": round(100.0 * float(np.minimum(ca, cb)[sel].sum()) / max(int(ca[sel].sum()), 1), 2)}
+    tol = tolerance_match(ra, rb, 1)
+    cls_b = np.array([material_class(inv_c[c]) for c in range(len(inv_c))])[rb[:, 0]] if len(rb) else np.zeros(0, str)
+    for name in by:
+        sel = cls_b == name
+        by[name]["chunked_with_a_single_triangle_within_1cm"] = int(tol[sel].sum())
+        by[name]["pct_within_1cm"] = round(100.0 * float(tol[sel].sum()) / max(int(sel.sum()), 1), 2)
+    out["l2_triangles"]["pct_matched_1cm_grid"] = round(100.0 * out["l2_triangles"]["matched"] / max(len(ra), 1), 2)
+    out["l2_triangles"]["pct_chunked_within_1cm"] = round(100.0 * float(tol.sum()) / max(len(rb), 1), 2)
+    out["l2_triangles_by_class"] = by
     # ground coverage in a +-6 m band around the seams (gaps and overlaps of the visible ground)
     inv_codes = {v: k for k, v in codes.items()}
     ground = np.array([inv_codes[c].startswith(WB.EDGE_GROUND_PREFIX) for c in u[:, 0]])

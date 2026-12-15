@@ -80,6 +80,10 @@ def main(argv=None):
                         "non-domestic fronts (portal arch, free-standing columns and entablature, balconettes, "
                         "aedicule surrounds, consoles, mirrored composition) from class priors or an observed "
                         "order fact")
+    b.add_argument("--facade-stable-seed", action="store_true",
+                   help="opt-in (WEB-3, research/places/web3/DESIGN_NOTES.md A), needs --facades: seed every facade draw by "
+                        "the building's stable source key and a frame-free wall plane instead of the sequential feature "
+                        "id, so a building gets the same facade in any chunk grid")
     b.add_argument("--building-shapes", default=None, metavar="SHAPES_JSON",
                    help="opt-in (DEMO-14): lidar-corrected building shells, kind o3e-building-shapes@1 (DESIGN.md 17)")
     b.add_argument("--building-shapes-sha256", default=None, help="with --building-shapes: required file sha256")
@@ -187,6 +191,7 @@ def main(argv=None):
                       **({"material_library": a.material_library} if a.material_library else {}),
                       **({"facade_order": True} if a.facade_order else {}),
                       **({"brick_tint_bounds": True} if a.brick_tint_bounds else {}),
+                      **({"facade_stable_seed": True} if a.facade_stable_seed else {}),
                       **({"require_bound_shapes": True} if a.require_bound_shapes else {}),
                       **({"pavilion_order": a.pavilion_order, "pavilion_facts": a.pavilion_facts}
                          if a.pavilion_order or a.pavilion_facts else {}),
