@@ -47,3 +47,7 @@
 - Include the street-photo facade facts (Mapillary-derived, e.g. storey counts that give the Pendry its arch and 6 columns) in the demo with credits; Mapillary Terms s.11 asks for its logo: add it.
 - Use the pavilion facts and plaza paving inputs (owner-supplied reference observations of third-party imagery; provider/terms not recorded): credit as owner-supplied reference observations.
 - WEB-4 facts: privacy zone off by default (commit afc8c7b); waterfront facts accepted via compiler/terms/level_sections.json (sha-pinned); Pendry still lacked arch/columns after WEB-4 because floors=2 comes from the Mapillary facade facts that --facade-observations-open-only drops.
+
+## 2026-12-15 owner answers after CITY-1
+- Crop terms: a cropped window of a listed USGS 3DEP product carries the parent product's reviewed terms (no per-crop registry entry).
+- Stage 1 data download APPROVED: Open Baltimore layers (building footprints, edge of pavement, street centerline, water; est. 0.5-2 GB) and the city OpenStreetMap extract (est. 0.1-0.3 GB). Later stages (lidar 11-15 GB, 1 m DEM 1.4 GB, real property 0.3-1 GB) need separate approval, sizes shown first.
