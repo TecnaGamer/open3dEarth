@@ -11,6 +11,7 @@
 // Tolerances (pass): counts and indices equal, dP <= 1e-3 mm (exact) or <= 1.0 mm (format), dN <= 1e-6 (exact) / 1e-3,
 // dUV <= 1e-6 (exact) / 1e-3 (format; 1 mm on a >= 1 m repeat).
 import { readFileSync, writeFileSync } from "node:fs";
+import zlib from "node:zlib";
 import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,12 +60,19 @@ function prepare(b, inOff, md = mode) {
 
 // --file: the reader's inputs come from a written O3I file (FACD + BSHL + FMAT per tile), matched by feature id
 const fromFile = new Map();
+// INSTR-3: --file may name several files (comma-separated); a name ending in .br is brotli-decoded first (the site's
+// one-object-per-tile facade objects). A feature id met twice is an error.
 if (FILE) {
-  const fb = readFileSync(FILE), tab = readTable(fb, new Set(["FACD", "BSHL", "FMAT"])), tl = new Map();
-  for (const e of tab.chunks) { if (!e.known) continue; const k = `${e.x},${e.y}`; if (!tl.has(k)) tl.set(k, {}); tl.get(k)[e.type] = payload(fb, e); }
+  const tl = new Map();
+  for (const fpath of FILE.split(",")) {
+    let fb = readFileSync(fpath);
+    if (fpath.endsWith(".br")) fb = zlib.brotliDecompressSync(fb);
+    const tab = readTable(fb, new Set(["FACD", "BSHL", "FMAT"]));
+    for (const e of tab.chunks) { if (!e.known) continue; const k = `${e.x},${e.y}`; if (!tl.has(k)) tl.set(k, {}); if (tl.get(k)[e.type]) throw new Error(`tile ${k}: two ${e.type} chunks`); tl.get(k)[e.type] = payload(fb, e); }
+  }
   for (const t of tl.values()) {
     const lay = decodeRecords(t.FACD).layouts, sh = decodeShell(t.BSHL, lay), fm = decodeRecords(t.FMAT);
-    lay.forEach((L, i) => fromFile.set(L.feature_id, { layout: L, segs: sh[i].segs, restWall: sh[i].restWall, restRoof: sh[i].restRoof,
+    lay.forEach((L, i) => { if (fromFile.has(L.feature_id)) throw new Error("a building is in two tiles"); }) || lay.forEach((L, i) => fromFile.set(L.feature_id, { layout: L, segs: sh[i].segs, restWall: sh[i].restWall, restRoof: sh[i].restRoof,
       mats: fm.b[i].mats, roof: Object.prototype.hasOwnProperty.call(fm.b[i], "roof") ? fm.b[i].roof : undefined }));
   }
 }

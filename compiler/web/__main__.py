@@ -50,6 +50,8 @@ def main(argv=None):
                    help="WEB-2: blended zone edge (default) or the WEB-1 hard flat patch")
     b.add_argument("--zone-core", choices=("massing", "generic"), default="massing",
                    help="WEB-3: zone core as public-base massing (default) or generic detail from --generic-build")
+    b.add_argument("--facade-truth", default=None,
+                   help="INSTR-3 (opt-in): facade truth dump of this level; facades become one brotli instruction object per L2 tile")
     b.add_argument("--generic-build", default=None,
                    help="WEB-3: fact-free adapter level of the same release (needed by --zone-core generic)")
     s = sub.add_parser("scan-site")
@@ -119,7 +121,8 @@ def main(argv=None):
                              zone_edge=a.zone_edge, zone_core=a.zone_core, generic_build=a.generic_build,
                              privacy_zone=a.privacy_zone, photo_sections=secs, section_specs=specs,
                              photo_fact_sources=() if a.photo_fact_sources.strip().lower() == "none" else
-                             tuple(x.strip() for x in a.photo_fact_sources.split(",") if x.strip()))
+                             tuple(x.strip() for x in a.photo_fact_sources.split(",") if x.strip()),
+                             **({"facade_truth": a.facade_truth} if a.facade_truth else {}))
         else:
             zone, deny = Zone.load(a.denylist, json.loads(Path(a.region).read_text()), a.frame)
             if a.privacy_zone == "off":

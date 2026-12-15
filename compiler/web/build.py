@@ -610,7 +610,8 @@ def short_attribution(doc: dict) -> list:
 
 def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, three_dir, data_root, area="fellspoint",
                log=print, zone_edge="blend", zone_core="massing", generic_build=None, privacy_zone=PRIVACY_ZONE,
-               photo_sections=PHOTO_SECTIONS, section_specs=None, photo_fact_sources=PHOTO_FACT_SOURCES) -> dict:
+               photo_sections=PHOTO_SECTIONS, section_specs=None, photo_fact_sources=PHOTO_FACT_SOURCES,
+               facade_truth=None) -> dict:
     """privacy_zone (WEB-4): "off" (default: no zone geometry; the denylist is loaded for the text rule only) or "on" (the
     WEB-1/2/3 zone with the options below; they are refused with "off", where they would do nothing).
     photo_sections (WEB-4): report sections accepted although their input file is not OPEN class; each needs its input
@@ -620,7 +621,11 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     accept_fact_sources + attribution accept_fact_sources); used only when the report declares the key. () = strict.
     zone_edge: "blend" (WEB-2 default, EdgePlan) or "hard" (the WEB-1 flat patch, byte-identical to WEB-1).
     zone_core (WEB-3): "massing" (default, WEB-2 byte-identical) or "generic": the zone and the plan's drawn buildings come
-    from `generic_build`, a fact-free adapter level of the same release (research/places/web3/DESIGN_NOTES.md B)."""
+    from `generic_build`, a fact-free adapter level of the same release (research/places/web3/DESIGN_NOTES.md B).
+    facade_truth (INSTR-3, opt-in; research/places/instr3/DESIGN_NOTES.md): the facade truth dump of this level
+    (compiler/instr/facade_dump.py with the level's adapter flags). The facade materials then leave the L2 tiles and every
+    L2 tile gets ONE brotli-encoded instruction object (f/2_<x>_<y>.o3i.br) the reader expands (compiler/web/facades.py).
+    None (default): unchanged."""
     if privacy_zone not in ("off", "on"):
         raise BuildError("privacy_zone must be off or on")
     if privacy_zone == "off" and (zone_edge != "blend" or zone_core != "massing" or generic_build is not None):
@@ -633,6 +638,8 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
         raise BuildError("zone_core generic needs a generic level, and only then")
     if zone_core == "generic" and zone_edge != "blend":
         raise BuildError("the generic zone core uses the blended edge plan")
+    if facade_truth is not None and privacy_zone != "off":
+        raise BuildError("facade instruction objects need privacy_zone off (the zone cut works on baked triangles)")
     from .. import attribution as A
     t0 = time.time()
     build_dir, release_dir, out = Path(build_dir), Path(release_dir), Path(out_dir)
@@ -685,6 +692,13 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     amats = _json(lvl / "art/o3e/main.materials.json")
     tiles = sorted(_ndjson(lvl / "main/MissionGroup/O3E_Tiles/items.level.json"), key=lambda t: t["name"])
     rel = read_release(release_dir)
+    fplan = None
+    if facade_truth is not None:                         # INSTR-3
+        from . import facades as FC
+        try:
+            fplan = FC.Plan(facade_truth, build_dir, release_dir, log)
+        except FC.FacadeError as e:
+            raise BuildError(str(e)) from None
 
     def l2_source():
         for t in tiles:
@@ -699,7 +713,8 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     generic = load_generic(generic_build, release_dir, report, zone, log) if zone_core == "generic" else None
     views = lambda lo, hi: start_views(build_dir, lo, hi, zone)       # noqa: E731
     return assemble(rel, l2_source(), amats, pkg, zone, deny, doc, report.get("daylight"), views, out, three_dir, area,
-                    "Fells Point, Baltimore", zone_edge, log, t0, generic=generic, logos=logo_files)
+                    "Fells Point, Baltimore", zone_edge, log, t0, generic=generic, logos=logo_files,
+                    **({"facades": fplan} if fplan is not None else {}))
 
 
 def load_logos(doc: dict, data_root) -> dict:
@@ -775,12 +790,15 @@ def load_generic(generic_build, release_dir, look_report, zone, log=print) -> di
 
 
 def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, out, three_dir, area, area_title,
-             zone_edge="blend", log=print, t0=None, generic=None, logos=None) -> dict:
+             zone_edge="blend", log=print, t0=None, generic=None, logos=None, facades=None) -> dict:
     """the site from loaded inputs (build_site for one adapter build; chunks.stitch for a chunked build).
     l2_source yields (L2 cell key, [(adapter material, [(pos level metres, nrm, uv, idx)])]) in key order.
     generic (WEB-3, load_generic): the plan's cut is filled from the generic level instead of public-base massing; no
-    texture fade; every tile is scanned against the generic level (scan.GenericRef) and for zone-only materials."""
+    texture fade; every tile is scanned against the generic level (scan.GenericRef) and for zone-only materials.
+    facades (INSTR-3, compiler/web/facades.Plan): facade materials leave the L2 tiles; one instruction object per L2 tile."""
     t0 = time.time() if t0 is None else t0
+    if facades is not None and (generic is not None or not zone.empty):
+        raise BuildError("facade instruction objects need privacy_zone off")
     plan = None
     if zone_edge == "hard":
         R, inb = cut_region(zone, rel)
@@ -850,6 +868,10 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                     raise BuildError("tile material not in the level's material list")
                 for pos, nrm, uv, idx in parts:
                     tris = idx.reshape(-1, 3)
+                    if facades is not None and facades.drop(mat, pos, tris):     # INSTR-3: drawn from the objects
+                        if look is not None:                     # still drawn: the site's mean look keeps them (L0/L1 massing)
+                            look.add(mat, pos, tris)
+                        continue
                     if R is not None:
                         xy = pos[tris][:, :, :2]
                         hit = plan.cut(mat, xy) if plan is not None else zone.tri_hits(xy, R)
@@ -910,6 +932,14 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                 msrc.pop(m, None)
         if base_l2:
             raise BuildError("public-base geometry fell outside every L2 tile")
+        fac_drop = None
+        if facades is not None:                          # INSTR-3: the emitter alone wrote them, all of them left the tiles
+            from .facades import FacadeError
+            try:
+                fac_drop = facades.check_dropped()
+            except FacadeError as e:
+                raise BuildError(str(e)) from None
+            used_mats |= facades.mats
         log(f"L2: {len(nodes)} tiles, {l2_tris} adapter triangles kept")
         for name in sorted(used_mats):
             library[name] = dict(adapter_material(msrc.get(variant_base(name)[0], (amats, pkg))[0][variant_base(name)[0]]),
@@ -1008,9 +1038,28 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             if parent not in byid:
                 raise BuildError("a tile has no parent tile")
             byid[parent]["children"].append(n["id"])
+        fac_info, fac_files = None, None
+        if facades is not None:                          # INSTR-3: objects, identity + budget checks, before the build id
+            from . import facades as FC
+            have = {tuple(nodes[n["id"]]["cell"]) for n in index_nodes if n["lvl"] == 2}
+            try:
+                fac_info = facades.write_objects(stage / ".fac_objects", deny, have, log)
+            except FC.FacadeError as e:
+                raise BuildError(str(e)) from None
+            fac_files = FC.site_files(stage)
+            for (tx, ty), v in sorted(fac_info.items()):
+                n = byid[f"2_{tx}_{ty}"]
+                n["fac"] = {"file": "f/" + v["file"], "root": v["root"], "bytes": v["bytes"], "raw": v["raw"],
+                            "origin": v["origin"], "gpu": v["gpu_bytes"]}
+                b, fb = n["bbox"], v["bbox_gl"]
+                n["bbox"] = [round(min(b[i], fb[i]), 2) for i in range(3)] + [round(max(b[i], fb[i]), 2) for i in range(3, 6)]
         h = hashlib.sha256()
         for nid in sorted(blobs):
             h.update(nid.encode() + hashlib.sha256(blobs[nid]).digest())
+        if fac_info is not None:
+            for k in sorted(fac_info):
+                h.update(("f/" + fac_info[k]["file"]).encode() + bytes.fromhex(fac_info[k]["sha256"]))
+            h.update(json.dumps(fac_files).encode())
         h.update(json.dumps(library, sort_keys=True).encode())
         # start views (route cameras and overviews kept only when clear of the zone) are part of the build identity
         views = views_fn(lo, hi)
@@ -1038,12 +1087,20 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             hj = json.dumps(head, separators=(",", ":")).encode()
             hj = hj + b" " * (hdr_guess - 8 - len(hj))
             _write(stage / base / f"packs/{k[0]}_{k[1]}.o3p", b"O3P1" + len(hj).to_bytes(4, "little") + hj + b"".join(body))
+        if fac_info is not None:                         # INSTR-3: one object per L2 tile (no pack, no ranges: br encoded)
+            (stage / base / "f").mkdir(parents=True, exist_ok=True)
+            for v in fac_info.values():
+                (stage / ".fac_objects" / v["file"]).rename(stage / base / "f" / v["file"])
+            (stage / ".fac_objects").rmdir()
         index = {"schema": "o3e.web.index", "version": 1, "build": build_id, "area": area,
                  "axes": "glTF (x, y, z) = (east, up, -north) metres, level frame",
                  "roots": [n["id"] for n in index_nodes if n["lvl"] == 0], "nodes": index_nodes, "views": views,
                  "sun": {k: daylight["sun"][k] for k in ("elevation_deg", "azimuth_deg")}
                  if daylight else {"elevation_deg": 48.0, "azimuth_deg": 215.0},
                  "attribution": short_attribution(doc), "disclaimer": DISCLAIMER, "materials": "materials.json"}
+        if fac_info is not None:
+            index["requires"] = [FC.REQUIRES]
+            index["facades"] = FC.index_block(fac_files)
         _write(stage / base / "index.json", json.dumps(index, separators=(",", ":")))
         _write(stage / base / "materials.json", json.dumps(library, separators=(",", ":"), sort_keys=True))
         _write(stage / f"tiles/{area}/latest.json", json.dumps({"build": build_id}))
@@ -1077,6 +1134,10 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             "edge_massing_buildings": plan.massing if plan is not None else 0, "edge_faded_triangles": faded_tris,
             **({"zone_core": "generic", "generic_triangles": gen_tris, "generic_alias": dict(sorted(alias.items()))}
                if generic is not None else {}),
+            **({"facades": {"objects": len(fac_info), "object_bytes": sum(v["bytes"] for v in fac_info.values()),
+                            "object_raw_bytes": sum(v["raw"] for v in fac_info.values()), "dropped": fac_drop,
+                            "check": {k: facades.check_report[k] for k in ("identity", "totals", "budget")}}}
+               if fac_info is not None else {}),
             "seconds": round(time.time() - t0, 1)}
 
 

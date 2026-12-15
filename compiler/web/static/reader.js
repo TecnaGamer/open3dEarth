@@ -47,17 +47,75 @@ async function fetchTile(n){let r;
   const z=await r.arrayBuffer();S.bytes+=z.byteLength;S.requests++;return inflate(z);}
 
 function parse(buf){return new Promise(function(ok,no){gltfLoader.parse(buf,'',ok,no);});}
+
+// ---- INSTR-3 facades from instruction objects (research/places/instr3/DESIGN_NOTES.md): one brotli-encoded O3I object per
+// L2 tile, decoded by the HTTP layer (Content-Encoding: br), checked and expanded in a module worker, quantised meshes.
+const REQUIRES=['o3e-facades-o3i@1'],FQ=Q.get('fq')!=='0';   // ?fq=0: unquantised Float32 facades (comparison only)
+const O3I_MAGIC=[0x89,0x4f,0x33,0x49,0x0d,0x0a,0x1a,0x0a];
+let facW=[],facReady=null,facSeq=0;const facWait={};
+const FAC_WORKERS=Math.max(1,Math.min(4,((navigator.hardwareConcurrency||2)>>1)));   // tiles expand in parallel, nearest first
+S.fac={tiles:0,objectBytes:0,decodedBytes:0,fallback:null,ms:[],worker:[],gpuBytes:0,workers:FAC_WORKERS};
+function facInit(){if(facReady)return facReady;
+  const all=[];
+  for(let i=0;i<FAC_WORKERS;i++){const w=new Worker(index.facades.worker,{type:'module'});w.busy=0;facW.push(w);
+    all.push(new Promise(function(ok,no){
+      w.onmessage=function(ev){const m=ev.data;
+        if(m.type==='ready'){ok();return;}
+        if(m.type==='error'&&m.id===undefined){no(new Error(m.error));return;}
+        const q=facWait[m.id];if(!q)return;delete facWait[m.id];w.busy--;
+        if(m.type==='error')q[1](new Error('facades: '+m.error));else q[0](m);};
+      w.onerror=function(e){no(new Error('facade worker: '+(e.message||'failed')));
+        Object.keys(facWait).forEach(function(k){if(facWait[k][2]===w){facWait[k][1](new Error('facade worker: '+(e.message||'failed')));delete facWait[k];}});};
+      w.postMessage({type:'init',tablesUrl:new URL(index.facades.tables,location.href).href,tablesSha256:index.facades.tables_sha256});}));}
+  facReady=Promise.all(all);return facReady;}
+async function unbrotli(buf){       // the host served the object without Content-Encoding: br
+  if(typeof DecompressionStream==='undefined')throw new Error('facade object arrived brotli-encoded and this browser cannot decode it');
+  let ds;try{ds=new DecompressionStream('brotli');}catch(e){throw new Error('facade object arrived brotli-encoded (host dropped Content-Encoding: br) and this browser has no brotli DecompressionStream');}
+  S.fac.fallback='DecompressionStream';
+  return new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();}
+async function loadFacades(n){const t0=performance.now();await facInit();
+  const r=await fetch(base+n.fac.file);if(!r.ok)throw new Error('facades '+n.id+' '+r.status);
+  let b=await r.arrayBuffer();S.requests++;
+  const h=new Uint8Array(b,0,Math.min(8,b.byteLength));if(!O3I_MAGIC.every(function(v,i){return h[i]===v;}))b=await unbrotli(b);
+  S.fac.decodedBytes+=b.byteLength;
+  const w=facW.reduce(function(a,x){return x.busy<a.busy?x:a;});w.busy++;
+  const id=++facSeq,res=new Promise(function(ok,no){facWait[id]=[ok,no,w];});
+  w.postMessage({type:'tile',id:id,buf:b,root:n.fac.root,origin:n.fac.origin,quant:FQ,half:renderer.capabilities.isWebGL2},[b]);
+  const m=await res;m.t0=t0;return m;}
+function addFacades(o,n,m){const og=L(n.fac.origin);let bytes=0;
+  m.meshes.forEach(function(d){const g=new THREE.BufferGeometry();
+    if(d.pos){g.setAttribute('position',new THREE.BufferAttribute(d.pos,4));g.setAttribute('normal',new THREE.BufferAttribute(d.nrm,4,true));
+      g.setAttribute('uv',d.uvHalf?new THREE.Float16BufferAttribute(d.uv,2):new THREE.BufferAttribute(d.uv,2));}
+    else{g.setAttribute('position',new THREE.BufferAttribute(d.position,3));g.setAttribute('normal',new THREE.BufferAttribute(d.normal,3));
+      g.setAttribute('uv',new THREE.BufferAttribute(d.uv,2));}
+    g.setIndex(new THREE.BufferAttribute(d.index,1));
+    const x=new THREE.Mesh(g,material(d.material));if(x.material.aoMap)g.setAttribute('uv2',g.attributes.uv);
+    if(d.pos){x.position.set(og.x+d.lo[0],og.y+d.lo[1],og.z+d.lo[2]);x.scale.setScalar(d.step);}else x.position.copy(og);
+    x.userData.fac=true;x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();o.add(x);bytes+=d.bytes;});
+  n.facBytes=bytes;S.fac.gpuBytes+=bytes;S.fac.tiles++;S.fac.ms.push(Math.round(performance.now()-m.t0));S.fac.worker.push(m.stats);}
+// GPU-side estimate: bytes of every attribute array and index uploaded for loaded tiles (facade meshes and tile meshes)
+S.gpu=function(){const seen=new Set(),out={facade:0,tiles:0,meshes_facade:0,meshes_tiles:0};
+  root.traverse(function(x){if(!x.isMesh)return;const k=x.userData.fac?'facade':'tiles';out['meshes_'+k]++;const g=x.geometry;
+    Object.keys(g.attributes).concat(g.index?['__index']:[]).forEach(function(a){const at=a==='__index'?g.index:g.attributes[a];
+      const arr=at.isInterleavedBufferAttribute?at.data.array:at.array;if(seen.has(arr))return;seen.add(arr);out[k]+=arr.byteLength;});});
+  out.total=out.facade+out.tiles;out.info={geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,
+    programs:renderer.info.programs?renderer.info.programs.length:null,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles};
+  return out;};
+S.shot=function(type,q){renderer.render(Lk.scene,cam);return renderer.domElement.toDataURL(type||'image/png',q);};
+
 async function load(n){n.state='loading';inflight++;
-  try{const g=await parse(await fetchTile(n));const o=g.scene;
+  try{const fp=n.fac?loadFacades(n):null;
+    const g=await parse(await fetchTile(n));const o=g.scene;
     o.traverse(function(x){if(!x.isMesh)return;const old=x.material;x.material=material(old.name);old.dispose();
       if(x.material.aoMap&&x.geometry.attributes.uv)x.geometry.setAttribute('uv2',x.geometry.attributes.uv);
       x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();});
+    if(fp)addFacades(o,n,await fp);
     o.visible=false;root.add(o);o.updateMatrixWorld(true);n.obj=o;n.state='ready';n.used=performance.now();S.tilesLoaded++;
-    mem+=n.raw;}
+    mem+=n.raw+(n.facBytes||0);}
   catch(e){n.state='failed';fail(e);}
   finally{inflight--;dirty=true;}}
 function evict(n){if(!n.obj)return;root.remove(n.obj);n.obj.traverse(function(x){if(x.isMesh)x.geometry.dispose();});
-  n.obj=null;n.state=null;mem-=n.raw;}
+  n.obj=null;n.state=null;mem-=n.raw+(n.facBytes||0);if(n.facBytes){S.fac.gpuBytes-=n.facBytes;n.facBytes=0;}}
 
 // ---- LOD selection (replacement refinement: a parent stays until every in-view child is ready)
 let inflight=0,mem=0,dirty=true,shadowDirty=true,lastShown='';
@@ -81,7 +139,7 @@ function select(){
   for(const n of want){if(inflight>=MAX_INFLIGHT)break;if(!n.state)load(n);}
   const pending=want.some(function(n){return n.state!=='failed';});
   if(!pending&&inflight===0&&show.length){if(S.viewCompleteMs===null)S.viewCompleteMs=Math.round(now-S.t0);
-    if($('status').textContent)status('');}
+    if($('status').textContent&&!S.errors.length)status('');}
   else if(pending)status('Loading '+(inflight+want.length)+' tiles');
   if(mem>BUDGET){const old=index.nodes.filter(function(n){return n.obj&&!n.obj.visible;}).sort(function(a,b){return a.used-b.used;});
     for(const n of old){if(mem<=BUDGET*0.8)break;evict(n);}}}
@@ -113,7 +171,9 @@ function frame(now){requestAnimationFrame(frame);
 async function start(){
   try{
     const latest=await getJSON('tiles/'+AREA+'/latest.json');base='tiles/'+AREA+'/'+latest.build+'/';
-    index=await getJSON(base+'index.json');lib=await getJSON(base+index.materials);
+    index=await getJSON(base+'index.json');
+    (index.requires||[]).forEach(function(r){if(REQUIRES.indexOf(r)<0)throw new Error('this map needs a newer reader ('+r+')');});
+    lib=await getJSON(base+index.materials);
     index.nodes.forEach(function(n){byId[n.id]=n;});
     renderer=V.renderer($('view'));Lk=V.scene(index.sun);root=new THREE.Group();Lk.scene.add(root);
     cam=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,0.5,9000);

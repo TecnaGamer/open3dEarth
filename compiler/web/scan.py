@@ -13,6 +13,7 @@ the zone is empty and the denylist text rule + public-text rule are the privacy 
 Messages are fixed text plus file names inside the site; never denylist content."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import math
@@ -25,7 +26,7 @@ from . import gltf
 from .zone import BASE_PREFIX
 
 REPO = Path(__file__).resolve().parents[2]
-TEXT_SUFFIXES = {".html", ".js", ".json", ".css", ".txt", ".md"}
+TEXT_SUFFIXES = {".html", ".js", ".json", ".css", ".txt", ".md", ".mjs"}
 # report sections that carry inputs whose terms are not open unless the section itself says licence_class OPEN
 NEEDS_OPEN_CLASS = ("waterfront", "plaza_paving")
 REFUSED_SECTIONS = ("roof_colour", "ortho")          # imagery-derived (MD iMAP 3/6-inch: no redistribution; aerial photo)
@@ -399,6 +400,76 @@ def read_pack(data: bytes) -> dict:
     return out
 
 
+def scan_facades(site: Path, base: Path, index: dict, zone, deny) -> int:
+    """INSTR-3: the facade instruction objects of one build (research/places/instr3/DESIGN_NOTES.md). Every object named by
+    an L2 node exists, and nothing else is in f/; brotli decodes; the O3I container validates (CRC, raw sha256, root);
+    the root digest, stored and raw sizes equal the index; only FACD, BSHL, FMAT (critical) and IDS (ancillary) chunks, one
+    of each critical type; the denylist TEXT rule on every payload and decoded record and the public-text patterns on the
+    decoded records; the reader's expander tables are the pinned file; with a zone, no expanded triangle meets it.
+    -> number of objects. Fails closed (ScanError, fixed text + site-relative names)."""
+    import tempfile
+    from ..instr import container as K
+    from ..instr import facade_file as F
+    from ..instr import records as R
+    from ..instr.codec import InstrError
+    from . import facades as FC
+    if index.get("requires") != [FC.REQUIRES] or "facades" not in index:
+        raise ScanError("index: facade objects without the facades block and requirement")
+    fb = index["facades"]
+    tab = site / fb["tables"]
+    if not tab.is_file() or hashlib.sha256(tab.read_bytes()).hexdigest() != fb["tables_sha256"]:
+        raise ScanError(f"{fb['tables']}: not the pinned expander tables")
+    for name in FC.SITE_JS:
+        if not (site / FC.SITE_DIR / name).is_file():
+            raise ScanError(f"{FC.SITE_DIR}/{name}: missing reader file")
+    named = {n["fac"]["file"]: n for n in index["nodes"] if "fac" in n}
+    if any(n["lvl"] != 2 for n in named.values()):
+        raise ScanError("a facade object on a non-L2 tile")
+    on_disk = {p.relative_to(base).as_posix() for p in (base / "f").rglob("*") if p.is_file()} if (base / "f").exists() else set()
+    if on_disk != set(named):
+        raise ScanError("facade objects on disk and in the index differ")
+    known = frozenset(FC.ALLOWED_TYPES)
+    with tempfile.TemporaryDirectory(prefix="o3e_fac_scan_") as td:
+        pairs = [(base / f, Path(td) / f"{i}.o3i") for i, f in enumerate(sorted(named))]
+        try:
+            FC.brotli(pairs, "decompress")
+        except FC.FacadeError:
+            raise ScanError("a facade object is not a valid brotli stream") from None
+        for (src, dst), f in zip(pairs, sorted(named)):
+            n, buf = named[f], dst.read_bytes()
+            rel = src.relative_to(site).as_posix()
+            if src.stat().st_size != n["fac"]["bytes"] or len(buf) != n["fac"]["raw"]:
+                raise ScanError(f"{rel}: size differs from the index")
+            try:
+                t = K.read(buf, known)
+            except InstrError:
+                raise ScanError(f"{rel}: invalid instruction container") from None
+            if t["root"].hex() != n["fac"]["root"]:
+                raise ScanError(f"{rel}: not the object the index names (root digest)")
+            types = [c["type"] for c in t["chunks"]]
+            if any(c["type"] in FC.CRITICAL_TYPES and not c["flags"] & K.CRITICAL for c in t["chunks"]) or \
+                    sorted(x for x in types if x in FC.CRITICAL_TYPES) != sorted(FC.CRITICAL_TYPES):
+                raise ScanError(f"{rel}: facade chunks missing, doubled or not critical")
+            if f"2_{t['chunks'][0]['x']}_{t['chunks'][0]['y']}" != n["id"] or \
+                    any((c["level"], c["x"], c["y"]) != (2, t["chunks"][0]["x"], t["chunks"][0]["y"]) for c in t["chunks"]):
+                raise ScanError(f"{rel}: chunks not keyed to their L2 tile")
+            try:
+                F.text_gate([{"type": c["type"], "payload": c["payload"]} for c in t["chunks"]], deny)
+            except F.DeniedText:
+                raise ScanError(f"{rel}: contains a denied identifier") from None
+            for c in t["chunks"]:
+                if c["type"] != b"BSHL":
+                    doc = json.dumps(R.decode_records(c["payload"]), ensure_ascii=False, sort_keys=True)
+                    if text_denied(deny, doc.encode()) or public_text_problems(doc.replace("},", "},\n")):
+                        raise ScanError(f"{rel}: decoded records fail the text rules")
+            if zone is not None and not zone.empty:
+                try:
+                    F.scan_file(dst, zone)
+                except InstrError:
+                    raise ScanError(f"{rel}: an expanded facade meets the private zone") from None
+    return len(named)
+
+
 def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRef | None = None) -> dict:
     site = Path(site)
     marks = {}
@@ -428,6 +499,9 @@ def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRe
                 stats["pack_tiles"] += 1
         if stats["pack_tiles"] != stats["tiles"]:
             raise ScanError("pack tiles and tile files differ in number")
+        if "facades" in index or (base / "f").exists() or any("fac" in n for n in index["nodes"]):
+            n_obj = scan_facades(site, base, index, zone, deny)          # INSTR-3
+            stats["facade_objects"] = stats.get("facade_objects", 0) + n_obj
     check_markers(marks.get("zone", set()), marks.get("far", set()))
     for p in sorted(site.rglob("*")):
         if not p.is_file() or p.suffix not in TEXT_SUFFIXES:
