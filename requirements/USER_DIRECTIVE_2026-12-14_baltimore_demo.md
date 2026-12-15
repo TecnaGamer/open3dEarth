@@ -14,3 +14,9 @@
 - Privacy-zone flat-massing patch (326 of 1,179 buildings): owner chose BLEND THE EDGE (fade detail gradually around the zone, no hard patch), still hiding the zone.
 - Interim usgs_3dep credit mapping in compiler/web/build.py stays; the terms-registry review must be done before any public upload.
 - M1 measured in a real browser (first view 15.6 MB, first frame 0.3 s, 155-233 fps); commit cee6fb7.
+
+## Later 2026-12-14 (after WEB-2)
+- Facades are to be seeded by a stable external key (opt-in builder flag), so a feature gets the same facade for any chunk grid and for community edits.
+- Privacy-zone core: owner chose to ADD PLAUSIBLE DETAIL inside (generic facades from public data so the zone looks like its surroundings), not to leave it as visibly simplified massing.
+- Disk: batches A, B, C of research/places/disk1/DELETE_LIST.md approved and executed (238 -> 315 GB free); D (Fells chain steps) not approved.
+- Instruction files: owner wants the ultralight, byte-optimised instruction format designed alongside the demo (INSTR-1).
