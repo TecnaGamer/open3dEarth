@@ -37,3 +37,8 @@
 - The owner only wants their street ADDRESS kept out of public text (repo, commits, posts, web requests, credits). The house is a normal building: NO privacy zone, masking, blending, generic-core or special geometry treatment for it. Trying to hide it specifically draws attention.
 - Therefore the zone machinery built in WEB-1/2/3 and INSTR-2 (zone edge blend, generic core, zone-gated writer refusing buildings near the zone) is to be switched OFF by default for the demo and removed from the plan; keep check_public_text.py (address in text) as the only privacy gate for the house.
 - Unchanged and separate: the open-only rule (no PRIVATE-class facts such as county parcel points and street-photo facts, which are licence/terms questions, not about the house) and the general owner-maintained denylist mechanism may stay as optional tooling.
+
+## Later 2026-12-14: photo-derived facts in the demo (supersedes "open sources only" for these inputs)
+- Owner: INCLUDE the waterfront facts, pavilion facts and plaza paving facts (street-photo-derived, classed PRIVATE by the earlier open-only gate) in the demo. Reason: the Pendry (Recreation Pier building) lost its pillars and arch on the front facade in the open-only demo build; licence type is not a criterion, only whether we are allowed to use the data, and the project is non-commercial.
+- The WEB open-only gate and the attribution distributable gate (ATTR-4) must therefore accept these inputs with their credits; they stay out only if a source's terms actually forbid use (check recorded terms). Roof colour facts (MD iMAP 3-inch) stay excluded until the owner says otherwise.
+- Acceptance: a before/after render shows the Pendry front facade pillars and arch restored in the browser reader.
