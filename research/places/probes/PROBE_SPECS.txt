@@ -1,0 +1,599 @@
+PROBE-1: written specifications of the BeamNG game probes for the BeamNG.Earth (BNE) session
+==========================================================================================
+
+Task PROBE-1, 2026-12-15. Spec writer: claude-opus-5-5. Nothing in this file was run in the game by us.
+Evidence labels on claims: PUBLISHED | LOCAL-MEASURED | DEDUCED | ESTIMATE | HYPOTHESIS.
+  "BNE-MEASURED" below means LOCAL-MEASURED BY BNE: numbers BNE took in game (2026-10/11, game 0.39.x/0.40.x, BNE
+  shapes), read today in BNE's docs (docs/ARCHITECTURE.md lines 28-80, 207-241; docs/V1_2_DESIGN.md lines 314-376;
+  docs/research/2026-10-11-engine-probes.md method section; docs/DEVTOOLS.md "Reports").
+Sources of the questions: research/places/reader2/REVIEW.md 4.2 and 8.3 (B-1..B-6); research/places/coll1/REPORT.txt
+  section 8 (B-4x, B-7, B-8, B-9, C-1, C-2..C-4); research/places/reader1/DESIGN_NOTES.md section 3.
+Agreement of these three reports is NOT independent evidence: they read the same BNE docs.
+
+Operating conditions agreed with the BNE session (owner relay, 2026-12-15):
+  (1) BNE GENERATES every test geometry itself from this text. Nothing here asks BNE to load a file we made.
+      Every mesh is given in closed form (section 3). Where a construction is awkward, the probe says so.
+  (2) Results go to ~/bnge-tests/o3e-probes/ as CSV/JSON plus a short note. We only read them.
+      Our reader: python3 -I research/places/probes/read_results.py ~/bnge-tests/o3e-probes
+      (its TH table mirrors the thresholds below; fixtures in research/places/probes/fixtures/, made by
+      make_fixtures.py; unit test compiler/tests/test_probes1.py).
+  (3) Order: B-1 first (the gate), then the rest (section 1). C-2..C-4 only if C-1 says so and the owner asks.
+
+
+1. RUN ORDER, DEPENDENCIES, DURATIONS
+-------------------------------------
+  Order  Probe  Why in this place                                              Est. duration (ESTIMATE)
+  1      B-1    THE GATE: render-only streaming over load-time collision (H1)   build 2 h, run 45 min
+                or BNE as host (H2). Decides whether B-2 and B-7 matter.
+  2      B-4    Big render-disabled TerrainBlock: load, RAM, frame cost.        build 1 h, run 30 min
+  3      B-4x   Same block as B-4: does it collide over its full extent?        run 20 min (after B-4)
+  4      B-7    250,000 building prisms as load-time collision.               build 1.5 h, run 45 min
+  5      B-8    Buildings stamped into the heightfield; streaming setHeight.   build 1.5 h, run 2 h (240 crash runs)
+  6      C-1    Lua per-node round trip at physics rate (cheap, rides along).   build 30 min, run 30 min
+  7      B-3    cdae import cost vs triangles and materials.                   build 1 h, run 30 min
+  8      B-2    Load cost and RAM of 1..64 M collision triangles.              build 1 h, run 1 h (12 restarts)
+  9      B-5    Float32 precision 0..16 km from the origin.                     build 30 min, run 30 min
+  10     B-6    Kerb feel: heightfield ramp vs kerb ribbon.                    build 45 min, run 45 min
+  11     B-9    Other collisionType values (information only).                 build 30 min, run 20 min
+  --     C-2..C-4  conditional, section 15.
+Dependencies:
+  - B-1 first. If B-1 decides H2 (host inside BNE), B-2 and B-7 drop to "only if the coordinator asks": load-time
+    collision is then not the plan. B-4, B-4x, B-8, C-1, B-3, B-5 stay useful either way (DEDUCED from READER-2 4.2).
+  - B-4x reuses the B-4 block in the same session.
+  - B-8's streaming part needs nothing from B-4; its wall part needs nothing from B-7.
+  - Every probe needs its two mandatory controls (2.6) in its own folder, recorded in the same game session.
+Total, all eleven: about 10 to 13 h of build and 8 to 9 h of game time (ESTIMATE).
+
+
+2. SHARED CONVENTIONS (apply to every probe)
+--------------------------------------------
+2.1 Record of the machine: <probe>/env.json, one per probe folder, written before the first run. Required keys
+    (strings unless stated; "unknown" is allowed as a value, a missing key makes the reader mark the probe INVALID):
+      probe            probe id, e.g. "b1"
+      date_utc         ISO-8601 start time
+      game_version     e.g. "0.40.6.x" as the game reports it
+      os               e.g. "CachyOS Linux 7.3.4" or "Windows 11 26100"
+      cpu, gpu, gpu_driver, renderer ("Vulkan" | "DX11" | ...), ram_gb (number)
+      resolution       e.g. "1920x1080"
+      vsync            "off" required for frame-time probes (B-1, B-4, B-7, B-8 streaming); else record
+      fps_limit        "off" required for the same probes; else record
+      graphics_preset  name of the preset you normally use for BNE perf tests
+      bne_commit       commit of the BNE checkout used to build the probe
+      level            e.g. "smallgrid"
+      vehicle          stock model id used (suggestion: etk800; any stock car, the SAME one for all runs of a probe)
+      load1_start      1-minute load average of the PC right before the first run (number)
+      tester           "script" or a person's handle
+    Optional: any extra keys (BNE's report.collectHardware() output can be pasted as "hardware").
+
+2.2 Frame capture. One row per rendered frame.
+    wall_ms(f) = high-resolution timer at the GE onUpdate entry of frame f minus the same at frame f-1.
+    BNE-MEASURED/documented: GE Lua has `hptimer` (BNE engine-probe method); BNE's V1_2_DESIGN uses exactly this wall
+    time and warns that dtReal is smoothed (clamp, median of 3, EMA) and hides hitches. So do NOT record dtReal as the
+    frame time. If BNE's perfmon or harness already writes per-frame wall time from hptimer, use it.
+    Keep the capture cheap: append to a preallocated Lua table, write the CSV after the run, not per frame.
+    The harness's own MCP calls must not land in a measurement window (BNE perfmon.tagHarness() exists for this).
+
+2.3 Percentiles: nearest rank. Sort ascending; pQ = value at 1-based index ceil(Q * n). p50, p99, max.
+    n33 = number of frames with wall_ms > 33.0 in the window.
+
+2.4 Warm-up and repeats. After loading the level and building the scene: 60 s idle, then the controls (2.6), then
+    the runs. Each frame-time run has 20 s of warm-up (in_window = 0) before its window. Oracle and test runs of the
+    same probe are INTERLEAVED (oracle1, test1, oracle2, test2, ...) so drift and other load cancel in the pairs.
+    Repeat counts are stated per probe. Before a gate run (B-1), the 1-minute load average should be <= 4.0; if it is
+    higher, wait or record it in env.json and NOTE.md (the reader also refuses noisy oracles, see B-1).
+
+2.5 Files. Root ~/bnge-tests/o3e-probes/. One folder per probe, lower case: b1 b2 b3 b4 b4x b5 b6 b7 b8 b9 c1.
+    Inside: env.json, NOTE.md, ctrl_dae.csv, ctrl_busy.csv, then the probe's own files named in its section.
+    A frame file is ~/bnge-tests/o3e-probes/<probe>/<run>.csv, with <run> as named in the probe section
+    (oracle1, test1, ...). All CSV: UTF-8, comma separated, one header line, '.' decimal point, no thousands separator,
+    empty field = not measured. Column order as listed; extra columns at the END are allowed and ignored.
+    FRAMES schema (every per-frame file):
+      frame,t_s,wall_ms,in_window,op,op_ms
+        frame      0-based frame index in the run
+        t_s        seconds since run start (hptimer)
+        wall_ms    2.2
+        in_window  1 inside the measurement window, else 0
+        op         empty, or one of: create delete stamp control busy reload
+        op_ms      hptimer duration of the op call inside this frame, in ms (empty if no op)
+    EVENTS schema (<probe>/events.csv, one row per frame file of the probe, controls included):
+      run,rebuild_log_lines,static_collision_lines,lua_reload_calls,rss_start_mb,rss_end_mb
+        run                     file stem, e.g. test2
+        rebuild_log_lines       beamng.log lines containing "Physics collision reloaded" inside the run window
+        static_collision_lines  beamng.log lines containing "Loaded Static Collision" inside the run window
+        lua_reload_calls        calls of be:reloadCollision / reloadStaticCollision you counted from Lua (empty if
+                                you cannot wrap them)
+        rss_start_mb, rss_end_mb  game process resident memory at window start and end (2.8)
+
+2.6 Mandatory controls (in EVERY probe folder, same session as the probe's runs; about 3 min together):
+    ctrl_dae.csv (FRAMES): the 131k-triangle DAE control. Build G6 (section 3) as a COLLADA .dae with a NEW file name
+      (never loaded before, so no cache), 20 s warm-up, then a 10 s window; at window time 5.0 s spawn it as a TSStatic,
+      collisionType 'None', 50 m in front of the camera; that frame has op = control. Delete it after the run.
+      Pass rule: max wall_ms over the control frame and the 5 frames after it >= 100 ms.
+      BNE-MEASURED: 131k-triangle DAE spawn took 415 ms on the main thread. If this control does not hitch, the
+      frame capture or the game changed: the probe is INVALID until explained in NOTE.md and re-run.
+    ctrl_busy.csv (FRAMES): same timing; at window time 5.0 s busy-wait 60 ms in GE onUpdate (loop on hptimer);
+      op = busy. Pass rule: max wall_ms over that frame and the 2 after it >= 55 ms. Proves an injected hitch of known
+      size appears in the file (the same check BNE's V1_2_DESIGN uses: an injected 60 ms busy-wait).
+    Both controls also get an events.csv row (runs ctrl_dae, ctrl_busy).
+
+2.7 Detecting a collision rebuild. Two detectors, record both:
+    (a) beamng.log lines "Physics collision reloaded in <s>" and "*** Loaded Static Collision in <s>, Verts: <n>,
+        Tris: <n>, Memory: <MB>" (strings seen in BNE's own logs, BNE research-raw notes; the second line can arrive
+        up to about 0.33 s after the first because the tree build may finish asynchronously: BNE-MEASURED). Count
+        lines between a start marker and an end marker that your harness writes into the log at window start and
+        end (+0.5 s after the end to catch the late line). If you cannot write markers, use the log's own timestamps.
+    (b) a Lua-side count of be:reloadCollision / be:reloadStaticCollision calls, if you can wrap them. HYPOTHESIS:
+        wrapping methods on `be` may not be possible; then leave lua_reload_calls empty.
+    The log line also gives tris and MB of the static set; B-2, B-4, B-7, B-9 use it as a load measurement.
+
+2.8 Memory. RSS of the game process from outside the game (Linux: VmRSS in /proc/<pid>/status; Windows: working set)
+    in MB (1 MB = 2^20 bytes). Read by a small external script at the moments named.
+
+2.9 Safety and cleanup. Every probe object: canSave = false, deleted at the end. No game file is overwritten. Zero
+    vehicle inputs after every scripted drive (BNE note: holding brake at standstill engages reverse in arcade mode).
+    Never delete shape files during a measurement window (BNE: burst deletes hitched until limited to 5 per second).
+
+2.10 If a probe cannot be built as written: do NOT substitute silently. Build the nearest variant, write the exact
+    difference into NOTE.md under "Deviation", and add the key "deviation" (one line) to env.json. The reader prints
+    the deviation next to the result; the coordinator decides whether the result counts. If it cannot be built at
+    all, write NOTE.md with "Not built: <reason>" and no CSV (the reader then reports MISSING or INVALID).
+
+2.11 Our reader prints per probe one of: PASS, FAIL (valid measurement, threshold not met), INFO (information-only
+    probe, valid), INVALID (a control failed, a file or column is missing, too few repeats, noisy oracle),
+    MISSING (no folder). Thresholds below were set BEFORE any run (ESTIMATE unless labelled) and must not be relaxed
+    after seeing results (project rule).
+
+
+3. GEOMETRY KIT (closed-form constructions used by the probes)
+-------------------------------------------------------------
+Frame: BeamNG world, x east, y north, z up, metres. All shapes are written by BNE's own writers (server/cdae.py or
+earthfast for .cdae, server/dae.py for .dae). Use whatever cdae variant BNE's streamer uses now (plain or zstd-framed);
+record which in env.json key "cdae_variant".
+
+G0 Winding rule F (front side). A triangle (p0, p1, p2) faces the side of n = (p2 - p0) x (p1 - p0).
+   This is BNE's measured rule for ProceduralMesh ground: for grid quad a = (i, j), b = (i+1, j), c = (i, j+1),
+   d = (i+1, j+1) with i along x and j along y, the triangles (a, c, b) and (b, c, d) face up (BNE-MEASURED; static
+   collision is one-sided, wrong winding = fall through). If BNE's writer already flips order, do not flip twice:
+   SELF-CHECK for every new mesh type: castRayStatic from 5 m outside a face, pointing at it, must hit; from inside,
+   pointing out, must miss (collidable shapes only).
+
+G1 MESH-G(n, L, f, M): square grid of n x n cells over L x L metres, cell s = L / n.
+   Vertices (i, j), i, j = 0..n, at local (i*s, j*s, f(i*s, j*s)). Vertex count (n+1)^2. Triangles 2 n^2, per cell
+   (a, c, b), (b, c, d) as G0. Material of cell (i, j): m = (j*n + i) mod M, one submesh per material (M = 1: one).
+   UV = (x / 4, y / 4) (4 m repeat). Normals: per-vertex from central differences of f, or (0, 0, 1) when f is flat.
+   If a writer needs <= 65,535 vertices per mesh, split the grid into equal quadrant meshes (same triangles).
+
+G2 Height functions (x, y in metres in the frame the probe names):
+   f_flat(z0)              = z0
+   f_wave(z0, A, P)        = z0 + A * sin(2*pi*x / P) * sin(2*pi*y / P)
+
+G3 LCG (all random numbers): x_{k+1} = (1664525 * x_k + 1013904223) mod 2^32; u_k = x_k / 2^32 (in [0, 1)).
+   The first draw uses x_1 (one update after the seed). Check values for seed 20261215: x_1 = 2229593906,
+   x_2 = 3289292009, x_3 = 1450361140. Compute in 64-bit integers or doubles; never in float32.
+
+G4 Prism P8(cx, cy, r, h, a0): building as a regular octagonal prism standing on z = 0 (local to its shape).
+   Bottom B_v = (cx + r cos(a0 + 2*pi*v/8), cy + r sin(a0 + 2*pi*v/8), 0), top T_v = same with z = h, v = 0..7,
+   roof centre C = (cx, cy, h). Indices mod 8. Triangles (rule F, walls outward, roof up):
+     wall v: (B_v, T_{v+1}, B_{v+1}) and (B_v, T_v, T_{v+1});  roof v: (C, T_{v+1}, T_v).
+   24 triangles, 17 vertices per prism (no floor).
+
+G5 Box(x0, y0, z0, sx, sy, sz): axis-aligned box, 8 corners, 12 triangles, every face outward by rule F
+   (bottom face included). Used for the B-8 control wall, B-6 kerb slab, B-9 test box.
+
+G6 Control mesh (2.6): MESH-G(256, 256 m, f_wave(0, 1.0, 64), 1) = 131,072 triangles, 66,049 vertices (split into
+   four 128 x 128 quadrant meshes if needed), one material with a flat colour. Written as .dae (Collada), not cdae.
+
+G7 Heightmap HM(N, s, f): TerrainBlock of N x N samples at s metres, heights from f, maxHeight 100 m, 16-bit PNG
+   value = round(65535 * h / 100). BNE-MEASURED: importMaps(flipY = false) puts PNG row 0 at the north (max y);
+   setHeight (gx, gy) is from the block's SW corner, gx east, gy north. Heights must be >= 0. After import:
+   setRenderEnabled(false) where the probe says "render off" (BNE-MEASURED: it stays fully collidable).
+   One plain TerrainMaterial is enough. Only ONE TerrainBlock may exist (BNE-MEASURED: a second one does not collide).
+
+
+4. B-1 (THE GATE): does a render-only cdae TSStatic ever trigger a collision rebuild or a frame over budget?
+------------------------------------------------------------------------------------------------------------
+Question. With all collision loaded once, does creating and deleting render-only (collisionType 'None') cdae shapes
+  of about 8 k triangles, at one operation per frame, ever cause a collision rebuild or added frame time?
+Why. Decides H1 (static level, collision built before load, only visuals stream; our own thin helper + Lua streamer)
+  against H2 (host inside BNE with its collision scheduler). READER-2 4.2 and 8.3; R7 "no collision rebuild while
+  driving". BNE-MEASURED: TSStatic shapes are collidable only after a reload; 'None' is render-only. Not measured:
+  whether creating or deleting a 'None' object queues a rebuild or touches the tree (HYPOTHESIS: it does not).
+Setup (numbers).
+  Level: smallgrid (stock, empty). BNE mod idle or disabled: NO BNE streaming, far field, terrain follow or rebase
+    may run (they rebuild collision). No TerrainBlock.
+  Static collision base, loaded once at setup, then ONE be:reloadCollision(): 8 x 8 = 64 TSStatic tiles, tile (a, b)
+    (a, b = 0..7) at origin (128a, 128b, 0), each MESH-G(90, 128 m, f, 1) with f = f_wave(10, 0.5, 256) evaluated in
+    BASE coordinates (x = 128a + local x). collisionType 'Visible Mesh'. Triangles 64 x 16,200 = 1,036,800.
+    This base is deliberately large: any accidental rebuild then costs about 155 ms (DEDUCED from BNE's 0.15 ms per
+    1 k TSStatic triangles), so it cannot hide.
+  Materials: 10 Material objects created at setup, each with colorMap = a DIFFERENT existing 1,024 px DDS texture from
+    BNE's own texture set (record names in NOTE.md). Not created or deleted during runs.
+  Streamed shapes: 525 distinct cdae files k = 0..524, written to disk BEFORE the session. File k =
+    MESH-G(64, 128 m, f_k, 10) with f_k(x, y) = 0.30 + 0.001 * (k mod 100) + 0.25 * sin(2*pi*x/128) * sin(2*pi*y/128)
+    in tile-local metres. 8,192 triangles, 4,225 vertices, 10 materials (G1 rule m = (j*64 + i) mod 10). Distinct
+    file names o3e_b1_<k>.cdae (no engine shape cache reuse). Placed at z = 10 m (overlap with the base is expected).
+  Slot pool: 25 slot names (BNE pattern). Slot q (0..24) covers the 128 m cell (cx + (q mod 5) - 2, cy + floor(q/5) - 2)
+    where (cx, cy) = (floor(cam_x / 128), floor(cam_y / 128)) at the moment of the create (cells outside the base are
+    fine: render only).
+  Object creation: exactly the sequence your streamer uses for render-only far tiles (createObject('TSStatic'),
+    shapeName, position, registerObject, add to the scene), collisionType = 'None' set BEFORE registerObject
+    (if your streamer does otherwise, record it). canSave = false.
+  Camera (scripted, deterministic, no driver variance): free camera on the closed square loop (64, 64) -> (960, 64) ->
+    (960, 960) -> (64, 960) -> start, base coordinates, at 30 m/s (loop 3,584 m, 119.5 s), height f + 2.0 m, looking
+    along the direction of travel, pitch -5 degrees, vertical FOV 60 degrees. Position is a function of run time t
+    only: arc length s = (30 * t) mod 3584. A stock car (env.json vehicle) parked at (32, 32) on the base, engine off,
+    parking brake, so the physics thread has a vehicle.
+Procedure.
+  Setup: build base, reloadCollision once, create materials, pre-fill all 25 slots with files 500..524 (in setup, not
+    in a run). Idle 60 s. Controls (2.6) in folder b1. Then the rebuild control and the runs:
+  ctrl_rebuild (FRAMES, positive control of the rebuild detector): 20 s warm-up, 10 s window; at window 5.0 s create
+    ONE collidable copy of file 0 (collisionType 'Visible Mesh') and call be:reloadCollision() in the same frame
+    (op = reload). Delete it and reload once after the run (outside any window).
+  test<i> (i = 1..3): t = 0..20 s warm-up (camera moving, slots full, no ops). Window starts at t = 20 s and lasts
+    exactly 1,000 frames: in window frame 2k (k = 0..499) delete the object in slot (k mod 25) (op = delete); in
+    window frame 2k+1 create file k in slot (k mod 25) (op = create). Then 5 s tail (no ops, in_window = 0).
+    Exactly 500 creates and 500 deletes per run.
+  oracle<i> (i = 1..3): identical (same camera, same 25 pre-filled objects, same window of 1,000 frames from t = 20 s)
+    but no ops.
+  Order: oracle1, test1, oracle2, test2, oracle3, test3. After each test run restore slots to files 500..524 (outside
+    windows; wait 5 s).
+  Paced variant (run ONLY if the reader says the main test FAILS on frame time, not on rebuilds): poracle1 and paced1,
+    window = 100 s of time (in_window = 1 from t = 20 s to 120 s), one op every 100 ms (alternating delete/create as
+    above, 1,000 ops), oracle without ops.
+  Optional driven pair (information): drive_oracle1, drive_test1 = the same with the parked car replaced by the stock
+    car driven by your scripted driver along the loop at 30 m/s; camera follows the car.
+Metrics. Per frame file: FRAMES. Per run in events.csv: rebuild lines, static-collision lines, reload calls, RSS at
+  window start and end (RSS growth across 500 distinct shapes also answers READER-1 E-5: does delete free the shape).
+CSV files in b1/: env.json, NOTE.md, ctrl_dae.csv, ctrl_busy.csv, ctrl_rebuild.csv, oracle1..3.csv, test1..3.csv,
+  events.csv [, poracle1.csv, paced1.csv, drive_oracle1.csv, drive_test1.csv].
+Thresholds and decision (set before running; from READER-2 8.3):
+  Validity: both controls pass; ctrl_rebuild shows >= 1 rebuild/static-collision log line AND max wall_ms over its
+    reload frame + 5 frames >= 50 ms (DEDUCED expectation about 155 ms); every test window holds 500 creates and
+    500 deletes; oracle p99 spread (max - min over the 3 oracles) <= 2.0 ms (else the machine was noisy: INVALID).
+  For each pair i: d99_i = p99(test_i) - p99(oracle_i); x33_i = n33(test_i) - n33(oracle_i).
+  H1 (PASS) iff: every d99_i <= 3.0 ms AND every x33_i <= 0 AND zero rebuild evidence in all test runs (log lines
+    and Lua calls summed = 0) [AND zero in drive_test1 if present].
+  Any rebuild evidence in a test run -> H2 (FAIL), reason "rebuild". Paced variant does not rescue a rebuild.
+  Frame-time failure only: if paced1 exists and its pair passes the same rule -> H1-PACED (PASS, with "pace render
+    tiles at <= 10 ops/s"). Else H2 (FAIL); if paced files are absent -> FAIL with "run paced variant".
+Control that must hitch: ctrl_dae (>= 100 ms) and, specific to this probe, ctrl_rebuild (>= 50 ms + log line).
+If it cannot be built as written: if 525 distinct files are impractical, use 100 distinct files cycled (k mod 100)
+  and record it: shape-cache reuse then makes creates cheaper than real streaming, so a PASS is weaker (note it).
+  If 10 textured materials are impractical, use 10 flat-colour materials and record it.
+  If a free camera cannot be scripted, use the driven pair as the main runs (3 pairs) and record it.
+Caveat (DEDUCED): B-1 tests our shape SIZE and material COUNT, not our real tiles. It transfers to our content only
+  if our render shapes stay at about 8 k triangles and about 10 materials (READER-2 3.2 item 12).
+
+
+5. B-2: load-time cost and RAM of the static collision set (1, 4, 16, 64 M triangles)
+-------------------------------------------------------------------------------------
+Question. How long does it take, and how much RAM, to load static collision of 1 to 64 M triangles in 1 km blocks?
+Why. Sets the collision triangle budget and whether the whole city or a district loads at once (H1). BNE-MEASURED
+  reference: a 37 M-triangle static set built in 1.5 s and reported 1,450 MB (beamng.log line), at game 0.39.
+Setup.
+  Level smallgrid, nothing else loaded. Block = 1,024 m square = one shape file holding 64 sub-meshes, sub-mesh (a, b)
+    (a, b = 0..7) = MESH-G(90, 128 m, f_wave(10, 0.5, 256), 1) at local offset (128a, 128b), f in WORLD coordinates.
+    1,036,800 triangles per block. Blocks laid out sqrt(S) x sqrt(S) from the origin, block (p, q) at (1024p, 1024q).
+  Sizes S = 1, 4, 16, 64 blocks = 1,036,800; 4,147,200; 16,588,800; 66,355,200 triangles.
+  Collision-only if your writer can: collision detail = the grid, visible detail = a single 2-triangle quad per block,
+    collisionType 'Collision Mesh'. If not: collisionType 'Visible Mesh' with the full grid as visible, and record
+    "visible" in NOTE.md (RSS and VRAM then include render data).
+  Disk: about 41 MB per block, about 2.7 GB for S = 64 (ESTIMATE from BNE's 348 KB per 8,704 triangles).
+Procedure. For each S in 0 (baseline), 1, 4, 16, 64, repeat 3 times (S = 0 once), each from a FRESH game start
+  (a level reload is the minimum; record which in NOTE.md):
+  1. load smallgrid, idle 30 s, read RSS (rss_before_mb);
+  2. create the S block objects in one GE call, time it with hptimer (spawn_s);
+  3. call be:reloadCollision() once, time it with hptimer (reload_ms); read the "Loaded Static Collision" line
+     (log_static_s, log_tris, log_memory_mb);
+  4. idle 10 s, read RSS (rss_after_mb);
+  5. correctness: at the centres of the first, middle (index floor(S/2)) and last block: castRayStatic from f + 5 m
+     straight down; hit z within 0.05 m of f at all 3 points, and a car dropped 2 m above f at the first point is at
+     rest above f - 1 m after 5 s: rest_ok = 1, else 0. (S = 0: rest_ok empty.)
+CSV b2/load.csv: blocks,rep,expected_tris,spawn_s,reload_ms,log_static_s,log_tris,log_memory_mb,rss_before_mb,
+  rss_after_mb,rest_ok
+  expected_tris = S * 1036800 (0 for the baseline).
+Thresholds and decision. Validity: controls pass; baseline row present; for S >= 1 at least 2 reps, rest_ok = 1,
+  and log_tris - baseline log_tris within +-1 % of expected_tris. Per S: load = median(spawn_s + reload_ms / 1000),
+  ram = median(rss_after_mb - rss_before_mb). S fits iff load <= 10 s AND ram <= 1,536 MB (the B-7 limits, COLL-1).
+  Budget = largest S such that it and every smaller S fit. PASS (whole city) iff S = 16 fits (16.6 M triangles;
+  ESTIMATE of the city collision set: 6 M building prisms (B-7) plus kerb ribbons and bridges). FAIL (district) otherwise; the reader prints the budget and
+  the slopes s per M triangles and MB per M triangles.
+Estimated duration 1 h of runs (13 starts) plus build.
+If it cannot be built: if S = 64 fails to load or crashes, that IS a result: write rest_ok = 0 and the error in
+  NOTE.md; do not retry more than once (the game may need a kill; follow your crash procedure).
+
+
+6. B-3: cdae import cost against triangle count and material count
+------------------------------------------------------------------
+Question. How does the main-thread cost of creating a TSStatic from a NEW cdae grow with triangles and materials?
+Why. Sets the shape granularity of render tiles and checks the linearity READER-2 3.2 item 12 assumed
+  (BNE-MEASURED: 8,704-triangle cdae far tile 1.9 ms, textured 3.6 to 4.7 ms; never measured at 32 k or 86 k).
+Setup. Level smallgrid. Shapes MESH-G(n, 128 m, f_wave(0.3, 0.25, 128), M) with n in {32, 64, 128, 208}
+  = 2,048; 8,192; 32,768; 86,528 triangles (vertices 1,089; 4,225; 16,641; 43,681), M in {1, 10, 90} (G1 material
+  rule). Textured t = 1: material k has colorMap = existing 1,024 px DDS number (k mod D) from BNE's set (D = number
+  available, record it); t = 0: flat colour diffuse only. 90 + 90 materials created once at setup.
+  24 cells (4 n x 3 M x 2 t), 20 distinct files per cell (seed s = 0..19 adds 0.001 * s m to z0), 480 files, names
+  o3e_b3_<n>_<M>_<t>_<s>.cdae, written before the session. collisionType 'None'.
+Procedure. Camera fixed, looking at the spawn spot 60 m ahead (shapes in view, so first draw happens). Order of the
+  480 imports: shuffled once with G3, seed 3, Fisher-Yates over the list sorted by (n, M, t, s): for i from 479 down to
+  1, j = floor(u * (i + 1)), swap i and j. One import every 0.5 s: in frame F create the TSStatic (time with hptimer:
+  import_ms), record wall_ms of frame F+1 (next_frame_ms), and base_frame_ms = median wall_ms of the 10 frames before
+  F. Delete the object 0.25 s later (outside the timed frames).
+CSV b3/imports.csv: tris,mats,textured,rep,import_ms,next_frame_ms,base_frame_ms   (rep = s)
+Thresholds and decision. Validity: controls pass; all 24 cells present with >= 10 rows each.
+  cost = import_ms + max(0, next_frame_ms - base_frame_ms).
+  Linearity (M = 1, t = 0): R = median import_ms(86,528) / median import_ms(8,192); exact linear = 10.56.
+    LINEAR if 7.39 <= R <= 13.73 (+-30 %), SUBLINEAR below, SUPERLINEAR above.
+  Granularity = largest n such that it and every smaller n have p95 cost <= 3.0 ms at M = 10, t = 1 (the B-1
+    budget).
+  PASS iff granularity >= 8,192 triangles (READER-2's 8 to 10 k shape). FAIL otherwise (shapes must be smaller).
+Duration 4 min of imports + controls. If it cannot be built: if 90 textured materials are impractical, use the
+  textures you have (D < 90 is fine, record D).
+
+
+7. B-4: one large render-disabled TerrainBlock as city ground collision
+-----------------------------------------------------------------------
+Question. Load time, RAM and frame cost of ONE 8,192 x 8,192 TerrainBlock at 2 m (16.4 km), render off.
+Why. Decides heightfield ground (path B, COLL-1) against triangle ground for the static city. BNE-MEASURED: 2,048^2
+  create+import 213 ms, re-import 115 to 138 ms; reloadCollision with only a 2,048^2 terrain about 7 ms; terrain does
+  not go through the triangle tree. 8,192^2 never measured (DEDUCED from linear scaling: about 3.4 s import).
+Setup. Level smallgrid. Big block: HM(8192, 2 m, f_T), f_T = 50 + 10 * sin(2*pi*x/1000) * sin(2*pi*y/1000), x, y from
+  the block's SW corner; PNG 8,192 x 8,192 16-bit (128 MiB raw). Block at world origin (SW corner (0, 0)). Render off.
+  Small block (oracle): HM(1024, 2 m, f_T), same formula, same origin, render off.
+  Only one block exists at a time.
+Procedure.
+  load<rep> rows (3 reps, fresh level per rep): RSS before; create block + importMaps timed with hptimer (import_s);
+    be:reloadCollision timed (reload_ms) + log line; idle 10 s; RSS after; car dropped 2 m above f_T at the block
+    centre: ok_centre = 1 if at rest within 0.3 m of the 1,024-block rest offset (ref z - f_T) after 5 s.
+  Same rows for the small block (px = 1024), 3 reps.
+  Drive pairs (FRAMES): your scripted driver, car on a circle of radius 400 m around (1000, 1000) [inside both blocks],
+    30 m/s, 20 s warm-up, 60 s window; drive_small<i> on the small block, drive_big<i> on the big block; i = 1..2,
+    order small1, big1, small2, big2 (rebuild the block between, outside windows).
+CSV b4/terrain.csv: px,m_per_px,rep,import_s,reload_ms,rss_before_mb,rss_after_mb,log_static_s,ok_centre
+  plus drive_small1..2.csv, drive_big1..2.csv (FRAMES), events.csv rows for the drive files.
+Thresholds and decision. Validity: controls pass; >= 2 rows per px; ok_centre = 1 for the small block.
+  HEIGHTFIELD (PASS) iff for px = 8192: median import_s <= 10 s, median (rss_after - rss_before) <= 1,024 MB,
+  ok_centre = 1 in every rep, every pair d99 = p99(big) - p99(small) <= 1.0 ms, x33 <= 0. Else TRIANGLE/DISTRICT (FAIL).
+  City ground needs B-4 PASS AND B-4x PASS (the reader prints both).
+If it cannot be built: if 8,192^2 refuses to import, try 4,096^2 at 4 m (same 16.4 km), record as deviation; if that
+  fails too, record the error: the answer is then "district blocks".
+
+
+8. B-4x: does ONE block collide across its full extent, or only +-512 m?
+------------------------------------------------------------------------
+Question. Does the big block of B-4 hold the car at the right height everywhere, or only near its centre?
+Why. BNE context: "block collides about +-512 m around centre" (unresolved: block size or engine limit; COLL-1 3.2).
+Setup. The big block of B-4 (8,192 px at 2 m, render off, f_T). Centre C = (8192, 8192).
+  Points (19): centre; E, N, W, S of C at 1,000, 4,000, 8,000 m (12 points; W 8 km is x = 192); corners inset 150 m
+  (150, 150), (16230, 150), (150, 16230), (16230, 16230); and NEGATIVE CONTROL "outside" at (-50, 8192), off the block.
+  point_id names: c, e1 e4 e8, n1 n4 n8, w1 w4 w8, s1 s4 s8, sw se nw ne, out.
+Procedure. 2 reps per point. Per drop: teleport the car (ref node) to (x, y, f_T(x, y) + 2.0 m), zero inputs, parking
+  brake; after 5 s record ref_z, castRayStatic from f_T + 5 m down 20 m (ray_hit_z; empty if miss), tb:getHeight
+  (getheight_m). rest_offset_m = ref_z - f_T. fell = 1 if ref_z < f_T - 2 m. Repair/reset the car between drops.
+CSV b4x/points.csv: point_id,x_m,y_m,dist_m,rep,surface_m,getheight_m,ray_hit_z_m,ref_z_m,rest_offset_m,fell
+  (dist_m = distance from C; surface_m = f_T(x, y); for "out" use surface_m = 0).
+Thresholds and decision. Validity: controls pass; every point present; "out" has fell = 1 in every rep (proves the
+  fall detector); getheight_m within 0.05 m of surface_m at the centre.
+  Reference = median rest_offset_m at c. PASS (ONE BLOCK for the city) iff every non-"out" drop has fell = 0 and
+  |rest_offset_m - reference| <= 0.3 m. FAIL otherwise; the reader prints the largest distance at which all drops pass
+  (the usable radius: district blocks of that size, or BNE's moving block).
+Duration about 20 min (38 drops at about 15 s + resets).
+
+
+9. B-5: float32 precision 10 km from the origin, no rebase
+---------------------------------------------------------
+Question. Is driving and parking still clean at 10 km (and 16 km) from the origin without a floating origin?
+Why. Decides a static level for all of Baltimore (half-extent about 10 km, ESTIMATE) or a district. BNE-documented:
+  scene positions are float32, vehicle ref node and Lua math are double, no runtime origin shift (-levelOffset is
+  load-time only). DEDUCED: at 8 to 16 km a float32 step is 0.98 mm.
+Setup. Level smallgrid. Strips: for each offset D in {0, 2000, 5000, 10000, 16000} m, one TSStatic strip with SW corner
+  at (D, D, 0): a 256 x 8-cell grid of 2 m cells (512 m x 16 m), f_flat(10), rule F, 4,096 triangles,
+  collisionType 'Visible Mesh'. All five strips loaded at setup, one reloadCollision.
+Procedure. Per D, 3 reps (order by rep, then D ascending):
+  parked: car at (D + 30, D + 8), heading +x, parking brake; settle 10 s; record per frame for 30 s the ref-node
+    position (double) and the camera position (orbit camera behind the car, default distance).
+    park_z_std_mm = standard deviation of ref z; park_creep_mm = horizontal distance between first and last sample.
+  driving: scripted straight drive along y = D + 8 from x = D + 30 to D + 480 at 20 m/s (about 22 s); per frame:
+    drive_d2z_p99_mm = p99 of |z_{f+1} - 2 z_f + z_{f-1}| of the ref node (mm); cam_d2_p99_mm = p99 of the magnitude of
+    the second difference of (camera position - ref position) (mm).
+CSV b5/jitter.csv: offset_m,rep,park_z_std_mm,park_creep_mm,drive_d2z_p99_mm,cam_d2_p99_mm
+Thresholds and decision. Validity: controls pass; all five offsets with >= 2 reps (D = 0 is the reference).
+  Per D (medians over reps, base = medians at D = 0): passes iff park_creep_mm <= 5; park_z_std_mm <= base + 1.0;
+  drive_d2z_p99_mm <= 1.5 * base + 0.5; cam_d2_p99_mm <= 1.5 * base + 0.5.
+  PASS (static level for all of Baltimore) iff every D <= 10,000 passes. FAIL otherwise; the reader prints the largest
+  D such that it and all smaller offsets pass (district half-size).
+  Also write in NOTE.md whether you SAW camera or shadow shimmer at 10 and 16 km (yes/no); not machine-checked.
+If it cannot be built: if the camera position cannot be read per frame, leave cam_d2_p99_mm empty (the reader then
+  judges on the other three and says so).
+
+
+10. B-6: kerb feel, heightfield ramp against a kerb ribbon
+---------------------------------------------------------
+Question. Does a 150 mm kerb in a 2 m heightfield (a bilinear ramp) drive like a real kerb step?
+Why. Decides the COLL kerb design: heightfield kerbs (cheap, streamable) or decimated kerb ribbons as load-time
+  triangles (COLL-1 4.2; instr1: kerb error p99 142 mm at 1 m).
+Setup. One TerrainBlock HM(512, 2 m, f) at origin, render ON (so the tester sees it), variants:
+  H (heightfield kerb): f = 10.00 for y < 512, 10.15 for y >= 512 (sample rows gy >= 256). Ramp between y = 510 and
+    512.
+  R (ribbon): f = 10.00 everywhere; kerb slab = Box(100, 511, 10.00, 800, 20, 0.15) (G5), collisionType 'Visible Mesh'.
+  F (flat, baseline): f = 10.00 everywhere, no slab.
+  Kerb line y = 511 (H: middle of the ramp; R: slab face).
+Procedure. Approach angle a in {15, 45} degrees between heading and the kerb line, contact speed v in {5, 10} m/s,
+  5 reps per (variant, a, v) = 60 runs. Start 40 m before the contact point (300 + 100 * rep, 511) on the line through
+  it at angle a, below the kerb (y < 511); scripted driver holds v (record the speed at contact). Repair between runs.
+  peak_vacc_mps2 = max |vertical acceleration| of the body in the 1 s after contact (from the source your harness
+  uses: vehicle g sensor if available, else the second difference of ref z / dt^2; record which in NOTE.md).
+  mounted = 1 if all wheels end above y = 513 (on the pavement), else 0. peak_wheel_force_n = largest wheel down
+  force if your harness reads wheel data, else empty. score = 1..5 human feel score if a person drove, else empty.
+CSV b6/kerb.csv: variant,angle_deg,speed_mps,rep,contact_speed_mps,mounted,peak_vacc_mps2,peak_wheel_force_n,score
+Thresholds and decision. Validity: controls pass; all 12 cells with >= 3 reps; in each (a, v) cell median peak_vacc of
+  R >= 2 x median of F (the kerb is detectable at all); >= 90 % of runs have |contact_speed - v| <= 1.0 m/s.
+  RIBBONS-NEEDED (FAIL of the cheap option) iff in >= 2 of the 4 (a, v) cells median peak_vacc(H) < 0.5 x median
+  peak_vacc(R), OR mounted differs between H and R (same a, v, rep) in >= 30 % of pairs. Else HEIGHTFIELD-KERBS-OK
+  (PASS). If a person scored, NOTE.md states the median score of H and R; not machine-checked.
+Duration 45 min. If it cannot be built: if the driver cannot hold an angle, approach at the angle by teleporting the
+  car 40 m out with the heading set and full-throttle-then-hold; record it.
+
+
+11. B-7: load cost and RAM of 250,000 building prisms (about 6 M triangles)
+---------------------------------------------------------------------------
+Question. Can every building of the city be load-time collision (prisms), and at what cost?
+Why. Decides B-tri buildings (COLL-1 4.2) or decimation/district. ESTIMATE: Baltimore about 250,000 buildings.
+Setup. Level smallgrid (GroundPlane collides; no TerrainBlock). City square 16,000 m.
+  Buildings b = 0..249,999 with G3, seed 20261215, five draws each in this order:
+    cx = 16000 * u1;  cy = 15916 * u2, then cy = cy + 84 if cy >= 7958  (keeps a clear driving corridor);
+    r = 4 + 8 * u3;   h = 4 + 26 * u4;  a0 = 2 * pi * u5;   prism P8(cx, cy, r, h, a0) (G4), 24 triangles.
+  Check values: building 0 = (8305.8845, 12273.2364, r 6.7015, h 9.6183, a0 3.2858); building 1 = (4122.9116,
+    5215.3165, 10.1732, 9.1913, 5.4100); building 249,999 = (5702.6613, 2094.4498, 9.6870, 16.3743, 4.4761);
+    sum of h over all = 4,251,203.102 m. Total 6,000,000 triangles, 4,250,000 vertices.
+  The corridor y in [7970, 8030] is free of walls (nearest wall 30.56 m from y = 8000).
+  Merged: one shape per 1 km block (bx, by) = (floor(cx/1000), floor(cy/1000)), 256 blocks, 874 to 1,076 prisms each,
+    vertices in block-local coordinates (block SW corner = shape origin) so float32 stays fine. Collision-only as B-2
+    (or 'Visible Mesh', recorded).
+  Unmerged subset (comparison): one TSStatic per prism for the 3,939 prisms with bx in {4, 5} and by in {4, 5};
+    and the merged 4 blocks of the same subset ("merged_subset").
+Procedure. Fresh level per row. Layouts: empty (1 rep), merged (3 reps), merged_subset (3), unmerged_subset (3).
+  Per row: RSS before; create all objects (spawn_s, hptimer, one GE call or batches of 1,000 per frame, record which);
+  be:reloadCollision (reload_ms) + log line; idle 10 s; RSS after; wall_ray_hits = how many of 3 castRayStatic tests
+  hit: horizontal rays from 5 m outside the wall at mid height toward the centre of buildings 0, 1 and 2 (only the
+  merged layout; subsets: buildings in the subset with the lowest 3 indices).
+  Drive pairs (merged layout only, FRAMES): drive_oracle<i> (layout empty) and drive_prisms<i>; scripted driver along
+  y = 8000 from x = 3000 at 30 m/s, 20 s warm-up, 60 s window; i = 1..2, interleaved.
+CSV b7/load.csv: layout,rep,objects,expected_tris,spawn_s,reload_ms,log_static_s,log_tris,log_memory_mb,rss_before_mb,
+  rss_after_mb,wall_ray_hits    (expected_tris: merged 6000000, subsets 3939 * 24 = 94536, empty 0)
+  plus drive_oracle1..2.csv, drive_prisms1..2.csv, events.csv.
+Thresholds and decision (COLL-1 8). Validity: controls pass; empty row present; >= 2 merged reps; log_tris - empty
+  log_tris within +-1 % of expected; wall_ray_hits = 3 on every merged row.
+  B-TRI (PASS) iff merged: median(spawn_s + reload_ms/1000) <= 10 s AND median(rss_after - rss_before) <= 1,536 MB.
+  Else DECIMATE-OR-DISTRICT (FAIL). Driving: d99 = p99(prisms) - p99(oracle) printed; the reader adds WARN if > 2 ms
+  (information, not part of the rule). Unmerged/merged subset ratio of load time printed (information).
+If it cannot be built: if one shape of 1,076 prisms is too big for your writer, split each block into 4 shapes of
+  500 m and record it.
+
+
+12. B-8: buildings stamped into the heightfield as walls; and streaming setHeight while driving
+----------------------------------------------------------------------------------------------
+Question. (a) Does a building stamped into the heightfield stop a car like a wall? (b) Can setHeight stream about
+  20,000 samples per frame while driving without hitches?
+Why. B-stamp is the only mod-level route found that streams collision without a rebuild and keeps stock physics
+  (COLL-1 4.2; HYPOTHESIS until this probe). BNE-MEASURED: setHeight about 0.1 us per sample, updateGrid 1.7 ms per
+  128^2, physics follows edits within 0.5 s with no reload. DEDUCED: 20 k samples + updateGrid of a 141^2 patch is
+  about 2 + 2 ms per frame, so (b) at 20 k may fail; a 5 k variant is included.
+Setup (a). One TerrainBlock at a time, 1,024 m square, at origin, f_flat(10), render on:
+  S1 = HM(1024, 1 m), S2 = HM(512, 2 m). Building footprint x in [500, 520], y in [500, 520]: samples whose position
+  is inside (inclusive) set to 20.0 m (10 m tall). West face (wall line) x = 500. Bilinear ramp x = 499..500 (S1),
+  498..500 (S2).
+  Control (box): flat block S1 with no stamp + Box(500, 500, 10, 20, 20, 10) (G5), collisionType 'Visible Mesh'.
+Procedure (a). Variants stamp1 (S1), stamp2 (S2), box. Angle a in {0, 30} degrees (heading +x, or +x rotated 30
+  degrees toward +y), contact speed v in {15, 30} m/s, aim point (500, 510), start 60 m before it along the heading.
+  20 reps per (variant, a, v) = 240 runs. Repair/reset between runs. Per run, until 5 s after contact:
+  max_ref_x_m (largest ref-node x), max_climb_m (largest ref z minus ref z at rest before the start), tunneled (1 if
+  ref x > 502 at any moment while ref z < 19 m), damage (the vehicle damage value your harness reads; record which),
+  contact_speed_mps.
+CSV b8/runs.csv: variant,angle_deg,speed_mps,rep,contact_speed_mps,max_ref_x_m,max_climb_m,tunneled,damage
+Setup/procedure (b). Block S1 without the building. Scripted driver along y = 200 from x = 50 at 30 m/s; 20 s warm-up is
+  replaced by: start, accelerate, window = 25 s once at 30 m/s (x about 125..875). In each window frame k:
+  setHeight on a patch of P x P samples with SW sample (min(floor(car_x) + 150, 1024 - P), 250), height
+  10.0 + 0.25 * (k mod 2), then updateGrid over the patch; op = stamp, op_ms = time of both calls.
+  P = 141 (19,881 samples, "20k") and P = 71 (5,041, "5k"). Oracle = same drive, no stamping.
+  Files (FRAMES): soracle1, stamp20k1, soracle2, stamp20k2, soracle3, stamp5k1, soracle4, stamp5k2 (pairs in that
+  order: soracle1+stamp20k1, soracle2+stamp20k2, soracle3+stamp5k1, soracle4+stamp5k2). events.csv rows for each.
+Thresholds and decision.
+  Validity: controls pass; all 12 (variant, a, v) cells with >= 10 reps; box has no tunneled run.
+  Wall rule, per stamp variant with cell size c (1 m stamp1, 2 m stamp2), in every (a, v) cell: max over runs of
+    (max_ref_x_m - median max_ref_x_m of box in the same cell) <= c; max max_climb_m <= 1.0 m; no tunneled run;
+    |median damage / median box damage - 1| <= 0.25 (skip if box median damage is 0; the reader says so).
+  Stream rule, per pair: d99 <= 2.0 ms, x33 <= 0, and zero rebuild evidence.
+  PASS iff (stamp1 OR stamp2 passes the wall rule) AND (the 20k pairs OR the 5k pairs pass the stream rule). The
+  reader prints which cell size and which rate passed. FAIL otherwise.
+Duration about 2 h (240 runs x about 25 s + resets). If it cannot be built: if 240 crash runs are too many, 10 reps
+  per cell is the minimum the reader accepts; record it.
+
+
+13. B-9: do other collisionType values exist, and do they cost less? (information only)
+----------------------------------------------------------------------------------------
+Question. Which collisionType values does TSStatic accept (for example a bounds box), and is any of them a cheaper
+  collision primitive than a triangle mesh?
+Why. A box primitive would shrink B-tri (COLL-1 8). BNE-documented values: 'None' (render-only), 'Visible Mesh';
+  COLL-1 found 'Collision Mesh' in game Lua. The full list is in the editor's field (not read by us).
+Setup. Level smallgrid. Test shape: Box(-2, -2, 0, 4, 4, 2) (12 triangles), written with a collision detail identical
+  to the visible mesh if your writer can make one. One object per candidate value: every value the editor's
+  collisionType dropdown for TSStatic lists (record the list verbatim in NOTE.md).
+Procedure. Per value: (1) one object at the origin; ray_hit = 1 if castRayStatic from (0, -10, 1) toward +y hits within
+  0.05 m of y = -2; car_stops = 1 if the car driven at 5 m/s along +y from (0, -30) stops with ref y < -1; (2) 10,000
+  objects of this value at (10i, 10j + 50), i, j = 0..99; be:reloadCollision timed with hptimer, 3 times (median =
+  reload_ms) + log line (log_tris, log_memory_mb). Delete all, reload, next value.
+CSV b9/types.csv: collision_type,ray_hit,car_stops,n_objects,reload_ms,log_tris,log_memory_mb
+Decision (information). Validity: controls pass; rows "Collision Mesh" (or "Visible Mesh" if "Collision Mesh" is not
+  listed) with ray_hit = 1 and car_stops = 1, and "None" with ray_hit = 0 (proves both detectors). INFO: the reader
+  lists BOX-CANDIDATE values: ray_hit = 1, car_stops = 1 and reload_ms < 0.5 x the mesh value's reload_ms.
+Duration 20 min.
+
+
+14. C-1: cost of the per-node Lua round trip at the physics rate
+---------------------------------------------------------------
+Question. What does reading node position + velocity and writing a (zero) force per node cost in a vehicle's
+  onPhysicsStep, for N = 0, 50, 150, 600 nodes? And does a Lua force act in the same physics step?
+Why. Decides whether a Lua contact provider (path C) is alive at all (COLL-1 4.3; every cost there is an ESTIMATE).
+  Game Lua read by COLL-1: onPhysicsStep exists when obj:setPhysicsStepEnabled(true) / enablePhysicsStepHook();
+  obj:applyForceVector, obj:getNodePosition*(XYZ), obj:getNodeVelocityVector exist; step rate 2,000 Hz is HYPOTHESIS.
+Setup. Level smallgrid, one stock car (env.json vehicle), parked, parking brake, engine off. A vehicle extension:
+  in onPhysicsStep(dt): t0 = timer; for i = 1..N: id = (i - 1) mod nodeCount; read position with the XYZ form (no
+  vec3 allocation), read velocity (non-allocating form if one exists; record the call used), apply a PREALLOCATED zero
+  force vector to id; t1 = timer; accumulate (t1 - t0) and keep a per-step sample for p99. Timer: the vehicle VM's
+  high-resolution timer if available, else os.clock over 2,000-step blocks (then loop_us_p99 empty). Print
+  obj:getPhysicsDt() once. No vec3 or table allocated per step (2,000 Hz garbage would distort it).
+Procedure. Runs of 60 s each, 3 reps per N, order 0, 50, 150, 600, 600, 150, 50, 0, 0, 50, 150, 600.
+  rtf = sum of dtSim / sum of wall time over the run, from GE (onPreRender dtSim per BNE V1_2_DESIGN, wall time by
+  hptimer). Then ONE response run: after 10 s, at step s0, apply an upward force of 5,000 N to the ref node for exactly
+  one step; log the node's vertical velocity for steps s0 - 2 .. s0 + 5 (step_offset -2..5).
+CSV c1/steps.csv: n_nodes,rep,steps,loop_us_mean,loop_us_p99,phys_dt_s,rtf
+CSV c1/response.csv: step_offset,vz_mps
+Thresholds and decision (COLL-1 8). Validity: controls pass; >= 2 reps per N; steps >= 0.9 x 60 / phys_dt_s; median
+  rtf at N = 0 >= 0.98.
+  C-walls alive (PASS) iff median loop_us_mean at N = 600 <= 250 us. Else FAIL (C-walls and C-full dead).
+  C-full closed for good iff median loop_us_mean at N = 150 > 100 us (printed either way).
+  Response lag (information) = first step_offset >= 0 where |vz - vz(-1)| > 0.02 m/s; 0 = same step.
+Duration about 30 min (12 x 70 s + setup). If it cannot be built: if onPhysicsStep cannot be enabled from a mod
+  extension, write "not possible: <error>" in NOTE.md and no steps.csv: the reader then shows INVALID, and the
+  coordinator records path C as closed from the note.
+
+
+15. Conditional: C-2, C-3, C-4 (run ONLY if the reader marks C-1 PASS and the owner asks)
+---------------------------------------------------------------------------------------
+C-2 asks whether a Lua analytic wall is a believable wall: no building shape in the level, one prism P8(510, 510, 10,
+10, 0) held in an FFI array in the vehicle VM, penalty normal force plus Coulomb friction applied from onPhysicsStep;
+the same runs, control and wall rule as B-8 (a), plus zero instability resets in 100 runs and normal-driving overhead
+<= 1 us per step. C-3 (optional, expected to fail) compares Lua ground on a flat analytic plane with a flat TerrainBlock:
+100-0 km/h braking distance and steady skidpad lateral g within 3 %, no standstill jitter, wheel data and ABS working;
+else C-full is recorded as rejected by measurement. C-4 (only if C-2 passes) sends 132 KB and 3.3 MB of binary into a
+vehicle VM (string command then ffi.copy), 20 times each: usable if 3.3 MB arrives in <= 50 ms spread over frames with
+no frame over 33 ms. Full specs with CSV columns will be written only if asked; the reader does not handle them yet.
+
+
+16. RESULTS README TEMPLATE (copy to ~/bnge-tests/o3e-probes/<probe>/NOTE.md and fill in; keep it short)
+--------------------------------------------------------------------------------------------------------
+  # <PROBE ID> result note
+  - Date (UTC), tester, session id:
+  - Game version / OS / GPU / renderer (also in env.json):
+  - Built as written? yes | no -> Deviation: <exact difference, one line each>
+  - Files written: <list>
+  - Controls: ctrl_dae max <ms> ms; ctrl_busy max <ms> ms; (B-1) ctrl_rebuild max <ms> ms, log lines <n>
+  - Machine load during runs (1-min load before each run, anything else running):
+  - What you saw that the CSV does not show (stutter, shimmer, crashes, log errors):
+  - Your own reading of the result (optional, one line):
+  - Timer and data sources used (hptimer / perfmon / g sensor / damage value ...):
+
+
+17. SPECS THAT ARE HARD TO BUILD FROM NUMBERS (read before building)
+--------------------------------------------------------------------
+  - B-1 materials: we cannot give our textures. The spec uses 10 materials pointing at BNE's own DDS files, so it
+    tests material COUNT, not our content (DEDUCED: fine for the question, but state it).
+  - B-2 at 64 blocks: 66 M collision triangles, about 2.7 GB of shape files (ESTIMATE). May not load; that is a result.
+    Collision-only shapes (Colmesh detail without a full visible mesh) depend on BNE's writer supporting a separate
+    collision detail (HYPOTHESIS); the fallback is stated.
+  - B-6 "feel" is subjective; the machine rule uses vertical acceleration and mounting as a proxy (ESTIMATE that this
+    proxy tracks feel). A scripted approach at an angle may need a teleport-and-throttle driver.
+  - B-8 has 240 crash runs; damage depends on which damage value BNE reads (record it). The minimum is 10 reps per cell.
+  - C-1 needs a vehicle-VM extension with per-step timing; the timer available there is HYPOTHESIS.
+  - Everything else (B-3, B-4, B-4x, B-5, B-7, B-9, controls) is plain grids, boxes and LCG prisms.

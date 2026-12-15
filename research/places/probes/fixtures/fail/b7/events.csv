@@ -1,0 +1,7 @@
+run,rebuild_log_lines,static_collision_lines,lua_reload_calls,rss_start_mb,rss_end_mb
+ctrl_dae,0,0,0,3000.000,3010.000
+ctrl_busy,0,0,0,3010.000,3010.000
+drive_oracle1,0,0,0,3000.000,3000.000
+drive_prisms1,0,0,0,3900.000,3900.000
+drive_oracle2,0,0,0,3000.000,3000.000
+drive_prisms2,0,0,0,3900.000,3900.000

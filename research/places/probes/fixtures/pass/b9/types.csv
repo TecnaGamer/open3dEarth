@@ -1,0 +1,5 @@
+collision_type,ray_hit,car_stops,n_objects,reload_ms,log_tris,log_memory_mb
+Collision Mesh,1,1,10000,900.000,121200,40.000
+Visible Mesh,1,1,10000,950.000,121200,41.000
+None,0,0,10000,20.000,1200,2.000
+Bounding Box,1,1,10000,200.000,1200,6.000

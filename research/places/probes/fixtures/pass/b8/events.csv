@@ -1,0 +1,11 @@
+run,rebuild_log_lines,static_collision_lines,lua_reload_calls,rss_start_mb,rss_end_mb
+ctrl_dae,0,0,0,3000.000,3010.000
+ctrl_busy,0,0,0,3010.000,3010.000
+soracle1,0,0,0,3000.000,3000.000
+soracle2,0,0,0,3000.000,3000.000
+soracle3,0,0,0,3000.000,3000.000
+soracle4,0,0,0,3000.000,3000.000
+stamp20k1,0,0,0,3000.000,3000.000
+stamp5k1,0,0,0,3000.000,3000.000
+stamp20k2,0,0,0,3000.000,3000.000
+stamp5k2,0,0,0,3000.000,3000.000
