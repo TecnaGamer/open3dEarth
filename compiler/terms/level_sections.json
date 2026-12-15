@@ -1,7 +1,7 @@
 {
  "schema": "o3e.level_sections",
  "schema_version": 1,
- "note": "WEB-4 (research/places/web4/DESIGN_NOTES.md section 2): reviewed entries for BeamNG build-report sections whose input file is not OPEN class but whose sources' recorded terms allow the use, accepted by owner decision with their credits. An entry pins the exact input file (spec_sha256 = sha256 of the file bytes, as the build report states it) and maps every attribution line the report states to ONE terms record; anything else fails closed (attribution.py SECTION_*). Entries under 'held' are NOT accepted: they record why. Not legal advice.",
+ "note": "WEB-4 (research/places/web4/DESIGN_NOTES.md section 2): reviewed entries for BeamNG build-report sections whose input file is not OPEN class but whose sources' recorded terms allow the use, accepted by owner decision with their credits. An entry pins the exact input file (spec_sha256 = sha256 of the file bytes, as the build report states it) and maps every attribution line the report states to ONE terms record; anything else fails closed (attribution.py SECTION_*). Entries under 'held' are NOT accepted: they record why. Not legal advice. WEB-5 (research/places/web5/DESIGN_NOTES.md): sources may be stated only by this table (report_attribution null: always used with the pinned file) or be owner observations (kind owner_observation: no terms record, no licence text, a fixed credit). 'fact_sources' accepts the PRIVATE facade facts of a fact-source key (same terms record as compiler/terms/attribution.json fact_sources) by owner decision; 'logos' holds brand marks a terms record requires where its data ships (pinned file in the data root).",
  "sections": {
   "waterfront": {
    "style": "o3e-waterfront@1",
@@ -22,10 +22,62 @@
    "use": "facts (item styles, presence, rails, coping, surface colour medians) read from photos; no image, texture or mesh adaptation (com.mapillary@1 derived_assets NO is not used)",
    "decision": "requirements/USER_DIRECTIVE_2026-12-14_baltimore_demo.md, section 'photo-derived facts in the demo' (owner: include the waterfront facts; stays out only if the source terms forbid use)",
    "evidence": "FELLS-5/7 waterfront spec <data>/derived/fells7_2026-12-09/waterfront.json; photos fetched through graph.mapillary.com (raw/mapillary_fellspoint_2026-12-08/manifest.json); com.mapillary@1 grants redistribute_compiled YES_WITH_CONDITIONS (Terms s.11 logo and link, s.12, s.5.1); org.osm@1 as used by the release"
+  },
+  "pavilions.facts": {
+   "style": "o3e-pavilion@1",
+   "spec_sha256": [
+    "sha256:c263bb034172f8dd4e8db8116256bb141f3177eec1b3f581661ecb9f41e6b53c"
+   ],
+   "sources": {
+    "owner": {
+     "kind": "owner_observation",
+     "report_attribution": null,
+     "credit": "Project owner: reference observations of third-party imagery (two private reference views, 2026-12-10); the imagery provider and its terms are not recorded"
+    }
+   },
+   "use": "element facts of the Broadway Square market pavilion (base, plinth, roof, trim, brackets, shutters, transom, cupola) as the owner described them; no image is used or published",
+   "decision": "requirements/USER_DIRECTIVE_2026-12-14_baltimore_demo.md, section '(after WEB-4), owner answers' (owner: use the pavilion facts and plaza paving inputs, credited as owner-supplied reference observations)",
+   "evidence": "PAV-1 <data>/derived/pav1_2026-12-10/pavilion_facts.json (research/places/bench1/BENCH1.md Addendum 3); the build report states the file digest as pavilions.facts.sha256 and no attribution line"
+  },
+  "plaza_paving": {
+   "style": "o3e-plaza-paving@1",
+   "spec_sha256": [
+    "sha256:7eabdfcafcccf3326912f59cc2b6b1b7d8af64f5c0b49cca931590ed0f4bc6d2"
+   ],
+   "sources": {
+    "owner": {
+     "kind": "owner_observation",
+     "report_attribution": null,
+     "credit": "Project owner: reference observations of third-party imagery (two private reference views, 2026-12-10); the imagery provider and its terms are not recorded"
+    },
+    "osm": {
+     "terms": "org.osm@1",
+     "report_attribution": null
+    }
+   },
+   "use": "paving look (red brick) of Broadway Square and its sidewalks as the owner described them; OSM gives the area geometry; no image is used or published",
+   "decision": "requirements/USER_DIRECTIVE_2026-12-14_baltimore_demo.md, section '(after WEB-4), owner answers' (owner: use the pavilion facts and plaza paving inputs, credited as owner-supplied reference observations)",
+   "evidence": "PAV-1 <data>/derived/pav1_2026-12-10/paving_spec.json (sources: the owner's description; OSM overpass extract, ODbL 1.0); the build report states spec_sha256 and no attribution line"
   }
  },
- "held": {
-  "pavilions.facts": "WEB-4: STOPPED. Source 'project owner's description of two private reference views (research/places/bench1/BENCH1.md Addendum 3)': two owner screenshots of third-party imagery whose provider and terms are not recorded (no terms record, no note). Unclear, not forbidden: needs the owner to name the imagery provider and a terms record before it can be accepted.",
-  "plaza_paving": "WEB-4: STOPPED. Same source and the same gap as pavilions.facts (owner reference views 2026-12-10, provider and terms not recorded)."
+ "held": {},
+ "fact_sources": {
+  "mapillary": {
+   "terms": "com.mapillary@1",
+   "decision": "requirements/USER_DIRECTIVE_2026-12-14_baltimore_demo.md, section '(after WEB-4), owner answers' (owner: include the street-photo facade facts, Mapillary-derived, with credits and the Mapillary logo)",
+   "use": "facade facts (floors, arches, balconies, cornice, shop, wall, ...) read by eye from Mapillary photos fetched through the official API (FELLS-3/4); facts only, no image or image adaptation",
+   "conditions": "com.mapillary@1 required_notices: per-creator credits (ATTR-4 fact credits); Terms s.11 logo + link to the homepage ('logos' below, credits page); s.12 no re-identification, no image published; images never redistributed",
+   "not_covered": "md_parcels (MD iMAP parcel points, us.md.imap-cama@1, 'NOT cleared'): not accepted; its facts stay out (compiler/web/obs_filter.py)"
+  }
+ },
+ "logos": {
+  "com.mapillary@1": {
+   "file": "downloads/web5/mapillary_logos/mapillary_logo_dark_2x.png",
+   "sha256": "sha256:0c36737753efeac686e644b1618c049ec46f24b8f0783ab0ff0aca21d8ad1ce7",
+   "name": "mapillary_logo.png",
+   "href": "https://www.mapillary.com",
+   "alt": "Mapillary",
+   "source": "https://github.com/mapillary/mapillary_press/releases/download/v0.0.4/logos.zip (sha256 932eb1c5043eec9b3b1278f3f101ef39119aff365916cec6dbeefc59c3dd9ada), member logos/mapillary/mapillary_logo_dark (the 2x PNG, 720 x 240 px; copied byte-identical to the file named here), the press kit Mapillary Terms s.11 links as 'Mapillary logo'; used unmodified as the s.11 attribution mark only (Terms s.7: no other use), per 'Logo usage.pdf' in the same archive (provided colours, no change of spacing, colours, typeface or proportions)"
+  }
  }
 }

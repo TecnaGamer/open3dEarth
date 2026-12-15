@@ -173,9 +173,15 @@ class SectionCredits(TmpCase):
         self.rules.write_text(json.dumps(rules))
         self.code(lambda: self.build(r), "SECTION_SOURCE_UNMAPPED")
         self.spec.write_bytes(json.dumps(spec_doc()).encode())
+        # WEB-5: plaza_paving is now reviewed (owner answer after WEB-4): an unreviewed file of it still fails closed;
+        # a section without any table entry is SECTION_UNKNOWN as before
         held = {"plaza_paving": dict(self.report["waterfront"], style="o3e-plaza-paving@1")}
         self.code(lambda: _norway(Fixture(self.tmp)).build(
             sections=A.sections_from_report(held, {"plaza_paving": self.spec}), sections_path=self.rules),
+            "SECTION_UNREVIEWED")
+        unknown = {"street_imagery": dict(self.report["waterfront"], style="o3e-street-imagery@1")}
+        self.code(lambda: _norway(Fixture(self.tmp)).build(
+            sections=A.sections_from_report(unknown, {"street_imagery": self.spec}), sections_path=self.rules),
             "SECTION_UNKNOWN")
 
     def test_record_without_redistribution_blocks(self):
@@ -193,9 +199,11 @@ class SectionCredits(TmpCase):
         self.assertEqual([b["id"] for b in blockers], ["NOT_DISTRIBUTABLE_SECTION_WATERFRONT"])
 
     def test_reviewed_table_holds_pavilion_and_plaza(self):
+        # WEB-5: the owner's answer after WEB-4 accepted pavilions.facts and plaza_paving (owner reference observations);
+        # the WEB-4 hold is superseded (test_web5.OwnerSections.test_table_rules pins the new table)
         doc = json.loads(A.SECTIONS_PATH.read_text())
-        self.assertEqual(sorted(doc["sections"]), ["waterfront"])
-        self.assertEqual(sorted(doc["held"]), ["pavilions.facts", "plaza_paving"])
+        self.assertIn("waterfront", doc["sections"])
+        self.assertFalse(set(doc["held"]) & set(doc["sections"]))
 
     def test_real_waterfront_spec_is_the_reviewed_one(self):
         p = DATA / "derived/fells7_2026-12-09/waterfront.json"

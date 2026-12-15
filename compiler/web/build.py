@@ -59,8 +59,12 @@ INTERIM_FACT_SOURCES = {"usgs_3dep": {
 # WEB-4 defaults (compiler/web only): no privacy zone; report sections from non-OPEN input files accepted by owner decision
 # (USER_DIRECTIVE_2026-12-14_baltimore_demo.md "photo-derived facts in the demo") WITH credits through the reviewed
 # compiler/terms/level_sections.json; pavilion facts and plaza paving are held there (source terms not recorded).
+# WEB-5 (research/places/web5/DESIGN_NOTES.md; owner answers after WEB-4): pavilion facts and plaza paving accepted as
+# owner-supplied reference observations; the Mapillary facade facts (fact-source key "mapillary") accepted with credits
+# and the Mapillary logo (Terms s.11). MD iMAP parcel facts and roof colour stay out.
 PRIVACY_ZONE = "off"
-PHOTO_SECTIONS = ("waterfront",)
+PHOTO_SECTIONS = ("waterfront", "pavilions.facts", "plaza_paving")
+PHOTO_FACT_SOURCES = ("mapillary",)
 
 
 class BuildError(ValueError):
@@ -567,8 +571,11 @@ def credits_html(doc: dict, extra: dict) -> str:
         for sec in doc["level_sections"]:
             out += [f"<h3>{e(sec['name'])}</h3><ul>"]
             for x in sec["sources"]:
+                if x.get("kind") == "owner_observation":          # WEB-5: no terms record, no licence text
+                    out += [f"<li>{e(c)}</li>" for c in x["credits"]]
+                    continue
                 pub = doc["terms"].get(x["terms"], {}).get("publisher", x["terms"])
-                out += [f"<li>{e(pub)}: {e(x['report_attribution'])}"]
+                out += [f"<li>{e(pub)}" + (f": {e(x['report_attribution'])}" if x["report_attribution"] else "")]
                 if x["credits"]:
                     out += ["<ul>"] + [f"<li>{e(c)}</li>" for c in x["credits"]] + ["</ul>"]
                 out += ["</li>"]
@@ -576,6 +583,16 @@ def credits_html(doc: dict, extra: dict) -> str:
         out += ['<p>Street photos: <a href="https://www.mapillary.com" rel="noopener">Mapillary</a> (facts read from '
                 'the photos; no photo is published).</p>'] if any(x["terms"] == "com.mapillary@1" for s in
                                                                    doc["level_sections"] for x in s["sources"]) else []
+    for a in doc.get("accepted_fact_sources") or []:     # WEB-5
+        pub = doc["terms"].get(a["terms"], {}).get("publisher", a["terms"])
+        out += [f"<p>Facade facts from {e(pub)} ({a['facts']} facts read by eye from street photos; no photo is "
+                "published) are included by the project owner's decision; their creators are listed under Facade facts "
+                "above.</p>"]
+    for x in doc.get("logos") or []:                     # WEB-5: brand mark required where the data ships (s.11)
+        pub = doc["terms"].get(x["terms"], {}).get("publisher", x["terms"])
+        out += [f'<p class="logo"><a href="{e(x["href"])}" rel="noopener"><img src="{e(x["name"])}" alt="{e(x["alt"])}" '
+                f'width="180" height="60"></a> Facts derived from {e(pub)} street photos. '
+                f'<a href="{e(x["href"])}" rel="noopener">{e(x["href"])}</a></p>']
     if doc["courtesy_attribution"]:
         out += ["<h2>Also thanks to</h2><ul>"] + [f"<li>{e(s)}</li>" for s in doc["courtesy_attribution"]] + ["</ul>"]
     out += ["<h2>Software</h2><ul><li>three.js (MIT licence): <a href=\"../vendor/THREE_LICENSE.txt\">licence</a></li>",
@@ -593,12 +610,14 @@ def short_attribution(doc: dict) -> list:
 
 def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, three_dir, data_root, area="fellspoint",
                log=print, zone_edge="blend", zone_core="massing", generic_build=None, privacy_zone=PRIVACY_ZONE,
-               photo_sections=PHOTO_SECTIONS, section_specs=None) -> dict:
+               photo_sections=PHOTO_SECTIONS, section_specs=None, photo_fact_sources=PHOTO_FACT_SOURCES) -> dict:
     """privacy_zone (WEB-4): "off" (default: no zone geometry; the denylist is loaded for the text rule only) or "on" (the
     WEB-1/2/3 zone with the options below; they are refused with "off", where they would do nothing).
     photo_sections (WEB-4): report sections accepted although their input file is not OPEN class; each needs its input
     file in section_specs {name: path} (pinned by the report digest; creator credits) and a reviewed entry in
     compiler/terms/level_sections.json (attribution.py). () = the strict WEB-1 open-only gate.
+    photo_fact_sources (WEB-5): facade fact-source keys whose non-OPEN facts are accepted (scan.open_only_problems
+    accept_fact_sources + attribution accept_fact_sources); used only when the report declares the key. () = strict.
     zone_edge: "blend" (WEB-2 default, EdgePlan) or "hard" (the WEB-1 flat patch, byte-identical to WEB-1).
     zone_core (WEB-3): "massing" (default, WEB-2 byte-identical) or "generic": the zone and the plan's drawn buildings come
     from `generic_build`, a fact-free adapter level of the same release (research/places/web3/DESIGN_NOTES.md B)."""
@@ -624,10 +643,12 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     report = json.loads(raw_report)
     layouts = _json(build_dir / "facade_layouts.json") if (build_dir / "facade_layouts.json").is_file() else None
     photo_sections = tuple(photo_sections or ())
-    probs = scan.open_only_problems(report, layouts, accept=photo_sections)
+    obs_src = (((report.get("facades") or {}).get("observations") or {}).get("sources") or {})
+    fact_keys = tuple(k for k in (photo_fact_sources or ()) if k in obs_src)
+    probs = scan.open_only_problems(report, layouts, accept=photo_sections, accept_fact_sources=fact_keys)
     if probs:
         raise BuildError("the level is not an open-only build: " + "; ".join(probs[:8]))
-    present = [k for k in photo_sections if k in report]
+    present = [k for k in photo_sections if scan.section_get(report, k) is not None]
     specs = dict(section_specs or {})
     if sorted(specs) != sorted(present):
         raise BuildError("every accepted photo section in the report needs its input file (section_specs), and only those")
@@ -649,9 +670,11 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
         doc = A.build(release_dir, region_path, data_root, rules_path=Path(fh.name),
                       texture_sets=A.texture_sets_from_report(report_path, report),
                       facts=A.facts_from_report(report_path, (raw_report, report)), distributable=True,
-                      **({"sections": A.sections_from_report(report, specs)} if present else {}))
+                      **({"sections": A.sections_from_report(report, specs)} if present else {}),
+                      **({"accept_fact_sources": fact_keys} if fact_keys else {}))
     finally:
         Path(fh.name).unlink(missing_ok=True)
+    logo_files = load_logos(doc, data_root)
     log(f"attribution: {len(doc['mandatory_attribution'])} required credits, {len(doc['terms'])} terms records")
 
     pkg = build_dir / "package"
@@ -676,7 +699,29 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     generic = load_generic(generic_build, release_dir, report, zone, log) if zone_core == "generic" else None
     views = lambda lo, hi: start_views(build_dir, lo, hi, zone)       # noqa: E731
     return assemble(rel, l2_source(), amats, pkg, zone, deny, doc, report.get("daylight"), views, out, three_dir, area,
-                    "Fells Point, Baltimore", zone_edge, log, t0, generic=generic)
+                    "Fells Point, Baltimore", zone_edge, log, t0, generic=generic, logos=logo_files)
+
+
+def load_logos(doc: dict, data_root) -> dict:
+    """WEB-5: {site name: bytes} of the brand marks the used terms require (attribution doc 'logos', pinned files in the
+    data root). Fail closed: a used record whose required notices ask for a logo without a reviewed logo entry, or a
+    logo file missing or not the reviewed bytes."""
+    have = {x["terms"] for x in doc.get("logos") or []}
+    need = sorted({n["terms"] for n in doc["required_notices"] if re.search(r"\blogo\b", n["text"], re.I)})
+    miss = [t for t in need if t not in have]
+    if miss:
+        raise BuildError(f"terms {miss} require a logo where their data ships; no reviewed logo entry")
+    out = {}
+    for x in doc.get("logos") or []:
+        p = Path(data_root) / x["file"]
+        try:
+            data = p.read_bytes()
+        except OSError:
+            raise BuildError(f"logo of {x['terms']} missing in the data root") from None
+        if "sha256:" + hashlib.sha256(data).hexdigest() != x["sha256"] or data[:8] != b"\x89PNG\r\n\x1a\n":
+            raise BuildError(f"logo of {x['terms']} is not the reviewed file")
+        out[x["name"]] = data
+    return out
 
 
 def level_tiles(build_dir: Path):
@@ -730,7 +775,7 @@ def load_generic(generic_build, release_dir, look_report, zone, log=print) -> di
 
 
 def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, out, three_dir, area, area_title,
-             zone_edge="blend", log=print, t0=None, generic=None) -> dict:
+             zone_edge="blend", log=print, t0=None, generic=None, logos=None) -> dict:
     """the site from loaded inputs (build_site for one adapter build; chunks.stitch for a chunked build).
     l2_source yields (L2 cell key, [(adapter material, [(pos level metres, nrm, uv, idx)])]) in key order.
     generic (WEB-3, load_generic): the plan's cut is filled from the generic level instead of public-base massing; no
@@ -1011,6 +1056,10 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
         cdoc = {k: v for k, v in doc.items() if k not in ("sources",)}
         _write(stage / "credits.json", json.dumps(cdoc, indent=1, sort_keys=True))
         _write(stage / "credits/index.html", credits_html(doc, {"area": area_title, "build": build_id}))
+        if sorted(logos or {}) != sorted(x["name"] for x in doc.get("logos") or []):
+            raise BuildError("the credits page names logos that were not loaded (load_logos)")
+        for name, data in sorted((logos or {}).items()):          # WEB-5: required brand marks (Terms s.11)
+            _write(stage / "credits" / name, data)
         stats = scan.scan_site(stage, zone, deny, generic=gref)
         # publish: replace the previous site (materials are content-addressed and can be shared)
         if out.exists():

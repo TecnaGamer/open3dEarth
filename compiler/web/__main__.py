@@ -3,12 +3,15 @@
   W='import sys; sys.path.insert(0, "."); from compiler.web.__main__ import main; sys.exit(main(sys.argv[1:]))'
   <venv python> -I -B -c "$W" build --build <adapter build out dir> --release <release dir> --region <region json>
         --out <site dir> [--denylist <data root>/private/denylist.json] [--three <three-0.147.0 dir>] [--data-root DIR]
-        [--photo-sections waterfront|none] [--section-spec waterfront=<input file>]
+        [--photo-sections waterfront,pavilions.facts,plaza_paving|none] [--section-spec NAME=<input file> ...]
+        [--photo-fact-sources mapillary|none]
         [--privacy-zone off|on [--zone-edge blend|hard] [--zone-core massing|generic --generic-build DIR]]
   <venv python> -I -B -c "$W" scan-site --site <site dir> --region <region json> --frame <sha256:...>
         [--denylist ...] [--privacy-zone off|on]
 WEB-4 defaults: no privacy zone (the denylist text rule and check_public_text are the privacy gate); the waterfront section
 accepted with its credits (needs --section-spec waterfront=<the waterfront spec the level was built with>).
+WEB-5 defaults: also pavilions.facts and plaza_paving (owner reference observations; --section-spec for each section the
+report holds) and the Mapillary facade facts (fact-source key mapillary, credits + logo; research/places/web5/DESIGN_NOTES.md).
 Serve the site with any static file server, e.g. `python3 -m http.server 8000 --directory <site dir>`."""
 from __future__ import annotations
 
@@ -19,7 +22,8 @@ import sys
 from pathlib import Path
 
 DATA = Path(os.environ.get("O3E_DATA_ROOT") or Path.home() / "open3dearth-data")
-PHOTO_SECTIONS_DEFAULT = ("waterfront",)          # = build.PHOTO_SECTIONS (kept import-free here; a test pins equality)
+PHOTO_SECTIONS_DEFAULT = ("waterfront", "pavilions.facts", "plaza_paving")   # = build.PHOTO_SECTIONS (a test pins equality)
+PHOTO_FACT_SOURCES_DEFAULT = ("mapillary",)       # = build.PHOTO_FACT_SOURCES (WEB-5; a test pins equality)
 
 
 def main(argv=None):
@@ -38,6 +42,8 @@ def main(argv=None):
                    help="WEB-4: off (default, no zone geometry) or on (the WEB-1/2/3 zone; zone options need it)")
     b.add_argument("--photo-sections", default=",".join(PHOTO_SECTIONS_DEFAULT),
                    help="WEB-4: report sections accepted with credits (comma list; 'none' = strict open-only)")
+    b.add_argument("--photo-fact-sources", default=",".join(PHOTO_FACT_SOURCES_DEFAULT),
+                   help="WEB-5: facade fact-source keys accepted with credits (comma list; 'none' = strict open-only)")
     b.add_argument("--section-spec", action="append", default=[],
                    help="WEB-4: NAME=PATH, the input file of an accepted section (pinned by the report digest)")
     b.add_argument("--zone-edge", choices=("blend", "hard"), default="blend",
@@ -111,7 +117,9 @@ def main(argv=None):
                 specs[k] = v
             r = B.build_site(a.build, a.release, a.region, a.out, a.denylist, a.three, a.data_root, a.area,
                              zone_edge=a.zone_edge, zone_core=a.zone_core, generic_build=a.generic_build,
-                             privacy_zone=a.privacy_zone, photo_sections=secs, section_specs=specs)
+                             privacy_zone=a.privacy_zone, photo_sections=secs, section_specs=specs,
+                             photo_fact_sources=() if a.photo_fact_sources.strip().lower() == "none" else
+                             tuple(x.strip() for x in a.photo_fact_sources.split(",") if x.strip()))
         else:
             zone, deny = Zone.load(a.denylist, json.loads(Path(a.region).read_text()), a.frame)
             if a.privacy_zone == "off":

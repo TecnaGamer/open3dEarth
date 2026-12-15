@@ -390,7 +390,7 @@ def _fact_keys(fid, name, f) -> list:
     return keys
 
 
-def _facts(fx, fact_rules, now: TermsRegistry):
+def _facts(fx, fact_rules, now: TermsRegistry, accepted=()):
     """Facade facts -> (fact_sources, fact_credits, blockers). Every cited source key must have a rules entry whose
     reviewed source record digests include the report's record for that key, and its terms record must exist; else
     fail closed. A key is not distributable when any fact citing it is PRIVATE, its record does not grant
@@ -421,7 +421,7 @@ def _facts(fx, fact_rules, now: TermsRegistry):
         term_of[k] = rule["terms"]
         n = per_key[k]
         why = []
-        if n["PRIVATE"]:
+        if n["PRIVATE"] and k not in accepted:            # WEB-5: accepted keys (owner decision, reviewed entry)
             why.append(f"{n['PRIVATE']} facts have licence class PRIVATE")
         redis = (trec.get("permissions") or {}).get("redistribute_compiled")
         if redis is not None and redis not in GRANTS:
@@ -473,12 +473,56 @@ def _load_sections(path: Path) -> tuple:
         src = e.get("sources") if isinstance(e, dict) else None
         if not (_text(e.get("style")) and _text(e.get("decision")) and isinstance(e.get("spec_sha256"), list)
                 and e["spec_sha256"] and all(isinstance(d, str) and _SHA.fullmatch(d) for d in e["spec_sha256"])
-                and isinstance(src, dict) and src
-                and all(isinstance(s, dict) and _text(s.get("terms")) and _text(s.get("report_attribution"))
-                        and (s.get("photo_ref_prefix") is None or _text(s["photo_ref_prefix"])) for s in src.values())):
+                and isinstance(src, dict) and src and all(_section_source_ok(s) for s in src.values())):
             _fail("SECTION_RULES_UNREADABLE", f"section {name!r} needs style, decision, spec digests and sources")
         out[name] = e
     return canon.digest_bytes(raw), out
+
+
+def _section_source_ok(s) -> bool:
+    """a reviewed section source: a terms record + the report's attribution line (WEB-4), or (WEB-5) a source the report
+    does not state (report_attribution null: always used with the pinned file), or an owner observation (no terms
+    record, no licence text: a fixed credit only)."""
+    if not isinstance(s, dict) or not (s.get("report_attribution") is None or _text(s["report_attribution"])):
+        return False
+    if s.get("photo_ref_prefix") is not None and not _text(s["photo_ref_prefix"]):
+        return False
+    if s.get("kind") == OWNER_OBSERVATION:
+        return s.get("terms") is None and _text(s.get("credit")) and s.get("photo_ref_prefix") is None
+    return s.get("kind") is None and _text(s.get("terms"))
+
+
+OWNER_OBSERVATION = "owner_observation"
+
+
+def _load_fact_accepts(path: Path) -> dict:
+    """WEB-5: {fact-source key: reviewed acceptance entry} and {terms id: logo entry} of level_sections.json."""
+    _, doc = _json(Path(path), "SECTION_RULES_UNREADABLE")
+    acc = doc.get("fact_sources") or {}
+    logos = doc.get("logos") or {}
+    if not (isinstance(acc, dict) and isinstance(logos, dict)):
+        _fail("SECTION_RULES_UNREADABLE", "fact_sources and logos must be objects")
+    for k, e in acc.items():
+        if not (isinstance(e, dict) and _text(e.get("terms")) and _text(e.get("decision"))):
+            _fail("SECTION_RULES_UNREADABLE", f"accepted fact source {k!r} needs terms and decision")
+    for t, e in logos.items():
+        if not (isinstance(e, dict) and all(_text(e.get(f)) for f in ("file", "name", "href", "alt", "source"))
+                and isinstance(e.get("sha256"), str) and _SHA.fullmatch(e["sha256"]) and _is_url(e["href"])
+                and re.fullmatch(r"[a-z0-9_]+\.png", e["name"])):
+            _fail("SECTION_RULES_UNREADABLE", f"logo of {t!r} needs file, sha256, name (*.png), href, alt, source")
+    return acc, logos
+
+
+def _section_get(report: dict, name: str):
+    o, style = report, None
+    for part in name.split("."):
+        if not isinstance(o, dict) or part not in o:
+            return None, None
+        style = o.get("style") if _text(o.get("style")) else style
+        o = o[part]
+    if isinstance(o, dict) and _text(o.get("style")):
+        style = o["style"]
+    return o, style
 
 
 def sections_from_report(report: dict, specs: dict) -> list:
@@ -488,7 +532,7 @@ def sections_from_report(report: dict, specs: dict) -> list:
     attribution: [report lines], photos: [(ref, creator, date)]}] (photos: every {ref, creator} record of the file)."""
     out = []
     for name in sorted(specs):
-        sec = report.get(name)
+        sec, style = _section_get(report, name)       # WEB-5: dotted names ("pavilions.facts"), style of the nearest level
         if not isinstance(sec, dict):
             _fail("SECTION_MISSING", f"the build report has no section {name!r}")
         try:
@@ -496,7 +540,8 @@ def sections_from_report(report: dict, specs: dict) -> list:
         except OSError:
             _fail("SECTION_SPEC_MISSING", f"section {name!r}: its input file cannot be read")
         dig = "sha256:" + hashlib.sha256(raw).hexdigest()
-        if "sha256:" + str(sec.get("spec_sha256")) != dig:
+        stated = sec.get("spec_sha256") if "spec_sha256" in sec else sec.get("sha256")   # WEB-5: pavilions.facts: sha256
+        if "sha256:" + str(stated) != dig:
             _fail("SECTION_SPEC_CHANGED", f"section {name!r}: the input file is not the one the level was built with")
         photos = set()
 
@@ -512,9 +557,10 @@ def sections_from_report(report: dict, specs: dict) -> list:
         walk(json.loads(raw))
         at = sec.get("attribution") or []
         at = [at] if isinstance(at, str) else at
-        if not (isinstance(at, list) and at and all(_text(a) for a in at)):
-            _fail("SECTION_MALFORMED", f"section {name!r} states no attribution lines")
-        out.append({"name": name, "style": sec.get("style"), "licence_class": sec.get("licence_class"),
+        if not (isinstance(at, list) and all(_text(a) for a in at)):
+            _fail("SECTION_MALFORMED", f"section {name!r}: attribution lines must be text")
+        # WEB-5: a section may state no lines; _sections then needs reviewed sources the report does not state
+        out.append({"name": name, "style": style, "licence_class": sec.get("licence_class"),
                     "spec_sha256": dig, "attribution": sorted(set(at)), "photos": sorted(photos)})
     return out
 
@@ -528,8 +574,10 @@ def _sections(secs, srules, now: TermsRegistry):
             _fail("SECTION_UNKNOWN", f"section {s['name']!r} has no reviewed entry in level_sections.json")
         if s["style"] != rule["style"] or s["spec_sha256"] not in rule["spec_sha256"]:
             _fail("SECTION_UNREVIEWED", f"section {s['name']!r}: style or input file is not a reviewed one")
-        by_line = {v["report_attribution"]: k for k, v in rule["sources"].items()}
-        used = {}
+        by_line = {v["report_attribution"]: k for k, v in rule["sources"].items() if v.get("report_attribution")}
+        used = {k: v for k, v in rule["sources"].items() if v.get("report_attribution") is None}   # WEB-5: unstated
+        if not s["attribution"] and not used:
+            _fail("SECTION_MALFORMED", f"section {s['name']!r} states no attribution lines")
         for line in s["attribution"]:
             if line not in by_line:
                 _fail("SECTION_SOURCE_UNMAPPED", f"section {s['name']!r}: attribution line {line!r} maps to no "
@@ -547,6 +595,11 @@ def _sections(secs, srules, now: TermsRegistry):
                 if k == "mapillary" else f"{creator} ({ref})")
         srcs = []
         for k in sorted(used):
+            if used[k].get("kind") == OWNER_OBSERVATION:      # WEB-5: owner decision, no terms record, no licence text
+                srcs.append({"key": k, "terms": None, "kind": OWNER_OBSERVATION,
+                             "report_attribution": used[k]["report_attribution"], "credits": [used[k]["credit"]],
+                             "distributable": True})
+                continue
             t = used[k]["terms"]
             trec = now.records.get(t)
             if trec is None:
@@ -578,13 +631,17 @@ def _collapse(strings, aliases) -> list:
 
 def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, texture_sets=None,
           registry_path: Path = REGISTRY_PATH, snapshot_dir: Path = SNAPSHOT_DIR, facts=None,
-          distributable: bool = False, sections=None, sections_path: Path = SECTIONS_PATH) -> dict:
+          distributable: bool = False, sections=None, sections_path: Path = SECTIONS_PATH,
+          accept_fact_sources=None) -> dict:
     """-> the attribution manifest document (without the text digest). Raises AttributionError.
     `texture_sets`: material sets an adapter applied on top of the release (build report texture_sets_used).
     `facts`: facts_from_report() of the level's build report (ATTR-4). `distributable`: refuse (NOT_DISTRIBUTABLE)
     when any content is not distributable; this never lifts the constant BLOCKED status.
     `sections` (WEB-4): sections_from_report() of report sections accepted by owner decision; each needs a reviewed
-    entry in `sections_path` (pinned input file, every attribution line mapped to a terms record). None: unchanged."""
+    entry in `sections_path` (pinned input file, every attribution line mapped to a terms record). None: unchanged.
+    `accept_fact_sources` (WEB-5): facade fact-source keys whose PRIVATE facts are accepted by owner decision; each needs
+    a reviewed `fact_sources` entry in `sections_path` naming the same terms record as the reviewed fact-source mapping,
+    and that record must grant redistribute_compiled. None: unchanged (no new key in the manifest)."""
     release_dir, data_root = Path(release_dir), Path(data_root)
     try:
         chk = check_release(release_dir)
@@ -642,7 +699,17 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
 
     assets = _assets(texture_sets, rules, registry)
     fx = facts or {"report": None, "facts": [], "sources": {}, "credits": []}
-    fact_sources, fact_credits, blockers = _facts(fx, fact_rules, now)
+    accepted = ()
+    if accept_fact_sources is not None:
+        acc_rules, _ = _load_fact_accepts(sections_path)
+        accepted = tuple(sorted(set(accept_fact_sources)))
+        for k in accepted:
+            if k not in acc_rules:
+                _fail("FACT_ACCEPT_UNKNOWN", f"fact source {k!r} has no reviewed acceptance in level_sections.json")
+            if k not in fact_rules or fact_rules[k]["terms"] != acc_rules[k]["terms"]:
+                _fail("FACT_ACCEPT_MISMATCH", f"fact source {k!r}: the acceptance names another terms record than the "
+                                              "reviewed fact-source mapping")
+    fact_sources, fact_credits, blockers = _facts(fx, fact_rules, now, accepted)
     sect_entries, sect_credits = None, {}
     if sections is not None:
         _, srules = _load_sections(sections_path)
@@ -669,7 +736,8 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
         used_terms |= set(p["terms"])
     # facade-fact records the release does not read are answered by the current registry (the facts are a level
     # build input, not bound to the release's registry); a record the release also reads stays pinned
-    fact_terms = {s["terms"] for s in fact_sources} | {x["terms"] for e in (sect_entries or []) for x in e["sources"]}
+    fact_terms = {s["terms"] for s in fact_sources} | {x["terms"] for e in (sect_entries or []) for x in e["sources"]
+                                                       if x["terms"] is not None}
     fact_only = fact_terms - used_terms
     used_terms |= fact_terms
 
@@ -816,6 +884,14 @@ def build(release_dir, region_path, data_root, rules_path: Path = RULES_PATH, te
             "distribution_blockers": blockers}
     if sect_entries is not None:
         doc["level_sections"] = sect_entries
+    if accept_fact_sources is not None:                  # WEB-5
+        acc_rules, _ = _load_fact_accepts(sections_path)
+        doc["accepted_fact_sources"] = [{"key": k, "terms": acc_rules[k]["terms"], "decision": acc_rules[k]["decision"],
+                                         "facts": next((f["facts"]["PRIVATE"] for f in fact_sources if f["key"] == k), 0)}
+                                        for k in accepted]
+    if sect_entries is not None or accept_fact_sources is not None:
+        _, logos = _load_fact_accepts(sections_path)     # WEB-5: brand marks a used record's terms require (s.11)
+        doc["logos"] = [dict(logos[t], terms=t) for t in sorted(used_terms) if t in logos]
     return doc
 
 
@@ -855,10 +931,13 @@ def render_text(doc: dict) -> bytes:
         for c in doc["fact_credits"]:
             lines += [f"  {c['source']} ({c['licence_class']}, {c['facts']} facts) [{', '.join(c['terms'])}]"]
             lines += [f"    {a}" for a in c["attribution"]]
+    for a in doc.get("accepted_fact_sources") or []:     # WEB-5
+        lines += ["", f"Facade fact source {a['key']} [{a['terms']}]: {a['facts']} PRIVATE-class facts accepted: {a['decision']}"]
     for e in doc.get("level_sections") or []:
         lines += ["", f"Level section {e['name']} ({e['licence_class']} input file, accepted: {e['decision']}):"]
         for x in e["sources"]:
-            lines += [f"  {x['report_attribution']} [{x['terms']}]"] + [f"    {a}" for a in x["credits"]]
+            lines += [f"  {x['report_attribution'] or '(not stated in the report; reviewed table)'} "
+                      f"[{x['terms'] or x.get('kind')}]"] + [f"    {a}" for a in x["credits"]]
     lines += ["", "Unresolved:"] + [f"  {u['id']}: {u['text']}" for u in doc["unresolved"]]
     lines += ["", f"Sources, versions and URLs: {MANIFEST_NAME}"]
     return ("\n".join(lines) + "\n").encode()

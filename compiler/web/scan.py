@@ -29,6 +29,81 @@ TEXT_SUFFIXES = {".html", ".js", ".json", ".css", ".txt", ".md"}
 # report sections that carry inputs whose terms are not open unless the section itself says licence_class OPEN
 NEEDS_OPEN_CLASS = ("waterfront", "plaza_paving")
 REFUSED_SECTIONS = ("roof_colour", "ortho")          # imagery-derived (MD iMAP 3/6-inch: no redistribution; aerial photo)
+RELEASE_ID_NAMESPACES = ("wall",)   # fact ids naming parts of the release itself (facade.RELEASE_ID_NAMESPACES)
+
+
+def section_get(report: dict, name: str):
+    """WEB-5: a report section by dotted name ("pavilions.facts"); None when absent."""
+    o = report
+    for part in name.split("."):
+        if not isinstance(o, dict) or part not in o:
+            return None
+        o = o[part]
+    return o
+
+
+def _without_section(report: dict, name: str) -> dict:
+    head, _, rest = name.partition(".")
+    if head not in report:
+        return report
+    if not rest:
+        return {k: v for k, v in report.items() if k != head}
+    sub = report[head]
+    return dict(report, **{head: _without_section(sub, rest)}) if isinstance(sub, dict) else report
+
+
+def fact_accepted(f, keys) -> bool:
+    """WEB-5: a facade fact accepted by owner decision: every id it cites outside the release namespaces names an
+    accepted fact-source key (and it cites at least one). A fact citing any other key is not accepted."""
+    if not (keys and isinstance(f, dict)):
+        return False
+    ns = {n for n, sep, _ in (str(i).partition(":") for i in f.get("ids") or []) if sep and n not in RELEASE_ID_NAMESPACES}
+    return bool(ns) and ns <= set(keys)
+
+
+def _strip_accepted_facts(report: dict, layouts, keys):
+    """-> (report, layouts) copies without the accepted non-OPEN facts, the accepted source records and the credit
+    entries that name only accepted facts; plus the problems the acceptance itself finds."""
+    report = json.loads(json.dumps(report))
+    probs = []
+    fac = report.get("facades") if isinstance(report.get("facades"), dict) else {}
+    texts_kept, texts_acc = set(), set()
+    for b in (fac.get("buildings") or {}).values():
+        obs = b.get("observed") if isinstance(b, dict) else None
+        if not isinstance(obs, dict):
+            continue
+        for name in list(obs):
+            f = obs[name]
+            if isinstance(f, dict) and f.get("licence_class") != "OPEN" and fact_accepted(f, keys):
+                texts_acc.add(f.get("source"))
+                del obs[name]
+            elif isinstance(f, dict):
+                texts_kept.add(f.get("source"))
+    o = fac.get("observations")
+    if isinstance(o, dict):
+        src = o.get("sources") or {}
+        for k in keys:
+            if isinstance(src, dict):
+                src.pop(k, None)
+        cr = o.get("credits")
+        if isinstance(cr, list):
+            o["credits"] = [c for c in cr if not (isinstance(c, dict) and c.get("source") in texts_acc
+                                                  and c.get("source") not in texts_kept)]
+        o.pop("open_only", None)               # judged by what is left (the walk), not by the adapter switch
+    hf = report.get("height_facts")
+    if isinstance(hf, dict) and hf.get("open_only") is not True:
+        if set((hf.get("facts_kept") or {})) - {"OPEN"}:
+            probs.append("report.height_facts: non-OPEN height facts (not covered by an accepted fact source)")
+        hf["open_only"] = True
+    if layouts is not None:
+        layouts = json.loads(json.dumps(layouts))
+        for x in layouts.get("layouts") or [] if isinstance(layouts, dict) else []:
+            obs = x.get("observed") if isinstance(x, dict) else None
+            if isinstance(obs, dict):
+                for name in [n for n, f in obs.items() if isinstance(f, dict) and f.get("licence_class") != "OPEN"
+                             and fact_accepted(f, keys)]:
+                    del obs[name]
+    return report, layouts, probs
 
 
 class ScanError(ValueError):
@@ -254,18 +329,29 @@ def scan_library(library: dict, site: Path | None = None) -> None:
 
 
 # ---- the open-only gate over the level's build report ------------------------------------------------------------------
-def open_only_problems(report: dict, layouts=None, accept=()) -> list:
+def open_only_problems(report: dict, layouts=None, accept=(), accept_fact_sources=()) -> list:
     """-> list of fixed-text problems; empty = the level was built from open-class facts only (as far as the report and the
     facade layouts state; an input the report does not describe cannot be judged here: build.py also runs
     attribution.build(distributable=True)). accept (WEB-4): top-level report sections accepted by owner decision although
     their input is not OPEN class (skipped here; attribution.build(sections=...) must then accept each one with credits).
-    Only sections a reviewed entry could cover may be named: never a refused section (imagery) or the facade facts."""
+    Only sections a reviewed entry could cover may be named: never a refused section (imagery) or the facade facts.
+    WEB-5: dotted names reach nested sections ("pavilions.facts"). accept_fact_sources: facade fact-source keys accepted
+    by owner decision (e.g. "mapillary"): a non-OPEN fact whose ids cite only accepted keys is skipped (report and
+    layouts), with its source record and credits; then the observations need not be loaded open-only. Every other
+    non-OPEN fact (another key, mixed keys) still fails; attribution.build(accept_fact_sources=...) must accept the keys."""
     accept = tuple(accept or ())
-    bad = [k for k in accept if k in REFUSED_SECTIONS or k in ("facades", "height_facts", "building_shapes")]
+    keys = tuple(accept_fact_sources or ())
+    bad = [k for k in accept if k.split(".")[0] in REFUSED_SECTIONS or k in ("facades", "height_facts", "building_shapes")
+           or k.split(".")[0] in ("facades", "height_facts", "building_shapes")]
     if bad:
         return [f"accept names a section that cannot be accepted here: {k}" for k in bad]
-    report = {k: v for k, v in report.items() if k not in accept}
+    if any(not isinstance(k, str) or not k or ":" in k or k in RELEASE_ID_NAMESPACES for k in keys):
+        return ["accept_fact_sources names an invalid fact-source key"]
+    for k in accept:
+        report = _without_section(report, k)
     probs = []
+    if keys:
+        report, layouts, probs = _strip_accepted_facts(report, layouts, keys)
 
     def walk(o, path):
         if isinstance(o, dict):
@@ -292,7 +378,7 @@ def open_only_problems(report: dict, layouts=None, accept=()) -> list:
     if isinstance(pav, dict) and pav.get("facts") and (pav["facts"] or {}).get("licence_class") != "OPEN":
         probs.append("report.pavilions.facts: observed facts without an OPEN licence class")
     obs = (report.get("facades") or {}).get("observations")
-    if obs and obs.get("open_only") is not True:
+    if obs and obs.get("open_only") is not True and not keys:
         probs.append("report.facades.observations: not loaded open-only")
     hf = report.get("height_facts")
     if hf and hf.get("open_only") is not True:
