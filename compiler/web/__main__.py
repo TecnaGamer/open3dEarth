@@ -52,6 +52,9 @@ def main(argv=None):
                    help="WEB-3: zone core as public-base massing (default) or generic detail from --generic-build")
     b.add_argument("--facade-truth", default=None,
                    help="INSTR-3 (opt-in): facade truth dump of this level; facades become one brotli instruction object per L2 tile")
+    b.add_argument("--instr-classes", default=None,
+                   help="INSTR-4 (opt-in): tile classes drawn from geometry instruction objects instead of GLB tiles: 'all' or "
+                        "a comma list of compiler/web/geoms.TOKENS (L2 classes, L1, L0)")
     b.add_argument("--generic-build", default=None,
                    help="WEB-3: fact-free adapter level of the same release (needed by --zone-core generic)")
     s = sub.add_parser("scan-site")
@@ -186,7 +189,8 @@ def main(argv=None):
                              privacy_zone=a.privacy_zone, photo_sections=secs, section_specs=specs,
                              photo_fact_sources=() if a.photo_fact_sources.strip().lower() == "none" else
                              tuple(x.strip() for x in a.photo_fact_sources.split(",") if x.strip()),
-                             **({"facade_truth": a.facade_truth} if a.facade_truth else {}))
+                             **({"facade_truth": a.facade_truth} if a.facade_truth else {}),
+                             **({"instr_classes": a.instr_classes} if a.instr_classes else {}))
         else:
             zone, deny = Zone.load(a.denylist, json.loads(Path(a.region).read_text()), a.frame)
             if a.privacy_zone == "off":

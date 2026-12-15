@@ -444,8 +444,28 @@ def prism_l0(pos, tris):
     return np.asarray(P, np.float64), np.asarray(T, np.int64)
 
 
-def ground_grid(rel: dict, bounds, step=16.0):
-    """-> [(release material name, pos (n,3), tris)] heightfield quads sampled from the release ground at `step` metres"""
+def ground_grid(rel: dict, bounds, step=16.0, raw=None):
+    """-> [(release material name, pos (n,3), tris)] heightfield quads sampled from the release ground at `step` metres.
+    raw (INSTR-4): ground_grid_raw's result, reused (the same quads)"""
+    xs, ys, z, cmat, step = raw if raw is not None else ground_grid_raw(rel, bounds, step)
+    out = {}
+    ny, nx = z.shape
+    for j in range(ny - 1):
+        for i in range(nx - 1):
+            m = cmat[j, i]
+            q = [z[j, i], z[j, i + 1], z[j + 1, i + 1], z[j + 1, i]]
+            if not m or any(np.isnan(q)):
+                continue
+            P, T2 = out.setdefault(m, ([], []))
+            k = len(P)
+            P += [[xs[i], ys[j], q[0]], [xs[i + 1], ys[j], q[1]], [xs[i + 1], ys[j + 1], q[2]], [xs[i], ys[j + 1], q[3]]]
+            T2 += [[k, k + 1, k + 2], [k, k + 2, k + 3]]
+    return [(m, np.asarray(P, np.float64), np.asarray(T2, np.int64)) for m, (P, T2) in sorted(out.items())]
+
+
+def ground_grid_raw(rel: dict, bounds, step=16.0):
+    """-> (xs, ys, z (ny, nx) corner heights with NaN, cell material names (ny-1, nx-1) ('' = none), step): the inputs of
+    ground_grid's quads (INSTR-4 HGRD records)"""
     import shapely
     tri_xyz, tri_cls, tri_mat = [], [], []
     for cls, mat, pos, tris in rel["features"]:
@@ -486,19 +506,8 @@ def ground_grid(rel: dict, bounds, step=16.0):
     z = z.reshape(gx.shape)
     cen = np.column_stack([(gx[:-1, :-1] + step / 2).ravel(), (gy[:-1, :-1] + step / 2).ravel()])
     _, cmat = sample(cen)
-    out = {}
     ny, nx = gx.shape
-    for j in range(ny - 1):
-        for i in range(nx - 1):
-            m = cmat[j * (nx - 1) + i]
-            q = [z[j, i], z[j, i + 1], z[j + 1, i + 1], z[j + 1, i]]
-            if not m or any(np.isnan(q)):
-                continue
-            P, T2 = out.setdefault(m, ([], []))
-            k = len(P)
-            P += [[xs[i], ys[j], q[0]], [xs[i + 1], ys[j], q[1]], [xs[i + 1], ys[j + 1], q[2]], [xs[i], ys[j + 1], q[3]]]
-            T2 += [[k, k + 1, k + 2], [k, k + 2, k + 3]]
-    return [(m, np.asarray(P, np.float64), np.asarray(T2, np.int64)) for m, (P, T2) in sorted(out.items())]
+    return xs, ys, z, cmat.reshape(ny - 1, nx - 1), step
 
 
 # ---- materials ---------------------------------------------------------------------------------------------------------
@@ -611,7 +620,7 @@ def short_attribution(doc: dict) -> list:
 def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, three_dir, data_root, area="fellspoint",
                log=print, zone_edge="blend", zone_core="massing", generic_build=None, privacy_zone=PRIVACY_ZONE,
                photo_sections=PHOTO_SECTIONS, section_specs=None, photo_fact_sources=PHOTO_FACT_SOURCES,
-               facade_truth=None) -> dict:
+               facade_truth=None, instr_classes=None) -> dict:
     """privacy_zone (WEB-4): "off" (default: no zone geometry; the denylist is loaded for the text rule only) or "on" (the
     WEB-1/2/3 zone with the options below; they are refused with "off", where they would do nothing).
     photo_sections (WEB-4): report sections accepted although their input file is not OPEN class; each needs its input
@@ -625,7 +634,10 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     facade_truth (INSTR-3, opt-in; research/places/instr3/DESIGN_NOTES.md): the facade truth dump of this level
     (compiler/instr/facade_dump.py with the level's adapter flags). The facade materials then leave the L2 tiles and every
     L2 tile gets ONE brotli-encoded instruction object (f/2_<x>_<y>.o3i.br) the reader expands (compiler/web/facades.py).
-    None (default): unchanged."""
+    None (default): unchanged.
+    instr_classes (INSTR-4, opt-in; research/places/instr4/DESIGN_NOTES.md): tile classes ('all' or a list of
+    compiler/web/geoms.TOKENS) whose primitives leave the GLB tiles for one brotli instruction object per tile
+    (g/<lvl>_<x>_<y>.o3i.br, compiler/web/geoms.py). None (default): unchanged."""
     if privacy_zone not in ("off", "on"):
         raise BuildError("privacy_zone must be off or on")
     if privacy_zone == "off" and (zone_edge != "blend" or zone_core != "massing" or generic_build is not None):
@@ -640,6 +652,8 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
         raise BuildError("the generic zone core uses the blended edge plan")
     if facade_truth is not None and privacy_zone != "off":
         raise BuildError("facade instruction objects need privacy_zone off (the zone cut works on baked triangles)")
+    if instr_classes is not None and privacy_zone != "off":
+        raise BuildError("geometry instruction objects need privacy_zone off (the zone cut works on baked triangles)")
     from .. import attribution as A
     t0 = time.time()
     build_dir, release_dir, out = Path(build_dir), Path(release_dir), Path(out_dir)
@@ -700,6 +714,14 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
         except FC.FacadeError as e:
             raise BuildError(str(e)) from None
 
+    gplan = None
+    if instr_classes is not None:                        # INSTR-4
+        from . import geoms as GM
+        try:
+            gplan = GM.Plan(instr_classes, log)
+        except GM.GeomError as e:
+            raise BuildError(str(e)) from None
+
     def l2_source():
         for t in tiles:
             offset = np.asarray(t["position"], np.float64)
@@ -714,7 +736,7 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     views = lambda lo, hi: start_views(build_dir, lo, hi, zone)       # noqa: E731
     return assemble(rel, l2_source(), amats, pkg, zone, deny, doc, report.get("daylight"), views, out, three_dir, area,
                     "Fells Point, Baltimore", zone_edge, log, t0, generic=generic, logos=logo_files,
-                    **({"facades": fplan} if fplan is not None else {}))
+                    **({"facades": fplan} if fplan is not None else {}), **({"geoms": gplan} if gplan is not None else {}))
 
 
 def load_logos(doc: dict, data_root) -> dict:
@@ -790,7 +812,7 @@ def load_generic(generic_build, release_dir, look_report, zone, log=print) -> di
 
 
 def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, out, three_dir, area, area_title,
-             zone_edge="blend", log=print, t0=None, generic=None, logos=None, facades=None) -> dict:
+             zone_edge="blend", log=print, t0=None, generic=None, logos=None, facades=None, geoms=None) -> dict:
     """the site from loaded inputs (build_site for one adapter build; chunks.stitch for a chunked build).
     l2_source yields (L2 cell key, [(adapter material, [(pos level metres, nrm, uv, idx)])]) in key order.
     generic (WEB-3, load_generic): the plan's cut is filled from the generic level instead of public-base massing; no
@@ -799,6 +821,8 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
     t0 = time.time() if t0 is None else t0
     if facades is not None and (generic is not None or not zone.empty):
         raise BuildError("facade instruction objects need privacy_zone off")
+    if geoms is not None and (generic is not None or not zone.empty):
+        raise BuildError("geometry instruction objects need privacy_zone off")
     plan = None
     if zone_edge == "hard":
         R, inb = cut_region(zone, rel)
@@ -872,6 +896,12 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                         if look is not None:                     # still drawn: the site's mean look keeps them (L0/L1 massing)
                             look.add(mat, pos, tris)
                         continue
+                    if geoms is not None and geoms.take_l2(key, mat, pos, nrm, uv, tris):     # INSTR-4: drawn from g/ objects
+                        if look is not None:
+                            look.add(mat, pos, tris)
+                        used_mats.add(mat)
+                        l2_tris += len(tris)
+                        continue
                     if R is not None:
                         xy = pos[tris][:, :, :2]
                         hit = plan.cut(mat, xy) if plan is not None else zone.tri_hits(xy, R)
@@ -907,7 +937,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                     l2_tris += len(tris)
             prims += base_l2.pop(key, [])
             prims += _generic_prims(gen_l2.pop(key, []), used_mats)
-            if prims:
+            if prims or (geoms is not None and (2, key[0], key[1]) in geoms.tiles):
                 nodes[f"2_{key[0]}_{key[1]}"] = {"lvl": 2, "cell": key,
                                                  "prims": prims if generic is not None else merge_prims(prims)}
         for key in sorted(gen_l2):                       # WEB-3: a generic tile the look level has no tile for
@@ -958,11 +988,17 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                                               else [base_prim(mat, pos[used], tt)])
         for key, prims in l1.items():
             nodes[f"1_{key[0]}_{key[1]}"] = {"lvl": 1, "cell": key, "prims": merge_prims(prims)}
+            if geoms is not None and geoms.l1:                 # INSTR-4: the whole L1 tile from its object
+                geoms.take_prims(1, key, nodes[f"1_{key[0]}_{key[1]}"]["prims"])
+                nodes[f"1_{key[0]}_{key[1]}"]["prims"] = []
         # ---- L0: prisms + 16 m ground grid per 2048 m cell
         allpos = np.concatenate([f[2] for f in rel["features"]])
         lo, hi = allpos.min(axis=0), allpos.max(axis=0)
         l0 = {}
-        for mat, P, T in ground_grid(rel, (lo[0], lo[1], hi[0], hi[1])):
+        graw = None
+        if geoms is not None and geoms.l0:                     # INSTR-4: the grid itself becomes HGRD records
+            graw = ground_grid_raw(rel, (lo[0], lo[1], hi[0], hi[1]))
+        for mat, P, T in ground_grid(rel, (lo[0], lo[1], hi[0], hi[1]), raw=graw):
             cen = P[T].mean(axis=1)
             keys = np.floor(cen[:, :2] / L0_M).astype(np.int64)
             for key in {tuple(k) for k in keys.tolist()}:
@@ -980,6 +1016,15 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                                                                else [base_prim(mat, *pr)])
         for key, prims in l0.items():
             nodes[f"0_{key[0]}_{key[1]}"] = {"lvl": 0, "cell": key, "prims": merge_prims(prims)}
+            if geoms is not None and geoms.l0:                 # INSTR-4: grid -> HGRD, prisms -> GEOM
+                merged = nodes[f"0_{key[0]}_{key[1]}"]["prims"]
+                gm = {BASE_PREFIX + m for m in set(graw[3].ravel().tolist()) if m}
+                allp = np.concatenate([p["pos"] for p in merged])
+                geoms.take_hgrd(key, graw[0], graw[1], graw[2], graw[3], [p for p in merged if p["mat"] in gm], graw[4],
+                                all_prims_pos=allp)
+                geoms.take_prims(0, key, [p for p in merged if p["mat"] not in gm])
+                geoms.baked_step[(0, key[0], key[1])] = float(max((allp.max(axis=0) - allp.min(axis=0)).max(), 1e-3)) / 65535
+                nodes[f"0_{key[0]}_{key[1]}"]["prims"] = []
 
         # ---- encode tiles; scan each BEFORE it is written
         for name, m in library.items():
@@ -1016,6 +1061,10 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
         gref = generic["ref"] if generic is not None else None
         for nid in sorted(nodes, key=lambda k: (nodes[k]["lvl"], k)):
             n = nodes[nid]
+            if geoms is not None and not any(len(p["idx"]) for p in n["prims"]):     # INSTR-4: no GLB, object only
+                index_nodes.append({"id": nid, "lvl": n["lvl"], "err": ERR[n["lvl"]], "bbox": None, "bytes": 0, "raw": 0,
+                                    "children": []})
+                continue
             glb = gltf.write_tile(n["prims"], library)
             scan.scan_tile(glb, zone, deny, library, nid, gref, marks)
             z = zlib.compress(glb, 9)
@@ -1052,7 +1101,27 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                 n["fac"] = {"file": "f/" + v["file"], "root": v["root"], "bytes": v["bytes"], "raw": v["raw"],
                             "origin": v["origin"], "gpu": v["gpu_bytes"]}
                 b, fb = n["bbox"], v["bbox_gl"]
-                n["bbox"] = [round(min(b[i], fb[i]), 2) for i in range(3)] + [round(max(b[i], fb[i]), 2) for i in range(3, 6)]
+                n["bbox"] = fb if b is None else \
+                    [round(min(b[i], fb[i]), 2) for i in range(3)] + [round(max(b[i], fb[i]), 2) for i in range(3, 6)]
+        geo_info, geo_files = None, None
+        if geoms is not None:                            # INSTR-4: objects, identity check, before the build id
+            from . import geoms as GM
+            try:
+                geo_info = geoms.write_objects(stage / ".geo_objects", deny, log)
+            except GM.GeomError as e:
+                raise BuildError(str(e)) from None
+            geo_files = GM.site_files(stage)
+            for (lv, tx, ty), v in sorted(geo_info.items()):
+                n = byid.get(f"{lv}_{tx}_{ty}")
+                if n is None:
+                    raise BuildError("a geometry object has no tile node")
+                n["geo"] = {"file": "g/" + v["file"], "root": v["root"], "bytes": v["bytes"], "raw": v["raw"],
+                            "origin": v["origin"], "gpu": v["gpu_bytes"]}
+                b, fb = n["bbox"], v["bbox_gl"]
+                n["bbox"] = fb if b is None else [round(min(b[i], fb[i]), 2) for i in range(3)] + \
+                    [round(max(b[i], fb[i]), 2) for i in range(3, 6)]
+            if any(n["bbox"] is None for n in index_nodes):
+                raise BuildError("a tile has neither a GLB nor a geometry object")
         h = hashlib.sha256()
         for nid in sorted(blobs):
             h.update(nid.encode() + hashlib.sha256(blobs[nid]).digest())
@@ -1060,6 +1129,10 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             for k in sorted(fac_info):
                 h.update(("f/" + fac_info[k]["file"]).encode() + bytes.fromhex(fac_info[k]["sha256"]))
             h.update(json.dumps(fac_files).encode())
+        if geo_info is not None:
+            for k in sorted(geo_info):
+                h.update(("g/" + geo_info[k]["file"]).encode() + bytes.fromhex(geo_info[k]["sha256"]))
+            h.update(json.dumps(geo_files).encode())
         h.update(json.dumps(library, sort_keys=True).encode())
         # start views (route cameras and overviews kept only when clear of the zone) are part of the build identity
         views = views_fn(lo, hi)
@@ -1070,6 +1143,8 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
         base = f"tiles/{area}/{build_id}"
         packs = {}
         for n in index_nodes:
+            if n["id"] not in blobs:                     # INSTR-4: an object-only tile has no GLB and no pack entry
+                continue
             b = n["bbox"]
             k = (math.floor((b[0] + b[3]) / 2 / PACK_M), math.floor(-(b[2] + b[5]) / 2 / PACK_M))
             packs.setdefault(k, []).append(n)
@@ -1092,6 +1167,11 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             for v in fac_info.values():
                 (stage / ".fac_objects" / v["file"]).rename(stage / base / "f" / v["file"])
             (stage / ".fac_objects").rmdir()
+        if geo_info is not None:                         # INSTR-4: one object per tile, brotli encoded
+            (stage / base / "g").mkdir(parents=True, exist_ok=True)
+            for v in geo_info.values():
+                (stage / ".geo_objects" / v["file"]).rename(stage / base / "g" / v["file"])
+            (stage / ".geo_objects").rmdir()
         index = {"schema": "o3e.web.index", "version": 1, "build": build_id, "area": area,
                  "axes": "glTF (x, y, z) = (east, up, -north) metres, level frame",
                  "roots": [n["id"] for n in index_nodes if n["lvl"] == 0], "nodes": index_nodes, "views": views,
@@ -1101,6 +1181,9 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
         if fac_info is not None:
             index["requires"] = [FC.REQUIRES]
             index["facades"] = FC.index_block(fac_files)
+        if geo_info is not None:
+            index["requires"] = index.get("requires", []) + [GM.REQUIRES]
+            index["geoms"] = GM.index_block(geoms.classes, geo_files)
         _write(stage / base / "index.json", json.dumps(index, separators=(",", ":")))
         _write(stage / base / "materials.json", json.dumps(library, separators=(",", ":"), sort_keys=True))
         _write(stage / f"tiles/{area}/latest.json", json.dumps({"build": build_id}))
@@ -1138,6 +1221,12 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                             "object_raw_bytes": sum(v["raw"] for v in fac_info.values()), "dropped": fac_drop,
                             "check": {k: facades.check_report[k] for k in ("identity", "totals", "budget")}}}
                if fac_info is not None else {}),
+            **({"geoms": {"classes": list(geoms.classes), "objects": len(geo_info),
+                          "object_bytes": sum(v["bytes"] for v in geo_info.values()),
+                          "object_raw_bytes": sum(v["raw"] for v in geo_info.values()),
+                          "by_level": {lv: sum(v["bytes"] for k, v in geo_info.items() if k[0] == lv) for lv in (0, 1, 2)},
+                          "taken_triangles": dict(sorted(geoms.taken.items())),
+                          "check": geoms.check_report["totals"]}} if geo_info is not None else {}),
             "seconds": round(time.time() - t0, 1)}
 
 

@@ -50,14 +50,17 @@ function parse(buf){return new Promise(function(ok,no){gltfLoader.parse(buf,'',o
 
 // ---- INSTR-3 facades from instruction objects (research/places/instr3/DESIGN_NOTES.md): one brotli-encoded O3I object per
 // L2 tile, decoded by the HTTP layer (Content-Encoding: br), checked and expanded in a module worker, quantised meshes.
-const REQUIRES=['o3e-facades-o3i@1','o3e-facade-frame@1'],FQ=Q.get('fq')!=='0';   // ?fq=0: unquantised Float32 facades (comparison only)
+const REQUIRES=['o3e-facades-o3i@1','o3e-facade-frame@1','o3e-geom-o3i@1'],FQ=Q.get('fq')!=='0';   // ?fq=0: unquantised Float32 facades (comparison only)
 const O3I_MAGIC=[0x89,0x4f,0x33,0x49,0x0d,0x0a,0x1a,0x0a];
 let facW=[],facReady=null,facSeq=0;const facWait={};
 const FAC_WORKERS=Math.max(1,Math.min(4,((navigator.hardwareConcurrency||2)>>1)));   // tiles expand in parallel, nearest first
 S.fac={tiles:0,objectBytes:0,decodedBytes:0,fallback:null,ms:[],worker:[],gpuBytes:0,workers:FAC_WORKERS};
+// INSTR-4: at most FAC_WORKERS (<= 4) workers in all: split between facade and geometry workers when a site has both
+function geoN(){return index.facades?Math.max(1,FAC_WORKERS>>1):FAC_WORKERS;}
+function facN(){return index.geoms?Math.max(1,FAC_WORKERS-geoN()):FAC_WORKERS;}
 function facInit(){if(facReady)return facReady;
   const all=[];
-  for(let i=0;i<FAC_WORKERS;i++){const w=new Worker(index.facades.worker,{type:'module'});w.busy=0;facW.push(w);
+  for(let i=0;i<facN();i++){const w=new Worker(index.facades.worker,{type:'module'});w.busy=0;facW.push(w);
     all.push(new Promise(function(ok,no){
       w.onmessage=function(ev){const m=ev.data;
         if(m.type==='ready'){ok();return;}
@@ -95,29 +98,66 @@ function addFacades(o,n,m){const og=L(n.fac.origin);let bytes=0;
     if(d.pos){x.position.set(og.x+d.lo[0],og.y+d.lo[1],og.z+d.lo[2]);x.scale.setScalar(d.step);}else x.position.copy(og);
     x.userData.fac=true;x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();o.add(x);bytes+=d.bytes;});
   n.facBytes=bytes;S.fac.gpuBytes+=bytes;S.fac.tiles++;S.fac.ms.push(Math.round(performance.now()-m.t0));S.fac.worker.push(m.stats);}
+// ---- INSTR-4 geometry from instruction objects (research/places/instr4/DESIGN_NOTES.md): one brotli-encoded O3I object per
+// tile (g/<lvl>_<x>_<y>.o3i.br: GEOM + GMAT, HGRD on L0) decoded in module workers to the baked tiles' own GPU layout. A
+// tile whose geometry is all in its object has no GLB file.
+let geoW=[],geoReady=null,geoSeq=0;const geoWait={};
+S.geo={tiles:0,objectBytes:0,decodedBytes:0,ms:[],worker:[],gpuBytes:0};
+function geoInit(){if(geoReady)return geoReady;
+  const all=[];
+  for(let i=0;i<geoN();i++){const w=new Worker(index.geoms.worker,{type:'module'});w.busy=0;geoW.push(w);
+    all.push(new Promise(function(ok,no){
+      w.onmessage=function(ev){const m=ev.data;
+        if(m.type==='ready'){ok();return;}
+        const q=geoWait[m.id];if(!q)return;delete geoWait[m.id];w.busy--;
+        if(m.type==='error')q[1](new Error('geometry: '+m.error));else q[0](m);};
+      w.onerror=function(e){no(new Error('geometry worker: '+(e.message||'failed')));
+        Object.keys(geoWait).forEach(function(k){if(geoWait[k][2]===w){geoWait[k][1](new Error('geometry worker: '+(e.message||'failed')));delete geoWait[k];}});};}));}
+  geoReady=Promise.all(all);return geoReady;}
+async function loadGeoms(n){const t0=performance.now();await geoInit();
+  const r=await fetch(base+n.geo.file);if(!r.ok)throw new Error('geometry '+n.id+' '+r.status);
+  let b=await r.arrayBuffer();S.requests++;
+  const h=new Uint8Array(b,0,Math.min(8,b.byteLength));if(!O3I_MAGIC.every(function(v,i){return h[i]===v;}))b=await unbrotli(b);
+  S.geo.decodedBytes+=b.byteLength;
+  const w=geoW.reduce(function(a,x){return x.busy<a.busy?x:a;});w.busy++;
+  const id=++geoSeq,res=new Promise(function(ok,no){geoWait[id]=[ok,no,w];});
+  w.postMessage({type:'tile',id:id,buf:b,root:n.geo.root},[b]);
+  const m=await res;m.t0=t0;return m;}
+function addGeoms(o,n,m){const og=L(n.geo.origin);let bytes=0;
+  m.meshes.forEach(function(d){const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.BufferAttribute(d.pos,4));
+    if(d.nrm)g.setAttribute('normal',new THREE.BufferAttribute(d.nrm,4,true));
+    if(d.uv)g.setAttribute('uv',new THREE.BufferAttribute(d.uv,2));
+    g.setIndex(new THREE.BufferAttribute(d.index,1));
+    const x=new THREE.Mesh(g,material(d.material));if(x.material.aoMap&&d.uv)g.setAttribute('uv2',g.attributes.uv);
+    x.position.set(og.x+d.lo[0],og.y+d.lo[1],og.z+d.lo[2]);x.scale.setScalar(d.step);
+    x.userData.geo=true;x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();o.add(x);bytes+=d.bytes;});
+  n.geoBytes=bytes;S.geo.gpuBytes+=bytes;S.geo.tiles++;S.geo.ms.push(Math.round(performance.now()-m.t0));S.geo.worker.push(m.stats);}
 // GPU-side estimate: bytes of every attribute array and index uploaded for loaded tiles (facade meshes and tile meshes)
-S.gpu=function(){const seen=new Set(),out={facade:0,tiles:0,meshes_facade:0,meshes_tiles:0};
-  root.traverse(function(x){if(!x.isMesh)return;const k=x.userData.fac?'facade':'tiles';out['meshes_'+k]++;const g=x.geometry;
+S.gpu=function(){const seen=new Set(),out={facade:0,tiles:0,geo:0,meshes_facade:0,meshes_tiles:0,meshes_geo:0};
+  root.traverse(function(x){if(!x.isMesh)return;const k=x.userData.fac?'facade':x.userData.geo?'geo':'tiles';out['meshes_'+k]++;const g=x.geometry;
     Object.keys(g.attributes).concat(g.index?['__index']:[]).forEach(function(a){const at=a==='__index'?g.index:g.attributes[a];
       const arr=at.isInterleavedBufferAttribute?at.data.array:at.array;if(seen.has(arr))return;seen.add(arr);out[k]+=arr.byteLength;});});
-  out.total=out.facade+out.tiles;out.info={geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,
+  out.total=out.facade+out.tiles+out.geo;out.info={geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,
     programs:renderer.info.programs?renderer.info.programs.length:null,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles};
   return out;};
 S.shot=function(type,q){renderer.render(Lk.scene,cam);return renderer.domElement.toDataURL(type||'image/png',q);};
 
 async function load(n){n.state='loading';inflight++;
-  try{const fp=n.fac?loadFacades(n):null;
-    const g=await parse(await fetchTile(n));const o=g.scene;
+  try{const fp=n.fac?loadFacades(n):null,gp=n.geo?loadGeoms(n):null;
+    const o=n.file||n.pack?(await parse(await fetchTile(n))).scene:new THREE.Group();
     o.traverse(function(x){if(!x.isMesh)return;const old=x.material;x.material=material(old.name);old.dispose();
       if(x.material.aoMap&&x.geometry.attributes.uv)x.geometry.setAttribute('uv2',x.geometry.attributes.uv);
       x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();});
     if(fp)addFacades(o,n,await fp);
+    if(gp)addGeoms(o,n,await gp);
     o.visible=false;root.add(o);o.updateMatrixWorld(true);n.obj=o;n.state='ready';n.used=performance.now();S.tilesLoaded++;
-    mem+=n.raw+(n.facBytes||0);}
+    mem+=n.raw+(n.facBytes||0)+(n.geoBytes||0);}
   catch(e){n.state='failed';fail(e);}
   finally{inflight--;dirty=true;}}
 function evict(n){if(!n.obj)return;root.remove(n.obj);n.obj.traverse(function(x){if(x.isMesh)x.geometry.dispose();});
-  n.obj=null;n.state=null;mem-=n.raw+(n.facBytes||0);if(n.facBytes){S.fac.gpuBytes-=n.facBytes;n.facBytes=0;}}
+  n.obj=null;n.state=null;mem-=n.raw+(n.facBytes||0)+(n.geoBytes||0);if(n.facBytes){S.fac.gpuBytes-=n.facBytes;n.facBytes=0;}
+  if(n.geoBytes){S.geo.gpuBytes-=n.geoBytes;n.geoBytes=0;}}
 
 // ---- LOD selection (replacement refinement: a parent stays until every in-view child is ready)
 let inflight=0,mem=0,dirty=true,shadowDirty=true,lastShown='';
