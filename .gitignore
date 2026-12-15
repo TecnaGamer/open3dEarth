@@ -60,3 +60,4 @@ credentials*
 .DS_Store
 *.log
 compiler/tests/terr3/fixtures/*.npz
+native/**/target/

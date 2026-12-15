@@ -1,0 +1,125 @@
+R0-bench | Design before measurement | DEDUCED
+READER-2 §§4.1, 8.1–2. Node owns deterministic bounded inputs, fresh worker
+cold calls and paired warm samples. Rust consumes only those trusted buffers
+through a fixed sandbox arena. Matching full output digests gate reporting.
+Reject wrong rounding, missing builds, stale/missing objects and bad counts.
+No persistent state on failure. Run sequentially and check HOLD between units.
+Use a standalone offline crate mirroring release settings so the parent
+workspace and lock stay untouched. JS time / WASM time measures speed.
+Prefer emitted geometry to assuming every fan is rectangular. Observe actual
+box calls and accepted layout elements in the repository expander in memory,
+avoiding guessed groupings from coincident faces. Count all facade triangles.
+Global cutoffs are 80% rectangles and 50% top-20 elements. K3 needs >=0.9x
+warm and >=1x cold for the same build. Node is a proxy only.
+
+LOCAL-MEASURED | §8.1 | fellspoint/540246d32cfcee29
+L2 tile       triangles    paired   box tris  elements   shapes    top20
+-1_-1           91710     81632     35318      2431      1427       309
+-1_-2           95435     86466     36652      2560      1416       344
+-1_-3           48418     43826     14254      1346       447       463
+-1_0            69410     62542     20742      1707       715       412
+-1_1            65413     59614     25804      1605       728       305
+-1_2            53467     47940     20440      1473       711       346
+-2_-1           46697     41386     17808      1232       758       190
+-2_-2           84316     77226     30384      2360      1141       509
+-2_-3           41440     37598     13732      1217       470       489
+-2_0            34473     31572     13432       860       449       216
+-2_1            75284     65716     28012      2031      1193       274
+-2_2            30650     27460     12396       797       424       217
+0_-1            78500     69378     30282      1935      1037       272
+0_-2            50271     45458     18970      1174       622       195
+0_-3            33689     22554      4408       302       122       171
+0_0             69395     62118     24260      1842       951       316
+0_1             88495     80722     34488      2212      1008       371
+0_2             96050     84232     37136      2483      1347       362
+1_-1            81739     74070     32476      2098      1165       366
+1_-2            72780     65154     28430      1789      1002       278
+1_-3            28164     25890      9624       761       324       241
+1_0            101151     90556     38402      2621      1379       381
+1_1            104299     90494     40834      2423      1342       417
+1_2             96989     82744     36594      2557      1663       265
+all           1638235   1456348    604878     41816     21119      2371
+
+LOCAL-MEASURED | Rectangles 88.8974%, wall-frame boxes 36.9225%.
+21,119 distinct shapes. Global top 20 cover 2,371 / 41,816 = 5.6701%.
+The second pass reproduced the counts in 2.51 s including reporting.
+DEDUCED | Proceed with option C (>=80%). Skip templates (<50%).
+Method | Pair once within building and material, including residual soups.
+Right-angle tolerance 1e-7 in cosine, reversed shared diagonal, antipodal
+corners within 1e-7 m per axis. Greedy matching and rounded endpoint keys
+can miss borderline matches. Pairing tests geometry only, not UV continuity.
+Boxes are the nonzero-volume Out.box primitives, including selected faces.
+This excludes box-like assemblies built from independent quad calls.
+Shape = accepted Builder.emit element's u span, v span and depth (zero
+if absent), rounded to micrometres to remove subtraction noise. Ignore
+type and material. Global top 20 are recomputed across tiles.
+
+LOCAL-MEASURED | §8.2 | Node v22.23.5, rustc 1.98.0, nice 19
+First complete pytest measurement. Times in ms. Ratios = JS / WASM.
+K  build         cold JS    WASM   ratio   warm JS    WASM   ratio
+1  scalar-on       9.434   7.163   1.317    5.793   3.722   1.553
+1  scalar-off      9.434   6.721   1.404    5.810   3.542   1.639
+1  simd-on         9.434   7.407   1.274    5.799   3.779   1.540
+1  simd-off        9.434   7.090   1.331    5.781   3.543   1.631
+2  scalar-on       8.838   8.272   1.068    3.954   1.344   2.935
+2  scalar-off      8.838   7.638   1.157    3.955   1.237   3.193
+2  simd-on         8.838   8.209   1.077    3.955   1.408   2.808
+2  simd-off        8.838   7.782   1.136    3.955   1.382   2.858
+3  scalar-on       5.176   3.374   1.534    1.186   1.088   1.086
+3  scalar-off      5.176   2.303   2.247    1.186   0.474   2.508
+3  simd-on         5.176   3.921   1.320    1.184   1.099   1.087
+3  simd-off        5.176   2.682   1.930    1.183   0.476   2.495
+
+Overflow cost, 100 * (on / off - 1), percent
+K1 scalar-on  warm 5.1 cold 6.6
+K1 simd-on    warm 6.7 cold 4.5
+K2 scalar-on  warm 8.6 cold 8.3
+K2 simd-on    warm 1.8 cold 5.5
+K3 scalar-on  warm 129.4 cold 46.5
+K3 simd-on    warm 130.9 cold 46.2
+
+SHA-256 per kernel, identical across variants
+K1 14f57579b121a4435245a1bea8dd23c61121fb1e413ca6fd0a5514999c817f44
+K2 ae8c57fc5706d57da50fa515fb27b384967a720328f5b76f71f983f21fd2d23b
+K3 876a2a2e05f09a30490ff4875b95e4404ccba3241d0ab343d622b1b507ea4203
+
+Node elapsed ms 3080.0 and 3066.1
+Repeat after pinning hashes, K3 warm / cold
+scalar-on 1.084 1.342 true
+scalar-off 2.507 1.829 true
+simd-on 1.086 1.455 true
+simd-off 2.499 2.343 true
+
+DEDUCED | Ship WASM under the stated Node gate. All four builds pass
+both times. Prefer checked scalar as the baseline given native/Cargo.toml's
+overflow contract and little K3 gain from SIMD. No browser measurements or
+deployment. Cold is a single observation per build and kernel in each run.
+
+Method | One process with sequential fresh workers for cold measurements.
+Start with input and module bytes available. Include JS dynamic import or
+WASM compile, instantiate and input copy, output setup and first call.
+Exclude worker startup, fixture generation and hashing. Warm uses reused
+buffers and instances, four warmups then 30 alternating-order JS/WASM pairs
+per build, rotating builds. The reported warm ratio is the median of paired
+ratios. Raw columns are independent medians. Hash full output cold and after
+warm runs. K2 truncation instead of nearest rounding triggers the void guard.
+JS has Number/typed-array semantics and no Rust overflow switch.
+
+LCG seed 0x381a5eed. K1 decodes 800 x 860 signed mixed differences via
+horizontal delta accumulation then vertical prefix. K2 packs 172,000
+vertices with positive UVs in [1/8,4), binary16 nearest-even. K3 uses
+8,600 integer boxes with rotated 3-4-5 directions and material in position
+lane 4. Five faces, four vertices each, fixed implicit indices 012 023.
+86,000 triangles, 2,752,000 output bytes per kernel on little-endian host.
+SIMD builds use v128 vertex stores. K1 has no explicit vector intrinsics.
+These bounded inputs exercise kernels only, not general-purpose decoding.
+
+LOCAL-MEASURED | 3 passed in 3.98 s. Offline temporary crate copies,
+nice -n 19 cargo rustc --offline --release -j2, no external crates.
+Reproduce from repo root with bytecode disabled to avoid local artifacts
+  export PYTHONDONTWRITEBYTECODE=1
+  TMPDIR=/tmp nice -n 19 /home/tecnagamer/open3dearth-data/envs/py/bin/python -m pytest -p no:cacheprovider -q compiler/tests/test_r0bench.py
+  nice -n 19 /usr/bin/node compiler/instr/js/rect_count.mjs
+The test saves the raw JSON in its pytest temporary directory (report.json).
+
+REVIEW (reviews/R0-bench-review.md, Opus, 2026-12-15): ACCEPT-WITH-RESIDUALS. The 'ship WASM' decision is PROVISIONAL: checked K3 is only 1.06-1.09x JS (a near tie). Before relying on it: Chrome and Firefox worker runs (>= 5 restarts each), repeated cold samples loaded the same way on both sides, a cold check over the whole first tile (K1+K2+K3), and an overflow-check policy for hot loops. K3 is a narrow integer proxy for the real float-heavy expander. Template instancing stays skipped (top-20 coverage < 50% even at 10 cm rounding).
