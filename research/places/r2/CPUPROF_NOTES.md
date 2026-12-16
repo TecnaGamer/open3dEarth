@@ -142,6 +142,9 @@ Each result comes from a single run.
   projectObject 1-2.
 - Expected warm saving: about 32 us x (objects removed). From 98 to about 15 objects per L2 tile (ESTIMATE of distinct
   materials) that is about 2.7 ms per L2 tile.
+  CORRECTION 2026-12-16 (R2-4 design, reviewed): the "about 15" was wrong. LOCAL-MEASURED on the 33 Fells objects: a median L2 tile
+  has 99 draws and 59 distinct materials (all 2,251 draws are already unique per class, material, uv format); a material group costs about
+  the same as a separate draw in three r147, so this saving estimate is NOT supported. See R2-4_DESIGN.md and reviews/R2-4-design-review.md.
 - Expected main-render saving: about 8 us per visible draw per frame.
 - The bytes and bufferData calls do not change. core=1 keeps one Mesh per draw (2251), so it did not cut this.
 
