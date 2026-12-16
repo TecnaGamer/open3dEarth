@@ -89,3 +89,43 @@ retains class evidence. Layout 2 is exercised on all eligible Fells nodes
 for parity testing. Production enablement by level is separate from
 eligibility. R2-4c must persist the actual chosen layout alongside the
 verdict, including classic when baking is disabled.
+
+## R2-4b-refresh — reference sites
+
+DEDUCED — Keep build_site and each site's latest.json authoritative. Change
+only SITE in test_instr3/4/5 to site_r24b, site_all_r24b and site_r24b
+respectively. This isolates the shipped JS change without moving historical
+sites or duplicating IDs. Require fresh, separate outputs, expected IDs,
+identical nonempty relative-path/SHA-256 maps for every object and a second
+build via each test. Reject partial or stale trees and check for skips.
+
+LOCAL-MEASURED — The data root refused mkdir (read-only). Staged under
+`/tmp/claude-1000/r24b-refresh.ePjmU1mz/data` using instr3/site.sh with
+`--facade-truth <data>/instr3/truth`, instr4/site.sh with `--instr-classes all`
+and instr5/site.sh with no extra flags. Each SITE assignment accepts this
+directory via O3E_INSTR_SITE_ROOT to leave attribution and real inputs at
+DATA. With the override unset the same relative paths belong under DATA.
+No assertion or skip condition changed. Installation of these three sibling
+directories under DATA remains pending. Existing sites including 5b04
+were left in place.
+
+LOCAL-MEASURED — Old and new manifests matched exactly. SHA-256 below
+covers sorted sha256sum lines relative to each build directory, including
+the final LF. Per-file manifests and logs are one level above staging.
+
+| Test | Old → new latest.json | Objects | SHA-256 of either manifest |
+|---|---|---|---|
+| test_instr3 | bbc79b6e81c2217f → db4f186839b0dbd9 | 24 f | `80a5ff591d3ce12dcb6466d151267fcece131e2a3692b9b8168426fa1b3482d2` |
+| test_instr4 | 1232a65527d6716b → 81653a5dd7d1aa32 | 57 f + g | `5e8c09a054bf644add97e8da00481c087f7ca950d20eaea5c511d52078ea7960` |
+| test_instr5 | ee48fd8e8a4d0761 → 11d01dc0870ed760 | 33 o | `93b86efba77ba5780c7bb919cac8d46cd717d8d939f715331549089713f5b185` |
+
+LOCAL-MEASURED — INSTR-3 t and packs also matched (37 files,
+`4d4bf75b180d54dfd3a1ee6d5a583a56da146a857c0f275c5793c34276798ff4`).
+
+LOCAL-MEASURED — Sequential pytest with TMPDIR=/tmp and mkdtemp redirects
+for DATA/{build/tmp,instr4,instr5} gave 18 passed and 2 failed (INSTR-3),
+30 passed plus 12 subtests (INSTR-4), 29 passed (INSTR-5). No skips.
+All three determinism tests passed, including WEB-5 flags off, kerbs only
+and rejection of format 2 without the required inputs. Both Serve tests
+(test_br_objects_carry_the_encoding and test_no_br_switch) failed at
+socket creation with EPERM, unchanged. Peak sampled tree RSS 2,101,334,016 B.
