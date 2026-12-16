@@ -101,3 +101,6 @@ checks), `dem_cover.py` (valid-pixel coverage), `fetch_realprop.py` (paged REST,
 `nice -n 19 <data>/envs/py/bin/python -I fetch_files.py <data>/derived/data4_2026-12-16/coverage_buf0.json lpc
 MD_4County_D24 <data>/downloads/city-stage2/lidar --cap-bytes <approved bytes> --with-xml` (for option 2 a min-overlap
 filter must be added first; the script takes every tile touching the city). Expect about 15.6 GB, 1 connection.
+
+## AWS Requester Pays check (2026-12-16, coordinator, LOCAL-MEASURED)
+The owner created an AWS account (new experience, FREE plan, project region us-east-2). With that profile, `s3 ls` and `get-object` against `usgs-lidar` (us-west-2, `--request-payer requester`) return AccessDenied for the bucket root and for the MD_4County_D24 prefix; the public `noaa-goes16` bucket (us-east-1) is also denied while an AWS-owned us-east-2 bucket lists. HYPOTHESIS: the managed service control policy limits S3 reads to the project region, so the Requester Pays route cannot be used from this account. The free USGS fetch continues; no money was spent.
