@@ -1140,6 +1140,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             for (lv, tx, ty), v in sorted(obj_info.items()):
                 n = byid[f"{lv}_{tx}_{ty}"]
                 n["obj"] = {"file": f"{O5.DIR}/" + v["file"], "root": v["root"], "bytes": v["bytes"], "raw": v["raw"]}
+                n["obj"]["bake"] = O5.bake_entry(lv, v["frame_fits"])
                 for part in ("fac", "geo"):
                     if part in n:
                         n[part] = {k: n[part][k] for k in ("origin", "gpu", "frame") if k in n[part]}

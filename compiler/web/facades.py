@@ -181,7 +181,8 @@ class Plan:
                 rep = self.check_objects([d for _, d in pairs])
                 for o in rep["objects"]:
                     tx, ty = o["x"], o["y"]
-                    info[(tx, ty)].update(bbox_gl=o["bbox_gl"], gpu_bytes=o["bytes"], gpu_bytes_f32=o["bytes_f32"])
+                    info[(tx, ty)].update(bbox_gl=o["bbox_gl"], gpu_bytes=o["bytes"], gpu_bytes_f32=o["bytes_f32"],
+                                          frame_fits=o.get("frameFits"))
                 self.check_report = rep
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

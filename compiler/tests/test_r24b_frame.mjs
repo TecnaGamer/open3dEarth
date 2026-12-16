@@ -72,59 +72,23 @@ async function controls(){
 }
 await controls();
 
-// Validate the extension, then project common records onto readBlob's frozen
-// layout to reuse all its ordering, padding, count and arena checks.
+// T-G1. Production reads records in place. Independently scan every vertex here.
 function parse(blob,cap=24,library={}) {
-  const b=Buffer.from(blob),u=i=>b.readUInt32LE(i),s=i=>b.readUInt16LE(i),f=i=>b.readDoubleLE(i);
-  const check=x=>assert.ok(x,"badBlob");
-  check(b.length>=72 && b.length<=256<<20 && b[6]===2 && u(8)===b.length);
-  assert.equal(s(4),3,"badBlob ABI");
-  assert.equal(u(60),0,"badBlob feat_off");
-  const co=u(44),dr=u(48),data=u(52),fo=u(64),nc=s(20),nd=u(24);
-  check(!u(68)&&u(36)===72&&fo===Math.ceil((72+u(40))/8)*8&&fo+8<=co&&
-    dr===co+64*nc&&data===dr+88*nd&&data<=b.length);
-  const nf=u(fo),frames=[];
-  check(nf<=3&&!u(fo+4)&&fo+8+48*nf===co);
-  for(let i=0;i<nf;i++){
-    const o=fo+8+i*48,cls=b[o],lo=[f(o+8),f(o+16),f(o+24)],step=f(o+32);
-    check(cls<=2&&(!i||frames.at(-1).class<cls)&&u(o)===cls&&!u(o+4)&&!u(o+44));
-    assert.ok([...lo,step].every(Number.isFinite)&&step>0,"badBlob frame values");
-    check(u(o+40)<=(cls===2||b[7]===2?2000:3100));
-    frames.push({class:cls,lo,step,max_err_um:u(o+40)});
-  }
-  const c0=fo-8,d0=c0+40*nc,shift=dr-d0,tmp=Buffer.alloc(b.length-shift);
-  b.copy(tmp,0,0,64); b.copy(tmp,64,72,fo); b.copy(tmp,d0,dr);
-  for(const [i,x] of [[4,2+b[7]*2**24],[8,tmp.length],[36,64],[44,c0],[48,d0],[52,data-shift]])
-    tmp.writeUInt32LE(x,i);
-  for(let k=0;k<nc;k++){
-    const o=co+k*64,t=c0+k*40;
-    b.copy(tmp,t,o,o+40);
-    for(let a=16;a<=28;a+=4)if(u(o+a)){
-      check(u(o+a)>=data);tmp.writeUInt32LE(u(o+a)-shift,t+a);
-    }
-  }
-  const parsed=readBlob(tmp.buffer),{chunks,draws,names,header}=parsed;
-  Object.assign(header,{abi:3,layout:2,totalLen:b.length,namesOff:72,chunksOff:co,drawsOff:dr,dataOff:data});
-  check(new Set(draws.map(d=>d.class)).size===nf);
-  for(const [k,c] of chunks.entries()){
-    const o=co+k*64,id=u(o+52),frame=frames[id];
-    assert.ok(frame,"badBlob frame index");
-    check(!cap||c.nDraws<=cap);
-    for(const key of ["posOff","nrmOff","uvOff","idxOff"])if(c[key])c[key]+=shift;
-    const group=draws.slice(c.firstDraw,c.firstDraw+c.nDraws);
-    for(const d of group){
-      check(d.class===frame.class);
-      assert.deepEqual([...d.lo,d.step],[...frame.lo,frame.step],"T-B2 draw frame");
+  const parsed=readBlob(blob,{layout:2,maxGroups:cap});
+  const {chunks,draws,names,frames}=parsed;
+  for(const c of chunks){
+    const frame=frames[c.frame];
+    for(const d of draws.slice(c.firstDraw,c.firstDraw+c.nDraws)){
+      assert.deepEqual([d.class,d.lo,d.step],[frame.class,frame.lo,frame.step]);
       const m=library[names[d.material]];
       d.alphaTest=m?.alphaTest??m?.alpha_test??0;
       d.transparent=!!m?.transparent;
       if(d.transparent)throw Error("transparent-in-chunk");
       bounds(blob,c.posOff+8*d.vtxBase,d.vtxCount,d.qmin,d.qmax,d.rad2x4);
     }
-    const triple=i=>[s(i),s(i+2),s(i+4)];
-    bounds(blob,c.posOff,c.nv,triple(o+40),triple(o+46),Number(b.readBigUInt64LE(o+56)));
+    bounds(blob,c.posOff,c.nv,c.qmin,c.qmax,c.rad2x4);
   }
-  return {...parsed,frames};
+  return parsed;
 }
 function bounds(blob,off,n,lo,hi,rad){
   const p=new Uint16Array(blob,off,4*n),l=[65535,65535,65535],h=[0,0,0];
@@ -197,12 +161,20 @@ function fixtures(t){
   edge[0].P[3]=2;
   assert.deepEqual(checkFrame(0,2,edge,{strict:true}).report.verdict,
     {fits:true,errorUm:2000,budgetUm:2000,level:2,extent:300},"inclusive budget");
-  assert.throws(()=>instantiate(module).decode(t.obj,t.root,{layout:2}),/opts/);
+  const glue=instantiate(module);
+  for(const layout of [1,3])assert.throws(()=>glue.decode(t.obj,t.root,{layout}),{code:601,stage:"opts"});
+  for(const maxGroups of [-1,1.5,65536])
+    assert.throws(()=>glue.decode(t.obj,t.root,{layout:2,maxGroups}),{code:601,stage:"opts"});
   fault(t,207,h=>e.o3e_tile_add_packed(h,0));
   fault(t,207,(h,a)=>e.o3e_tile_add_packed(h,stagePacked(quantise([fixture()]).meshes[0],a)));
   const bad=fixture();bad.position[0]=NaN;
   fault(t,209,(h,a)=>e.o3e_tile_add_raw(h,stage(bad,a)));
-  assert.throws(()=>checkFrame(2,2,[bad]),/invalid frame/);
+  // T-F1
+  for(const [mesh,reason] of [[bad,"non-finite input"],[{...fixture(),index:new Uint32Array()},"empty class"]]){
+    assert.deepEqual(checkFrame(2,2,[mesh]).report,{class:2,reason,
+      verdict:{fits:false,errorUm:null,budgetUm:2000,level:2,extent:null}});
+    assert.throws(()=>checkFrame(2,2,[mesh],{strict:true}),/208 frame over budget/);
+  }
   for(const [level,width,fail] of [[2,263,true],[0,407,true],[0,350,false],[1,350,false],[2,250,false]]){
     const g=triangle(width),{buf,root}=geometry(g),obj=new Uint8Array(buf);
     const test={obj,root,level,layout:2,meshes:[]};
@@ -219,7 +191,10 @@ function fixtures(t){
   const ds=p.draws.filter(d=>d.class===2);
   assert.deepEqual(ds.map(d=>[d.alphaTest,d.transparent]),[[0,false],[.4,false]]);
   assert.throws(()=>parse(blob,24,{glass:{transparent:true}}),/transparent-in-chunk/);
-  assert.throws(()=>readBlob(blob),/badBlob/);
+  const refused=chunk=>({code:601,stage:"badBlob",chunk});
+  assert.throws(()=>readBlob(blob,{layout:0}),refused("lay"));
+  assert.throws(()=>readBlob(pack(t).blob,{layout:2}),refused("lay"));
+  assert.throws(()=>readBlob(blob,{maxGroups:1}),refused("cap"));
   lattice(blob,p,2,ref.meshes.map(m=>m.source));
   for(const d of ds){
     const pos=attributes(blob,p.chunks[d.chunk],d)[0];
@@ -228,23 +203,30 @@ function fixtures(t){
   }
   const {drawsOff:dr,chunksOff:co}=p.header;
   const second=dr+88*p.draws.indexOf(ds[1]);
-  const split=blob.slice(0);Buffer.from(split)[second+32]^=1;
-  assert.throws(()=>parse(split),/draw frame/);
-  const reserved={code:601,stage:"badBlob"};
-  for(const [edit,expected] of [
-    [x=>x[4]=2,/badBlob ABI/],
-    [x=>x[dr+32]^=1,/T-B2 draw frame/],
-    [x=>x[dr+28]=1,reserved],
-    [x=>x[dr+76]=1,reserved],
-    [x=>x.writeUInt16LE(65535,co+40),/T-B2 bounds/],
-    [x=>x[co+52]=255,/badBlob frame index/],
-    [x=>x[60]=1,/badBlob feat_off/],
-    [x=>x.writeDoubleLE(NaN,x.readUInt32LE(64)+40),/badBlob frame values/],
+  // T-G2. Include a signed-zero bit flip and both directions of box mismatch.
+  const fo=Buffer.from(blob).readUInt32LE(64),fc=co+64*ds[0].chunk;
+  assert.equal(Buffer.from(blob).readDoubleLE(second+32),0);
+  for(const [edit,reason] of [
+    [x=>x[4]=2,"abi"], [x=>x[dr+32]^=1,"dfrm"], [x=>x[second+39]^=128,"dfrm"],
+    [x=>x[dr+28]=1,"runs"], [x=>x[dr+76]=1,"runs"],
+    [x=>x.writeUInt16LE(65535,fc+40),"box"], [x=>x[fc+48]=1,"box"],
+    [x=>x[co+52]=255,"fidx"], [x=>x[60]=1,"feat"],
+    [x=>x.writeDoubleLE(NaN,fo+40),"fval"], [x=>x.writeDoubleLE(Infinity,fo+8+8),"fval"],
+    [x=>x.writeUInt32LE(3101,fo+48),"ferr"], [x=>x[fo+8]=3,"fcls"],
+    [x=>x[fo]=4,"frames"], [x=>x[co+60]=16,"radius"], [x=>x[68]=1,"header"],
+    [x=>x[dr+2]=2,"dcls"], [x=>x[fo+12]=1,"fpad"],
   ]){
-    const copy=blob.slice(0);edit(Buffer.from(copy));assert.throws(()=>parse(copy),expected);
+    const copy=blob.slice(0);edit(Buffer.from(copy));
+    assert.throws(()=>readBlob(copy),refused(reason));
   }
+  const raw=glue.decode(t.obj,t.root,{layout:2},()=>[a,b].map(m=>({...m,index:Uint16Array.from(m.index)})));
+  assert.ok(Buffer.from(raw).equals(Buffer.from(blob)));
+  for(const patch of [{normal:a.uv},{position:a.index},{uv:a.position},{index:new Int32Array(3)}])
+    assert.throws(()=>glue.decode(t.obj,t.root,{layout:2},()=>[{...a,...patch}]),{code:601,stage:"add"});
   for(const cap of [0,1,24]){
     const many=pack({...t,layout:2,groups:cap,meshes:Array(25).fill(a)}).blob;
+    const prod=glue.decode(t.obj,t.root,{layout:2,maxGroups:cap},()=>Array(25).fill(a));
+    assert.ok(Buffer.from(prod).equals(Buffer.from(many)),"T-G3 max_groups "+cap);
     const result=parse(many,cap);
     assert.deepEqual(result.chunks.filter(c=>result.draws[c.firstDraw].class===2).map(c=>c.nDraws),
       cap===0?[25]:cap===1?Array(25).fill(1):[24,1],"T-B7 max_groups");
@@ -281,7 +263,7 @@ function fixtures(t){
 const sample=await expand(index.nodes.find(n=>n.fac));
 fixtures(sample);
 const library=JSON.parse(readFileSync(site+"/materials.json"));
-const hashes={},report={};
+const hashes={},report={},glue=instantiate(module);
 let gpu=0,count=0;
 async function verify(node){
   checkHold();
@@ -295,12 +277,17 @@ async function verify(node){
   if(by.HGRD)refs[1]=checkFrame(1,t.level,hgrdDecode(by.HGRD));
   if(t.meshes.length)refs[2]=checkFrame(2,t.level,t.meshes);
   const classic=pack(t).blob,old=readBlob(classic);
+  assert.ok(Buffer.from(glue.decode(t.obj,t.root,{},()=>quantise(t.meshes).meshes)).equals(Buffer.from(classic)));
   const frames=refs.filter(Boolean).map(r=>r.report);
   indexFrames(node,frames);
   assert.equal(node.layout,2,"Fells bake eligibility");
   report[node.id]={frameFits:node.frameFits,layout:node.layout,frames,ratios:[]};
   for(const groups of [24,0]){
     const input={...t,layout:node.layout,groups},blob=pack(input).blob,p=parse(blob,groups,library);
+    const production=glue.decode(t.obj,t.root,{layout:2,maxGroups:groups},(_,layout)=>{
+      assert.equal(layout,2);return t.meshes;
+    });
+    assert.ok(Buffer.from(production).equals(Buffer.from(blob)),"T-G3 "+node.id);
     for(const f of p.frames){
       const cls=f.class,ref=refs[cls],{limit,verdict,...expected}=ref.report;
       for(const x of f.lo)assert.ok(Math.abs(x*1000-Math.round(x*1000))<1e-7,"T-B5 grid");

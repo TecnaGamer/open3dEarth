@@ -570,6 +570,11 @@ def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny)
     if (index.get("requires") or []) != [O5.REQUIRES] or not isinstance(ob, dict) or ob.get("format") != O5.FORMAT \
             or "facades" in index or "geoms" in index:
         raise ScanError("index: tile objects without exactly the format-2 block and requirement")
+    if "bake" in ob:
+        policy = ob["bake"]
+        if (not isinstance(policy, dict) or type(policy.get("v")) is not int or policy["v"] != O5.BAKE["v"]
+                or type(policy.get("max_groups")) is not int or policy["max_groups"] != O5.BAKE["max_groups"]):
+            raise ScanError("index: invalid bake policy")
     if (base / "f").exists() or (base / "g").exists():
         raise ScanError("a format-2 build with INSTR-3/4 object folders")
     for name, sha in sorted(ob.get("files", {}).items()):
@@ -586,6 +591,12 @@ def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny)
             raise ScanError(f"{n['id']}: a per-part object in a format-2 build")
         if any(k in n.get("fac", {}) for k in ("frame",)):
             raise ScanError(f"{n['id']}: framed facades are not supported in format 2")
+        if "bake" in n.get("obj", {}):
+            hint = n["obj"]["bake"]
+            if ("bake" not in ob or not isinstance(hint, dict) or type(hint.get("fits")) is not bool
+                    or type(hint.get("layout")) is not int or hint["layout"] not in (0, 2)
+                    or (hint["layout"] == 2 and not hint["fits"])):
+                raise ScanError(f"{n['id']}: invalid bake hint")
         if ("obj" in n) != ("fac" in n or "geo" in n):
             raise ScanError(f"{n['id']}: tile object and its parts disagree")
     named = {n["obj"]["file"]: n for n in index["nodes"] if "obj" in n}

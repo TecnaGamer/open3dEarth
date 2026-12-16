@@ -28,6 +28,8 @@ SITE_DIR = "instr"
 SUFFIX = ".o3i.br"
 DIR = "o"
 FORMAT = 2
+BAKE = {"v": 1, "max_groups": 24}
+BAKE_LEVELS = (0, 1, 2)
 REQUIRES = "o3e-tile-o3i@2"
 ALLOWED_TYPES = tuple(sorted(set(FC.ALLOWED_TYPES) | {b"GEO2", b"GMAT", b"HGRD"}))
 FAC_CRITICAL = FC.CRITICAL_TYPES
@@ -35,6 +37,12 @@ FAC_CRITICAL = FC.CRITICAL_TYPES
 
 class ObjectError(ValueError):
     pass
+
+
+def bake_entry(level, parts):
+    """Merge the gate verdicts for all present parts. Only explicit true counts."""
+    fits = bool(parts) and all(part is True for part in parts)
+    return {"fits": fits, "layout": 2 if fits and level in BAKE_LEVELS else 0}
 
 
 def _key_of(lvl, x, y):
@@ -92,6 +100,7 @@ def merge(out_dir: Path, fac_dir: Path | None, fac_info: dict | None, geo_dir: P
             dst = out_dir / f"{_key_of(*k)}{SUFFIX}"
             pairs.append((raw, dst))
             info[k] = {"file": dst.name, "root": t["root"].hex(), "raw": len(buf), "fac": "fac" in parts, "geo": "geo" in parts}
+            info[k]["frame_fits"] = [v.get("frame_fits") for _, v in parts.values()]
             manifest.append({"file": str(dst), "root": t["root"].hex(),
                              "fac": {"file": str(parts["fac"][0]), "origin": parts["fac"][1]["origin"]} if "fac" in parts else None,
                              "geo": {"file": str(parts["geo"][0])} if "geo" in parts else None})
@@ -135,7 +144,7 @@ def index_block(classes, files: list, facades: bool) -> dict:
     sha = dict(files)
     b = {"format": FORMAT, "worker": f"{SITE_DIR}/tile_worker.mjs", "encoding": "br", "dir": DIR,
          "classes": list(classes), "codec": "o3e-geo2@2 (positions 1 mm, int8 normals, uv 1e-4; FORMAT_V2)",
-         "files": sha}
+         "files": sha, "bake": BAKE.copy()}
     if facades:
         b.update(tables=f"{SITE_DIR}/facade_tables.json", tables_sha256=sha[f"{SITE_DIR}/facade_tables.json"],
                  style=FC.STYLE, quant="u16-pos/i8-nrm/f16-uv@1")

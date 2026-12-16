@@ -233,7 +233,8 @@ class Plan:
             if check:
                 rep = self.check(manifest, tmp)
                 for o in rep["objects"]:
-                    info[(o["lvl"], o["x"], o["y"])]["gpu_bytes"] = o["gpu_bytes"]
+                    info[(o["lvl"], o["x"], o["y"])].update(gpu_bytes=o["gpu_bytes"],
+                                                              frame_fits=o.get("frameFits"))
                 self.check_report = rep
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

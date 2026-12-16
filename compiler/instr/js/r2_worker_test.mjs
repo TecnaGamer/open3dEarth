@@ -6,6 +6,7 @@ import {once} from "node:events";
 import {checkHold} from "./bench_kernels.mjs";
 import {brotliDecompressSync} from "node:zlib";
 import {createHash} from "node:crypto";
+import {instantiate,readBlob} from "./core_glue.mjs";
 import {geometry} from "./r2_tile_fixture.mjs";
 
 if(parentPort){
@@ -14,7 +15,12 @@ if(parentPort){
     return new Response(workerData.table);
   };
   let instances=0, growth=0, begins=0, turns=0, cancel, trap=false;
-  let memory, frees=0;
+  let memory, frees=0, finishCode, expansions=0;
+  if(workerData.table){
+    const modules=await (await import("./tile_worker.mjs")).facadeModules();
+    const expand=modules.facadeMeshes;
+    modules.facadeMeshes=(...args)=>{expansions++;return expand(...args);};
+  }
   const warnings=[];
   console.warn=(...args)=>warnings.push(args);
   const Instance=WebAssembly.Instance;
@@ -23,7 +29,13 @@ if(parentPort){
       const e=new Instance(module).exports;
       instances++;
       memory=e.memory;
-      this.exports={...e,o3e_tile_free(handle){
+      this.exports={...e,
+        o3e_tile_finish:h=>finishCode || e.o3e_tile_finish(h),
+        o3e_last_error:p=>{
+          if(!finishCode)return e.o3e_last_error(p);
+          const code=finishCode;finishCode=0;return code;
+        },
+        o3e_tile_free(handle){
         frees++;
         e.o3e_tile_free(handle);
       },o3e_tile_begin(...args){
@@ -48,13 +60,13 @@ if(parentPort){
     }
   };
   globalThis.self={postMessage(m,tr){
-    parentPort.postMessage({...m,instances,begins,frees,turns,growth,warnings:warnings.splice(0)},tr);
+    parentPort.postMessage({...m,expansions,instances,begins,frees,turns,growth,warnings:warnings.splice(0)},tr);
     if(m.blob) assert.equal(m.blob.byteLength,0);
   }};
   await import("./core_worker.mjs");
   parentPort.on("message",data=>{
     if(data.test){
-      ({cancel,trap}=data.test);turns=0;
+      ({cancel,trap,finishCode}=data.test);turns=0;
       // Shadow only the reported length. Typed array views still use the real backing store.
       if(data.test.bytes) Object.defineProperty(memory.buffer,"byteLength",
         {value:data.test.bytes,configurable:true});
@@ -153,6 +165,32 @@ if(parentPort){
       assert.deepEqual([m.id,m.instances,m.begins,m.fallback],[id,instances,id,undefined]);
     }
   });
+  // T-W2, W3. Cancel at the checkpoint after finish and before another begin.
+  await run({module},async(send,next)=>{
+    send({test:{finishCode:208}});send(job(9,{layout:2}));
+    const retried=await next();
+    assert.deepEqual(retried.stats?.bake,{asked:2,got:0,code:208});
+    assert.equal(retried.begins,2);
+    send({test:{finishCode:208,cancel:{turn:3,id:9}}});
+    send(job(9,{layout:2}));
+    const cancelled=await next();
+    assert.deepEqual([cancelled.type,cancelled.begins,cancelled.frees],["cancelled",3,3]);
+    for(const [layout,finishCode] of [[2,209],[0,208]]){
+      send({test:{finishCode}});send(job(9,{layout}));
+      assert.equal((await next()).fallback?.code,finishCode);
+    }
+    send({test:{trap:true}});send(job(9,{layout:2}));
+    assert.equal((await next()).fallback.stage,"trap");
+    send(job(9));assert.equal((await next()).instances,2);
+    if(process.argv[4] && process.argv[4]!=="bench"){
+      const bytes=readFileSync(process.argv[4]),root=bytes.toString("hex",32,64);
+      send(job(9,{layout:2,root,buf:Uint8Array.from(bytes).buffer}));
+      const m=await next();
+      assert.deepEqual(m.stats.bake,{asked:2,got:0,code:208});
+      assert.equal(m.layout,0);
+      assert.deepEqual(m.blob,instantiate(module).decode(bytes,root));
+    }
+  });
   const site=process.argv[3];
   if(site){
     const index=JSON.parse(readFileSync(site+"/index.json"));
@@ -172,9 +210,47 @@ if(parentPort){
       assert.equal(createHash("sha256").update(new Uint8Array(m.blob)).digest("hex"),
         "3423e2907a636c65269150bd4edf8fc171dec1a8ee560554cff7230f5c88a38c");
       assert.deepEqual([m.stats.chunks,m.stats.draws,m.stats.gpu_bytes,m.stats.oversize],[8,135,4766814,2]);
+      // T-W1. Cross-check against direct production decode.
+      const {decodeTileObject,loadTables}=await import("./tile_worker.mjs");
+      await loadTables(table,index.objects.tables_sha256);
+      const raw=(await decodeTileObject(b,obj.root,fac.origin)).fac.meshes;
+      send({...big,layout:2});
+      const baked=await next();
+      assert.deepEqual([m.layout,baked.layout,baked.stats.ms_quant,baked.stats.gpu_bytes],[0,2,0,m.stats.gpu_bytes]);
+      assert.deepEqual(baked.blob,instantiate(module).decode(b,obj.root,{layout:2},()=>raw));
+      send({test:{finishCode:208}});send({...big,layout:2});
+      const retry=await next();
+      assert.deepEqual(retry.stats.bake,{asked:2,got:0,code:208});
+      assert.equal(retry.expansions-baked.expansions,1);
+      assert.equal(retry.begins-baked.begins,2);
+      assert.deepEqual(retry.blob,m.blob);
       send({...big,quant:false});
       const js=await next();
       assert.equal(js.fallback.stage,"unsupported");assert.ok(js.fac.meshes[0].position);
+    },table,index.objects.tables_sha256);
+    if(process.argv[4]==="bench")await run({module},async(send,next)=>{
+      const tiles=index.nodes.filter(n=>n.lvl===2).map(n=>job(n.id,{root:n.obj.root,facOrigin:n.fac?.origin,
+        buf:Uint8Array.from(brotliDecompressSync(readFileSync(site+"/"+n.obj.file))).buffer}));
+      const samples=[[],[]];
+      for(let rep=-1;rep<4;rep++)for(const [i,t] of tiles.entries()){
+        checkHold();
+        for(const layout of ((i+rep)%2?[2,0]:[0,2])){
+          send({...t,layout});const m=await next();
+          const start=performance.now();
+          const parsed=readBlob(m.blob,{layout,maxGroups:24});
+          const elapsed=performance.now()-start;
+          assert.equal(parsed.header.layout,layout);
+          if(rep>=0)samples[layout/2].push([elapsed,m.stats.ms_total]);
+        }
+      }
+      const summary=samples.map(rows=>[0,1].map(j=>{
+        const xs=rows.map(r=>r[j]).sort((a,b)=>a-b);
+        assert.equal(xs.length,100);
+        return {mean:xs.reduce((a,b)=>a+b)/100,p25:xs[25],p50:(xs[49]+xs[50])/2,p75:xs[75]};
+      }));
+      console.log(JSON.stringify(summary));
+      assert.ok(summary[1][0].p50-summary[0][0].p50<=.05);
+      assert.ok(summary[1][1].mean-summary[0][1].mean<=2);
     },table,index.objects.tables_sha256);
   }
   console.log("worker OK");

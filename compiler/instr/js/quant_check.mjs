@@ -56,7 +56,7 @@ for (const f of files) {
   const t1 = performance.now();
   const q = quantise(r.meshes, { half: !opt["--no-half"], weld: !opt["--no-weld"], stepScale: Number(opt["--step-scale"] || 1),
     uvHalfForce: !!opt["--uv-half-force"] });
-  if (r.meshes.length) frames.push(checkFrame(2,level,r.meshes).report);
+  frames.push(checkFrame(2,level,r.meshes).report);
   const t2 = performance.now();
   // absolute bbox in the glTF/three frame (x east, y up, z -north): origin -> (E, U, -N)
   const og = [origin[0], origin[2], -origin[1]], lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];

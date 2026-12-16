@@ -5,7 +5,6 @@ import {quantise, BUDGET} from "./facade_quant.mjs";
 export function classFrame(meshes, facade) {
   const lo = [Infinity,Infinity,Infinity], hi = [-Infinity,-Infinity,-Infinity];
   function sample(a,x) {
-    if (!Number.isFinite(x)) throw Error("invalid frame input");
     if (facade) lo[a] = Math.min(lo[a],x);
     else if (x < lo[a]) lo[a] = x;
     if (x > hi[a]) hi[a] = x;
@@ -13,14 +12,20 @@ export function classFrame(meshes, facade) {
   for (const m of meshes) {
     if (facade) {
       // Unreferenced vertices never enter part().
-      for (const i of m.index) for (let a=0;a<3;a++) sample(a,m.position[3*i+a]);
+      for (const i of m.index) for (let a=0;a<3;a++) {
+        const x=m.position[3*i+a];
+        if (!Number.isFinite(x)) return {reason:"non-finite input"};
+        sample(a,x);
+      }
     } else {
       for (let i=0;i<m.P.length;i+=3) {
+        if (!Number.isFinite(m.P[i]) || !Number.isFinite(m.P[i+1]) || !Number.isFinite(m.P[i+2]))
+          return {reason:"non-finite input"};
         sample(0,m.P[i]*.001); sample(1,m.P[i+2]*.001); sample(2,-m.P[i+1]*.001);
       }
     }
   }
-  if (!Number.isFinite(lo[0])) throw Error("empty frame");
+  if (!Number.isFinite(lo[0])) return {reason:"empty class"};
   if (facade) for (let a=0;a<3;a++) lo[a] = Math.floor(lo[a]*1000)/1000;
   const extent = Math.max(...hi.map((x,a)=>x-lo[a]));
   return {lo, extent, step:Math.max(extent,1e-3)/QMAX};
@@ -30,11 +35,13 @@ export function checkFrame(cls,level,input,options={}) {
   const facade = cls === 2;
   const limit = facade ? BUDGET.dP_mm*1000 : level<2 ? 3100 : 2000;
   // Layout 2 requires mm geometry. Leave classic decoding in its own units.
-  if (!facade && (options.qUm ?? 1000) !== 1000) {
-    return {report:{class:cls, reason:"unsupported quantum",
-      verdict:{fits:false, errorUm:null, budgetUm:limit, level, extent:null}}};
+  const {reason,extent,...frame} = !facade && (options.qUm ?? 1000) !== 1000
+    ? {reason:"unsupported quantum"} : classFrame(input,facade);
+  if (reason) {
+    const report={class:cls,reason,verdict:{fits:false,errorUm:null,budgetUm:limit,level,extent:null}};
+    if (options.strict) throw Error("208 frame over budget "+JSON.stringify(report));
+    return {report};
   }
-  const {extent,...frame} = classFrame(input,facade);
   const meshes = facade ? quantise(input,{...options,frame}).meshes :
     input.map(m=>({...gpuMesh(m,1000,options.uvUnits??1,frame),material:m.material}));
   let error = 0;

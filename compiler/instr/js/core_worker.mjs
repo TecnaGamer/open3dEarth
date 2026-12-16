@@ -44,25 +44,41 @@ async function run(msg,job){
   const pause=()=>checkpoint(job);
   check(job);
   await pause();
-  let blob;
+  const asked=msg.layout===2?2:0;
+  let blob,got=asked;
   try{
     if(!core) throw unavailable;
     if(!msg.quant || msg.webgl2===false || config.webgl2===false) throw new CoreError(0,"unsupported");
     if(++ordinal===Number(config.inject)) throw new CoreError(901,"inject");
-    blob=await core.decodeAsync(new Uint8Array(msg.buf),msg.root,
-      {chunkLimit:config.chunkLimit,stats},async({FACD,BSHL,FMAT})=>{
+    const obj=new Uint8Array(msg.buf);
+    let raw;
+    const attempt=layout=>core.decodeAsync(obj,msg.root,
+      {layout,maxGroups:config.maxGroups,chunkLimit:config.chunkLimit,stats},async({FACD,BSHL,FMAT},wire)=>{
         const t=now(), {facadeMeshes,quantise}=await warm();
         check(job);
         if(!tables || !msg.facOrigin) throw new CoreError(601,"facades");
-        const result=facadeMeshes(FACD,BSHL,FMAT,tables,msg.facOrigin);
-        const q=now();
-        stats.ms_expand=q-t;
-        await pause();
+        if(!raw){
+          raw=facadeMeshes(FACD,BSHL,FMAT,tables,msg.facOrigin).meshes;
+          stats.ms_expand=now()-t;
+          await pause();
+        }
+        // Layout 2 quantises in Rust (ms_core). Compare ms_total across layouts.
+        if(wire===2)return raw;
         const before=now();
-        const meshes=quantise(result.meshes,{half:msg.half}).meshes;
+        const meshes=quantise(raw,{half:msg.half}).meshes;
         stats.ms_quant=now()-before;
         return meshes;
       },pause);
+    try{
+      blob=await attempt(asked);
+    }catch(e){
+      if(!(e instanceof CoreError && e.code===208 && asked===2))throw e;
+      await pause();
+      got=0;
+      blob=await attempt(got);
+      stats.bake={asked,got,code:e.code};
+    }
+    check(job);
   }catch(e){
     check(job);
     const {code,chunk,offset,stage}=e instanceof CoreError?e:new CoreError(900,
@@ -81,11 +97,11 @@ async function run(msg,job){
   stats.draws=v.getUint32(24,true);
   stats.oversize=v.getUint32(28,true);
   const off=v.getUint32(44,true);
-  for(let i=0;i<stats.chunks;i++) stats.gpu_bytes+=v.getUint32(off+40*i+32,true);
+  for(let i=0;i<stats.chunks;i++) stats.gpu_bytes+=v.getUint32(off+(got===2?64:40)*i+32,true);
   await pause();
   stats.ms_total=now()-start;
   stats.ms_core=stats.ms_total-stats.ms_expand-stats.ms_quant-stats.ms_copy;
-  self.postMessage({type:"tile",id,blob,stats},[blob]);
+  self.postMessage({type:"tile",id,blob,stats,layout:got},[blob]);
 }
 
 self.onmessage=({data:msg})=>{
