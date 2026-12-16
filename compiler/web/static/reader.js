@@ -38,6 +38,8 @@ function U0(){return {n:0,ms:0,max:0,over:0};}
 S.r1={ring:RING_T,sms:SMS,fade:FADE_MS,wantIssued:0,ringIssued:0,wantBytes:0,ringBytes:0,ringCancels:0,ringEvictedUnshown:0,teleports:0,
   boostFrames:0,c3Issued:0,c3Bytes:0,texWaitMs:0,warmUnitMax:0,fades:0,fadeSnaps:0,fadeClones:0,fadeShaderMiss:0,texWaits:0,warmRate:262144,units:{tex:U0(),build:U0(),warm:U0()}};
 const U=S.r1.units;
+const PROF=Q.get('prof')==='1',CORE_REQUESTED=Q.get('core')==='1';
+S.core={on:false,why:CORE_REQUESTED?'unavailable':'off',tiles:0,chunks:0,draws:0,oversize:0,fallbacks:[],badBlob:0,compileMs:null};
 if(performance.setResourceTimingBufferSize)performance.setResourceTimingBufferSize(10000);
 // bytes over the network: every resource of the page (HTML, scripts, index, tiles, textures), body size as served. Each URL
 // counts once (every module worker lists the same imports, served from cache), again only if it really came over the wire.
@@ -373,6 +375,67 @@ function warmRun(lim,force){const sel=warmSel,tiles=warmTiles;let bytes=0;sel.le
     S.r0.warmMeshes+=sel.length;S.r0.warmBytes+=bytes;}
   for(let i=0;i<tiles.length;i++)if(tiles[i].warmDone)warmFinish(tiles[i]);
   return bytes;}
+// M1 (R2-3_RUN_PLAN section 3). Only the profiled reader decorates the existing hooks.
+// Rows: stage, frame, tile, level, ms, meshes, chunks, nBuf, bytes, bufMs, nVao,
+// nAttrPtr, nDraw, drawMs, nTex, texMs, mipMs, nDel. Frame ms sums ALL wrapped calls.
+// nTex counts image, subimage and storage calls, including multiple calls per texture.
+function installProfile(gl){
+  const p=S.r2=S.prof={units:[],frames:[],multi:[],methods:{},dropped:0};
+  function blank(){return [null,0,null,null,0,0,0,0,0,0,0,0,0,0,0,0,0,0];}
+  let outside=blank(),row=outside,active=false,job=null;
+  function wrap(name,count,time,data){
+    const original=gl[name];if(typeof original!=='function')return; // WebGL1
+    const total=p.methods[name]={calls:0,bytes:0,ms:0};
+    gl[name]=function(){
+      const t=performance.now();
+      try{return original.apply(this,arguments);}
+      finally{
+        const ms=performance.now()-t;total.calls++;total.ms+=ms;
+        if(row===outside){active=true;row[4]+=ms;}
+        if(data){
+          const a=arguments[data];let bytes=a&&a.byteLength||0;
+          if(bytes&&arguments.length>3){
+            const stride=a.BYTES_PER_ELEMENT||1; // DataView offsets are bytes
+            bytes=arguments[4]?arguments[4]*stride:bytes-(arguments[3]||0)*stride;
+          }
+          row[7]++;row[8]+=bytes;total.bytes+=bytes;
+        }else if(count)row[count]++;
+        if(time)row[time]+=ms;
+      }
+    };
+  }
+  wrap('bufferData',0,9,1);wrap('bufferSubData',0,9,2);
+  wrap('texImage2D',14,15);wrap('texSubImage2D',14,15);wrap('texStorage2D',14,15);wrap('generateMipmap',0,16);
+  wrap('createBuffer');wrap('deleteBuffer',17);wrap('createVertexArray',10);wrap('deleteVertexArray',17);
+  wrap('vertexAttribPointer',11);wrap('drawElements',12,13);
+
+  const build=buildOne,measure=unit,stream=streamStep,tick=frame;
+  buildOne=function(){job=buildQ[0];build();};
+  unit=function(st,t){
+    const ms=measure(st,t);let n=null,multi=false;
+    row[0]=st===U.build?'build':st===U.warm?'warm':'tex';row[1]=frameNo;row[4]=ms;
+    if(st===U.build){
+      n=job.n;row[5]=buildQ[0]===job?1:0;job=null; // final bookkeeping unit builds nothing
+    }else if(st===U.warm){
+      // warmTiles may include an empty tile or the next tile that didn't fit.
+      n=warmTiles.find(tile=>tile.warmM.includes(warmSel[0]));
+      row[5]=warmSel.length;multi=!n.warmM.includes(warmSel[warmSel.length-1]);
+    }
+    if(n){row[2]=n.id;row[3]=n.lvl;}
+    if(p.units.length<20000){if(multi)p.multi.push(p.units.length);p.units.push(row);}else p.dropped++;
+    row=blank();return ms;
+  };
+  streamStep=function(){row=blank();try{stream();}finally{row=outside;}};
+  frame=function(now){
+    tick(now);
+    if(active){
+      outside[0]='frame';outside[1]=frameNo;
+      if(p.frames.length<20000)p.frames.push(outside);else p.dropped++;
+      active=false;row=outside=blank();
+    }
+  };
+}
+
 // ---- R1 streaming budget (B1): ONE budget of SMS ms per frame for texture uploads (unit: one texture), mesh building
 // (unit: one mesh) and warm uploads (unit: one scissor draw sized by the measured upload rate). At least one unit per
 // frame; the stage that goes first rotates, so none starves. Per-unit cost is recorded per stage (S.r1.units).
@@ -731,6 +794,7 @@ async function flyEnd(){const f=fly,F=f.F;
     preload:f.preload||null,r0:S.r0,load:{tilesLoaded:S.tilesLoaded,requests:S.requests,memMB:r2(mem/1048576),errors:S.errors.slice(0,5)},
     programs:renderer.info.programs.length,bootToRunMs:Math.round(f.t0-f.bootT),hiddenDuringRun:f.hidden||0,
     env:{w:renderer.domElement.width,h:renderer.domElement.height,dpr:devicePixelRatio,hz:Math.round(1000/(F.pct(f.settleDt,0.5)||16.7)),ua:navigator.userAgent}};
+  if(PROF){r.prof=S.prof;r.core=S.core;}
   r.stats={dt:F.stats(f.t.dt),work:F.stats(f.t.work),sw:F.stats(f.t.sw),sin:F.stats(f.t.sin),calls:F.stats(f.t.calls)};r.flags=F.flags(r);
   f.phase='done';window.__flyResult=r;}
 
@@ -777,6 +841,7 @@ async function start(){
       n.kidsN.forEach(function(c){c.parentN=n;});RQ.push(null);});
     rootsN=index.roots.map(function(i){return byId[i];});
     renderer=V.renderer($('view'));Lk=V.scene(index.sun);root=new THREE.Group();Lk.scene.add(root);
+    if(PROF)installProfile(renderer.getContext());
     cam=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,0.5,9000);
     ctl=new THREE.OrbitControls(cam,renderer.domElement);ctl.enableDamping=true;ctl.dampingFactor=0.12;ctl.maxPolarAngle=Math.PI*0.49;
     ctl.minDistance=3;ctl.maxDistance=3000;ctl.screenSpacePanning=false;
