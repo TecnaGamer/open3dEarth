@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>R0 suite</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#222;color:#ddd;font:12px monospace}
+#log{position:fixed;left:0;bottom:0;z-index:2;background:rgba(0,0,0,.6);padding:2px 6px;white-space:pre}
+iframe{border:0;display:block}</style></head>
+<body><div id="log">R0 suite</div>
+<script>
+// R0-hitch suite runner (research/places/r0/HITCH_NOTES.md): suite.html?plan=<name> runs plans/<name>.json, one reader page
+// per entry in a same-origin iframe (fresh WebGL context, programs and caches per run), and POSTs each result to the local
+// sink of r0_serve.py. Entry: {id, q (reader query string), hash?, kind: "fly"|"shot", w?, h? (CSS px), timeout? (s)}.
+(async function(){
+'use strict';
+const P=new URLSearchParams(location.search).get('plan'),log=document.getElementById('log');
+const st=window.__suite={plan:P,done:0,total:0,current:null,errors:[],finished:false};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function post(name,obj){await fetch('/__sink/'+name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)});}
+const plan=await (await fetch('plans/'+P+'.json',{cache:'no-store'})).json();st.total=plan.length;
+// a run during which the page was hidden (occluded window: rAF throttled) or with a frame over 400 ms is run again, up to 3 times
+const bad=o=>o&&!o.error&&e0(o)&&(o.hiddenDuringRun>0||(o.stats&&o.stats.dt.max>400));function e0(o){return o.t!==undefined;}
+for(const e0e of plan)for(let attempt=1;attempt<=3;attempt++){const e=e0e;st.current=e.id;st.attempt=attempt;
+  while(document.hidden)await sleep(500);log.textContent=`R0 ${P}: ${st.done}/${st.total} ${e.id}`;
+  const f=document.createElement('iframe');f.style.width=(e.w?e.w+'px':'100vw');f.style.height=(e.h?e.h+'px':'100vh');
+  f.src='index.html?'+e.q+(e.hash?'#'+e.hash:'');document.body.appendChild(f);
+  const t0=performance.now(),lim=(e.timeout||300)*1000;let out=null;
+  while(performance.now()-t0<lim){await sleep(250);let w;try{w=f.contentWindow;}catch(x){continue;}if(!w)continue;
+    const S=w.O3E_STATS;
+    if(e.kind==='shot'){if(S&&S.viewCompleteMs!==null){await sleep(1500);
+        out={id:e.id,stats:{firstFrameMs:S.firstFrameMs,viewCompleteMs:S.viewCompleteMs,requests:S.requests,netBytes:S.netBytes(),
+          errors:S.errors,fix:S.fix,r0:S.r0,gpu:S.gpu()},png:S.shot('image/png'),w:w.innerWidth,h:w.innerHeight,dpr:w.devicePixelRatio};break;}}
+    else if(w.__flyResult){out=w.__flyResult;out.id=e.id;break;}
+    if(S&&S.errors&&S.errors.length&&performance.now()-t0>20000){out={id:e.id,error:S.errors.slice(0,5)};break;}}
+  if(!out){out={id:e.id,error:'timeout'};}
+  if(out.error)st.errors.push(e.id);
+  out.entry=e;out.wallMs=Math.round(performance.now()-t0);out.attempt=attempt;
+  f.remove();
+  if(bad(out)&&attempt<3){st.retries=(st.retries||0)+1;await post(e.id+'__try'+attempt+'.json',{id:e.id,hidden:out.hiddenDuringRun,dtmax:out.stats.dt.max});await sleep(1500);continue;}
+  await post(e.id+'.json',out);st.done++;await sleep(1500);break;}
+st.finished=true;st.current=null;log.textContent=`R0 ${P}: finished ${st.done}/${st.total}, errors ${st.errors.length}`;
+await post(P+'__done.json',st);
+})();
+</script></body></html>

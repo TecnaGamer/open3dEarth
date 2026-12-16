@@ -1,0 +1,2402 @@
+[
+ {
+  "id": "one_flight250_stream_1",
+  "oracle": "one_flight250_oracle_base",
+  "path": "flight250",
+  "fix": "1",
+  "frames": 2401,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "work_o": [
+   0.1,
+   0.4,
+   1.8
+  ],
+  "work_s": [
+   0.1,
+   0.4,
+   3.2
+  ],
+  "streamWork_p99": 0,
+  "late": 18,
+  "lateFrac": 0.0075,
+  "oracleLate": 0,
+  "framesOver": 0,
+  "p99pass": true,
+  "worstPass": true,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   11,
+   37
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 62,
+   "warmBytes": 5053442,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   5
+  ],
+  "loads": {
+   "tilesLoaded": 8,
+   "requests": 11,
+   "memMB": 4.82,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 135,
+   "nodes": 8,
+   "memMB": 4.82
+  }
+ },
+ {
+  "id": "one_flight250_stream_2",
+  "oracle": "one_flight250_oracle_base",
+  "path": "flight250",
+  "fix": "2",
+  "frames": 2401,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "work_o": [
+   0.1,
+   0.4,
+   1.8
+  ],
+  "work_s": [
+   0.1,
+   0.4,
+   2.9
+  ],
+  "streamWork_p99": 0,
+  "late": 16,
+  "lateFrac": 0.00666,
+  "oracleLate": 0,
+  "framesOver": 0,
+  "p99pass": true,
+  "worstPass": true,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   11,
+   37
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   5
+  ],
+  "loads": {
+   "tilesLoaded": 8,
+   "requests": 11,
+   "memMB": 4.82,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 135,
+   "nodes": 8,
+   "memMB": 4.82
+  }
+ },
+ {
+  "id": "one_flight250_stream_3",
+  "oracle": "one_flight250_oracle_base",
+  "path": "flight250",
+  "fix": "3",
+  "frames": 2401,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "work_o": [
+   0.1,
+   0.4,
+   1.8
+  ],
+  "work_s": [
+   0.1,
+   0.4,
+   3.1
+  ],
+  "streamWork_p99": 0,
+  "late": 17,
+  "lateFrac": 0.00708,
+  "oracleLate": 0,
+  "framesOver": 0,
+  "p99pass": true,
+  "worstPass": true,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   11,
+   37
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": 44.69999980926514,
+   "programsAfterWarm": 10,
+   "khrParallel": true,
+   "lazyFac": true
+  },
+  "progs": [
+   10,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 8,
+   "requests": 11,
+   "memMB": 4.82,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 135,
+   "nodes": 8,
+   "memMB": 4.82
+  }
+ },
+ {
+  "id": "one_flight250_stream_4",
+  "oracle": "one_flight250_oracle_4",
+  "path": "flight250",
+  "fix": "4",
+  "frames": 2401,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "work_o": [
+   0.1,
+   0.4,
+   2
+  ],
+  "work_s": [
+   0.1,
+   0.4,
+   3.4
+  ],
+  "streamWork_p99": 0,
+  "late": 16,
+  "lateFrac": 0.00666,
+  "oracleLate": 0,
+  "framesOver": 0,
+  "p99pass": true,
+  "worstPass": true,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   11,
+   37
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   5
+  ],
+  "loads": {
+   "tilesLoaded": 8,
+   "requests": 11,
+   "memMB": 4.82,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 137,
+   "nodes": 8,
+   "memMB": 4.82
+  }
+ },
+ {
+  "id": "one_flight250_stream_5",
+  "oracle": "one_flight250_oracle_5",
+  "path": "flight250",
+  "fix": "5",
+  "frames": 2401,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "work_o": [
+   0.1,
+   0.4,
+   1.9
+  ],
+  "work_s": [
+   0.1,
+   0.5,
+   3.2
+  ],
+  "streamWork_p99": 0,
+  "late": 18,
+  "lateFrac": 0.0075,
+  "oracleLate": 0,
+  "framesOver": 0,
+  "p99pass": true,
+  "worstPass": true,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   11,
+   37
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   5
+  ],
+  "loads": {
+   "tilesLoaded": 8,
+   "requests": 11,
+   "memMB": 4.82,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 138,
+   "nodes": 8,
+   "memMB": 4.82
+  }
+ },
+ {
+  "id": "one_flight250_stream_6",
+  "oracle": "one_flight250_oracle_base",
+  "path": "flight250",
+  "fix": "6",
+  "frames": 2401,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "work_o": [
+   0.1,
+   0.4,
+   1.8
+  ],
+  "work_s": [
+   0.1,
+   0.4,
+   3.2
+  ],
+  "streamWork_p99": 0,
+  "late": 16,
+  "lateFrac": 0.00666,
+  "oracleLate": 0,
+  "framesOver": 0,
+  "p99pass": true,
+  "worstPass": true,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   11,
+   37
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   5
+  ],
+  "loads": {
+   "tilesLoaded": 8,
+   "requests": 11,
+   "memMB": 4.82,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 135,
+   "nodes": 8,
+   "memMB": 4.82
+  }
+ },
+ {
+  "id": "one_flight250_stream_7",
+  "oracle": "one_flight250_oracle_base",
+  "path": "flight250",
+  "fix": "7",
+  "frames": 2401,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "work_o": [
+   0.1,
+   0.4,
+   1.8
+  ],
+  "work_s": [
+   0.1,
+   0.5,
+   3.5
+  ],
+  "streamWork_p99": 0,
+  "late": 17,
+  "lateFrac": 0.00708,
+  "oracleLate": 0,
+  "framesOver": 0,
+  "p99pass": true,
+  "worstPass": true,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   11,
+   37
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   5
+  ],
+  "loads": {
+   "tilesLoaded": 8,
+   "requests": 11,
+   "memMB": 4.82,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 135,
+   "nodes": 8,
+   "memMB": 4.82
+  }
+ },
+ {
+  "id": "one_flight250_stream_8",
+  "oracle": "one_flight250_oracle_base",
+  "path": "flight250",
+  "fix": "8",
+  "frames": 2401,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "work_o": [
+   0.1,
+   0.4,
+   1.8
+  ],
+  "work_s": [
+   0.1,
+   0.5,
+   3.2
+  ],
+  "streamWork_p99": 0,
+  "late": 17,
+  "lateFrac": 0.00708,
+  "oracleLate": 0,
+  "framesOver": 0,
+  "p99pass": true,
+  "worstPass": true,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   11,
+   37
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   5
+  ],
+  "loads": {
+   "tilesLoaded": 8,
+   "requests": 11,
+   "memMB": 4.82,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 135,
+   "nodes": 8,
+   "memMB": 4.82
+  }
+ },
+ {
+  "id": "one_flight250_stream_9",
+  "oracle": "one_flight250_oracle_base",
+  "path": "flight250",
+  "fix": "9",
+  "frames": 2401,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "work_o": [
+   0.1,
+   0.4,
+   1.8
+  ],
+  "work_s": [
+   0.1,
+   0.5,
+   4.2
+  ],
+  "streamWork_p99": 0,
+  "late": 16,
+  "lateFrac": 0.00666,
+  "oracleLate": 0,
+  "framesOver": 0,
+  "p99pass": true,
+  "worstPass": true,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   11,
+   37
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   5
+  ],
+  "loads": {
+   "tilesLoaded": 8,
+   "requests": 11,
+   "memMB": 4.82,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 135,
+   "nodes": 8,
+   "memMB": 4.82
+  }
+ },
+ {
+  "id": "one_flight250_stream_base",
+  "oracle": "one_flight250_oracle_base",
+  "path": "flight250",
+  "fix": "base",
+  "frames": 2401,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "work_o": [
+   0.1,
+   0.4,
+   1.8
+  ],
+  "work_s": [
+   0.1,
+   0.5,
+   3.1
+  ],
+  "streamWork_p99": 0,
+  "late": 17,
+  "lateFrac": 0.00708,
+  "oracleLate": 0,
+  "framesOver": 0,
+  "p99pass": true,
+  "worstPass": true,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   11,
+   37
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   5
+  ],
+  "loads": {
+   "tilesLoaded": 8,
+   "requests": 11,
+   "memMB": 4.82,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 135,
+   "nodes": 8,
+   "memMB": 4.82
+  }
+ },
+ {
+  "id": "one_street30_stream_1",
+  "oracle": "one_street30_oracle_base",
+  "path": "street30",
+  "fix": "1",
+  "frames": 1876,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   49.9
+  ],
+  "work_o": [
+   2,
+   5,
+   13.5
+  ],
+  "work_s": [
+   1.8,
+   5.4,
+   56.2
+  ],
+  "streamWork_p99": 0,
+  "late": 57,
+  "lateFrac": 0.03038,
+  "oracleLate": 0,
+  "framesOver": 4,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   305,
+   1021
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 2251,
+   "warmBytes": 80507314,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1232,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street30_stream_2",
+  "oracle": "one_street30_oracle_base",
+  "path": "street30",
+  "fix": "2",
+  "frames": 1880,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   33.3
+  ],
+  "work_o": [
+   2,
+   5,
+   13.5
+  ],
+  "work_s": [
+   1.9,
+   5.9,
+   32.4
+  ],
+  "streamWork_p99": 1.4,
+  "late": 63,
+  "lateFrac": 0.03351,
+  "oracleLate": 0,
+  "framesOver": 1,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   306,
+   1022
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 206,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1232,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street30_stream_3",
+  "oracle": "one_street30_oracle_base",
+  "path": "street30",
+  "fix": "3",
+  "frames": 1869,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   133.3
+  ],
+  "work_o": [
+   2,
+   5,
+   13.5
+  ],
+  "work_s": [
+   2,
+   5.5,
+   145.5
+  ],
+  "streamWork_p99": 0,
+  "late": 51,
+  "lateFrac": 0.02729,
+  "oracleLate": 0,
+  "framesOver": 4,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   303,
+   1022
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": 49.09999990463257,
+   "programsAfterWarm": 10,
+   "khrParallel": true,
+   "lazyFac": true
+  },
+  "progs": [
+   10,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1232,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street30_stream_4",
+  "oracle": "one_street30_oracle_4",
+  "path": "street30",
+  "fix": "4",
+  "frames": 1867,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   166.7
+  ],
+  "work_o": [
+   1.7,
+   4.6,
+   13.2
+  ],
+  "work_s": [
+   1.5,
+   4.5,
+   167.9
+  ],
+  "streamWork_p99": 0,
+  "late": 54,
+  "lateFrac": 0.02892,
+  "oracleLate": 0,
+  "framesOver": 4,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   303,
+   1022
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1155,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street30_stream_5",
+  "oracle": "one_street30_oracle_5",
+  "path": "street30",
+  "fix": "5",
+  "frames": 1868,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   150
+  ],
+  "work_o": [
+   2.1,
+   5.1,
+   12.7
+  ],
+  "work_s": [
+   2,
+   5.5,
+   162
+  ],
+  "streamWork_p99": 0,
+  "late": 56,
+  "lateFrac": 0.02998,
+  "oracleLate": 0,
+  "framesOver": 3,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   301,
+   1022
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1166,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street30_stream_6",
+  "oracle": "one_street30_oracle_base",
+  "path": "street30",
+  "fix": "6",
+  "frames": 1868,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   133.3
+  ],
+  "work_o": [
+   2,
+   5,
+   13.5
+  ],
+  "work_s": [
+   1.8,
+   5,
+   141
+  ],
+  "streamWork_p99": 0,
+  "late": 60,
+  "lateFrac": 0.03212,
+  "oracleLate": 0,
+  "framesOver": 3,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   301,
+   1022
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1232,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street30_stream_7",
+  "oracle": "one_street30_oracle_base",
+  "path": "street30",
+  "fix": "7",
+  "frames": 1867,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   133.3
+  ],
+  "work_o": [
+   2,
+   5,
+   13.5
+  ],
+  "work_s": [
+   2,
+   5.2,
+   136.3
+  ],
+  "streamWork_p99": 0,
+  "late": 54,
+  "lateFrac": 0.02892,
+  "oracleLate": 0,
+  "framesOver": 3,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   301,
+   1022
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1232,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street30_stream_8",
+  "oracle": "one_street30_oracle_base",
+  "path": "street30",
+  "fix": "8",
+  "frames": 1868,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   150
+  ],
+  "work_o": [
+   2,
+   5,
+   13.5
+  ],
+  "work_s": [
+   1.9,
+   5.1,
+   153.1
+  ],
+  "streamWork_p99": 0,
+  "late": 57,
+  "lateFrac": 0.03051,
+  "oracleLate": 0,
+  "framesOver": 4,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   300,
+   1022
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1232,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street30_stream_9",
+  "oracle": "one_street30_oracle_base",
+  "path": "street30",
+  "fix": "9",
+  "frames": 1869,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   166.7
+  ],
+  "work_o": [
+   2,
+   5,
+   13.5
+  ],
+  "work_s": [
+   1.9,
+   4.8,
+   181.8
+  ],
+  "streamWork_p99": 0,
+  "late": 61,
+  "lateFrac": 0.03264,
+  "oracleLate": 0,
+  "framesOver": 2,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   297,
+   1023
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1232,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street30_stream_base",
+  "oracle": "one_street30_oracle_base",
+  "path": "street30",
+  "fix": "base",
+  "frames": 1867,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   166.7
+  ],
+  "work_o": [
+   2,
+   5,
+   13.5
+  ],
+  "work_s": [
+   1.8,
+   4.8,
+   166.5
+  ],
+  "streamWork_p99": 0,
+  "late": 53,
+  "lateFrac": 0.02839,
+  "oracleLate": 0,
+  "framesOver": 3,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   303,
+   1022
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1232,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street82_stream_1",
+  "oracle": "one_street82_oracle_base",
+  "path": "street82",
+  "fix": "1",
+  "frames": 683,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   50
+  ],
+  "work_o": [
+   1.9,
+   5.1,
+   13.3
+  ],
+  "work_s": [
+   1.9,
+   24.4,
+   59.1
+  ],
+  "streamWork_p99": 13.5,
+  "late": 55,
+  "lateFrac": 0.08053,
+  "oracleLate": 0,
+  "framesOver": 4,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": false,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   275,
+   973
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 2251,
+   "warmBytes": 80507314,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1282,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street82_stream_2",
+  "oracle": "one_street82_oracle_base",
+  "path": "street82",
+  "fix": "2",
+  "frames": 688,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   33.4
+  ],
+  "work_o": [
+   1.9,
+   5.1,
+   13.3
+  ],
+  "work_s": [
+   1.9,
+   7.3,
+   42.1
+  ],
+  "streamWork_p99": 4,
+  "late": 61,
+  "lateFrac": 0.08866,
+  "oracleLate": 0,
+  "framesOver": 1,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": false,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   284,
+   968
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 206,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1282,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street82_stream_3",
+  "oracle": "one_street82_oracle_base",
+  "path": "street82",
+  "fix": "3",
+  "frames": 676,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   149.9
+  ],
+  "work_o": [
+   1.9,
+   5.1,
+   13.3
+  ],
+  "work_s": [
+   2,
+   5.5,
+   156.7
+  ],
+  "streamWork_p99": 1,
+  "late": 55,
+  "lateFrac": 0.08136,
+  "oracleLate": 0,
+  "framesOver": 3,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   274,
+   980
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": 51.39999961853027,
+   "programsAfterWarm": 10,
+   "khrParallel": true,
+   "lazyFac": true
+  },
+  "progs": [
+   10,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1282,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street82_stream_4",
+  "oracle": "one_street82_oracle_4",
+  "path": "street82",
+  "fix": "4",
+  "frames": 676,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   133.4
+  ],
+  "work_o": [
+   1.7,
+   5.5,
+   14.4
+  ],
+  "work_s": [
+   1.5,
+   5.4,
+   138.8
+  ],
+  "streamWork_p99": 1.2,
+  "late": 53,
+  "lateFrac": 0.0784,
+  "oracleLate": 0,
+  "framesOver": 3,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   272,
+   973
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1256,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street82_stream_5",
+  "oracle": "one_street82_oracle_5",
+  "path": "street82",
+  "fix": "5",
+  "frames": 677,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   133.3
+  ],
+  "work_o": [
+   2,
+   5.9,
+   12.8
+  ],
+  "work_s": [
+   1.8,
+   7.1,
+   145.6
+  ],
+  "streamWork_p99": 1.5,
+  "late": 50,
+  "lateFrac": 0.07386,
+  "oracleLate": 0,
+  "framesOver": 3,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   275,
+   985
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1221,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street82_stream_6",
+  "oracle": "one_street82_oracle_base",
+  "path": "street82",
+  "fix": "6",
+  "frames": 678,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   133.3
+  ],
+  "work_o": [
+   1.9,
+   5.1,
+   13.3
+  ],
+  "work_s": [
+   2.1,
+   7.4,
+   142.9
+  ],
+  "streamWork_p99": 1.2,
+  "late": 54,
+  "lateFrac": 0.07965,
+  "oracleLate": 0,
+  "framesOver": 3,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   274,
+   971
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1282,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street82_stream_7",
+  "oracle": "one_street82_oracle_base",
+  "path": "street82",
+  "fix": "7",
+  "frames": 676,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   133.3
+  ],
+  "work_o": [
+   1.9,
+   5.1,
+   13.3
+  ],
+  "work_s": [
+   1.8,
+   5.3,
+   147.1
+  ],
+  "streamWork_p99": 0.9,
+  "late": 54,
+  "lateFrac": 0.07988,
+  "oracleLate": 0,
+  "framesOver": 3,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   275,
+   971
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1282,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street82_stream_8",
+  "oracle": "one_street82_oracle_base",
+  "path": "street82",
+  "fix": "8",
+  "frames": 676,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   150
+  ],
+  "work_o": [
+   1.9,
+   5.1,
+   13.3
+  ],
+  "work_s": [
+   1.8,
+   6.4,
+   156.3
+  ],
+  "streamWork_p99": 1.5,
+  "late": 52,
+  "lateFrac": 0.07692,
+  "oracleLate": 0,
+  "framesOver": 3,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   275,
+   980
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1282,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street82_stream_9",
+  "oracle": "one_street82_oracle_base",
+  "path": "street82",
+  "fix": "9",
+  "frames": 677,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   116.7
+  ],
+  "work_o": [
+   1.9,
+   5.1,
+   13.3
+  ],
+  "work_s": [
+   1.8,
+   5.5,
+   124.7
+  ],
+  "streamWork_p99": 1.1,
+  "late": 60,
+  "lateFrac": 0.08863,
+  "oracleLate": 0,
+  "framesOver": 3,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   268,
+   962
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1282,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ },
+ {
+  "id": "one_street82_stream_base",
+  "oracle": "one_street82_oracle_base",
+  "path": "street82",
+  "fix": "base",
+  "frames": 678,
+  "o": [
+   16.7,
+   16.8,
+   16.8
+  ],
+  "s": [
+   16.7,
+   16.8,
+   133.3
+  ],
+  "work_o": [
+   1.9,
+   5.1,
+   13.3
+  ],
+  "work_s": [
+   1.8,
+   5.3,
+   134.5
+  ],
+  "streamWork_p99": 1.1,
+  "late": 53,
+  "lateFrac": 0.07817,
+  "oracleLate": 0,
+  "framesOver": 3,
+  "p99pass": true,
+  "worstPass": false,
+  "workPass": true,
+  "latePass": false,
+  "pass": false,
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": null,
+   "fadeMs": 0,
+   "pass": null
+  },
+  "calls": [
+   273,
+   974
+  ],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 0,
+   "warmBytes": 0,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "progs": [
+   null,
+   10
+  ],
+  "loads": {
+   "tilesLoaded": 33,
+   "requests": 36,
+   "memMB": 76.78,
+   "errors": []
+  },
+  "hz": 60,
+  "size": [
+   2563,
+   1131
+  ],
+  "preload": {
+   "ms": 1282,
+   "nodes": 33,
+   "memMB": 76.78
+  }
+ }
+]

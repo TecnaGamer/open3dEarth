@@ -42,7 +42,7 @@ L1_CLASSES = GROUND_CLASSES + ("building",)
 GROUND_ORDER = {"water": 0, "terrain": 1, "bank_wall": 1, "footway": 2, "kerb": 3, "road": 4}
 THREE_FILES = {"three.min.js": "build/three.min.js", "GLTFLoader.js": "examples/js/loaders/GLTFLoader.js",
                "OrbitControls.js": "examples/js/controls/OrbitControls.js", "THREE_LICENSE.txt": "LICENSE"}
-STATIC = ("index.html", "reader.js", "view.js", "reader.css")
+STATIC = ("index.html", "reader.js", "view.js", "reader.css", "fly.js")      # fly.js: R0 harness, loaded only with ?fly=
 MAP_KEYS = {"baseColorMap": ("map", 1024), "normalMap": ("normalMap", 512), "roughnessMap": ("roughnessMap", 256),
             "ambientOcclusionMap": ("aoMap", 256)}
 DISCLAIMER = "Generated from open data. Approximate; not for navigation."

@@ -2,36 +2,91 @@
 // tiles from packs by byte range when the server answers ranges, else from per-tile files. Quadtree LOD by screen-space error,
 // nearest-first queue (at most 6 requests in flight), LRU eviction under a memory budget, shared materials and textures.
 // No geocoder, no address search, no analytics, no cookies, no storage. View state lives in the URL fragment only.
+// R0-hitch (research/places/r0/HITCH_NOTES.md): the hitch fixes of research/places/reader2/REVIEW.md section 5 sit behind
+// ?fix=<n,...> or ?fix=all (REVIEW numbering 1..9); none is on by default. Always on (bug fixes): format-2 tiles can be
+// evicted and loaded again, S.netBytes counts each URL once, the tile worker loads facade decoders on first use
+// (?lazyfac=0: at worker start, as before). ?fly=<path>&speed=<m/s> runs the measurement harness (fly.js, section "fly").
 (function(){
 'use strict';
 const V=window.O3E_VIEW,$=function(id){return document.getElementById(id);};
 const Q=new URLSearchParams(location.search),AREA=Q.get('area')||'fellspoint';
-const SSE_PX=Q.has('sse')?+Q.get('sse'):24,MAX_INFLIGHT=6,BUDGET=(/Mobi|Android/.test(navigator.userAgent)?150:400)*1048576;
+const FIXES=[1,2,3,4,5,6,7,8,9],FX={};
+(function(){const f=Q.get('fix');if(!f)return;(f==='all'?FIXES:f.split(',').map(Number)).forEach(function(k){if(FIXES.indexOf(k)>=0)FX[k]=true;});})();
+const SSE_PX=Q.has('sse')?+Q.get('sse'):24,MAX_INFLIGHT=6;
+let BUDGET=(Q.has('budget')?+Q.get('budget'):(/Mobi|Android/.test(navigator.userAgent)?150:400))*1048576;   // ?budget=<MB>: test knob
+// R0 knobs: #1 upload MB per frame, #4 shadow refresh every k moving frames, #7 frames a request may stay unwanted,
+// #9 network and expansion limits, #2 / #3 main-thread ms per frame for texture uploads / shader warm-up
+const WARM_MB=Q.has('warmmb')?+Q.get('warmmb'):4,SHADOW_K=Q.has('shadowk')?Math.max(1,+Q.get('shadowk')):4,CANCEL_F=20,
+  NET_MAX=6,EXP_MAX=24,TEX_MS=3,SHADER_MS=8,LAZY_FAC=Q.get('lazyfac')!=='0';
 const S=window.O3E_STATS={debugNodes:function(){return index.nodes.map(function(n){return [n.id,n.state||'',!!(n.obj&&n.obj.visible)];});},t0:performance.now(),bytes:0,requests:0,firstFrameMs:null,viewCompleteMs:null,mode:null,
-  tilesLoaded:0,tilesShown:0,fps:null,errors:[]};
+  tilesLoaded:0,tilesShown:0,fps:null,errors:[],fix:FIXES.filter(function(k){return FX[k];}),swaps:0};
+S.r0={evictions:0,refetches:0,cancels:0,warmMeshes:0,warmBytes:0,texUploads:0,shaderWarmMs:null,programsAfterWarm:null,khrParallel:null,lazyFac:LAZY_FAC};
 if(performance.setResourceTimingBufferSize)performance.setResourceTimingBufferSize(10000);
-// bytes over the network: every resource of the page (HTML, scripts, index, tiles, textures), body size as served
-S.netBytes=function(){return performance.getEntriesByType('navigation').concat(performance.getEntriesByType('resource'))
-  .reduce(function(a,e){return a+(e.encodedBodySize||e.transferSize||0);},0);};
+// bytes over the network: every resource of the page (HTML, scripts, index, tiles, textures), body size as served. Each URL
+// counts once (every module worker lists the same imports, served from cache), again only if it really came over the wire.
+S.netBytes=function(){const seen=new Set();return performance.getEntriesByType('navigation').concat(performance.getEntriesByType('resource'))
+  .reduce(function(a,e){const dup=seen.has(e.name);seen.add(e.name);return dup&&!(e.transferSize>0)?a:a+(e.encodedBodySize||e.transferSize||0);},0);};
 const status=function(t){const e=$('status');e.textContent=t||'';e.style.display=t?'block':'none';};
 function fail(e){S.errors.push(String(e&&e.message||e));status('Could not load: '+(e&&e.message||e));}
 function L(p){return new THREE.Vector3(p[0],p[2],-p[1]);}         // level (east, north, up) -> three (x, y, z)
 function lev(v){return [v.x,-v.z,v.y];}
+function sleep(ms){return new Promise(function(ok){setTimeout(ok,ms);});}
 
 async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error(u+' '+r.status);const b=await r.arrayBuffer();S.bytes+=b.byteLength;S.requests++;
   return JSON.parse(new TextDecoder().decode(b));}
 async function inflate(buf){return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();}
 
-let base,index,lib,renderer,cam,ctl,Lk,root,loader,byId={},mats={},texCache={};
+let base,index,lib,libP=null,renderer,cam,ctl,Lk,root,loader,byId={},mats={},texCache={},rootsN=[];
 const gltfLoader=new THREE.GLTFLoader();
+// main-thread streaming work, ms: SW outside the frame callback since the last frame (tile meshes built from worker
+// results), SIN inside the current frame callback (warm uploads, texture uploads, shader warm-up, cancels, eviction)
+let SW=0,SIN=0;
 
-function tex(url,srgb){let t=texCache[url];if(t)return t;
-  t=texCache[url]=new THREE.TextureLoader().load(url,function(){dirty=true;shadowDirty=true;});
+let texPending=0;const texQ=[];
+function tex(url,srgb){let t=texCache[url];if(t)return t;texPending++;
+  if(FX[2]){t=texCache[url]=new THREE.Texture();t.flipY=false;     // #2: decoded off the main thread, uploaded by texStep
+    fetch(url).then(function(r){if(!r.ok)throw new Error('texture '+url+' '+r.status);return r.blob();})
+      .then(function(b){return createImageBitmap(b,{imageOrientation:'flipY',premultiplyAlpha:'none',colorSpaceConversion:'default'});})
+      .then(function(bm){texQ.push([t,bm]);},function(e){texPending--;fail(e);});}
+  else t=texCache[url]=new THREE.TextureLoader().load(url,function(){texPending--;dirty=true;shadowDirty=true;},undefined,function(){texPending--;});
   t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
   if(srgb)t.encoding=THREE.sRGBEncoding;
   return t;}
+function texStep(){const t0=performance.now();          // #2: at most TEX_MS of uploads per frame (at least one)
+  while(texQ.length){const x=texQ.shift();x[0].image=x[1];x[0].needsUpdate=true;renderer.initTexture(x[0]);texPending--;S.r0.texUploads++;
+    dirty=true;shadowDirty=true;if(performance.now()-t0>=TEX_MS)break;}
+  SIN+=performance.now()-t0;}
+function texIdle(){return texPending===0&&texQ.length===0;}
+S.r0.state=function(){return {texPending:texPending,texQ:texQ.length,warmQ:warmQ.length,shaderQ:shaderQ?shaderQ.length:null,pendingNow:pendingNow,inflight:inflight,tilesShown:S.tilesShown,phase:fly&&fly.phase};};
 function material(name){let m=mats[name];if(m)return m;const r=lib[name];if(!r)throw new Error('material '+name+' not in the library');
   return mats[name]=V.material(name,r,tex);}
+
+// ---- #3 shader warm-up: one dummy mesh per library material compiled against a scene with the same lights, fog and
+// environment, SHADER_MS per frame from the start; then one shadow pass of all dummies for the depth variants. three r147
+// links each program synchronously inside compile (getProgram reads its uniforms at once), so KHR_parallel_shader_compile
+// cannot overlap them without patching three; the warm-up runs before tiles need the programs instead.
+let shaderQ=null,WS=null,WSsun=null;const shaderKeep=[];
+function shaderInit(){const gl=renderer.getContext();S.r0.khrParallel=!!gl.getExtension('KHR_parallel_shader_compile');
+  WS=new THREE.Scene();WS.fog=Lk.scene.fog;WS.environment=Lk.scene.environment;
+  WS.add(new THREE.HemisphereLight(0xffffff,0xffffff,1));WSsun=new THREE.DirectionalLight(0xffffff,1);WSsun.castShadow=true;
+  WSsun.shadow.mapSize.set(2048,2048);WS.add(WSsun,WSsun.target);
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,1,0,0,0,1,0],3));
+  g.setAttribute('normal',new THREE.Float32BufferAttribute([0,0,1,0,0,1,0,0,1],3));g.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,1,0,0,1],2));
+  g.setAttribute('uv2',g.attributes.uv);
+  const ph={},phTex=function(url,srgb){const k=srgb?1:0;if(!ph[k]){const t=new THREE.DataTexture(new Uint8Array([128,128,128,255]),1,1);
+    t.needsUpdate=true;t.wrapS=t.wrapT=THREE.RepeatWrapping;if(srgb)t.encoding=THREE.sRGBEncoding;ph[k]=t;}return ph[k];};
+  shaderQ=Object.keys(lib).sort().map(function(name){const m=new THREE.Mesh(g,V.material(name,lib[name],phTex));
+    m.castShadow=m.receiveShadow=true;m.frustumCulled=false;return m;});
+  S.r0.shaderWarmMs=0;}
+function shaderStep(){const t0=performance.now();
+  while(shaderQ.length&&performance.now()-t0<SHADER_MS){const m=shaderQ.shift();WS.add(m);renderer.compile(WS,cam);WS.remove(m);shaderKeep.push(m);}
+  if(!shaderQ.length){shaderKeep.forEach(function(m){WS.add(m);});                  // depth programs: one shadow pass
+    const sd=renderer.shadowMap.needsUpdate;renderer.shadowMap.needsUpdate=true;scissorRender(WS);renderer.shadowMap.needsUpdate=sd;
+    shaderKeep.forEach(function(m){WS.remove(m);});if(WSsun.shadow.map){WSsun.shadow.map.dispose();WSsun.shadow.map=null;}
+    shaderQ=null;S.r0.programsAfterWarm=renderer.info.programs.length;shadowDirty=true;}   // dummy materials stay referenced: the programs live on
+  const dt=performance.now()-t0;S.r0.shaderWarmMs+=dt;SIN+=dt;}
+function scissorRender(sc){renderer.setScissorTest(true);renderer.setScissor(0,0,1,1);renderer.render(sc,cam);renderer.setScissorTest(false);
+  renderer.setScissor(0,0,renderer.domElement.clientWidth,renderer.domElement.clientHeight);}
 
 // ---- fetching: packs by range (object storage) or per-tile files (plain static servers)
 async function detectMode(){const pack=index.nodes.find(function(n){return n.pack;});if(!pack){S.mode='files';return;}
@@ -39,12 +94,13 @@ async function detectMode(){const pack=index.nodes.find(function(n){return n.pac
     if(r.status===206){await r.arrayBuffer();S.bytes+=8;S.requests++;S.mode='packs';return;}
     if(r.body)r.body.cancel();}catch(e){}
   S.mode='files';}
+function fopt(n){const o={};if(FX[7]&&n.ac)o.signal=n.ac.signal;if(FX[9])o.priority=n.prio||'auto';return o;}
 async function fetchTile(n){let r;
-  if(S.mode==='packs'){r=await fetch(base+n.pack,{headers:{Range:'bytes='+n.off+'-'+(n.off+n.len-1)}});
+  if(S.mode==='packs'){r=await fetch(base+n.pack,Object.assign({headers:{Range:'bytes='+n.off+'-'+(n.off+n.len-1)}},fopt(n)));
     if(r.status!==206){if(r.body)r.body.cancel();S.mode='files';return fetchTile(n);}}
-  else r=await fetch(base+n.file);
+  else r=await fetch(base+n.file,fopt(n));
   if(!r.ok)throw new Error('tile '+n.id+' '+r.status);
-  const z=await r.arrayBuffer();S.bytes+=z.byteLength;S.requests++;return inflate(z);}
+  const z=await r.arrayBuffer();S.bytes+=z.byteLength;S.requests++;netDone(n);return inflate(z);}
 
 function parse(buf){return new Promise(function(ok,no){gltfLoader.parse(buf,'',ok,no);});}
 
@@ -135,31 +191,47 @@ function addGeoms(o,n,m){const og=L(n.geo.origin);let bytes=0;
   n.geoBytes=bytes;S.geo.gpuBytes+=bytes;S.geo.tiles++;S.geo.ms.push(Math.round(performance.now()-m.t0));S.geo.worker.push(m.stats);}
 // ---- INSTR-5 (format 2, research/places/instr5/DESIGN_NOTES.md): ONE object per tile (o/<lvl>_<x>_<y>.o3i.br: facade and
 // geometry chunks together): one fetch, one container check, one tile worker pool (<= FAC_WORKERS). The INSTR-3/4 paths
-// above serve only indexes without an "objects" block (format 1).
-let objW=[],objReady=null,objSeq=0;const objWait={};
+// above serve only indexes without an "objects" block (format 1). The index's object block of a node is n.ob (n.obj is
+// the loaded three object).
+let objW=[],objReady=null,objSeq=0,preW=null;const objWait={},PRE_URL='instr/tile_worker.mjs';
 S.obj={tiles:0,objectBytes:0,decodedBytes:0,ms:[],worker:[]};
+function spawnTileWorkers(url){const ws=[];for(let i=0;i<FAC_WORKERS;i++){const w=new Worker(url,{type:'module'});w.busy=0;ws.push(w);}return ws;}
 function objInit(){if(objReady)return objReady;
-  const all=[],ix=index.objects;
-  for(let i=0;i<FAC_WORKERS;i++){const w=new Worker(ix.worker,{type:'module'});w.busy=0;objW.push(w);
+  const all=[],ix=index.objects;let ws;
+  if(preW&&ix.worker===PRE_URL)ws=preW;else{if(preW)preW.forEach(function(w){w.terminate();});ws=spawnTileWorkers(ix.worker);}
+  preW=null;
+  ws.forEach(function(w){objW.push(w);
     all.push(new Promise(function(ok,no){
       w.onmessage=function(ev){const m=ev.data;
         if(m.type==='ready'){ok();return;}
         if(m.type==='error'&&m.id===undefined){no(new Error(m.error));return;}
         const q=objWait[m.id];if(!q)return;delete objWait[m.id];w.busy--;
-        if(m.type==='error')q[1](new Error('tile object: '+m.error));else q[0](m);};
+        if(m.type==='error')q[1](new Error('tile object: '+m.error));else q[0](m);
+        if(FX[9])pump();};
       w.onerror=function(e){no(new Error('tile worker: '+(e.message||'failed')));
         Object.keys(objWait).forEach(function(k){if(objWait[k][2]===w){objWait[k][1](new Error('tile worker: '+(e.message||'failed')));delete objWait[k];}});};
-      w.postMessage({type:'init',tablesUrl:ix.tables?new URL(ix.tables,location.href).href:null,tablesSha256:ix.tables_sha256||null});}));}
+      w.postMessage({type:'init',tablesUrl:ix.tables?new URL(ix.tables,location.href).href:null,tablesSha256:ix.tables_sha256||null,lazy:LAZY_FAC});}));});
   objReady=Promise.all(all);return objReady;}
+function postJob(w,n,b){w.busy++;const id=++objSeq;n.job={id:id,w:w};
+  const res=new Promise(function(ok,no){objWait[id]=[ok,no,w];});
+  w.postMessage({type:'tile',id:id,buf:b,root:n.ob.root,facOrigin:n.fac?n.fac.origin:null,quant:FQ,half:renderer.capabilities.isWebGL2},[b]);
+  return res;}
+// #9: fetched objects wait here; a free worker takes the coarsest, then nearest one (one job per worker at a time)
+const expQ=[];let netInflight=0;
+function netDone(n){if(n.net){n.net=false;netInflight--;}}
+function expEnqueue(n,b){return new Promise(function(ok,no){n.expJob=[ok,no,b];expQ.push(n);pump();});}
+function pump(){while(expQ.length){let w=null;for(let i=0;i<objW.length;i++)if(objW[i].busy===0){w=objW[i];break;}if(!w)return;
+  let bi=0,bd=Infinity;for(let i=0;i<expQ.length;i++){const a=expQ[i],d=a.lvl*1e6+boxOf(a).distanceToPoint(cam.position);if(d<bd){bd=d;bi=i;}}
+  const n=expQ.splice(bi,1)[0],j=n.expJob;n.expJob=null;postJob(w,n,j[2]).then(j[0],j[1]);}}
 async function loadObject(n){const t0=performance.now();await objInit();
-  const r=await fetch(base+n.obj.file);if(!r.ok)throw new Error('tile object '+n.id+' '+r.status);
-  let b=await r.arrayBuffer();S.requests++;S.obj.objectBytes+=b.byteLength;
+  let b;
+  try{const r=await fetch(base+n.ob.file,fopt(n));if(!r.ok)throw new Error('tile object '+n.id+' '+r.status);
+    b=await r.arrayBuffer();}finally{netDone(n);}
+  S.requests++;S.obj.objectBytes+=b.byteLength;
   const h=new Uint8Array(b,0,Math.min(8,b.byteLength));if(!O3I_MAGIC.every(function(v,i){return h[i]===v;}))b=await unbrotli(b);
   S.obj.decodedBytes+=b.byteLength;
-  const w=objW.reduce(function(a,x){return x.busy<a.busy?x:a;});w.busy++;
-  const id=++objSeq,res=new Promise(function(ok,no){objWait[id]=[ok,no,w];});
-  w.postMessage({type:'tile',id:id,buf:b,root:n.obj.root,facOrigin:n.fac?n.fac.origin:null,quant:FQ,half:renderer.capabilities.isWebGL2},[b]);
-  const m=await res;S.obj.tiles++;S.obj.ms.push(Math.round(performance.now()-t0));S.obj.worker.push(m.stats);
+  const m=await(FX[9]?expEnqueue(n,b):postJob(objW.reduce(function(a,x){return x.busy<a.busy?x:a;}),n,b));
+  S.obj.tiles++;S.obj.ms.push(Math.round(performance.now()-t0));S.obj.worker.push(m.stats);
   if(!!m.fac!==!!n.fac||!!m.geo!==!!n.geo)throw new Error('tile object '+n.id+' does not hold the parts the index names');
   if(m.fac)m.fac.t0=t0;if(m.geo)m.geo.t0=t0;return m;}
 // GPU-side estimate: bytes of every attribute array and index uploaded for loaded tiles (facade meshes and tile meshes)
@@ -172,49 +244,164 @@ S.gpu=function(){const seen=new Set(),out={facade:0,tiles:0,geo:0,meshes_facade:
   return out;};
 S.shot=function(type,q){renderer.render(Lk.scene,cam);return renderer.domElement.toDataURL(type||'image/png',q);};
 
-async function load(n){n.state='loading';inflight++;
-  try{const op=n.obj?loadObject(n):null,fp=!op&&n.fac?loadFacades(n):null,gp=!op&&n.geo?loadGeoms(n):null;
+// #7: requests in flight; one that no frame has wanted for CANCEL_F frames is aborted (fetch) or dropped (worker job)
+const loadingL=[];
+function abortErr(){const e=new Error('cancelled');e.name='AbortError';return e;}
+function cancel(n){if(n.cancelled)return;n.cancelled=true;S.r0.cancels++;if(n.ac)n.ac.abort();
+  const j=n.job;if(j){n.job=null;const q=objWait[j.id];if(q){delete objWait[j.id];j.w.busy--;j.w.postMessage({type:'cancel',id:j.id});q[1](abortErr());}}
+  const k=expQ.indexOf(n);if(k>=0){expQ.splice(k,1);const x=n.expJob;n.expJob=null;x[1](abortErr());}
+  if(FX[9])pump();}
+function cancelStep(){if(!loadingL.length)return;const t0=performance.now();
+  for(let i=loadingL.length-1;i>=0;i--){const n=loadingL[i];if(frameNo-n.wantF>CANCEL_F)cancel(n);}
+  SIN+=performance.now()-t0;}
+
+async function load(n){n.state='loading';inflight++;n.loads=(n.loads||0)+1;if(n.loads>1)S.r0.refetches++;
+  if(FX[7]&&!ORACLE){n.ac=new AbortController();loadingL.push(n);}
+  if(FX[9]){n.net=true;netInflight++;}
+  try{const op=n.ob?loadObject(n):null,fp=!op&&n.fac?loadFacades(n):null,gp=!op&&n.geo?loadGeoms(n):null;
     const o=n.file||n.pack?(await parse(await fetchTile(n))).scene:new THREE.Group();
+    if(libP&&!lib)await libP;                                   // #8: the materials may still be on their way
+    const t1=performance.now();
     o.traverse(function(x){if(!x.isMesh)return;const old=x.material;x.material=material(old.name);old.dispose();
       if(x.material.aoMap&&x.geometry.attributes.uv)x.geometry.setAttribute('uv2',x.geometry.attributes.uv);
       x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();});
-    if(op){const m=await op;if(m.fac)addFacades(o,n,m.fac);if(m.geo)addGeoms(o,n,m.geo);}
+    SW+=performance.now()-t1;
+    if(op){const m=await op;const t2=performance.now();if(m.fac)addFacades(o,n,m.fac);if(m.geo)addGeoms(o,n,m.geo);SW+=performance.now()-t2;}
     if(fp)addFacades(o,n,await fp);
     if(gp)addGeoms(o,n,await gp);
-    o.visible=false;root.add(o);o.updateMatrixWorld(true);n.obj=o;n.state='ready';n.used=performance.now();S.tilesLoaded++;
-    mem+=n.raw+(n.facBytes||0)+(n.geoBytes||0);}
-  catch(e){n.state='failed';fail(e);}
-  finally{inflight--;dirty=true;}}
+    const t3=performance.now();
+    o.visible=false;root.add(o);o.updateMatrixWorld(true);n.obj=o;n.used=performance.now();S.tilesLoaded++;
+    mem+=n.raw+(n.facBytes||0)+(n.geoBytes||0);
+    if(FX[1]){n.state='warm';n.warmM=[];n.warmI=0;n.warmDone=false;o.traverse(function(x){if(x.isMesh)n.warmM.push(x);});warmQ.push(n);}
+    else n.state='ready';
+    SW+=performance.now()-t3;}
+  catch(e){if(n.cancelled||(e&&e.name==='AbortError'))n.state=null;else{n.state='failed';fail(e);}}
+  finally{inflight--;dirty=true;netDone(n);n.ac=null;n.job=null;n.cancelled=false;
+    if(FX[7]){const k=loadingL.indexOf(n);if(k>=0)loadingL.splice(k,1);}if(FX[9])pump();}}
 function evict(n){if(!n.obj)return;root.remove(n.obj);n.obj.traverse(function(x){if(x.isMesh)x.geometry.dispose();});
   n.obj=null;n.state=null;mem-=n.raw+(n.facBytes||0)+(n.geoBytes||0);if(n.facBytes){S.fac.gpuBytes-=n.facBytes;n.facBytes=0;}
-  if(n.geoBytes){S.geo.gpuBytes-=n.geoBytes;n.geoBytes=0;}}
+  if(n.geoBytes){S.geo.gpuBytes-=n.geoBytes;n.geoBytes=0;}S.r0.evictions++;}
+
+// ---- #1 warm queue: a loaded tile uploads its meshes (WARM_MB per frame, whole meshes, at least one) through a 1 px
+// scissor draw before it may be shown; it becomes 'ready' only when every mesh has been drawn once
+const warmQ=[];
+function geoBytes(g){let b=g.index?g.index.array.byteLength:0;for(const k in g.attributes){const a=g.attributes[k];
+  if(k==='uv2'&&a===g.attributes.uv)continue;b+=(a.isInterleavedBufferAttribute?a.data.array:a.array).byteLength;}return b;}
+function hideMesh(x){if(x.isMesh)x.visible=false;}
+function showMesh(x){if(x.isMesh)x.visible=true;}
+function warmStep(){const t0=performance.now(),lim=WARM_MB*1048576,sel=[],tiles=[];let bytes=0;
+  while(warmQ.length&&bytes<lim){const n=warmQ[0];if(n.state!=='warm'){warmQ.shift();continue;}
+    tiles.push(n);
+    while(n.warmI<n.warmM.length&&(bytes<lim||!sel.length)){const x=n.warmM[n.warmI++];if(x.userData.wb==null)x.userData.wb=geoBytes(x.geometry);
+      sel.push(x);bytes+=x.userData.wb;}
+    if(n.warmI>=n.warmM.length){warmQ.shift();n.warmDone=true;}else break;}
+  if(sel.length){const sh=curShowList();for(let i=0;i<sh.length;i++)if(sh[i].obj)sh[i].obj.visible=false;Lk.sky.visible=false;
+    for(const n of tiles){n.obj.visible=true;n.obj.traverse(hideMesh);}
+    for(const x of sel){x.visible=true;x.frustumCulled=false;}
+    const sd=renderer.shadowMap.needsUpdate;renderer.shadowMap.needsUpdate=false;scissorRender(Lk.scene);renderer.shadowMap.needsUpdate=sd;
+    for(const n of tiles){n.obj.traverse(showMesh);n.obj.visible=false;}
+    for(const x of sel)x.frustumCulled=true;
+    Lk.sky.visible=true;for(let i=0;i<sh.length;i++)if(sh[i].obj)sh[i].obj.visible=true;
+    S.r0.warmMeshes+=sel.length;S.r0.warmBytes+=bytes;}
+  for(const n of tiles)if(n.warmDone&&n.state==='warm'){n.state='ready';dirty=true;}
+  SIN+=performance.now()-t0;}
 
 // ---- LOD selection (replacement refinement: a parent stays until every in-view child is ready)
-let inflight=0,mem=0,dirty=true,shadowDirty=true,lastShown='';
+let inflight=0,mem=0,dirty=true,shadowDirty=true,lastShown='',frameNo=0,pendingNow=true,curShow=[],statusN=-1;
 const frustum=new THREE.Frustum(),pm=new THREE.Matrix4(),box=new THREE.Box3();
 function boxOf(n){if(!n.box)n.box=new THREE.Box3(new THREE.Vector3(n.bbox[0],n.bbox[1],n.bbox[2]),new THREE.Vector3(n.bbox[3],n.bbox[4],n.bbox[5]));return n.box;}
 function sse(n){const d=Math.max(1,boxOf(n).distanceToPoint(cam.position));return n.err*renderer.domElement.clientHeight/(2*d*Math.tan(cam.fov*Math.PI/360));}
 function select(){
   pm.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);frustum.setFromProjectionMatrix(pm);
   const show=[],want=[];
-  function visit(n){if(!frustum.intersectsBox(boxOf(n)))return;
+  function visit(n){if(!frustum.intersectsBox(boxOf(n)))return;n.visitF=frameNo;
     const kids=n.children.map(function(i){return byId[i];}).filter(function(c){return frustum.intersectsBox(boxOf(c));});
-    if(kids.length&&sse(n)>SSE_PX){kids.forEach(function(c){if(c.state!=='ready')want.push(c);});
+    if(kids.length&&sse(n)>SSE_PX){kids.forEach(function(c){if(c.state!=='ready'){c.wantF=frameNo;want.push(c);}});
       if(kids.every(function(c){return c.state==='ready';})){kids.forEach(visit);return;}}
-    if(n.state==='ready')show.push(n);else want.push(n);}
+    if(n.state==='ready')show.push(n);else{n.wantF=frameNo;want.push(n);}}
   index.roots.forEach(function(i){visit(byId[i]);});
   const key=show.map(function(n){return n.id;}).join(',');
   if(key!==lastShown){index.nodes.forEach(function(n){if(n.obj)n.obj.visible=false;});
-    show.forEach(function(n){n.obj.visible=true;});lastShown=key;shadowDirty=true;}
+    show.forEach(function(n){n.obj.visible=true;});lastShown=key;shadowDirty=true;S.swaps++;}
+  curShow=show;
   const now=performance.now();show.forEach(function(n){n.used=now;});S.tilesShown=show.length;
   want.sort(function(a,b){return a.lvl-b.lvl||boxOf(a).distanceToPoint(cam.position)-boxOf(b).distanceToPoint(cam.position);});
-  for(const n of want){if(inflight>=MAX_INFLIGHT)break;if(!n.state)load(n);}
-  const pending=want.some(function(n){return n.state!=='failed';});
+  let issued=0;
+  for(const n of want){if(FX[9]?(netInflight>=NET_MAX||inflight>=EXP_MAX):inflight>=MAX_INFLIGHT)break;if(!n.state){n.prio=issued++<2?'high':'low';load(n);}}
+  const pending=want.some(function(n){return n.state!=='failed';});pendingNow=pending;
   if(!pending&&inflight===0&&show.length){if(S.viewCompleteMs===null)S.viewCompleteMs=Math.round(now-S.t0);
     if($('status').textContent&&!S.errors.length)status('');}
   else if(pending)status('Loading '+(inflight+want.length)+' tiles');
-  if(mem>BUDGET){const old=index.nodes.filter(function(n){return n.obj&&!n.obj.visible;}).sort(function(a,b){return a.used-b.used;});
-    for(const n of old){if(mem<=BUDGET*0.8)break;evict(n);}}}
+  evictStep();}
+
+// ---- #5 allocation-free selection: same rule as select(), reused arrays, child links resolved once, no closures, the
+// visibility change found from the previous shown list (no scan of all nodes), status text written only when it changes
+let showA=[],showB=[];const WANT=[];
+function cmpWant(a,b){return a.lvl-b.lvl||a.dist-b.dist;}
+function pushWant(c){c.wantF=frameNo;c.dist=boxOf(c).distanceToPoint(cam.position);WANT.push(c);}
+function visit5(n,show){if(!frustum.intersectsBox(n.box))return;n.visitF=frameNo;
+  const k=n.kidsN;
+  if(k.length&&sse(n)>SSE_PX){let nk=0,ready=true;
+    for(let i=0;i<k.length;i++){const c=k[i];if(!frustum.intersectsBox(c.box))continue;nk++;if(c.state!=='ready'){ready=false;pushWant(c);}}
+    if(nk){if(ready){for(let i=0;i<k.length;i++)visit5(k[i],show);return;}}}
+  if(n.state==='ready'){n.showF=frameNo;show.push(n);}else pushWant(n);}
+function select5(){
+  pm.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);frustum.setFromProjectionMatrix(pm);
+  const show=showA;show.length=0;WANT.length=0;
+  for(let i=0;i<rootsN.length;i++)visit5(rootsN[i],show);
+  let changed=show.length!==showB.length;
+  for(let i=0;i<show.length&&!changed;i++)if(!show[i].obj.visible)changed=true;
+  if(changed){for(let i=0;i<showB.length;i++){const n=showB[i];if(n.showF!==frameNo&&n.obj)n.obj.visible=false;}
+    for(let i=0;i<show.length;i++)show[i].obj.visible=true;shadowDirty=true;S.swaps++;}
+  showA=showB;showB=show;
+  const now=performance.now();for(let i=0;i<show.length;i++)show[i].used=now;S.tilesShown=show.length;
+  WANT.sort(cmpWant);
+  let issued=0,pending=false;
+  for(let i=0;i<WANT.length;i++){const n=WANT[i];if(n.state!=='failed')pending=true;
+    if(FX[9]?(netInflight>=NET_MAX||inflight>=EXP_MAX):inflight>=MAX_INFLIGHT)continue;if(!n.state){n.prio=issued++<2?'high':'low';load(n);}}
+  pendingNow=pending;
+  let sn=-1;
+  if(!pending&&inflight===0&&show.length){if(S.viewCompleteMs===null)S.viewCompleteMs=Math.round(now-S.t0);if(!S.errors.length)sn=0;}
+  else if(pending)sn=inflight+WANT.length;
+  if(sn>=0&&sn!==statusN){statusN=sn;if(sn===0){if($('status').textContent)status('');}else status('Loading '+sn+' tiles');}
+  evictStep();}
+function curShowList(){return FX[5]?showB:curShow;}
+function hideAll(){for(const n of index.nodes)if(n.obj)n.obj.visible=false;}
+function resetShown(){hideAll();lastShown='';showA.length=0;showB.length=0;curShow=[];}
+
+// ---- eviction over the budget. Before R0: invisible tiles, least recently shown first (a prefetched tile that was never
+// shown, or a child waiting for its siblings, goes early). #6: tiles wanted or visited this frame are protected; the rest
+// go farthest first from where the camera will be in 1.5 s.
+const camVel=new THREE.Vector3(),camPrev=new THREE.Vector3(),camPrevQ=new THREE.Quaternion(),tmpV=new THREE.Vector3(),predP=new THREE.Vector3();
+let prevFrameT=null;
+function evictStep(){if(mem<=BUDGET)return;const t0=performance.now();
+  if(FX[6]){predP.copy(cam.position).addScaledVector(camVel,1.5);const c=[];
+    for(const n of index.nodes)if(n.obj&&!n.obj.visible&&n.wantF!==frameNo&&n.visitF!==frameNo&&n.state!=='held'){n.evd=boxOf(n).distanceToPoint(predP);c.push(n);}
+    c.sort(function(a,b){return b.evd-a.evd;});for(const n of c){if(mem<=BUDGET*0.8)break;evict(n);}}
+  else{const old=index.nodes.filter(function(n){return n.obj&&!n.obj.visible;}).sort(function(a,b){return a.used-b.used;});
+    for(const n of old){if(mem<=BUDGET*0.8)break;evict(n);}}
+  SIN+=performance.now()-t0;}
+
+// ideal selection (every tile ready) at the current camera: the tiles the oracle shows, and every tile the selection
+// visits on the way (which must be ready for the refinement to happen)
+function iv(n,out,vis){if(!frustum.intersectsBox(boxOf(n)))return;if(vis)vis.add(n);const k=n.kidsN;
+  if(k.length&&sse(n)>SSE_PX){let any=false;for(let i=0;i<k.length;i++)if(frustum.intersectsBox(boxOf(k[i]))){any=true;iv(k[i],out,vis);}if(any)return;}
+  out.push(n);}
+function idealAt(out,vis){pm.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);frustum.setFromProjectionMatrix(pm);
+  for(let i=0;i<rootsN.length;i++)iv(rootsN[i],out,vis);return out;}
+
+// ---- #4 shadows: the shadow box is snapped to whole shadow texels (its size to quarter octaves) and refreshed at most every
+// SHADOW_K frames while the camera moves; at once when it stands still. Before R0: refreshed on every moving frame.
+const sU=new THREE.Vector3(),sV=new THREE.Vector3(),sC=new THREE.Vector3(),UPV=new THREE.Vector3(0,1,0);let lastShadowF=-1e9;
+function placeShadow(){const d=cam.position.distanceTo(ctl.target),h0=Math.min(700,Math.max(60,d*0.9));
+  if(!FX[4]){V.placeShadow(Lk,ctl.target,h0);return;}
+  const half=60*Math.pow(2,Math.ceil(Math.log2(h0/60)*4)/4),texel=2*half/2048,dir=Lk.sunDir;
+  sU.crossVectors(UPV,dir).normalize();sV.crossVectors(dir,sU);
+  const u=Math.round(ctl.target.dot(sU)/texel)*texel,v=Math.round(ctl.target.dot(sV)/texel)*texel,w=ctl.target.dot(dir);
+  sC.copy(sU).multiplyScalar(u).addScaledVector(sV,v).addScaledVector(dir,w);V.placeShadow(Lk,sC,half);}
+function shadowStep(){if(!shadowDirty)return;
+  if(FX[4]&&(!cam.position.equals(camPrev)||!cam.quaternion.equals(camPrevQ))&&frameNo-lastShadowF<SHADOW_K)return;
+  placeShadow();renderer.shadowMap.needsUpdate=true;shadowDirty=false;lastShadowF=frameNo;}
 
 // ---- camera, URL fragment, start views
 function setView(eye,target){cam.position.copy(eye);ctl.target.copy(target);ctl.update();dirty=true;}
@@ -225,28 +412,125 @@ function toHash(){clearTimeout(hashTimer);hashTimer=setTimeout(function(){
   const v=lev(cam.position).concat(lev(ctl.target)).map(function(x){return x.toFixed(1);}).join(',');
   history.replaceState(null,'','#v='+v);},400);}
 
+// ---- fly: R0 measurement harness (research/places/r0/HITCH_NOTES.md). ?fly=<street|flight>&speed=<m/s>
+// [&flymode=oracle|stream][&dur=<s>][&inject=stall@<s>,late@<s>][&pop=1]. Both modes start at the path start once its
+// view is complete. The oracle first loads every tile the path will visit and draws each once (uploads, programs,
+// textures, shadows); the camera then moves by time (arc length = speed x seconds since the start; no randomness).
+// Per frame: rAF interval, main-thread work in the frame callback (harness time excluded), streaming work outside it,
+// ideal tiles not shown (late), draw calls. Result in window.__flyResult.
+const FLY=Q.get('fly'),ORACLE=!!FLY&&Q.get('flymode')==='oracle';
+let fly=null;
+function r2(x){return Math.round(x*100)/100;}
+function flyInit(){const F=window.O3E_FLY,P=F.path(FLY),speed=+Q.get('speed')||13.9,inj={};
+  (Q.get('inject')||'').split(',').forEach(function(x){const m=/^(stall|late)@([0-9.]+)$/.exec(x);if(m)inj[m[1]]={at:+m[2]};});
+  fly={F:F,P:P,speed:speed,dur:F.duration(P,speed,+Q.get('dur')||0),phase:'boot',hold:false,t0:0,s:0,prevNow:null,stallNow:false,
+    t:{dt:[],work:[],sw:[],sin:[],late:[],calls:[],s:[]},swaps:[],inj:inj,swapsSeen:0,prevKey:'',settleT:0,settleDt:[],bootT:performance.now()};
+  ctl.enabled=false;if(ORACLE)BUDGET=Infinity;S.fly=fly;
+  document.addEventListener('visibilitychange',function(){if(document.hidden&&fly.phase==='run')fly.hidden=(fly.hidden||0)+1;});}
+function flyPose(s){const p=fly.F.pose(fly.P,s);cam.position.copy(L(p.eye));ctl.target.copy(L(p.target));cam.lookAt(ctl.target);cam.updateMatrixWorld();}
+function flyQuiet(){return !pendingNow&&inflight===0&&S.tilesShown>0&&texIdle()&&!warmQ.length&&!shaderQ;}
+function shownKey(){return curShowList().map(function(n){return n.id;}).join(',');}
+function flyBefore(now){const f=fly,h0=performance.now();
+  if(f.phase==='boot'||f.phase==='prep'||f.phase==='settle'){flyPose(0);
+    if(f.phase==='boot'&&flyQuiet()){if(ORACLE){f.phase='prep';flyPreload();}else{f.phase='settle';f.settleT=now;}}
+    if(f.phase==='settle'){if(f.prevNow!==null)f.settleDt.push(now-f.prevNow);
+      if(now-f.settleT>=1000&&flyQuiet()){f.phase='run';f.t0=now;}}}
+  if(f.phase==='run'){const tr=(now-f.t0)/1000,s=f.speed*tr;
+    if(tr>=f.dur||(!f.P.closed&&s>=f.P.length)){f.phase='end';f.hold=true;flyEnd();return performance.now()-h0;}
+    f.s=s;flyPose(s);dirty=true;shadowDirty=true;          // what the orbit control's 'change' event does
+    const L1=f.inj.late;
+    if(L1&&L1.node==null&&tr>=L1.at){const sh=curShowList();let b=null;          // forced late tile: the finest, nearest shown tile is held back 1 s
+      for(const n of sh)if(!b||n.lvl>b.lvl||(n.lvl===b.lvl&&boxOf(n).distanceToPoint(cam.position)<boxOf(b).distanceToPoint(cam.position)))b=n;
+      if(b){L1.node=b.id;L1.frame=f.t.dt.length;b.state='held';setTimeout(function(){if(b.state==='held')b.state='ready';},1000);}}
+    const S1=f.inj.stall;if(S1&&S1.frame==null&&tr>=S1.at){S1.frame=f.t.dt.length;f.stallNow=true;}}
+  return performance.now()-h0;}
+function flyAfter(now,fa,h){const f=fly;
+  if(f.phase==='run'){const h1=performance.now(),ideal=idealAt([],null);let late=0;
+    for(const n of ideal){if(n.obj&&n.obj.visible&&n.state==='ready')continue;if(!shownBelow(n))late++;}
+    f.t.dt.push(r2(now-f.prevNow));f.t.work.push(r2(h1-fa-h));f.t.sw.push(r2(SW));f.t.sin.push(r2(SIN));f.t.late.push(late);
+    f.t.calls.push(renderer.info.render.calls);f.t.s.push(Math.round(f.s*10)/10);
+    if(S.swaps!==f.swapsSeen){f.swapsSeen=S.swaps;const key=shownKey();f.swaps.push({i:f.t.dt.length-1,s:f.s,prev:f.prevKey,next:key});f.prevKey=key;}}
+  else if(f.phase==='boot'||f.phase==='settle'){f.prevKey=shownKey();f.swapsSeen=S.swaps;}
+  SW=0;f.prevNow=now;}
+function shownBelow(n){const k=n.kidsN;for(let i=0;i<k.length;i++){const c=k[i];if(c.obj&&c.obj.visible)return true;if(shownBelow(c))return true;}return false;}
+async function flyPreload(){const f=fly,t0=performance.now(),need=new Set(),out=[],step=f.P.closed?5:1,
+  end=Math.min(f.P.closed?Infinity:f.P.length,f.speed*f.dur)+f.speed*0.5;
+  for(let s=0;s<=end;s+=step){flyPose(s);out.length=0;idealAt(out,need);}
+  flyPose(0);
+  for(const n of need){while(inflight>=MAX_INFLIGHT)await sleep(4);if(!n.state)load(n);}
+  for(;;){let busy=false;for(const n of need)if(n.state!=='ready'&&n.state!=='failed')busy=true;if(!busy)break;await sleep(20);}
+  f.hold=true;hideAll();                       // draw every preloaded tile once: uploads, programs, textures, shadow pass
+  need.forEach(function(n){if(n.obj){n.obj.visible=true;n.obj.traverse(function(x){if(x.isMesh)x.frustumCulled=false;});}});
+  renderer.shadowMap.needsUpdate=true;renderer.render(Lk.scene,cam);
+  while(!texIdle()){if(texQ.length)texStep();await sleep(20);}
+  renderer.shadowMap.needsUpdate=true;renderer.render(Lk.scene,cam);
+  need.forEach(function(n){if(n.obj)n.obj.traverse(function(x){if(x.isMesh)x.frustumCulled=true;});});
+  resetShown();shadowDirty=true;f.hold=false;
+  f.preload={ms:Math.round(performance.now()-t0),nodes:need.size,memMB:r2(mem/1048576)};
+  f.phase='settle';f.settleT=performance.now();}
+// LOD pop: each recorded swap is replayed after the run at its camera, old tile set then new tile set, each with its own
+// shadow pass; the share of pixels whose largest channel change exceeds 24/255 on a 1/4-scale readback of the canvas
+async function flyPop(){const f=fly,sw=f.swaps.filter(function(x){return x.prev&&x.next;}),N=Math.min(60,sw.length),list=[];
+  if(!N)return {n:0,maxPct:null,scale:4,list:list};
+  const W=Math.max(1,Math.round(renderer.domElement.width/4)),H=Math.max(1,Math.round(renderer.domElement.height/4)),
+    c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d',{willReadFrequently:true});
+  function showSet(key){hideAll();const ids=key.split(',');for(const id of ids){const n=byId[id];if(!n||!n.obj)return false;n.obj.visible=true;}return true;}
+  function grab(){placeShadow();renderer.shadowMap.needsUpdate=true;Lk.sky.position.copy(cam.position);renderer.render(Lk.scene,cam);
+    g.drawImage(renderer.domElement,0,0,W,H);return g.getImageData(0,0,W,H).data;}
+  for(let k=0;k<N;k++){const x=sw[Math.floor(k*sw.length/N)];flyPose(x.s);
+    if(!showSet(x.prev))continue;const a=grab();if(!showSet(x.next))continue;const b=grab();let cnt=0;
+    for(let i=0;i<a.length;i+=4)if(Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]))>24)cnt++;
+    list.push(Math.round(cnt/(W*H)*1e6)/1e4);if(k%4===3)await sleep(0);}
+  resetShown();
+  return {n:list.length,maxPct:list.length?Math.max.apply(null,list):null,p50Pct:fly.F.pct(list,0.5),over05:list.filter(function(v){return v>0.5;}).length,scale:4,list:list};}
+async function flyEnd(){const f=fly,F=f.F;
+  try{if(Q.get('pop')==='1')f.pop=await flyPop();}catch(e){f.pop={error:String(e&&e.message||e)};}
+  const r={v:1,path:f.P.name,speed:f.speed,mode:ORACLE?'oracle':'stream',fixes:S.fix,budgetMB:BUDGET===Infinity?null:BUDGET/1048576,
+    dur:r2(f.dur),t:f.t,swaps:f.swaps.map(function(x){return {i:x.i,s:Math.round(x.s*10)/10};}),inject:f.inj,pop:f.pop||null,fadeMs:0,
+    preload:f.preload||null,r0:S.r0,load:{tilesLoaded:S.tilesLoaded,requests:S.requests,memMB:r2(mem/1048576),errors:S.errors.slice(0,5)},
+    programs:renderer.info.programs.length,bootToRunMs:Math.round(f.t0-f.bootT),hiddenDuringRun:f.hidden||0,
+    env:{w:renderer.domElement.width,h:renderer.domElement.height,dpr:devicePixelRatio,hz:Math.round(1000/(F.pct(f.settleDt,0.5)||16.7)),ua:navigator.userAgent}};
+  r.stats={dt:F.stats(f.t.dt),work:F.stats(f.t.work),sw:F.stats(f.t.sw),sin:F.stats(f.t.sin),calls:F.stats(f.t.calls)};r.flags=F.flags(r);
+  f.phase='done';window.__flyResult=r;}
+
 let frames=0,fpsT=performance.now(),bench=Q.has('bench')?+Q.get('bench')||10:0,benchT=null,benchFrames=0;
-function frame(now){requestAnimationFrame(frame);
+function frame(now){requestAnimationFrame(frame);if(fly&&fly.hold)return;const fa=performance.now();frameNo++;SIN=0;
+  let h=0;if(fly){h=flyBefore(now);if(fly.hold)return;
+    if(fly.stallNow){fly.stallNow=false;const e=performance.now()+40;while(performance.now()<e){}}}   // injected 40 ms stall
   if(bench&&S.viewCompleteMs!==null){if(benchT===null){benchT=now;benchFrames=0;}
     const a=(now-benchT)/1000*0.25,t=ctl.target,dx=cam.position.x-t.x,dz=cam.position.z-t.z,r=Math.hypot(dx,dz),a0=Math.atan2(dz,dx);
     cam.position.x=t.x+r*Math.cos(a0+0.004);cam.position.z=t.z+r*Math.sin(a0+0.004);cam.lookAt(t);dirty=true;benchFrames++;
     if(now-benchT>bench*1000){S.fps=Math.round(benchFrames/((now-benchT)/1000)*10)/10;bench=0;}}
-  ctl.update();select();
-  if(shadowDirty){const d=cam.position.distanceTo(ctl.target);V.placeShadow(Lk,ctl.target,Math.min(700,Math.max(60,d*0.9)));
-    renderer.shadowMap.needsUpdate=true;shadowDirty=false;}
+  if(shaderQ)shaderStep();if(texQ.length)texStep();if(warmQ.length)warmStep();
+  if(!fly)ctl.update();
+  if(FX[5])select5();else select();
+  if(FX[7]&&!ORACLE)cancelStep();
+  shadowStep();
   Lk.sky.position.copy(cam.position);
   renderer.render(Lk.scene,cam);
   if(S.firstFrameMs===null&&S.tilesShown)S.firstFrameMs=Math.round(now-S.t0);
   frames++;if(now-fpsT>1000){S.fpsLive=Math.round(frames*1000/(now-fpsT));frames=0;fpsT=now;
-    if($('hud').style.display!=='none')$('hud').textContent=S.fpsLive+' fps, '+(S.netBytes()/1048576).toFixed(1)+' MB, '+S.tilesShown+' tiles';}}
+    if($('hud').style.display!=='none')$('hud').textContent=S.fpsLive+' fps, '+(S.netBytes()/1048576).toFixed(1)+' MB, '+S.tilesShown+' tiles';}
+  if(prevFrameT!==null){tmpV.subVectors(cam.position,camPrev).divideScalar(Math.max(1e-3,(now-prevFrameT)/1000));camVel.lerp(tmpV,0.2);}
+  camPrev.copy(cam.position);camPrevQ.copy(cam.quaternion);prevFrameT=now;
+  if(fly)flyAfter(now,fa,h);}
 
+function loadScript(src){return new Promise(function(ok,no){const s=document.createElement('script');s.src=src;s.onload=ok;
+  s.onerror=function(){no(new Error(src+' did not load'));};document.head.appendChild(s);});}
 async function start(){
   try{
+    if(FLY)await loadScript('fly.js');
     const latest=await getJSON('tiles/'+AREA+'/latest.json');base='tiles/'+AREA+'/'+latest.build+'/';
+    let pLib=null;                     // #8: materials and the tile workers start with the index, not after it
+    if(FX[8]){pLib=getJSON(base+'materials.json').catch(function(){return null;});preW=spawnTileWorkers(PRE_URL);}
     index=await getJSON(base+'index.json');
     (index.requires||[]).forEach(function(r){if(REQUIRES.indexOf(r)<0)throw new Error('this map needs a newer reader ('+r+')');});
-    lib=await getJSON(base+index.materials);
-    index.nodes.forEach(function(n){byId[n.id]=n;});
+    if(!FX[8])lib=await getJSON(base+index.materials);
+    else libP=(index.materials==='materials.json'?pLib:Promise.resolve(null))
+      .then(function(x){return x||getJSON(base+index.materials);}).then(function(x){lib=x;return x;});
+    index.nodes.forEach(function(n){byId[n.id]=n;n.ob=n.obj||null;n.obj=null;});
+    index.nodes.forEach(function(n){n.kidsN=n.children.map(function(i){return byId[i];});boxOf(n);});
+    rootsN=index.roots.map(function(i){return byId[i];});
     renderer=V.renderer($('view'));Lk=V.scene(index.sun);root=new THREE.Group();Lk.scene.add(root);
     cam=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,0.5,9000);
     ctl=new THREE.OrbitControls(cam,renderer.domElement);ctl.enableDamping=true;ctl.dampingFactor=0.12;ctl.maxPolarAngle=Math.PI*0.49;
@@ -267,7 +551,12 @@ async function start(){
       ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1),cam);
       const h=ray.intersectObjects(root.children.filter(function(o){return o.visible;}),true)[0];
       if(h){const d=cam.position.clone().sub(ctl.target);ctl.target.copy(h.point);cam.position.copy(h.point).add(d.multiplyScalar(0.5));ctl.update();}});
-    status('Loading');await detectMode();requestAnimationFrame(frame);
+    if(FLY){flyInit();flyPose(0);}
+    if(FX[8]){if(index.objects){objInit();               // first requests and the facade decoders before the materials arrive
+        cam.updateMatrixWorld();if(idealAt([],null).some(function(n){return !!n.fac;}))objW.forEach(function(w){w.postMessage({type:'warmfac'});});}
+      await detectMode();cam.updateMatrixWorld();if(FX[5])select5();else select();await libP;}
+    if(FX[3])shaderInit();
+    status('Loading');if(!S.mode)await detectMode();requestAnimationFrame(frame);
   }catch(e){fail(e);}}
 start();
 })();
