@@ -11,3 +11,6 @@
 - Texture tool: KTX-Software 4.4.2 download approved earlier in the day (7.03 MB, done, <data>/tools/ktx-4.4.2).
 - City build disk rule (DATA-3 margin): stop cleanly (with resume) if free space on /home would drop under 100 GB.
 - Build start condition unchanged: reader finished and stored-geometry path verified.
+
+## Owner answer (2026-12-16, about 8:35 AM EST, via the question UI)
+- Lidar: fetch ALL 277 tiles of MD_4County_D24 covering Baltimore City (15,562,757,989 B = 15.56 GB = 14.49 GiB; slightly over the 15 GB cap, approved). Same disk rule (stop under 100 GB free on /home).
