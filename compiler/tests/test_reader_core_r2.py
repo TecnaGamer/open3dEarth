@@ -1,6 +1,7 @@
 """Offline reader parity. Mirror the locked workspace and standalone benchmark into scratch."""
 import ctypes
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -26,6 +27,7 @@ def builds(tmp_path_factory):
     if not any(Path(libdir).glob("libstd-*.rlib")):
         pytest.skip(f"{TARGET} standard library unavailable")
     work = tmp_path_factory.mktemp("reader")
+    target_dir = Path(os.environ.get("CARGO_TARGET_DIR", work / "target")).resolve()
     native = ROOT / "native"
     for name in ("Cargo.toml", "Cargo.lock"):
         shutil.copyfile(native / name, work / name)
@@ -36,7 +38,7 @@ def builds(tmp_path_factory):
         run("node", "--input-type=module", "-e",
             "import {checkHold} from './bench_kernels.mjs'; checkHold()", cwd=JS)
         lock = ["--locked"] if crate == work else []
-        run("cargo", cmd, "--offline", *lock, "-j1", "--release", "--target-dir", work / "target",
+        run("cargo", cmd, "--offline", *lock, "-j1", "--release", "--target-dir", target_dir,
             *args, cwd=crate)
 
     pkg = ("-p", "o3e-reader", "--features", "harness")
@@ -48,8 +50,8 @@ def builds(tmp_path_factory):
     for target in ((), wasm):
         cargo("build", *pkg, *target, "--lib")
         cargo("build", *target, crate=work / "o3e-bench")
-    cargo("build", *pkg, "--bin", "r2_digest", "--bin", "r2_geo")
-    return work / "target/release", work / "target" / TARGET / "release"
+    cargo("build", *pkg, "--bin", "r2_digest", "--bin", "r2_geo", "--bin", "r2_blob")
+    return target_dir / "release", target_dir / TARGET / "release"
 
 
 def test_reader(builds):
@@ -111,3 +113,24 @@ def test_geometry_review_vectors(builds):
         assert.deepEqual(decodeNames(fixture('bom.gmat')), ['soil']);
         assert.deepEqual(hgrdDecode(fixture('bom.hgrd')).map(m => m.material), ['soil']);
     """, ROOT / "native/o3e-reader/tests/fixtures", cwd=JS)
+
+
+def test_tile_abi(builds):
+    _, wasm = builds
+    run("node", JS / "r2_tile_test.mjs", wasm / "o3e_reader.wasm", timeout=120)
+
+
+def test_core_worker(builds):
+    _, wasm = builds
+    site = Path.home() / "open3dearth-data/instr5/site/tiles/fellspoint/5b04c17b6c86582b"
+    run("node", JS / "r2_worker_test.mjs", wasm / "o3e_reader.wasm",
+        *([site] if site.exists() else []), timeout=120)
+
+
+def test_tile_blobs(builds):
+    native, wasm = builds
+    site = Path.home() / "open3dearth-data/instr5/site/tiles/fellspoint/5b04c17b6c86582b"
+    if not site.exists():
+        pytest.skip("Fells build 5b04c17b6c86582b unavailable")
+    run("node", JS / "r2_blob_dump.mjs", wasm / "o3e_reader.wasm", native / "r2_blob",
+        site, timeout=300)

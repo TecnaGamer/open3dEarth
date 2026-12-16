@@ -175,6 +175,9 @@ assert.equal(await done,0);
 const result={stdout:Buffer.concat(chunks)};
 let off=0;
 const codes=new Set();
+import {geometry,object} from "./r2_tile_fixture.mjs";
+import {instantiate,CoreError} from "./core_glue.mjs";
+const builder=instantiate(new WebAssembly.Module(readFileSync(wasm)));
 for(const {input,label,output,code} of cases) {
   const n=result.stdout.readInt32LE(off);off+=4;
   const want=code?-code:output.length;
@@ -187,6 +190,10 @@ for(const {input,label,output,code} of cases) {
     assert.equal(e.o3e_last_error(0),code);
     assert.ok(view(out,cap).every(x=>x===170));
     codes.add(code);
+    const tag=input.toString("ascii",0,4), body=input.subarray(4);
+    const {buf,root}=tag==="GMAT"?geometry(undefined,body):tag==="HGRD"?object([[tag,body]]):geometry(body);
+    assert.throws(()=>builder.decode(new Uint8Array(buf),root,{}),
+      err=>err instanceof CoreError && err.stage==="begin" && err.code===code,label);
   }else equalBytes(view(out,n),output,"wasm "+label);
   e.o3e_free(out,cap);e.o3e_free(p,input.length);
 }

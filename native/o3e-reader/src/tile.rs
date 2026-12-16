@@ -1,0 +1,228 @@
+//! Tile-level validation. No borrowed input survives begin or add.
+use crate::{
+    container::{self, Chunk},
+    error::{Code::*, Result},
+    geo2, hgrd, names, out, pack,
+    streams::*,
+};
+
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub struct Info {
+    pub flags: u32,
+    pub geo_draws: u32,
+    pub ranges: [[u32; 2]; 3],
+    reserved: [u32; 2],
+}
+pub struct Tile {
+    draws: Vec<out::Draw>,
+    level: u8,
+    limit: usize,
+    require_fac: bool,
+    fac_count: usize,
+    vertices: usize,
+    indices: usize,
+}
+fn tagged<T>(c: &Chunk, f: impl FnOnce(&[u8]) -> Result<T>) -> Result<T> {
+    f(c.payload.ok_or(Argument.at(0))?).map_err(|mut e| {
+        e.chunk = c.tag;
+        e
+    })
+}
+impl Tile {
+    pub fn begin(
+        bytes: &[u8],
+        root: &[u8; 32],
+        level: u8,
+        limit: u32,
+        no_fac: bool,
+    ) -> Result<(Self, Info)> {
+        if level > 2 || limit == 0 {
+            return Err(Argument.at(0));
+        }
+        let obj = container::read(bytes, root)?;
+        let mut parts = [None; 6];
+        for c in &obj.chunks {
+            let slot = match &c.tag {
+                b"FACD" => 0,
+                b"BSHL" => 1,
+                b"FMAT" => 2,
+                b"GEO2" => 3,
+                b"GMAT" => 4,
+                b"HGRD" => 5,
+                b"GEOM" => {
+                    return Err(crate::error::Error {
+                        chunk: c.tag,
+                        ..Legacy.at(c.offset)
+                    })
+                }
+                _ => continue,
+            };
+            if parts
+                .get_mut(slot)
+                .ok_or(Argument.at(0))?
+                .replace(c)
+                .is_some()
+            {
+                return Err(crate::error::Error {
+                    chunk: c.tag,
+                    ..Duplicate.at(c.offset)
+                });
+            }
+        }
+        let [a, b, c, g, m, h] = parts;
+        let mut info = Info::default();
+        match (a, b, c) {
+            (Some(x), Some(y), Some(z)) => {
+                info.flags |= 4;
+                info.ranges = [x, y, z].map(|p| [p.offset as u32, p.raw as u32]);
+            }
+            (None, None, None) => {}
+            _ => return Err(FacadeSet.at(0)),
+        }
+        if g.is_some() != m.is_some() {
+            return Err(GeometrySet.at(0));
+        }
+        if a.is_none() && g.is_none() && h.is_none() {
+            return Err(Empty.at(0));
+        }
+        let mut draws = Vec::new();
+        if let (Some(g), Some(m)) = (g, m) {
+            info.flags |= 1;
+            let geo = tagged(g, geo2::decode)?;
+            let names = tagged(m, names::decode)?;
+            if names.len() != geo.meshes.len() {
+                return Err(MeshNames.at(0));
+            }
+            draws
+                .try_reserve_exact(names.len())
+                .map_err(|_| Allocation.at(0))?;
+            for (src, (name, mesh)) in names.into_iter().zip(geo.meshes).enumerate() {
+                draws.push(out::Draw::geometry(
+                    0,
+                    src,
+                    name,
+                    pack::geometry(&mesh, geo.q_um, geo.uv_units)?,
+                )?);
+            }
+        }
+        if let Some(h) = h {
+            info.flags |= 2;
+            let grid = tagged(h, hgrd::decode)?;
+            draws
+                .try_reserve_exact(grid.len())
+                .map_err(|_| Allocation.at(0))?;
+            for (src, (name, mesh)) in grid.into_iter().enumerate() {
+                draws.push(out::Draw::geometry(
+                    1,
+                    src,
+                    name,
+                    pack::geometry(&mesh, 1000, 1)?,
+                )?);
+            }
+        }
+        info.geo_draws = draws.len() as u32;
+        Ok((
+            Self {
+                draws,
+                level,
+                limit: limit as usize,
+                require_fac: a.is_some() && !no_fac,
+                fac_count: 0,
+                vertices: 0,
+                indices: 0,
+            },
+            info,
+        ))
+    }
+    pub fn add(&mut self, p: Facade<'_>) -> Result<()> {
+        if !self.require_fac {
+            return Err(Argument.at(0));
+        }
+        let nv = p.pos.len() / 8;
+        let width = if nv > 65535 { 4 } else { 2 };
+        let ni = p.idx.len().checked_div(width).ok_or(Count.at(0))?;
+        let vertices = sum(self.vertices, nv)?;
+        let indices = sum(self.indices, ni)?;
+        if vertices > 1 << 20 || indices > 3 << 20 || self.fac_count >= 65536 {
+            return Err(Budget.at(0));
+        }
+        if nv == 0
+            || ni == 0
+            || ni % 3 != 0
+            || p.pos.len() % 8 != 0
+            || p.idx.len().checked_rem(width) != Some(0)
+            || p.nrm.len() != product(nv, 4)?
+            || p.uv.len() != product(nv, if p.half { 4 } else { 8 })?
+        {
+            return Err(Count.at(0));
+        }
+        if p.name.len() > 255 {
+            return Err(Material.at(0));
+        }
+        let s = std::str::from_utf8(p.name).map_err(|_| Material.at(0))?;
+        if !p.lo.iter().all(|x| x.is_finite()) || !p.step.is_finite() || p.step <= 0. {
+            return Err(NonFinite.at(0));
+        }
+        let mut uv = crate::bytes::Reader::new(p.uv);
+        while uv.remaining() != 0 {
+            if if p.half {
+                uv.u16()? & 0x7c00 == 0x7c00
+            } else {
+                !f32::from_bits(uv.u32()?).is_finite()
+            } {
+                return Err(NonFinite.at(0));
+            }
+        }
+        let mut idx = crate::bytes::Reader::new(p.idx);
+        while idx.remaining() != 0 {
+            let i = if width == 2 {
+                idx.u16()? as usize
+            } else {
+                idx.u32()? as usize
+            };
+            if i >= nv {
+                return Err(Vertex.at(idx.position()));
+            }
+        }
+        let mut name = String::new();
+        name.try_reserve_exact(s.len())
+            .map_err(|_| Allocation.at(0))?;
+        name.push_str(s);
+        let copy = |a: &[u8]| -> Result<Vec<u8>> {
+            let mut b = vec_for(a.len())?;
+            b.extend_from_slice(a);
+            Ok(b)
+        };
+        self.draws.try_reserve(1).map_err(|_| Allocation.at(0))?;
+        self.draws.push(out::Draw {
+            class: 2,
+            src: self.fac_count,
+            name,
+            lo: p.lo,
+            step: p.step,
+            half: p.half,
+            data: [copy(p.pos)?, copy(p.nrm)?, copy(p.uv)?, copy(p.idx)?],
+        });
+        self.fac_count = sum(self.fac_count, 1)?;
+        self.vertices = vertices;
+        self.indices = indices;
+        Ok(())
+    }
+    pub fn finish(self) -> Result<Vec<u8>> {
+        if self.require_fac && self.fac_count == 0 {
+            return Err(MissingFacade.at(0));
+        }
+        out::write(self.draws, self.level, self.limit)
+    }
+}
+pub struct Facade<'a> {
+    pub name: &'a [u8],
+    pub lo: [f64; 3],
+    pub step: f64,
+    pub half: bool,
+    pub pos: &'a [u8],
+    pub nrm: &'a [u8],
+    pub uv: &'a [u8],
+    pub idx: &'a [u8],
+}

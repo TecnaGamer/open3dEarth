@@ -19,3 +19,7 @@ harness = []
 [[bin]]
 name = "r2_geo"
 required-features = ["harness"]
+
+[[bin]]
+name = "r2_blob"
+required-features = ["harness"]

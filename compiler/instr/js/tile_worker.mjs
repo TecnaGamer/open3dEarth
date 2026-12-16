@@ -157,3 +157,4 @@ if (typeof self !== "undefined" && typeof self.postMessage === "function" && typ
     }
   };
 }
+export { tile, tables };

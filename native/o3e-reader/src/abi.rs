@@ -23,7 +23,7 @@ fn guard<T>(failure: T, f: impl FnOnce() -> Result<T> + std::panic::UnwindSafe) 
 }
 #[no_mangle]
 pub extern "C" fn o3e_abi_version() -> u32 {
-    1
+    2
 }
 
 fn layout(len: u32) -> Result<Layout> {
@@ -36,10 +36,13 @@ fn layout(len: u32) -> Result<Layout> {
 pub extern "C" fn o3e_alloc(len: u32) -> *mut u8 {
     guard(ptr::null_mut(), || {
         // SAFETY: layout refuses zero and excessive lengths.
+        LIVE.with_borrow_mut(|a| a.try_reserve(1))
+            .map_err(|_| Code::Allocation.at(0))?;
         let p = unsafe { alloc_zeroed(layout(len)?) };
         if p.is_null() {
             Err(Code::Allocation.at(0))
         } else {
+            LIVE.with_borrow_mut(|a| a.push((p as usize, len)));
             Ok(p)
         }
     })
@@ -50,6 +53,14 @@ pub extern "C" fn o3e_alloc(len: u32) -> *mut u8 {
 pub unsafe extern "C" fn o3e_free(p: *mut u8, len: u32) {
     guard((), || {
         if !p.is_null() {
+            LIVE.with_borrow_mut(|a| {
+                let i = a
+                    .iter()
+                    .position(|x| *x == (p as usize, len))
+                    .ok_or(Code::Argument.at(0))?;
+                a.swap_remove(i);
+                Ok(())
+            })?;
             unsafe { dealloc(p, layout(len)?) }
         }
         Ok(())
@@ -161,4 +172,222 @@ pub unsafe extern "C" fn o3e_geo_dump(p: *const u8, len: u32, out: *mut u8, cap:
         Ok(Some(bytes.len() as i32))
     })
     .unwrap_or_else(|| unsafe { o3e_last_error(ptr::null_mut()) }.saturating_neg())
+}
+
+use crate::tile::{Facade, Info, Tile};
+use std::cell::RefCell;
+use Code::{Allocation, Argument};
+enum State {
+    Open(Tile),
+    Sealed(Vec<u8>),
+    Failed,
+}
+struct Slot {
+    generation: u32,
+    state: Option<State>,
+}
+thread_local! {
+ static LIVE:RefCell<Vec<(usize,u32)>>=const{RefCell::new(Vec::new())};
+ static SLOTS:RefCell<[Slot;8]>=const{RefCell::new([const{Slot{generation:0,state:None}};8])};
+}
+fn with_handle<T>(h: u32, f: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
+    SLOTS.with_borrow_mut(|slots| {
+        let slot = slots.get_mut((h & 7) as usize).ok_or(Argument.at(0))?;
+        if slot.generation != h >> 3 {
+            return Err(Argument.at(0));
+        }
+        f(slot.state.as_mut().ok_or(Argument.at(0))?)
+    })
+}
+fn status(f: impl FnOnce() -> Result<()> + std::panic::UnwindSafe) -> i32 {
+    if guard(false, || {
+        f()?;
+        Ok(true)
+    }) {
+        0
+    } else {
+        unsafe { o3e_last_error(ptr::null_mut()) }
+    }
+}
+/// # Safety
+/// Borrow readable object, root[32] and opts[32], and a disjoint writable Info.
+/// All calls and allocations for one worker stay on the same thread.
+#[no_mangle]
+pub unsafe extern "C" fn o3e_tile_begin(
+    obj: *const u8,
+    len: u32,
+    root: *const u8,
+    opts: *const u8,
+    info: *mut Info,
+) -> u32 {
+    guard(0, || {
+        if len as usize > container::MAX_OBJECT {
+            return Err(Code::Length.at(24));
+        }
+        if obj.is_null() || root.is_null() || opts.is_null() || info.is_null() {
+            return Err(Argument.at(0));
+        }
+        let mut r = crate::bytes::Reader::new(unsafe { slice::from_raw_parts(opts, 32) });
+        if r.u16()? != 2 || r.u8()? != 0 {
+            return Err(Argument.at(0));
+        }
+        let level = r.u8()?;
+        let flags = r.u16()?;
+        if flags & !2 != 0 || r.u16()? != 0 {
+            return Err(Argument.at(4));
+        }
+        let limit = r.u32()?;
+        if r.array::<20>()? != [0; 20] {
+            return Err(Argument.at(12));
+        }
+        SLOTS.with_borrow_mut(|slots| {
+            let (i, s) = slots
+                .iter_mut()
+                .enumerate()
+                .find(|(_, s)| s.state.is_none() && s.generation < u32::MAX >> 3)
+                .ok_or(Allocation.at(0))?;
+            let (t, meta) = Tile::begin(
+                unsafe { slice::from_raw_parts(obj, len as usize) },
+                unsafe { &*root.cast::<[u8; 32]>() },
+                level,
+                limit,
+                flags != 0,
+            )?;
+            s.generation = s.generation.checked_add(1).ok_or(Allocation.at(0))?;
+            s.state = Some(State::Open(t));
+            unsafe { ptr::write_unaligned(info, meta) };
+            Ok((s.generation << 3) | i as u32)
+        })
+    })
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PackedDesc {
+    pub name: *const u8,
+    pub name_len: u32,
+    pub lo: [f64; 3],
+    pub step: f64,
+    pub fmt: u8,
+    pub width: u8,
+    pub pad: u16,
+    pub nv: u32,
+    pub ni: u32,
+    pub pos: *const u8,
+    pub nrm: *const u8,
+    pub uv: *const u8,
+    pub idx: *const u8,
+}
+impl PackedDesc {
+    // All arrays must be independent live allocations with exact extents. The
+    // descriptor has no byte lengths, so a linear-memory range check is insufficient.
+    fn input(&self, p: *const u8, n: usize) -> Result<&[u8]> {
+        if n == 0 && p.is_null() {
+            return Ok(&[]);
+        }
+        if !LIVE.with_borrow(|a| {
+            a.iter()
+                .any(|&(q, len)| q == p as usize && len as usize == n)
+        }) {
+            return Err(Argument.at(0));
+        }
+        // SAFETY: allocation is live, thread-local, and cannot be freed during add.
+        Ok(unsafe { slice::from_raw_parts(p, n) })
+    }
+    fn read(&self) -> Result<Facade<'_>> {
+        let (v, i) = (self.nv as usize, self.ni as usize);
+        if v > 1 << 20 || i > 3 << 20 {
+            return Err(Code::Budget.at(0));
+        }
+        if !matches!(self.fmt, 3 | 7)
+            || self.pad != 0
+            || self.width != if v > 65535 { 4 } else { 2 }
+            || v == 0
+            || i == 0
+        {
+            return Err(Argument.at(0));
+        }
+        let half = self.fmt == 7;
+        use crate::streams::product;
+        Ok(Facade {
+            name: self.input(self.name, self.name_len as usize)?,
+            lo: self.lo,
+            step: self.step,
+            half,
+            pos: self.input(self.pos, product(v, 8)?)?,
+            nrm: self.input(self.nrm, product(v, 4)?)?,
+            uv: self.input(self.uv, product(v, if half { 4 } else { 8 })?)?,
+            idx: self.input(self.idx, product(i, self.width as usize)?)?,
+        })
+    }
+}
+/// # Safety
+/// d points to a readable PackedDesc or is null. Its arrays use o3e_alloc.
+#[no_mangle]
+pub unsafe extern "C" fn o3e_tile_add_packed(handle: u32, d: *const PackedDesc) -> i32 {
+    status(|| {
+        with_handle(handle, |s| {
+            if !matches!(s, State::Open(_)) {
+                return Err(Argument.at(0));
+            }
+            let State::Open(mut t) = std::mem::replace(s, State::Failed) else {
+                return Err(Argument.at(0));
+            };
+            if d.is_null() {
+                return Err(Argument.at(0));
+            }
+            t.add(unsafe { d.read_unaligned() }.read()?)?;
+            *s = State::Open(t);
+            Ok(())
+        })
+    })
+}
+#[no_mangle]
+pub extern "C" fn o3e_tile_finish(handle: u32) -> i32 {
+    status(|| {
+        with_handle(handle, |s| {
+            if !matches!(s, State::Open(_)) {
+                return Err(Argument.at(0));
+            }
+            let State::Open(t) = std::mem::replace(s, State::Failed) else {
+                return Err(Argument.at(0));
+            };
+            *s = State::Sealed(t.finish()?);
+            Ok(())
+        })
+    })
+}
+#[no_mangle]
+pub extern "C" fn o3e_tile_blob(handle: u32) -> *const u8 {
+    guard(ptr::null(), || {
+        with_handle(handle, |s| match s {
+            State::Sealed(b) => Ok(b.as_ptr()),
+            _ => Err(Argument.at(0)),
+        })
+    })
+}
+#[no_mangle]
+pub extern "C" fn o3e_tile_blob_len(handle: u32) -> u32 {
+    guard(0, || {
+        with_handle(handle, |s| match s {
+            State::Sealed(b) => Ok(b.len() as u32),
+            _ => Err(Argument.at(0)),
+        })
+    })
+}
+#[no_mangle]
+pub extern "C" fn o3e_tile_free(handle: u32) {
+    guard((), || {
+        SLOTS.with_borrow_mut(|slots| {
+            let s = slots.get_mut((handle & 7) as usize).ok_or(Argument.at(0))?;
+            if s.generation != handle >> 3 || s.state.take().is_none() {
+                return Err(Argument.at(0));
+            }
+            Ok(())
+        })
+    })
+}
+#[cfg(all(feature = "harness", target_arch = "wasm32"))]
+#[no_mangle]
+pub extern "C" fn o3e_test_trap() {
+    panic!("injected")
 }

@@ -1,0 +1,58 @@
+#![forbid(unsafe_code)]
+use o3e_reader::{
+    bytes::Reader,
+    digest::sha256,
+    error::Result,
+    tile::{Facade, Tile},
+};
+use std::io::{self, BufRead, Read, Write};
+fn field<'a>(r: &mut Reader<'a>) -> Result<&'a [u8]> {
+    let n = r.u32()?;
+    r.take(n as usize)
+}
+fn run(data: &[u8]) -> Result<[u8; 32]> {
+    let mut r = Reader::new(data);
+    let level = r.u8()?;
+    let limit = r.u32()?;
+    let root = r.array()?;
+    let (mut tile, _) = Tile::begin(field(&mut r)?, &root, level, limit, false)?;
+    while r.remaining() != 0 {
+        let mut lo = [0.; 3];
+        for x in &mut lo {
+            *x = f64::from_bits(r.u64()?)
+        }
+        tile.add(Facade {
+            lo,
+            step: f64::from_bits(r.u64()?),
+            half: r.u8()? != 0,
+            name: field(&mut r)?,
+            pos: field(&mut r)?,
+            nrm: field(&mut r)?,
+            uv: field(&mut r)?,
+            idx: field(&mut r)?,
+        })?;
+    }
+    Ok(sha256(&tile.finish()?))
+}
+fn main() -> io::Result<()> {
+    let mut r = io::stdin().lock();
+    let mut out = io::stdout().lock();
+    while !r.fill_buf()?.is_empty() {
+        let mut n = [0; 4];
+        r.read_exact(&mut n)?;
+        let len = u32::from_le_bytes(n) as usize;
+        if len > 128 << 20 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut data = vec![0; len];
+        r.read_exact(&mut data)?;
+        match run(&data) {
+            Ok(hash) => {
+                out.write_all(&0u32.to_le_bytes())?;
+                out.write_all(&hash)?
+            }
+            Err(e) => out.write_all(&(e.code as u32).to_le_bytes())?,
+        }
+    }
+    Ok(())
+}
