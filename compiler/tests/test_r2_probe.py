@@ -353,11 +353,12 @@ function fixture(e){
     p.main.push([f,show?5.25:5,show?3.25:3,[],f?'run':'boot',100,1000]);
     const outside=row('frame',f,null,null,1);
     outside[12]=10+f%7;
-    if(f>144&&f%5===0){outside[10]=2;outside[4]=1.125;}
+    // Vary the VAO position within blocks of five. A fixed phase aliases the 20-frame bootstrap.
+    if(f>144&&(f-145)%5===Math.floor((f-145)/5)**2%5){outside[10]=2;outside[4]=1.125;}
     p.frames.push(outside);
     if(f){t.s.push(f);t.dt.push(16);t.work.push(5);t.late.push(0);t.sw.push(.1);t.sin.push(.1);}
   }
-  const warm=({P0:3.5,P1a:2,P1b:.5,P2:1,P3:.75,P4:3})[arm]+(pair==='P2'?.5:0);
+  const warm=({P0:3.5,P1a:2,P1b:.5,P2:.95,P3:.75,P4:3})[arm]+(pair==='P2'?.5:0);
   for(let i=0;i<33;i++){
     const lvl=i<25?2:1,id=lvl+'_'+i+'_0',bytes=i===32?80507314-32*2000000:2000000;
     const a=[id,lvl,1,3,i===32?75:68,bytes];
@@ -385,6 +386,11 @@ close(x.shown[0].show,.25);close(x.shown[0].main,.25);close(x.stats.charged.p50,
 assert(x.over2&&!x.u1);
 assert.equal(x.vaoFit.frames,120);
 close(x.vaoFit.cHat,.0625);close(x.deferredLow,.125);close(x.deferredHigh,.125);
+const {createHash}=await import('node:crypto');
+const seed=parseInt(createHash('sha256').update(e.id).digest('hex').slice(0,8),16);
+assert.equal(x.permuted.seed,seed);
+close(x.permuted.cHat,vaoFit(x.run,seed).cHat);
+close(x.permuted.z,x.permuted.cHat*3.92/(x.permuted.high-x.permuted.low));
 assert(x.permuted.pass&&x.permuted.low<=0&&x.permuted.high>=0);
 close(x.randomFrames.mean,0);close(x.randomFrames.p95,0);
 const contaminated=fixture(e);
@@ -409,10 +415,15 @@ assert.throws(()=>vaoFit(linear.map(x=>({...x,draws:2*x.vao+1}))),/singular/);
 assert.throws(()=>vaoFit(linear.map(x=>({...x,vao:0}))),/singular/);
 const overlap=fixture(e);
 overlap.prof.main[1][3].push(...overlap.prof.main[7][3].splice(0));
-assert.throws(()=>reduceRun(overlap,e),/permuted VAO placebo/);
+close(reduceRun(overlap,e).shown[0].charged,4);
 overlap.prof.main[7][3].push(['1_25_0',1,1]);
 const both=reduceRun(overlap,e);
+close(both.shown[0].charged,4);
 close(both.shown[0].high-both.shown[0].low,.25);
+const frameCase=fixture(e);
+for(let i=1;i<13;i++)frameCase.prof.main[1][3].push(...frameCase.prof.main[1+6*i][3].splice(0));
+frameCase.prof.main[1][2]=13;
+close(reduceRun(frameCase,e).showFrame,.25);
 const compile=fixture(plan('B').find(e=>e.id.endsWith('_P3')));
 compile.prof.units[1][4]=4;compile.prof.programs[1]=[11,12];
 const good=reduceRun(compile,compile.entry);
@@ -453,9 +464,47 @@ assert.throws(()=>stageReport('A',()=>({finished:false})),/incomplete plan/);
 const stale=fixture(e);stale.entry.siteHash='unpatched';
 assert.throws(()=>reduceRun(stale,stale.entry),/unpinned/);
 const A=report('A'),B=report('B');
-for(const [col,v] of [[5,99],[6,1011],[6,989]]){
-  assert.throws(()=>report('A',r=>{if(r.prof.arm==='P1a')r.prof.main[2][col]=v;}),/P1a (calls|triangles)/);
+const bindBoundary=report('B',r=>{
+  if(r.prof.arm==='P2')for(const u of r.prof.units)if(u[0]==='warm')u[4]=1.5;
+});
+assert.equal(bindBoundary.bind.adjusted,1);
+assert(bindBoundary.bind.noisy);
+assert.equal(decide(A,bindBoundary).decision,'A repeat');
+assert(Math.abs(A.placebo.limit-2.935)<.001&&Math.abs(B.placebo.limit-3.144)<.001);
+assert.equal(A.placebo.N,15);assert.equal(B.placebo.N,42);
+assert.equal(A.placebo.k,4);assert.equal(B.placebo.k,7);
+assert.equal(Object.keys(B.placebo.Z).length,6);
+const submissions=(col,v,count)=>report('A',r=>{
+  if(r.id==='r24A_P1a_2_30_stream_P1a')
+    for(const row of r.prof.main.slice(1,count+1))row[col]=v;
+}).summary.P1a.steadyDelta.perRep[1];
+const groups=[{idxCount:2400},{idxCount:600}];
+groups[1].idxCount/=2;
+for(const [col,v] of [[5,99],[6,989],[6,groups.reduce((s,g)=>s+g.idxCount/3,0)]]){
+  assert.throws(()=>submissions(col,v,3),/P1a under-draw/);
 }
+const boundary=report('A',r=>{
+  if(r.prof.arm!=='P1a')return;
+  for(let i=200;i<264;i++)r.t.s[i]+=.1;
+  for(const row of r.prof.main.slice(1,3)){row[5]=99;row[6]=900;}
+}).summary.P1a.steadyDelta.perRep[0];
+assert.equal(boundary.matched,200);assert.equal(boundary.underDraw,2);
+close(boundary.triangleRatio.min,.9);close(boundary.triangleRatio.p05,1);
+assert.equal(submissions(5,99,2).underDraw,2);
+assert.equal(submissions(6,990,264).underDraw,0);
+const over=submissions(6,1090,264);
+for(const k of ['min','p05','p50','p95','max']){
+  close(over.triangleRatio[k],1.09);close(over.callRatio[k],1);
+}
+const noise=report('B',r=>{
+  if(!r.id.includes('_1_30_stream_'))return;
+  for(const u of r.prof.units)if(u[0]==='warm'){
+    if(r.prof.arm==='P1a')u[4]=2.6;
+    if(r.prof.arm==='P2'||r.prof.arm==='P3')u[4]=2.5;
+  }
+});
+assert(noise.summary.P1a.noisy&&noise.bind.noisy&&noise.upload.noisy);
+assert.equal(decide(A,noise).decision,'A repeat');
 const oracle=fixture(plan('B').find(e=>e.id.includes('_oracle_')));
 for(const row of oracle.prof.frames)row[10]=0;
 assert(reduceRun(oracle,oracle.entry).oracle);
@@ -472,7 +521,7 @@ assert.equal(steady.steadyDelta.perRep[0].matched,263);
 close(steady.steadyDelta.outside,.2);close(steady.steadyDelta.render,.3);
 close(steady.delta.charged.p50,A.summary.P1a.delta.charged.p50);
 assert.equal(decide(A).decision,'GO B');assert.equal(decide(A,B).decision,'C + upload');
-close(B.bind.raw,.5);close(B.bind.adjusted,1);assert.deepEqual(B.u1,{P1b:true,P3:true});
+close(B.bind.raw,.55);close(B.bind.adjusted,1.05);assert.deepEqual(B.u1,{P1b:true,P3:true});
 const fail=report('B',r=>{
   if(r.mode==='stream'&&r.speed===82){
     if(r.prof.arm==='P3')r.t.late[0]=1;
@@ -483,6 +532,9 @@ assert.equal(B.outsideVao['82/P0'],144);
 assert.deepEqual(fail.u1,{P1b:false,P3:false});
 const line=(p,x)=>{for(const k of ['low','high','charged'])p.treatment[k].p50=x;};
 line(A.summary.P4,3);assert.equal(decide(A,B).decision,'B');
+A.summary.P4.showFrameIncrease=1;assert.equal(decide(A,B).decision,'C + upload');
+B.summary.P3.showFrameIncrease=1;assert.equal(decide(A,B).decision,'C');
+B.summary.P3.showFrameIncrease=0;
 line(A.summary.P4,3.001);line(B.summary.P1a,3.6);assert.equal(decide(A,B).decision,'D');
 line(B.summary.P1a,3.601);assert.equal(decide(A,B).decision,'E design');
 B.bind.bounds=[.9,.9];assert.equal(decide(A,B).decision,'E profile');
@@ -555,3 +607,112 @@ console.log(JSON.stringify(r));
     assert x["methods"]["msPerVao"] == .75
     assert x["vaoFit"]["cHat"] == pytest.approx(.0625)
     assert x["nonShowFit"]["frames"] == 240
+
+
+GATES = r"""
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+const [tool,file]=process.argv.splice(1);
+const {decide,placeboGate,plan}=await import(pathToFileURL(tool));
+const diag=JSON.parse(readFileSync(file,'utf8').trim());
+assert.equal(diag.decision,'A repeat');
+const result=decide(diag.A);
+assert.equal(result.decision,'GO B');
+assert.deepEqual(result.bounds,['GO B','GO B']);
+assert(Math.abs(result.saving-1.43)<.01);
+const arms=plan('A').map(e=>e.id.split('_').at(-1));
+const rows=arms.map(arm=>({arm,permuted:{pass:true,z:0}}));
+for(let i=0;i<3;i++)rows[i].permuted.pass=false;
+assert.equal(placeboGate(rows).F,3);
+rows[3].permuted.pass=false;
+assert.throws(()=>placeboGate(rows),/permuted placebo 4 of 15/);
+for(const r of rows)r.permuted={pass:true,z:r.arm==='P4'?-1.46:0};
+assert.equal(placeboGate(rows).Z.P4,-2.92);
+for(const r of rows)if(r.arm==='P4')r.permuted.z=-1.47;
+assert.throws(()=>placeboGate(rows),/placebo bias P4/);
+"""
+
+
+def test_gate_replay():
+    tool = GEN.with_name("analyse_r24pre.mjs")
+    diag = GEN.parents[1] / "results_r24pre_win2/report-A_diag.json"
+    subprocess.run(["node", "--input-type=module", "-e", GATES, tool, diag], check=True)
+
+
+def test_placebo_calibration():
+    script = r"""
+import {placeboGate,plan} from './research/places/r2/tools/analyse_r24pre.mjs';
+import assert from 'node:assert/strict';
+const arms=plan('A').map(e=>e.id.split('_').at(-1));
+let old=0,full=0,half=0;
+for(const seed of [20261216,32711,15731,9127]){
+  let state=seed;
+  const uniform=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)+.5)/2**32;
+  for(let i=0;i<2500;i++){
+    const sample=arms.map(()=>Math.sqrt(-2*Math.log(uniform()))*Math.cos(2*Math.PI*uniform()));
+    if(sample.some(z=>Math.abs(z)>1.96))old++;
+    for(const scale of [1,2]){
+      const rows=sample.map((v,j)=>({arm:arms[j],permuted:{pass:Math.abs(v*scale)<=1.96,z:v*scale}}));
+      try{placeboGate(rows);}
+      catch(e){
+        assert.match(e.message,/^(permuted placebo|placebo bias)/);
+        if(scale===1)full++;else half++;
+      }
+    }
+  }
+}
+console.log({old,full,half});
+assert(full<=200&&half>=8000);
+"""
+    subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT, check=True)
+
+
+def test_attempt_reader(tmp_path):
+    tool = GEN.with_name("analyse_r24pre.mjs")
+    (tmp_path / "r24A__done.json").write_bytes(b"{}")
+    result = subprocess.run(["node", tool, "rereduce", tmp_path], text=True, capture_output=True)
+    assert result.returncode and "attempt hash r24A__done" in result.stderr
+    script = ANALYSIS.split("const e=plan('A')[0]")[0] + r"""
+const {attemptReader}=await import('./research/places/r2/tools/analyse_r24pre.mjs');
+const {createHash}=await import('node:crypto');
+const {writeFileSync}=await import('node:fs');
+const dir=process.argv.pop(),files=new Map(),lines=[];
+for(const e of plan('A'))files.set(e.id,fixture(e));
+files.set('r24A__done',{plan:'r24A',finished:true,errors:[],done:15,total:15});
+for(const [id,r] of files){
+  const bytes=JSON.stringify(r);
+  writeFileSync(dir+'/'+id+'.json',bytes);
+  lines.push(createHash('sha256').update(bytes).digest('hex')+'  '+id+'.json');
+}
+assert.throws(()=>attemptReader(dir,lines.slice(1).join('\n')),/incomplete/);
+assert.throws(()=>attemptReader(dir,[...lines,lines[0]].join('\n')),/duplicate/);
+const A=stageReport('A',attemptReader(dir,lines.join('\r\n')));
+assert.equal(decide(A).decision,'GO B');
+"""
+    subprocess.run(["node", "--input-type=module", "-e", script, tmp_path, tool], cwd=ROOT, check=True)
+
+
+@pytest.mark.parametrize("old,new,replay", [
+    ("assert(F<k,", "assert(F<=k,", True),
+    ("Math.abs(Z[arm])<=limit", "Z[arm]<=limit", True),
+    ("high:delta.high.p50", "high:crossHigh", True),
+    ("cost/t.simultaneous", "cost", True),
+    ("spans(treatment.charged,3)||", "spans(treatment.charged,3.6)||", True),
+    ("y.calls<x.calls||", "false||", False),
+    ("y.triangles<.99*x.triangles", "y.triangles!==x.triangles", False),
+    ("p4.showFrameIncrease<1", "p4.showIncrease[i]<1", False),
+    ("noisy:spans(stats(adjustedReps),threshold)", "noisy:false", False),
+])
+def test_gate_mutation(tmp_path, old, new, replay):
+    source = GEN.with_name("analyse_r24pre.mjs").read_text()
+    assert source.count(old) == 1
+    mutant = tmp_path / "mutant.mjs"
+    fly = (ROOT / "compiler/web/static/fly.js").as_uri()
+    mutant.write_text(source.replace(old, new).replace("../../../../compiler/web/static/fly.js", fly))
+    args = [mutant]
+    if replay:
+        args.append(GEN.parents[1] / "results_r24pre_win2/report-A_diag.json")
+    result = subprocess.run(["node", "--input-type=module", "-e", GATES if replay else ANALYSIS, *args],
+                            text=True, capture_output=True)
+    assert result.returncode and "AssertionError" in result.stderr, result.stderr

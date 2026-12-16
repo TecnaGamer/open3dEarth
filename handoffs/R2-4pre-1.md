@@ -125,3 +125,29 @@ DEDUCED. A deterministic shuffled fit on the synthetic simultaneous-show case ex
 
 LOCAL-MEASURED. Final requested background pytest command after the route and oracle amendment passed 53 tests in 77.00 s, exit 0. Peak sampled owned tree RSS 1,224,888,320 bytes, nice 19, CPU 15, no virtual limit. git diff --check passed. Repository reader remains f9124e06622f0c1910929b7a23bf211baa84990cf54fc27b2082af19ea03b8c0. No running tests, GPU, browser, network or commits.
 DEDUCED continuation. Independent review and Windows reframe on the original 14 valid runs remain open. Keep A2 on hold. Use the scratch-only driver recipe before any authorized repeat.
+
+## R2-4pre-gates checkpoint (2026-12-16)
+
+LOCAL-MEASURED. HEAD e142bf6 reducer 8df120f11ae98a0cd899e0a04dd3562f00670921873c98de12cb977c60219a7a returned A repeat on report-A_diag.json (GO B, STOP). The replay regression failed on that verdict. The merged-show regression hit the obsolete per-run assert. The diagnostic is UTF-8 with BOM. The first test harness import triggered the CLI until argv was consumed before import.
+LOCAL-MEASURED. After G1–G5, focused tests passed including GO B at both ends. Calibrated / halved CI rejections 145 / 8126 of 10,000. Full serial pytest including source mutations started. Continue with verification, recipe and kill table here. No raw Windows files locally.
+DEDUCED. P4 3.546–4.280 spans 3.6, which only gates P1a under §4.4. Testing 3.6 on P4 reproduced the erroneous A repeat. The synthetic B control with perfectly periodic VAOs triggered P0 bias. Keep the gate and seeds fixed, vary VAO positions within five-frame groups in the fixture (same count and known slope).
+
+### R2-4pre-gates final verification and kill table
+
+LOCAL-MEASURED. Reducer SHA-256 63544dbf67ce3111942b24b6c3f6e0a94c79ee16c2d8b7c917c6fa5464e04ee3 matches the recipe. Final requested three-suite background command passed 65 tests in 84.18 s, exit 0. CPU 15, nice 19, peak sampled owned process group RSS 1,214,754,816 bytes. No reader or generator changes. A2 diagnostic replay through decide returned GO B at both bounds, saving about 1.43 ms. G2 rejects the halved second group and accepts +9% and exactly 2/200 deficient frames. Simulation seeds [20261216, 32711, 15731, 9127], 2,500 plans each, old 53.79%, amended 1.45%, half-width rejection 81.26%.
+
+LOCAL-MEASURED. test_gate_mutation ran single source substitutions in temporary module copies. Each unmodified harness passed and each mutant raised an assertion.
+
+| Mutant | Change | Killing check | Result |
+|---|---|---|---|
+| G01 | Accept F = k | Four failures in 15 | Killed |
+| G02 | Ignore negative Stouffer bias | P4 Z = −2.94 | Killed |
+| G03 | Pair high with opposite low | Diagnostic bounds both GO B | Killed |
+| G04 | Give every tile the entire show | Diagnostic paired saving | Killed |
+| G05 | Replace general 3.0 cutoff with 3.6 | P4 diagnostic range | Killed |
+| G06 | Ignore call deficits | Three low-call frames | Killed |
+| G07 | Reject every triangle mismatch | 99% boundary and over-draw | Killed |
+| G08 | Use attributed tile show for P4 | Strict frame increase at 1 ms | Killed |
+| G09 | Disable adjusted noise | Bind equality and straddling contrasts | Killed |
+
+DEDUCED continuation. Independent diff review remains open. On Windows use the recipe's rereduce command once against r24w2/results_r23i. The CLI checks the archived manifest and hashes. Acceptance still depends on the raw stage passing G1/G2. No timed run, remote access or stage authorization here.
