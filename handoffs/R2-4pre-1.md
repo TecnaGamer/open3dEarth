@@ -97,3 +97,31 @@ LOCAL-MEASURED. During reducer fixture setup, node -e passed the module path as 
 
 LOCAL-MEASURED. Final requested background pytest command **41 passed in 72.60 s**, exit 0, peak sampled owned group RSS 1,222,780 KiB. Serial, nice 19, CPU 15, no virtual limit. Repo reader SHA-256 remains f9124e06622f0c1910929b7a23bf211baa84990cf54fc27b2082af19ea03b8c0. All 33 reviewer mutants detected. No tests left running.
 DEDUCED continuation. Obtain independent review before interpreting the numbers. Windows operator must complete step 0.2, check isolation and pins, then follow tools/R2-4pre_RUN.md. No architecture go or performance conclusion from fixtures.
+
+## R2-4pre-metric checkpoint
+
+LOCAL-MEASURED. Old estimator failed the equal-cost regression by 4.415833 ms/tile. First probe suite passed 45 tests after correcting fake clock expectations and separating a placebo rejection fixture from simultaneous shows. First full suite started in background. New detached reader SHA-256 c12a00c293b6d436e2c99319276749f6a147fb791ca01e14b119c71ecd6d7506.
+DEDUCED. See R2-4pre_NOTES.md amendment. Finish route matching and oracle coverage, recipe, kill table and final serialized tests. Windows evidence stays open. No raw void2 here.
+
+### R2-4pre-metric kill table
+
+LOCAL-MEASURED. The following generated-reader mutations each reached an assertion in test_mutation. The unmodified fake-GL replay passed on all six arms. P1a and P0 have identical visible index ranges and materials across 97 draws in two chunks. Each referenced xyz agrees within half the computed slice step, including the singleton tail. The fourth component is unchanged.
+
+| ID | Mutant | Detecting check |
+|---|---|---|
+| V1 | Skip final vertex per range | Decoded placement |
+| V2 | Floor instead of nearest | Half-step error |
+| V3 | Shift xyz write by one element | Position or fourth component |
+| V4 | Decode with slice step instead of source step | Decoded placement |
+| V5 | Omit extent from step | Wide second chunk scale |
+| V6 | Omit y offset | Union minimum |
+| V7 | Omit build clock deduction | Deterministic build duration |
+| V8 | Zero requant entry | Aligned slice clocks |
+| V9 | Zero P0 render calls | Final 97 submissions |
+| V10 | Zero P4 triangles | Final 97 triangles |
+| V11 | Drop origin and slice offset from box | Decoded union bounds |
+
+DEDUCED. A deterministic shuffled fit on the synthetic simultaneous-show case excluded zero. The negative test requires rejection. A second fixture with L1 visibility occupying the vacated frame separately checks simultaneous L2 allocation. No placebo retries. The fixed-seed test can reject a true null by chance. Historical diagnostics expose failed placebo status, never a stage decision. Thresholds for steady time remain a review decision. Route matching uses recorded 0.1 m bins and reports unmatched tails and gaps. The oracle fit is intentionally absent because preloading can leave zero VAOs. See tools/R2-4pre_RUN.md for bootstrap and sampling choices.
+
+LOCAL-MEASURED. Final requested background pytest command after the route and oracle amendment passed 53 tests in 77.00 s, exit 0. Peak sampled owned tree RSS 1,224,888,320 bytes, nice 19, CPU 15, no virtual limit. git diff --check passed. Repository reader remains f9124e06622f0c1910929b7a23bf211baa84990cf54fc27b2082af19ea03b8c0. No running tests, GPU, browser, network or commits.
+DEDUCED continuation. Independent review and Windows reframe on the original 14 valid runs remain open. Keep A2 on hold. Use the scratch-only driver recipe before any authorized repeat.

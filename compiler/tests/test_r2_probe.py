@@ -52,7 +52,7 @@ function run(src,arm,fail=false,heavy=false,flags=null){
     gl.getExtension=()=>null;
     lib={};
     
-    renderer={info:{programs:[]},getContext:()=>gl,
+    renderer={info:{programs:[],render:{}},getContext:()=>gl,
       compile(scene){
         scene.traverse(x=>{
           if(x.material?.isShaderMaterial){
@@ -88,21 +88,29 @@ function run(src,arm,fail=false,heavy=false,flags=null){
             calls.push([start,count,m.isShaderMaterial?'upload':m.name]);
           }
         });
+        this.info.render={calls:calls.length,triangles:calls.reduce((s,r)=>s+r[1]/3,0)};
         trace.push(calls);
       }};
     installProfile(gl);bootCompile();
     const o=new THREE.Group();root.add(o);o.visible=false;
     const n={id:'2_0_0',loads:1,lvl:2,geo:{origin:[0,0,0]},kidsN:[],obj:o,state:'warm',warmI:0};
-    const draws=[],chunks=[];
+    const draws=[],chunks=[],blob=new ArrayBuffer(heavyFixture?6000000:8192);
+    let baseOff=0;
     for(const size of (heavyFixture?[24,12,12]:[49,48])){
-      const nv=heavyFixture?(chunks.length?65530:111400):3;
+      const nv=heavyFixture?(chunks.length?65530:111400):size*3;
       chunks.push({firstDraw:draws.length,nDraws:size,fmt:7,is:2,nv,ni:size*3,
-        posOff:0,nrmOff:nv*8,uvOff:nv*12,idxOff:nv*16,bytes:nv*16+size*6});
-      for(let i=0;i<size;i++)draws.push({class:0,material:i%2,idxStart:3*i,idxCount:3,
-        lo:[i*10,0,0],step:i%2?3:2,qmin:[0,0,0],qmax:[2,2,2],rad2x4:12});
+        posOff:baseOff,nrmOff:baseOff+nv*8,uvOff:baseOff+nv*12,idxOff:baseOff+nv*16,bytes:nv*16+size*6});
+      const xyz=new Uint16Array(blob,baseOff,4*nv),indices=new Uint16Array(blob,baseOff+nv*16,size*3);
+      for(let v=0;v<size*3;v++){
+        xyz.set([1+v%3,4-v%3,5+v%3,99+v],4*v);
+        indices[v]=v;
+      }
+      baseOff+=Math.ceil(chunks.at(-1).bytes/8)*8;
+      for(let i=0;i<size;i++)draws.push({vtxBase:i*3,class:0,material:i%2,idxStart:3*i,idxCount:3,
+        lo:[i*(chunks.length===1?10:10000),-i,7],step:i%2?3:2,qmin:[1,2,5],qmax:[3,4,7],rad2x4:12});
     }
     mats={o3e_v_asphalt:{name:'asphalt',aoMap:{}},a:{name:'a'},b:{name:'b',aoMap:{}}};
-    const j={m:{core:{draws,chunks,names:['a','b']},blob:new ArrayBuffer(heavyFixture?2000000:512)},n,o,ci:0,gb:0};
+    const j={m:{core:{draws,chunks,names:['a','b']},blob},n,o,ci:0,gb:0};
     while(j.ci<chunks.length)chunkBuild(j);
     n.warmM=o.children.slice();warmQ.push(n);
     const before=n.warmM.map(x=>[x.material,{...x.geometry.drawRange}]);
@@ -134,8 +142,8 @@ assert.equal(p.arm,variant);
 assert.equal(p.bootPrograms,upload?1:0);
 assert.deepEqual(p.programs,[[+upload,+upload],[+upload,+upload],...warms.map((_,i)=>[+(upload||i>0),1])]);
 assert.equal(p.bufferData.length,p.units.length);
-assert.deepEqual(p.parts.slice(0,2).map(a=>a[0][5]),[342,336]);
-assert.deepEqual(p.parts.slice(2).map(a=>a[0][5]),variant==='P1b'?[342,0,336,0]:[678,0]);
+assert.deepEqual(p.parts.slice(0,2).map(a=>a[0][5]),[2646,2592]);
+assert.deepEqual(p.parts.slice(2).map(a=>a[0][5]),variant==='P1b'?[2646,0,2592,0]:[5238,0]);
 if(variant==='P1b'||variant==='P3'){
   const big=run(source,variant,false,true).p;
   if(variant==='P1b')assert.deepEqual(big.parts.slice(3).map(a=>a[0].slice(3)),
@@ -143,13 +151,15 @@ if(variant==='P1b'||variant==='P3'){
 }
 if(variant==='P2')assert.equal(new Set(meshes.flatMap(x=>x.material)).size,1);
 assert.deepEqual(builds.map(r=>r[5]),grouped?[3,2]:[49,48],'build rows');
-assert(builds.every(r=>r[4]===1&&r[2]==='2_0_0'));
+assert(builds.every(r=>r[4]===1+(grouped?r[5]:0)&&r[2]==='2_0_0'));
 assert.equal(p.parts.length,p.units.length);
+assert.deepEqual(p.requant,[...(grouped?[3,2]:[0,0]),...warms.map(()=>0)]);
+assert.deepEqual(p.main.at(-1).slice(5),[97,97]);
 assert.equal(p.createBuffer.length,p.units.length);
 assert.deepEqual(p.parts.slice(2).map(a=>a[0][4]),variant==='P1b'?[24,25,24,24]:grouped?[73,24]:[96,1],'units');
-assert.equal(warms.reduce((s,r)=>s+r[8],0),678,'bytes');
+assert.equal(warms.reduce((s,r)=>s+r[8],0),5238,'bytes');
 assert.equal(warms.reduce((s,r)=>s+r[12],0),upload&&grouped?5:97,'draws');
-assert.equal(stats.warmBytes,678);
+assert.equal(stats.warmBytes,5238);
 assert.equal(p.main.flatMap(r=>r[3]).length,1,'show');
 assert.equal(p.main.at(-2)[3][0][0],'2_0_0');
 assert(p.main.every(r=>r[1]>r[2]&&r[2]>0));
@@ -161,10 +171,38 @@ for(let i=0;i<97;i++)assert.deepEqual(visible[i].slice(0,2),[3*(i<49?i:i-49),3])
 if(grouped){
   const g=meshes[0].geometry;
   assert.equal(g.groups.length,24,'split');
-  assert.deepEqual(g.boundingBox.min.toArray(),[0,0,0]);assert.equal(g.boundingBox.max.x,118,'bounds');
-  assert(g.boundingSphere.containsPoint(new T.Vector3(118,3,3)));
+  assert.deepEqual(g.boundingBox.min.toArray(),[0,0,0]);assert.equal(g.boundingBox.max.x,79,'bounds');
+  assert(g.boundingSphere.containsPoint(g.boundingBox.getCenter(new T.Vector3())));
   assert(g.attributes.uv2===g.attributes.uv&&g.attributes.uv.isFloat16BufferAttribute);
   assert(g.index===meshes[1].geometry.index);
+}
+if(variant==='P1a'){
+  const control=run(source,'P0');
+  assert.deepEqual(visible,control.trace.at(-1));
+  let draw=0;
+  for(const mesh of meshes){
+    const g=mesh.geometry,step=mesh.scale.x;
+    const originals=control.meshes.slice(draw,draw+g.groups.length);
+    const bounds=originals.map(x=>x.geometry.boundingBox.clone().applyMatrix4(x.matrix));
+    const union=bounds.reduce((b,x)=>b.union(x),new T.Box3());
+    const extent=union.getSize(new T.Vector3()).toArray();
+    assert.equal(step,Math.max(...originals.map(x=>x.scale.x),...extent.map(v=>v/65535)));
+    assert.deepEqual(mesh.position.toArray(),union.min.toArray());
+    assert(g.boundingBox.clone().applyMatrix4(mesh.matrix).max.distanceTo(union.max)<1e-8);
+    for(const group of g.groups){
+      const ref=control.meshes[draw++];
+      for(let j=group.start;j<group.start+group.count;j++){
+        const decode=x=>{
+          const geom=x.geometry,v=geom.index.array[j],a=geom.attributes.position.array;
+          return [new T.Vector3().fromArray(a,4*v).applyMatrix4(x.matrix),a[4*v+3]];
+        };
+        const [actual,w]=decode(mesh),[expected,pad]=decode(ref);
+        assert.equal(w,pad);
+        assert(actual.sub(expected).toArray().every(d=>Math.abs(d)<=step/2+1e-9),'placement');
+      }
+    }
+  }
+  assert.equal(draw,97);
 }
 if(upload){
   assert(trace[0].every(r=>r[1]===3&&r[2]==='upload'),'upload');
@@ -216,7 +254,17 @@ def test_arm(site, arm):
     ("P0", "p.programs.push([beforeWarm,", "p.programs.push([1,"),
     ("P0", "r[0]='build'", "r[0]='lost'"),
     ("P1a", "Math.min(i+24,", "Math.min(i+23,"),
-    ("P1a", "a.lo[k]-d.lo[k]", "0"),
+    ("P1a", "a.lo[k]+q[k]*a.step-L0[k]", "q[k]*a.step"),
+    ("P1a", "v<end", "v<end-1"),
+    ("P1a", "Math.round((a.lo", "Math.floor((a.lo"),
+    ("P1a", "4*v+k", "4*v+k+1"),
+    ("P1a", "qpos[at]*a.step", "qpos[at]*step"),
+    ("P1a", "hi[k]-L0[k]", "0"),
+    ("P1a", "og.y+L0[1]", "og.y"),
+    ("P1a", "-t-j.requant", "-t"),
+    ("P1a", "p.requant.push(j.requant)", "p.requant.push(0)"),
+    ("P0", "phase,renderer.info.render.calls", "phase,0"),
+    ("P4", "renderer.info.render.triangles]", "0]"),
     ("P1b", "predicted>0.8", "predicted>8"),
     ("P2", "(shared ||= material('o3e_v_asphalt'))", "mat"),
     ("P3", "x.material=cheap;", ""),
@@ -240,7 +288,8 @@ def test_site_integrity(site, tmp_path):
     reader = site / "reader.js"
     recipe = GEN.with_name("R2-4pre_RUN.md").read_text()
     assert reader.stat().st_mode & 0o777 == 0o644
-    assert hashlib.sha256(reader.read_bytes()).hexdigest() in recipe
+    assert hashlib.sha256(reader.read_bytes()).hexdigest() == "c12a00c293b6d436e2c99319276749f6a147fb791ca01e14b119c71ecd6d7506"
+    assert "c12a00c293b6d436e2c99319276749f6a147fb791ca01e14b119c71ecd6d7506" in recipe
     assert "8b4a47b928f650cb86f3ab7a42ba956f84ada1d485c88e703f5d8fe3d3d24444" in recipe
     base = site.parents[1]
     failed = site.with_name("failed")
@@ -268,7 +317,7 @@ def test_site_integrity(site, tmp_path):
 ANALYSIS = r"""
 import assert from 'node:assert/strict';
 import {pathToFileURL} from 'node:url';
-const {plan,reduceRun,stageReport,fit,decide}=await import(pathToFileURL(process.argv.pop()));
+const {plan,reduceRun,stageReport,fit,decide,vaoFit}=await import(pathToFileURL(process.argv.pop()));
 const close=(a,b)=>assert(Math.abs(a-b)<1e-8,a+' != '+b);
 for(const [s,n] of [['A',15],['B',54]]){
   const entries=plan(s);
@@ -295,17 +344,18 @@ assert(fit(data.map(t=>({...t,objects:t.groups}))).rankDeficient);
 
 function fixture(e){
   const q=new URLSearchParams(e.q),arm=q.get('probe'),pair=e.id.split('_')[1];
-  const p={arm,units:[],main:[],frames:[],multi:[],parts:[],programs:[],createBuffer:[],bufferData:[],
+  const p={arm,methods:{createVertexArray:{calls:4,ms:1},vertexAttribPointer:{ms:2}},requant:[],units:[],main:[],frames:[],multi:[],parts:[],programs:[],createBuffer:[],bufferData:[],
     fixesEffective:[14,10],bootPrograms:11,dropped:0};
-  const t={dt:[],work:[],late:[],sw:[],sin:[]};
+  const t={s:[],dt:[],work:[],late:[],sw:[],sin:[]};
   const row=(kind,f,id,lvl,ms)=>[kind,f,id,lvl,ms,...Array(13).fill(0)];
-  for(let f=0;f<=150;f++){
+  for(let f=0;f<=264;f++){
     const show=f%6===1&&f<145;
-    p.main.push([f,show?5.25:5,show?3.25:3,[],f?'run':'boot']);
+    p.main.push([f,show?5.25:5,show?3.25:3,[],f?'run':'boot',100,1000]);
     const outside=row('frame',f,null,null,1);
-    if(f%6===3&&f<145){outside[10]=2;outside[4]=1.125;}
+    outside[12]=10+f%7;
+    if(f>144&&f%5===0){outside[10]=2;outside[4]=1.125;}
     p.frames.push(outside);
-    if(f){t.dt.push(16);t.work.push(5);t.late.push(0);t.sw.push(.1);t.sin.push(.1);}
+    if(f){t.s.push(f);t.dt.push(16);t.work.push(5);t.late.push(0);t.sw.push(.1);t.sin.push(.1);}
   }
   const warm=({P0:3.5,P1a:2,P1b:.5,P2:1,P3:.75,P4:3})[arm]+(pair==='P2'?.5:0);
   for(let i=0;i<33;i++){
@@ -316,13 +366,13 @@ function fixture(e){
       const u=row(stage,f,id,lvl,stage==='warm'?warm:.25);
       u[5]=3;u[6]=1;
       if(stage==='warm'){u[8]=bytes;u[9]=.2;if(f)p.main[f][1]+=warm;}
-      p.units.push(u);p.parts.push([a.slice()]);p.programs.push([11,11]);p.createBuffer.push(0);p.bufferData.push(0);
+      p.requant.push(0);p.units.push(u);p.parts.push([a.slice()]);p.programs.push([11,11]);p.createBuffer.push(0);p.bufferData.push(0);
     }
     if(i<25)p.main[i===24?0:1+i*6][3].push(a.slice(0,3));
   }
   return {id:e.id,entry:structuredClone(e),prof:p,t,path:'street',speed:+q.get('speed'),mode:q.get('flymode'),
     fixes:[1,2,10,14],load:{tilesLoaded:33,errors:[]},hiddenDuringRun:0,attempt:1,pop:{n:2,maxPct:.3},swaps:[],
-    core:{on:true,workers:[{on:true}],tiles:33,draws:2251,chunks:33,fallbacks:[],badBlob:0,warmN:96,warmIso:false}};
+    core:{on:true,workers:Array(4).fill({on:true}),tiles:33,draws:2251,chunks:33,fallbacks:[],badBlob:0,warmN:96,warmIso:false}};
 }
 const e=plan('A')[0],r=fixture(e),x=reduceRun(r,e);
 const vary=fixture(e);
@@ -333,8 +383,34 @@ assert.equal(x.early.length,1);assert.equal(x.shown.length,24);
 close(x.deferred,.125);assert.equal(x.outsideVao,48);
 close(x.shown[0].show,.25);close(x.shown[0].main,.25);close(x.stats.charged.p50,4.125);
 assert(x.over2&&!x.u1);
+assert.equal(x.vaoFit.frames,120);
+close(x.vaoFit.cHat,.0625);close(x.deferredLow,.125);close(x.deferredHigh,.125);
+assert(x.permuted.pass&&x.permuted.low<=0&&x.permuted.high>=0);
+close(x.randomFrames.mean,0);close(x.randomFrames.p95,0);
+const contaminated=fixture(e);
+for(const row of contaminated.prof.frames){
+  const f=row[1];
+  if(f===1||f===6){row[10]=24;row[4]=500;}
+  row[9]=row[10]*.1;row[15]=row[10]*.2;row[16]=row[10]*.3;
+  row[4]+=row[9]+row[15]+row[16];
+}
+const clean=reduceRun(contaminated,e);
+close(clean.vaoFit.cHat,.0625);close(clean.deferred,.1875);
+assert.equal(clean.totalVao,96);assert.equal(clean.outsideVao,72);
+const noisy=fixture(e);
+for(const row of noisy.prof.frames)if(row[10])row[4]+=row[1]>204?.04:-.04;
+const band=reduceRun(noisy,e);
+assert(band.deferredLow<band.deferred&&band.deferredHigh>band.deferred);
+close(band.shown[0].low,4+band.deferredLow);close(band.shown[0].high,4+band.deferredHigh);
+const linear=Array.from({length:80},(_,i)=>({draws:i,vao:i%3,y:4+.1*i-.4*(i%3)}));
+close(vaoFit(linear).cHat,-.4);
+assert.throws(()=>vaoFit(linear.slice(0,39)),/too few/);
+assert.throws(()=>vaoFit(linear.map(x=>({...x,draws:2*x.vao+1}))),/singular/);
+assert.throws(()=>vaoFit(linear.map(x=>({...x,vao:0}))),/singular/);
 const overlap=fixture(e);
 overlap.prof.main[1][3].push(...overlap.prof.main[7][3].splice(0));
+assert.throws(()=>reduceRun(overlap,e),/permuted VAO placebo/);
+overlap.prof.main[7][3].push(['1_25_0',1,1]);
 const both=reduceRun(overlap,e);
 close(both.shown[0].high-both.shown[0].low,.25);
 const compile=fixture(plan('B').find(e=>e.id.endsWith('_P3')));
@@ -349,16 +425,17 @@ for(const u of oversized.prof.units)if(u[0]==='warm')u[9]=.9;
 assert(reduceRun(oversized,compile.entry).u1);
 const m=fixture(e),p=m.prof;
 p.parts[3].push(...p.parts[1]);p.units[3][5]+=3;p.units[3][6]++;
-for(const k of ['units','programs','parts','createBuffer','bufferData'])p[k].splice(1,1);
+for(const k of ['units','requant','programs','parts','createBuffer','bufferData'])p[k].splice(1,1);
 assert.throws(()=>reduceRun(m,e),/mixed/);
 p.multi=[2];const mixed=reduceRun(m,e);
 close(mixed.shown[0].single,0);close(mixed.shown[0].warm,1.75);
 close(mixed.shown[0].low,.625);close(mixed.shown[0].high,4.125);
 for(const corrupt of [
+  r=>r.core.workers.pop(),r=>r.prof.requant.pop(),r=>r.prof.main[0].pop(),
   r=>delete r.prof.arm,r=>r.prof.arm='P1a',r=>r.entry.siteHash='f9124e06622f0c1910929b7a23bf211baa84990cf54fc27b2082af19ea03b8c0',
   r=>r.prof.dropped++,r=>r.prof.main[1][3]=[],r=>r.prof.programs.pop(),r=>r.prof.frames.splice(3,1),
   r=>r.prof.parts[1][0][5]--,r=>r.prof.units[0][4]=null,r=>r.attempt++,r=>r.core.badBlob++,
-  r=>r.prof.main[149][3].push(...r.prof.main[1][3].splice(0)),r=>r.core.workers[0].on=false,
+  r=>r.prof.main[263][3].push(...r.prof.main[1][3].splice(0)),r=>r.core.workers[0].on=false,
   r=>r.prof.units[1][4]=Infinity,r=>r.prof.parts[0][0][2]++,r=>r.t.dt.pop()
 ]){
   const bad=fixture(e);corrupt(bad);assert.throws(()=>reduceRun(bad,e));
@@ -376,6 +453,24 @@ assert.throws(()=>stageReport('A',()=>({finished:false})),/incomplete plan/);
 const stale=fixture(e);stale.entry.siteHash='unpatched';
 assert.throws(()=>reduceRun(stale,stale.entry),/unpinned/);
 const A=report('A'),B=report('B');
+for(const [col,v] of [[5,99],[6,1011],[6,989]]){
+  assert.throws(()=>report('A',r=>{if(r.prof.arm==='P1a')r.prof.main[2][col]=v;}),/P1a (calls|triangles)/);
+}
+const oracle=fixture(plan('B').find(e=>e.id.includes('_oracle_')));
+for(const row of oracle.prof.frames)row[10]=0;
+assert(reduceRun(oracle,oracle.entry).oracle);
+const steady=report('A',r=>{
+  if(r.prof.arm==='P1a'){
+    r.t.s[1]=1.9;
+    r.prof.main[2][5]=1;
+    for(const row of r.prof.frames)row[4]+=.2;
+    for(const row of r.prof.main){row[2]+=.3;row[5]++;row[6]=1010;}
+  }
+}).summary.P1a;
+assert.deepEqual(steady.steadyDelta.perRep[0].unmatched,[1,1]);
+assert.equal(steady.steadyDelta.perRep[0].matched,263);
+close(steady.steadyDelta.outside,.2);close(steady.steadyDelta.render,.3);
+close(steady.delta.charged.p50,A.summary.P1a.delta.charged.p50);
 assert.equal(decide(A).decision,'GO B');assert.equal(decide(A,B).decision,'C + upload');
 close(B.bind.raw,.5);close(B.bind.adjusted,1);assert.deepEqual(B.u1,{P1b:true,P3:true});
 const fail=report('B',r=>{
@@ -401,3 +496,62 @@ def test_analysis():
     result = subprocess.run(["node", "--input-type=module", "-e", ANALYSIS, GEN.with_name("analyse_r24pre.mjs")],
                             text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
+
+
+ARTIFACT = r"""
+const old=[],corrected=[];
+for(const [arm,period] of [['P0',4],['P1a',20]]){
+  const e=plan('A').find(e=>e.id.endsWith('_'+arm)),r=fixture(e);
+  for(const row of r.prof.frames){
+    const f=row[1],vao=+(f%period===0);
+    row[10]=vao;
+    row[12]=10+f%3+100*vao;
+    row[4]=row[13]=.02*row[12];
+  }
+  const x=reduceRun(r,e);
+  assert(x.artifact&&x.permuted.pass&&x.randomFrames.mean>0&&x.randomFrames.p95>=x.randomFrames.mean);
+  old.push(r.prof.frames.slice(1).reduce((s,row)=>s+(row[10]?Math.max(0,row[4]-x.baseline):0),0)/24);
+  corrected.push(x.deferred);
+}
+assert(old[0]-old[1]>2);
+close(corrected[0]-corrected[1],0);
+"""
+
+
+def test_deferred_artifact():
+    script = ANALYSIS.split("const e=plan('A')[0]")[0] + ARTIFACT
+    result = subprocess.run(["node", "--input-type=module", "-e", script, GEN.with_name("analyse_r24pre.mjs")],
+                            text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_reframe(tmp_path):
+    import json
+    tool = GEN.with_name("analyse_r24pre.mjs")
+    script = ANALYSIS.split("const e=plan('A')[0]")[0] + r"""
+const e=plan('A')[0];
+e.siteHash='b486b5c905bfacc78b25d268117ac96efd798faa55d688935b354276f6efb0f9';
+const r=fixture(e);
+delete r.prof.requant;
+for(const row of r.prof.main)row.length=5;
+for(const row of r.prof.frames)row[13]=row[10]?.5:.1;
+assert.throws(()=>reduceRun(r,e),/unpinned/);
+console.log(JSON.stringify(r));
+"""
+    raw = subprocess.check_output(["node", "--input-type=module", "-e", script, tool], text=True)
+    r = json.loads(raw)
+    (tmp_path / (r["id"] + ".json")).write_text(raw)
+    bad_id = r["id"][:-2] + "P4"
+    r["entry"]["id"] = r["id"] = bad_id
+    r["entry"]["q"] = r["entry"]["q"][:-2] + "P4"
+    r["prof"]["arm"] = "P4"
+    r["core"]["workers"].pop()
+    (tmp_path / (bad_id + ".json")).write_text(json.dumps(r))
+    report = json.loads(subprocess.check_output(["node", tool, "reframe", tmp_path]))
+    assert report["diagnosticOnly"] and report["rejected"] == {bad_id: "core"}
+    x, = report["runs"].values()
+    assert x["vao"] == {"frames": 24, "nDraw": 13, "drawMs": .5}
+    assert x["nonVao"]["frames"] == 240 and x["nonVao"]["drawMs"] == .1
+    assert x["methods"]["msPerVao"] == .75
+    assert x["vaoFit"]["cHat"] == pytest.approx(.0625)
+    assert x["nonShowFit"]["frames"] == 240
