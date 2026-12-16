@@ -139,3 +139,26 @@ fn native_panic_is_contained() {
     assert_eq!(unsafe { o3e_last_error(ptr::null_mut()) }, 900);
     assert!(guard(false, || Ok(true)));
 }
+
+/// Diagnostic only. Negative error code or byte length. Null output benchmarks decode + pack.
+/// # Safety
+/// Input is readable for len bytes, non-null output is disjoint and writable for cap bytes.
+#[cfg(feature = "harness")]
+#[no_mangle]
+pub unsafe extern "C" fn o3e_geo_dump(p: *const u8, len: u32, out: *mut u8, cap: u32) -> i32 {
+    guard(None, || {
+        if p.is_null() || len as usize > container::MAX_OBJECT {
+            return Err(Code::Argument.at(0));
+        }
+        let input = unsafe { slice::from_raw_parts(p, len as usize) };
+        let bytes = crate::geo_harness::run(input, !out.is_null())?;
+        if !out.is_null() {
+            if bytes.len() > cap as usize {
+                return Err(Code::Allocation.at(0));
+            }
+            unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
+        }
+        Ok(Some(bytes.len() as i32))
+    })
+    .unwrap_or_else(|| unsafe { o3e_last_error(ptr::null_mut()) }.saturating_neg())
+}

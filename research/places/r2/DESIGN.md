@@ -146,11 +146,11 @@ generator's integer core). A second member `native/o3e-reader-host` (binary) is 
 | `digest.rs` | CRC-32 (table, in-crate), SHA-256 (`sha2`), root digest | o3i_read.mjs crc32, sha256 | - |
 | `container.rs` | O3I v0.1 header, table, payload slices; all checks of o3i_read.mjs | o3i_read.mjs, container.py | bytes, digest |
 | `geo2.rs` | GEO2 v2 decode to integer units | geo2_decode.mjs | bytes |
-| `names.rs` | GMAT, FMAT name tables | geom_decode.decodeNames | bytes |
+| `names.rs` | GMAT and HGRD JSON name arrays (FMAT uses the facade record codec) | geom_decode.decodeNames | bytes |
 | `hgrd.rs` | L0 height grid meshes | geom_l0.mjs | bytes |
 | `fmath.rs` | the only place float library functions live: `sin`, `cos`, `atan2`, `hypot` (crate `libm`), `js_round`, `js_min`, `js_max`, total-order compare | Math.* as used by the JS | libm |
 | `tables.rs` | expander tables: strict JSON subset parser, sha256 pin, kind `o3e-facade-tables@1` | setTables | digest |
-| `facade/records.rs`, `shell.rs` | FACD, BSHL decode | o3i_facade.mjs | bytes |
+| `facade/records.rs`, `shell.rs` | FACD, FMAT and BSHL decode | o3i_facade.mjs | bytes |
 | `facade/segments.rs`, `layout.rs`, `elements/*.rs` | the rules; one file per element class | facade_expand.mjs (1,102 lines) | fmath, tables |
 | `facade/emit.rs` | the element stream: `quad`, `box`, `soup` calls with material, segment frame, level tag | Out.quad, Out.box | - |
 | `rect.rs` | element stream -> rectangle records + residual triangles; records -> triangles | new (option C) | emit |
@@ -258,9 +258,10 @@ vertex arena | index arena | rect arena (layout 1 only)
    registers) are refused with `compile_error!`.
 2. **Integer paths (must equal the JS and Python oracles byte for byte):** container, CRC, SHA-256, varints, GEO2,
    HGRD, names, index and half-float conversion (bit operations), the weld (hash of the exact float32 bit patterns,
-   first-use order), rectangle records and their triangulation. GEO2 arithmetic is done in `i64` where the JS uses
-   float64 on integers below 2^53 (identical results by construction: the JS already refuses larger values); the
-   three places that divide or take a square root keep `f64` with the JS operation order.
+   first-use order), rectangle records and their triangulation. DEDUCED (R2-2) — GEO2 and HGRD read signed
+   residuals as `i64` and reconstruct integral values in `f64` in JS operation order. The GEO2 range check
+   applies to reconstructed values. A parallelogram's intermediate sum can exceed 2^53 even when its final
+   value passes, so an exact integer sum can change the worker result. See R2-2_NOTES.md for reader limits.
 3. **Float paths (facade rules, quantisation scale):** `f64` (and `f32` where the JS uses `Math.fround`) with only
    `+ - * /`, `sqrt`, `floor`, `ceil`, `trunc`, `abs` (IEEE-exact, the same on every target) and the four functions
    of `fmath.rs` (software, from the pinned `libm` source compiled into both targets). Never `mul_add`, never `powi`

@@ -1,4 +1,4 @@
-"""Offline reader parity. Mirror manifests so Cargo only updates a disposable lock."""
+"""Offline reader parity. Mirror the locked workspace and standalone benchmark into scratch."""
 import ctypes
 import hashlib
 from pathlib import Path
@@ -35,10 +35,11 @@ def builds(tmp_path_factory):
     def cargo(cmd, *args, crate=work):
         run("node", "--input-type=module", "-e",
             "import {checkHold} from './bench_kernels.mjs'; checkHold()", cwd=JS)
-        run("cargo", cmd, "--offline", "-j1", "--release", "--target-dir", work / "target",
+        lock = ["--locked"] if crate == work else []
+        run("cargo", cmd, "--offline", *lock, "-j1", "--release", "--target-dir", work / "target",
             *args, cwd=crate)
 
-    pkg = ("-p", "o3e-reader")
+    pkg = ("-p", "o3e-reader", "--features", "harness")
     wasm = ("--target", TARGET)
     cargo("test", *pkg)
     runner = JS / "r2_runner.mjs"
@@ -47,7 +48,7 @@ def builds(tmp_path_factory):
     for target in ((), wasm):
         cargo("build", *pkg, *target, "--lib")
         cargo("build", *target, crate=work / "o3e-bench")
-    cargo("build", *pkg, "--bin", "r2_digest")
+    cargo("build", *pkg, "--bin", "r2_digest", "--bin", "r2_geo")
     return work / "target/release", work / "target" / TARGET / "release"
 
 
@@ -82,3 +83,12 @@ def test_kernels(builds):
         assert hashlib.sha256(output).hexdigest() == digest
         run("node", JS / "r2_kernels.mjs", wasm / "o3e_bench.wasm", str(k), "check",
             input=output)
+
+
+def test_geometry(builds):
+    native, wasm = builds
+    site = Path.home() / "open3dearth-data/instr5/site/tiles/fellspoint/5b04c17b6c86582b"
+    run("node", JS / "r2_geo_dump.mjs", wasm / "o3e_reader.wasm", native / "r2_geo",
+        *([site] if site.exists() else []))
+    if not site.exists():
+        pytest.skip("Geometry vectors and hostile bodies passed, Fells build unavailable")

@@ -14,3 +14,10 @@ pub mod container;
 pub mod digest;
 pub mod error;
 pub mod fmath;
+pub mod geo2;
+#[cfg(feature = "harness")]
+pub mod geo_harness;
+pub mod hgrd;
+pub mod names;
+pub mod pack;
+mod streams;
