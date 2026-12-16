@@ -1,0 +1,27 @@
+R2-4pre-win-A2 step 1: reframe void2 (analyse_r24pre.mjs reframe, HEAD 8149ba2, tool sha 8df120f1...). DIAGNOSTIC ONLY, plan void2 stays void.
+LOCAL-MEASURED, the Windows PC (RTX 3060, ANGLE D3D11, HeadlessChrome 159), street 30, prof=1, attempt-2 raw JSON (16 files sha256 = raw_A_attempt2_sha256.txt).
+runs 14 rejected {'r24A_P4_3_30_stream_P0': 'core'}
+cHat/low/high in microseconds per VAO (fit units ms); old/rand/deferred in ms per L2 tile; msPerVao = (createVertexArray.ms+vertexAttribPointer.ms)/createVertexArray.calls
+run                     vaoF   nDv   dMv  nonF   nDn   dMn | nonShowFit c[lo,hi]      | vaoFit c[lo,hi]          | permuted c[lo,hi] pass      |   old rMean  rP95 | deferred[lo,hi]      |  usVAO   art
+prime_0_30_stream_P0     600   712  0.30  1267   513  0.20 |    2.4 [  -9.0,  14.3] |    2.9 [  -8.9,  14.9] |   -5.8 [ -13.3,   1.2] True  |  5.31  3.24  3.48 | 0.141 [0.000,0.729] |    5.4  True
+prime_0_30_stream_P4     634   699  0.30  1232   505  0.20 |   13.9 [   3.2,  23.4] |   14.5 [   3.9,  24.0] |    3.5 [  -4.9,  11.9] True  |  6.07  3.44  3.66 | 0.795 [0.214,1.321] |    4.0  True
+prime_0_30_stream_P1a     85  1329  0.60  1781   979  0.40 |   11.3 [ -24.0,  38.9] |    9.0 [ -26.1,  36.2] |    9.9 [ -21.9,  54.1] True  |  0.91  0.60  0.76 | 0.048 [0.000,0.193] |    4.3  True
+P4_1_30_stream_P0        600   712  0.30  1263   512  0.20 |   12.1 [   2.1,  22.6] |   11.6 [   1.2,  21.8] |    1.5 [  -7.5,  11.3] True  |  6.11  3.05  3.29 | 0.568 [0.057,1.068] |    5.5  True
+P4_1_30_stream_P4        633   700  0.30  1235   507  0.20 |    4.9 [  -5.7,  16.6] |    5.1 [  -5.6,  17.2] |    3.6 [  -3.9,  11.6] True  |  7.27  4.00  4.27 | 0.279 [0.000,0.944] |    4.5  True
+P1a_1_30_stream_P0       600   711  0.30  1266   513  0.20 |   -6.9 [ -15.9,   2.5] |   -5.8 [ -14.5,   3.1] |   -4.0 [ -12.2,   5.0] True  |  4.84  3.16  3.39 | 0.000 [0.000,0.150] |    5.6  True
+P1a_1_30_stream_P1a       85  1329  0.50  1783   979  0.40 |   -1.7 [ -34.7,  45.2] |    0.1 [ -32.7,  48.3] |   19.3 [ -16.8,  52.7] True  |  0.75  0.47  0.60 | 0.000 [0.000,0.257] |    5.5  True
+P1a_2_30_stream_P1a       85  1329  0.50  1781   979  0.40 |   -0.5 [ -48.5,  45.5] |   -4.6 [ -52.2,  38.4] |   28.6 [   0.9,  60.7] False |  1.04  0.65  0.82 | 0.000 [0.000,0.204] |    6.4  True
+P1a_2_30_stream_P0       599   713  0.30  1268   513  0.20 |    6.4 [  -4.5,  16.4] |    7.1 [  -3.9,  17.1] |   -3.9 [ -11.6,   4.4] True  |  4.91  3.16  3.39 | 0.345 [0.000,0.837] |    5.7  True
+P4_2_30_stream_P4        634   699  0.30  1233   505  0.20 |    1.6 [  -7.9,  12.7] |    1.1 [  -8.4,  12.2] |    3.5 [  -3.8,  10.1] True  |  6.65  4.02  4.27 | 0.060 [0.000,0.672] |    4.1  True
+P4_2_30_stream_P0        601   712  0.30  1266   512  0.20 |    6.3 [  -4.9,  18.1] |    7.4 [  -4.4,  19.3] |    0.9 [  -7.4,   9.2] True  |  6.26  3.76  4.03 | 0.360 [0.000,0.947] |    5.1  True
+P4_3_30_stream_P4        631   701  0.30  1235   505  0.20 |    1.4 [  -9.1,  10.8] |    1.5 [  -9.2,  11.0] |   -1.5 [ -10.0,   7.6] True  |  6.32  3.91  4.18 | 0.081 [0.000,0.602] |    4.0  True
+P1a_3_30_stream_P0       601   712  0.30  1264   513  0.20 |    1.2 [ -10.2,  14.9] |    0.6 [ -10.8,  14.6] |   -2.2 [ -11.2,   7.0] True  |  5.36  3.32  3.56 | 0.028 [0.000,0.715] |    5.2  True
+P1a_3_30_stream_P1a       86  1291  0.50  1780   979  0.40 |   24.7 [ -14.8,  72.1] |   26.0 [ -13.5,  75.4] |   21.1 [ -11.0,  50.2] True  |  1.08  0.64  0.80 | 0.138 [0.000,0.401] |   10.1  True
+
+Per arm (all valid runs incl. primes): medians / ranges
+P0: n=6 VAO frames 599..601 (outsideVao 930..930, totalVao 1049..1049); median nDraw VAO/non 711..713/512..513, drawMs 0.30..0.30/0.20..0.20; old 4.84..6.26 ms; random-placebo mean 3.05..3.76 (ratio 0.50..0.65); corrected deferred 0.000..0.568 [low 0.000..0.057, high 0.150..1.068] (deferred/old 0.000..0.093); vaoFit cHat -5.8..11.6 us; nonShowFit cHat -6.9..12.1 us; JS us/VAO 5.1..5.7; permuted pass 6/6; artifact 6/6
+P4: n=4 VAO frames 631..634 (outsideVao 1044..1044, totalVao 2583..2583); median nDraw VAO/non 699..701/505..507, drawMs 0.30..0.30/0.20..0.20; old 6.07..7.27 ms; random-placebo mean 3.44..4.02 (ratio 0.55..0.62); corrected deferred 0.060..0.795 [low 0.000..0.214, high 0.602..1.321] (deferred/old 0.009..0.131); vaoFit cHat 1.1..14.5 us; nonShowFit cHat 1.4..13.9 us; JS us/VAO 4.0..4.5; permuted pass 4/4; artifact 4/4
+P1a: n=4 VAO frames 85..86 (outsideVao 101..101, totalVao 141..141); median nDraw VAO/non 1291..1329/979..979, drawMs 0.50..0.60/0.40..0.40; old 0.75..1.08 ms; random-placebo mean 0.47..0.65 (ratio 0.59..0.67); corrected deferred 0.000..0.138 [low 0.000..0.000, high 0.193..0.401] (deferred/old 0.000..0.128); vaoFit cHat -4.6..26.0 us; nonShowFit cHat -1.7..24.7 us; JS us/VAO 4.3..10.1; permuted pass 3/4; artifact 4/4
+
+Artifact rule (review sec 4: placebo mean >= old/2 OR corrected deferred < old/2): fires in 14/14 runs; placebo/old 0.50..0.67; deferred/old 0.000..0.131
+Permuted-nVao placebo: pass in 13/14; failure(s): ['r24A_P1a_2_30_stream_P1a']

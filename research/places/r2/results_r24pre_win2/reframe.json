@@ -1,0 +1,848 @@
+﻿{
+  "diagnosticOnly": true,
+  "runs": {
+    "r24A_prime_0_30_stream_P0": {
+      "id": "r24A_prime_0_30_stream_P0",
+      "arm": "P0",
+      "baseline": 0.20000004768371582,
+      "vao": {
+        "frames": 600,
+        "nDraw": 712,
+        "drawMs": 0.30000001192092896
+      },
+      "nonVao": {
+        "frames": 1267,
+        "nDraw": 513,
+        "drawMs": 0.20000004768371582
+      },
+      "shows": 19,
+      "totalVao": 1049,
+      "outsideVao": 930,
+      "vaoFit": {
+        "frames": 1852,
+        "cHat": 0.002890792146686135,
+        "low": -0.008875536871122447,
+        "high": 0.014893782457798488
+      },
+      "permuted": {
+        "frames": 1852,
+        "cHat": -0.005808652346204295,
+        "low": -0.01333964715811618,
+        "high": 0.0012479580017458886,
+        "pass": true
+      },
+      "randomFrames": {
+        "mean": 3.2444414718402066,
+        "p95": 3.484209873174366,
+        "replacement": false
+      },
+      "old": 5.310525486343785,
+      "artifact": true,
+      "methods": {
+        "createVertexArray": {
+          "calls": 3694,
+          "bytes": 0,
+          "ms": 13.300000488758087
+        },
+        "vertexAttribPointer": {
+          "calls": 9420,
+          "bytes": 0,
+          "ms": 6.799999833106995
+        },
+        "msPerVao": 0.005441256178090169
+      },
+      "deferred": 0.14149666823253187,
+      "deferredLow": 0,
+      "deferredHigh": 0.7290114571448734,
+      "nonShowFit": {
+        "frames": 1864,
+        "cHat": 0.0023674035794277897,
+        "low": -0.009034319521367596,
+        "high": 0.01430836653558919
+      }
+    },
+    "r24A_prime_0_30_stream_P4": {
+      "id": "r24A_prime_0_30_stream_P4",
+      "arm": "P4",
+      "baseline": 0.20000004768371582,
+      "vao": {
+        "frames": 634,
+        "nDraw": 699,
+        "drawMs": 0.30000001192092896
+      },
+      "nonVao": {
+        "frames": 1232,
+        "nDraw": 505,
+        "drawMs": 0.20000004768371582
+      },
+      "shows": 19,
+      "totalVao": 2583,
+      "outsideVao": 1044,
+      "vaoFit": {
+        "frames": 1851,
+        "cHat": 0.014475507260214158,
+        "low": 0.003886578814172946,
+        "high": 0.024038984028891996
+      },
+      "permuted": {
+        "frames": 1851,
+        "cHat": 0.0035478747190491504,
+        "low": -0.00492914873998967,
+        "high": 0.011886795272925247,
+        "pass": true
+      },
+      "randomFrames": {
+        "mean": 3.437251884808663,
+        "p95": 3.6631571650505066,
+        "replacement": false
+      },
+      "old": 6.073683032864018,
+      "artifact": true,
+      "methods": {
+        "createVertexArray": {
+          "calls": 5779,
+          "bytes": 0,
+          "ms": 13.999999582767487
+        },
+        "vertexAttribPointer": {
+          "calls": 15572,
+          "bytes": 0,
+          "ms": 9.099999487400055
+        },
+        "msPerVao": 0.003997231194007188
+      },
+      "deferred": 0.7953910305086095,
+      "deferredLow": 0.21355727799981872,
+      "deferredHigh": 1.3208789119033286,
+      "nonShowFit": {
+        "frames": 1863,
+        "cHat": 0.013871080192515211,
+        "low": 0.003199719383627857,
+        "high": 0.023362155378885634
+      }
+    },
+    "r24A_prime_0_30_stream_P1a": {
+      "id": "r24A_prime_0_30_stream_P1a",
+      "arm": "P1a",
+      "baseline": 0.40000003576278687,
+      "vao": {
+        "frames": 85,
+        "nDraw": 1329,
+        "drawMs": 0.5999998450279236
+      },
+      "nonVao": {
+        "frames": 1781,
+        "nDraw": 979,
+        "drawMs": 0.40000003576278687
+      },
+      "shows": 19,
+      "totalVao": 141,
+      "outsideVao": 101,
+      "vaoFit": {
+        "frames": 1851,
+        "cHat": 0.008964866169979817,
+        "low": -0.02606562539131591,
+        "high": 0.036245741902230094
+      },
+      "permuted": {
+        "frames": 1851,
+        "cHat": 0.009932401078347442,
+        "low": -0.021871978429819333,
+        "high": 0.05408292586346057,
+        "pass": true
+      },
+      "randomFrames": {
+        "mean": 0.6023525657371462,
+        "p95": 0.7631577912129854,
+        "replacement": false
+      },
+      "old": 0.9052629910017315,
+      "artifact": true,
+      "methods": {
+        "createVertexArray": {
+          "calls": 582,
+          "bytes": 0,
+          "ms": 1.9000001549720764
+        },
+        "vertexAttribPointer": {
+          "calls": 1431,
+          "bytes": 0,
+          "ms": 0.5999999046325684
+        },
+        "msPerVao": 0.004295532748461589
+      },
+      "deferred": 0.0476553412193664,
+      "deferredLow": 0,
+      "deferredHigh": 0.19267473326974946,
+      "nonShowFit": {
+        "frames": 1863,
+        "cHat": 0.01130807981981707,
+        "low": -0.02404667796707465,
+        "high": 0.03891817755162025
+      }
+    },
+    "r24A_P4_1_30_stream_P0": {
+      "id": "r24A_P4_1_30_stream_P0",
+      "arm": "P0",
+      "baseline": 0.19999998807907104,
+      "vao": {
+        "frames": 600,
+        "nDraw": 712,
+        "drawMs": 0.30000001192092896
+      },
+      "nonVao": {
+        "frames": 1263,
+        "nDraw": 512,
+        "drawMs": 0.19999998807907104
+      },
+      "shows": 19,
+      "totalVao": 1049,
+      "outsideVao": 930,
+      "vaoFit": {
+        "frames": 1848,
+        "cHat": 0.011603940194193049,
+        "low": 0.0011675585575140592,
+        "high": 0.021822226494491843
+      },
+      "permuted": {
+        "frames": 1848,
+        "cHat": 0.0014662516233548027,
+        "low": -0.007540141515746476,
+        "high": 0.011328520437332262,
+        "pass": true
+      },
+      "randomFrames": {
+        "mean": 3.054905575184445,
+        "p95": 3.2947371915767065,
+        "replacement": false
+      },
+      "old": 6.105263531208038,
+      "artifact": true,
+      "methods": {
+        "createVertexArray": {
+          "calls": 3694,
+          "bytes": 0,
+          "ms": 15.199999690055847
+        },
+        "vertexAttribPointer": {
+          "calls": 9420,
+          "bytes": 0,
+          "ms": 5.099999725818634
+        },
+        "msPerVao": 0.005495397784481451
+      },
+      "deferred": 0.5679823358210282,
+      "deferredLow": 0.05714891886779342,
+      "deferredHigh": 1.068140559993548,
+      "nonShowFit": {
+        "frames": 1860,
+        "cHat": 0.012130286187606691,
+        "low": 0.0020527912766693567,
+        "high": 0.022556906494036653
+      }
+    },
+    "r24A_P4_1_30_stream_P4": {
+      "id": "r24A_P4_1_30_stream_P4",
+      "arm": "P4",
+      "baseline": 0.20000004768371582,
+      "vao": {
+        "frames": 633,
+        "nDraw": 700,
+        "drawMs": 0.30000007152557373
+      },
+      "nonVao": {
+        "frames": 1235,
+        "nDraw": 507,
+        "drawMs": 0.20000004768371582
+      },
+      "shows": 19,
+      "totalVao": 2583,
+      "outsideVao": 1044,
+      "vaoFit": {
+        "frames": 1853,
+        "cHat": 0.0050771938681284275,
+        "low": -0.005614710134927962,
+        "high": 0.017180859328910073
+      },
+      "permuted": {
+        "frames": 1853,
+        "cHat": 0.003597108575378006,
+        "low": -0.003925294523444831,
+        "high": 0.01160263312692158,
+        "pass": true
+      },
+      "randomFrames": {
+        "mean": 3.997730904224672,
+        "p95": 4.268420316671071,
+        "replacement": false
+      },
+      "old": 7.273683155837812,
+      "artifact": true,
+      "methods": {
+        "createVertexArray": {
+          "calls": 5779,
+          "bytes": 0,
+          "ms": 17.59999930858612
+        },
+        "vertexAttribPointer": {
+          "calls": 15572,
+          "bytes": 0,
+          "ms": 8.199999511241913
+        },
+        "msPerVao": 0.004464440010352662
+      },
+      "deferred": 0.278978442017162,
+      "deferredLow": 0,
+      "deferredHigh": 0.9440430073359009,
+      "nonShowFit": {
+        "frames": 1865,
+        "cHat": 0.004890232831795163,
+        "low": -0.005713076718109015,
+        "high": 0.01664664460395192
+      }
+    },
+    "r24A_P1a_1_30_stream_P0": {
+      "id": "r24A_P1a_1_30_stream_P0",
+      "arm": "P0",
+      "baseline": 0.19999998807907104,
+      "vao": {
+        "frames": 600,
+        "nDraw": 711,
+        "drawMs": 0.30000001192092896
+      },
+      "nonVao": {
+        "frames": 1266,
+        "nDraw": 513,
+        "drawMs": 0.19999998807907104
+      },
+      "shows": 19,
+      "totalVao": 1049,
+      "outsideVao": 930,
+      "vaoFit": {
+        "frames": 1851,
+        "cHat": -0.005822777969183,
+        "low": -0.014509147471394314,
+        "high": 0.00306934190226402
+      },
+      "permuted": {
+        "frames": 1851,
+        "cHat": -0.004024575463954389,
+        "low": -0.012199165456004692,
+        "high": 0.004956700519474958,
+        "pass": true
+      },
+      "randomFrames": {
+        "mean": 3.1552634607992647,
+        "p95": 3.389474028035214,
+        "replacement": false
+      },
+      "old": 4.842105598826158,
+      "artifact": true,
+      "methods": {
+        "createVertexArray": {
+          "calls": 3694,
+          "bytes": 0,
+          "ms": 13.800000071525574
+        },
+        "vertexAttribPointer": {
+          "calls": 9420,
+          "bytes": 0,
+          "ms": 7.000000059604645
+        },
+        "msPerVao": 0.0056307526072361174
+      },
+      "deferred": 0,
+      "deferredLow": 0,
+      "deferredHigh": 0.15023620890029152,
+      "nonShowFit": {
+        "frames": 1863,
+        "cHat": -0.00689789938219062,
+        "low": -0.015870641378020814,
+        "high": 0.002529084730660384
+      }
+    },
+    "r24A_P1a_1_30_stream_P1a": {
+      "id": "r24A_P1a_1_30_stream_P1a",
+      "arm": "P1a",
+      "baseline": 0.3999999761581421,
+      "vao": {
+        "frames": 85,
+        "nDraw": 1329,
+        "drawMs": 0.5
+      },
+      "nonVao": {
+        "frames": 1783,
+        "nDraw": 979,
+        "drawMs": 0.3999999761581421
+      },
+      "shows": 19,
+      "totalVao": 141,
+      "outsideVao": 101,
+      "vaoFit": {
+        "frames": 1853,
+        "cHat": 0.00006135515592846166,
+        "low": -0.03274928596891275,
+        "high": 0.04833551001603709
+      },
+      "permuted": {
+        "frames": 1853,
+        "cHat": 0.019251857465653156,
+        "low": -0.016754655520609982,
+        "high": 0.05269617494272601,
+        "pass": true
+      },
+      "randomFrames": {
+        "mean": 0.4699684908076334,
+        "p95": 0.6000000897206759,
+        "replacement": false
+      },
+      "old": 0.7473684361106471,
+      "artifact": true,
+      "methods": {
+        "createVertexArray": {
+          "calls": 582,
+          "bytes": 0,
+          "ms": 2.4999998807907104
+        },
+        "vertexAttribPointer": {
+          "calls": 1431,
+          "bytes": 0,
+          "ms": 0.7000001072883606
+        },
+        "msPerVao": 0.005498281766458885
+      },
+      "deferred": 0.00032615109204076986,
+      "deferredLow": 0,
+      "deferredHigh": 0.2569413953484077,
+      "nonShowFit": {
+        "frames": 1865,
+        "cHat": -0.001688867704183797,
+        "low": -0.03469237010933829,
+        "high": 0.045192698230521994
+      }
+    },
+    "r24A_P1a_2_30_stream_P1a": {
+      "id": "r24A_P1a_2_30_stream_P1a",
+      "arm": "P1a",
+      "baseline": 0.40000003576278687,
+      "vao": {
+        "frames": 85,
+        "nDraw": 1329,
+        "drawMs": 0.5
+      },
+      "nonVao": {
+        "frames": 1781,
+        "nDraw": 979,
+        "drawMs": 0.40000003576278687
+      },
+      "shows": 19,
+      "totalVao": 141,
+      "outsideVao": 101,
+      "vaoFit": {
+        "frames": 1851,
+        "cHat": -0.004580598869259335,
+        "low": -0.05222674249313658,
+        "high": 0.0384352171016848
+      },
+      "permuted": {
+        "frames": 1851,
+        "cHat": 0.02861427240239679,
+        "low": 0.0008514081146953277,
+        "high": 0.06070918575498681,
+        "pass": false
+      },
+      "randomFrames": {
+        "mean": 0.6520157188051634,
+        "p95": 0.8210525638178775,
+        "replacement": false
+      },
+      "old": 1.0368420199344033,
+      "artifact": true,
+      "methods": {
+        "createVertexArray": {
+          "calls": 582,
+          "bytes": 0,
+          "ms": 2.2000001072883606
+        },
+        "vertexAttribPointer": {
+          "calls": 1431,
+          "bytes": 0,
+          "ms": 1.5
+        },
+        "msPerVao": 0.006357388500495465
+      },
+      "deferred": 0,
+      "deferredLow": 0,
+      "deferredHigh": 0.2043135224879034,
+      "nonShowFit": {
+        "frames": 1863,
+        "cHat": -0.0005035261533794196,
+        "low": -0.04845587266362638,
+        "high": 0.04552677721600224
+      }
+    },
+    "r24A_P1a_2_30_stream_P0": {
+      "id": "r24A_P1a_2_30_stream_P0",
+      "arm": "P0",
+      "baseline": 0.20000004768371582,
+      "vao": {
+        "frames": 599,
+        "nDraw": 713,
+        "drawMs": 0.30000001192092896
+      },
+      "nonVao": {
+        "frames": 1268,
+        "nDraw": 513,
+        "drawMs": 0.20000004768371582
+      },
+      "shows": 19,
+      "totalVao": 1049,
+      "outsideVao": 930,
+      "vaoFit": {
+        "frames": 1852,
+        "cHat": 0.0070571422470436015,
+        "low": -0.003944945272788404,
+        "high": 0.01710066319908923
+      },
+      "permuted": {
+        "frames": 1852,
+        "cHat": -0.0038935255757775442,
+        "low": -0.011560451157118535,
+        "high": 0.004431448305461823,
+        "pass": true
+      },
+      "randomFrames": {
+        "mean": 3.161604599243715,
+        "p95": 3.3947362303733826,
+        "replacement": false
+      },
+      "old": 4.9052622726089075,
+      "artifact": true,
+      "methods": {
+        "createVertexArray": {
+          "calls": 3694,
+          "bytes": 0,
+          "ms": 13.799999713897705
+        },
+        "vertexAttribPointer": {
+          "calls": 9420,
+          "bytes": 0,
+          "ms": 7.099999904632568
+        },
+        "msPerVao": 0.0056578233942962295
+      },
+      "deferred": 0.34542854156581837,
+      "deferredLow": 0,
+      "deferredHigh": 0.837032461850157,
+      "nonShowFit": {
+        "frames": 1864,
+        "cHat": 0.006353670471466167,
+        "low": -0.004498291205484045,
+        "high": 0.016398258221171975
+      }
+    },
+    "r24A_P4_2_30_stream_P4": {
+      "id": "r24A_P4_2_30_stream_P4",
+      "arm": "P4",
+      "baseline": 0.20000004768371582,
+      "vao": {
+        "frames": 634,
+        "nDraw": 699,
+        "drawMs": 0.30000001192092896
+      },
+      "nonVao": {
+        "frames": 1233,
+        "nDraw": 505,
+        "drawMs": 0.20000004768371582
+      },
+      "shows": 19,
+      "totalVao": 2583,
+      "outsideVao": 1044,
+      "vaoFit": {
+        "frames": 1852,
+        "cHat": 0.00109973960078711,
+        "low": -0.008413253856703667,
+        "high": 0.012227087373785424
+      },
+      "permuted": {
+        "frames": 1852,
+        "cHat": 0.0034887230966064017,
+        "low": -0.003780549867377764,
+        "high": 0.010061084177322767,
+        "pass": true
+      },
+      "randomFrames": {
+        "mean": 4.019678161429734,
+        "p95": 4.2736833691596985,
+        "replacement": false
+      },
+      "old": 6.652630467163889,
+      "artifact": true,
+      "methods": {
+        "createVertexArray": {
+          "calls": 5779,
+          "bytes": 0,
+          "ms": 15.099999725818634
+        },
+        "vertexAttribPointer": {
+          "calls": 15572,
+          "bytes": 0,
+          "ms": 8.800000011920929
+        },
+        "msPerVao": 0.0041356635642394125
+      },
+      "deferred": 0.06042779701167067,
+      "deferredLow": 0,
+      "deferredHigh": 0.6718462746437885,
+      "nonShowFit": {
+        "frames": 1864,
+        "cHat": 0.0015733243777274837,
+        "low": -0.007921230940411599,
+        "high": 0.012672325781396711
+      }
+    },
+    "r24A_P4_2_30_stream_P0": {
+      "id": "r24A_P4_2_30_stream_P0",
+      "arm": "P0",
+      "baseline": 0.20000004768371582,
+      "vao": {
+        "frames": 601,
+        "nDraw": 712,
+        "drawMs": 0.30000001192092896
+      },
+      "nonVao": {
+        "frames": 1266,
+        "nDraw": 512,
+        "drawMs": 0.20000004768371582
+      },
+      "shows": 19,
+      "totalVao": 1049,
+      "outsideVao": 930,
+      "vaoFit": {
+        "frames": 1852,
+        "cHat": 0.007355389039467566,
+        "low": -0.00436030194815188,
+        "high": 0.019346038516338284
+      },
+      "permuted": {
+        "frames": 1852,
+        "cHat": 0.0008573024946302135,
+        "low": -0.007437541940925508,
+        "high": 0.009215540517666229,
+        "pass": true
+      },
+      "randomFrames": {
+        "mean": 3.764930826246738,
+        "p95": 4.031578164351614,
+        "replacement": false
+      },
+      "old": 6.257893719171223,
+      "artifact": true,
+      "methods": {
+        "createVertexArray": {
+          "calls": 3694,
+          "bytes": 0,
+          "ms": 12.600000083446503
+        },
+        "vertexAttribPointer": {
+          "calls": 9420,
+          "bytes": 0,
+          "ms": 6.299999892711639
+        },
+        "msPerVao": 0.0051164049745961405
+      },
+      "deferred": 0.36002693719499135,
+      "deferredLow": 0,
+      "deferredHigh": 0.9469376747470843,
+      "nonShowFit": {
+        "frames": 1864,
+        "cHat": 0.006344812049008084,
+        "low": -0.004856314117955605,
+        "high": 0.01811158373986028
+      }
+    },
+    "r24A_P4_3_30_stream_P4": {
+      "id": "r24A_P4_3_30_stream_P4",
+      "arm": "P4",
+      "baseline": 0.20000004768371582,
+      "vao": {
+        "frames": 631,
+        "nDraw": 701,
+        "drawMs": 0.30000001192092896
+      },
+      "nonVao": {
+        "frames": 1235,
+        "nDraw": 505,
+        "drawMs": 0.20000004768371582
+      },
+      "shows": 19,
+      "totalVao": 2583,
+      "outsideVao": 1044,
+      "vaoFit": {
+        "frames": 1851,
+        "cHat": 0.0014825850403410255,
+        "low": -0.009163758371235895,
+        "high": 0.010951882038442266
+      },
+      "permuted": {
+        "frames": 1851,
+        "cHat": -0.0014542232536089137,
+        "low": -0.009961140600516578,
+        "high": 0.00760646778061843,
+        "pass": true
+      },
+      "randomFrames": {
+        "mean": 3.909625627034588,
+        "p95": 4.178946664458827,
+        "replacement": false
+      },
+      "old": 6.315788532558241,
+      "artifact": true,
+      "methods": {
+        "createVertexArray": {
+          "calls": 5779,
+          "bytes": 0,
+          "ms": 15.50000011920929
+        },
+        "vertexAttribPointer": {
+          "calls": 15572,
+          "bytes": 0,
+          "ms": 7.900000154972076
+        },
+        "msPerVao": 0.00404914349786838
+      },
+      "deferred": 0.0814641464271595,
+      "deferredLow": 0,
+      "deferredHigh": 0.6017770972701961,
+      "nonShowFit": {
+        "frames": 1863,
+        "cHat": 0.001368770848204233,
+        "low": -0.00914474475812244,
+        "high": 0.010806847241389939
+      }
+    },
+    "r24A_P1a_3_30_stream_P0": {
+      "id": "r24A_P1a_3_30_stream_P0",
+      "arm": "P0",
+      "baseline": 0.20000004768371582,
+      "vao": {
+        "frames": 601,
+        "nDraw": 712,
+        "drawMs": 0.30000001192092896
+      },
+      "nonVao": {
+        "frames": 1264,
+        "nDraw": 513,
+        "drawMs": 0.20000004768371582
+      },
+      "shows": 19,
+      "totalVao": 1049,
+      "outsideVao": 930,
+      "vaoFit": {
+        "frames": 1850,
+        "cHat": 0.0005652693155485021,
+        "low": -0.010813516574530398,
+        "high": 0.014605714337610131
+      },
+      "permuted": {
+        "frames": 1850,
+        "cHat": -0.0022491202610408984,
+        "low": -0.0111605045009439,
+        "high": 0.006991817080452254,
+        "pass": true
+      },
+      "randomFrames": {
+        "mean": 3.3219255997569914,
+        "p95": 3.5578939789219906,
+        "replacement": false
+      },
+      "old": 5.357893796343553,
+      "artifact": true,
+      "methods": {
+        "createVertexArray": {
+          "calls": 3694,
+          "bytes": 0,
+          "ms": 13.000000178813934
+        },
+        "vertexAttribPointer": {
+          "calls": 9420,
+          "bytes": 0,
+          "ms": 6.300000011920929
+        },
+        "msPerVao": 0.005224688735986699
+      },
+      "deferred": 0.027668445445268787,
+      "deferredLow": 0,
+      "deferredHigh": 0.7149112807356538,
+      "nonShowFit": {
+        "frames": 1862,
+        "cHat": 0.001167139725575761,
+        "low": -0.010158161193292346,
+        "high": 0.01489136766073963
+      }
+    },
+    "r24A_P1a_3_30_stream_P1a": {
+      "id": "r24A_P1a_3_30_stream_P1a",
+      "arm": "P1a",
+      "baseline": 0.40000003576278687,
+      "vao": {
+        "frames": 86,
+        "nDraw": 1291,
+        "drawMs": 0.5000000596046448
+      },
+      "nonVao": {
+        "frames": 1780,
+        "nDraw": 979,
+        "drawMs": 0.40000003576278687
+      },
+      "shows": 19,
+      "totalVao": 141,
+      "outsideVao": 101,
+      "vaoFit": {
+        "frames": 1851,
+        "cHat": 0.026038233203439096,
+        "low": -0.013459918393069745,
+        "high": 0.0753634825911374
+      },
+      "permuted": {
+        "frames": 1851,
+        "cHat": 0.021145056062520103,
+        "low": -0.010982896007308866,
+        "high": 0.05018962321818791,
+        "pass": true
+      },
+      "randomFrames": {
+        "mean": 0.6364209726390092,
+        "p95": 0.79999987388912,
+        "replacement": false
+      },
+      "old": 1.0789472523488497,
+      "artifact": true,
+      "methods": {
+        "createVertexArray": {
+          "calls": 582,
+          "bytes": 0,
+          "ms": 5.200000107288361
+        },
+        "vertexAttribPointer": {
+          "calls": 1431,
+          "bytes": 0,
+          "ms": 0.7000000476837158
+        },
+        "msPerVao": 0.010137457310948585
+      },
+      "deferred": 0.13841376597617625,
+      "deferredLow": 0,
+      "deferredHigh": 0.4006164074581514,
+      "nonShowFit": {
+        "frames": 1863,
+        "cHat": 0.02472821014786288,
+        "low": -0.014844459535753009,
+        "high": 0.07213437859507732
+      }
+    }
+  },
+  "rejected": {
+    "r24A_P4_3_30_stream_P0": "core"
+  }
+}

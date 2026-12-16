@@ -1,0 +1,22 @@
+128c128
+<   if(!legacy)assert(permuted.pass,'permuted VAO placebo excludes zero');
+---
+>   // DIAGNOSTIC COPY: permuted placebo assert disabled (permuted.pass reported)
+277c277
+<   let minCallsDelta=Infinity,maxTriangleError=0;
+---
+>   let minCallsDelta=Infinity,maxTriangleError=0,callsBelow=0,triOut=0;const callsBelowAt=[],triOutAt=[],triRatios=[],callRatios=[];
+287,289c287,290
+<     if(b.arm==='P1a'){
+<       assert(y.calls>=x.calls,'P1a calls at m '+x.distance);
+<       assert(error*100<=x.triangles,'P1a triangles at m '+x.distance);
+---
+>     if(b.arm==='P1a'){ // DIAGNOSTIC COPY: asserts replaced by counters
+>       if(y.calls<x.calls){callsBelow++;if(callsBelowAt.length<5)callsBelowAt.push([x.distance,x.calls,y.calls,x.masked,y.masked]);}
+>       if(error*100>x.triangles){triOut++;if(triOutAt.length<5)triOutAt.push([x.distance,x.triangles,y.triangles,x.calls,y.calls,x.masked,y.masked]);}
+>       triRatios.push(y.triangles/Math.max(1,x.triangles));callRatios.push(y.calls/Math.max(1,x.calls));
+298c299,300
+<     control:submissions(left),treatment:submissions(right),minCallsDelta,maxTriangleError};
+---
+>     control:submissions(left),treatment:submissions(right),minCallsDelta,maxTriangleError,
+>     diag:{callsBelow,callsBelowAt,triOut,triOutAt,triRatio:triRatios.length?{p05:F.pct(triRatios,.05),p50:med(triRatios),p95:F.pct(triRatios,.95)}:null,callRatio:callRatios.length?{p05:F.pct(callRatios,.05),p50:med(callRatios),p95:F.pct(callRatios,.95)}:null}};

@@ -1,0 +1,17 @@
+10:54:08 AM start attempt 1
+10:54:08 AM beamng 0
+10:54:08 AM pre Active Opens                        = 33713
+10:54:08 AM pre Passive Opens                       = 89310
+10:54:08 AM pre Failed Connection Attempts          = 71
+10:54:08 AM pre Reset Connections                   = 57449
+10:54:08 AM pre Segments Retransmitted              = 1153
+10:54:17 AM plan written
+11:03:19 AM drive exit 0
+11:03:19 AM post Active Opens                        = 35232
+11:03:19 AM post Passive Opens                       = 90900
+11:03:19 AM post Failed Connection Attempts          = 72
+11:03:19 AM post Reset Connections                   = 57531
+11:03:19 AM post Segments Retransmitted              = 1179
+11:03:29 AM beamng 0
+11:03:30 AM reduce exit 1
+11:03:30 AM discard incomplete report

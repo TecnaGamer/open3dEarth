@@ -1,0 +1,65 @@
+// R2-4pre-win-A2 scratch, DIAGNOSTIC ONLY. Reads diag_trace/trace_<arm>.json + fly_<arm>.json (untimed traced run).
+// Aligns the reader's frame numbers (prof.main rows, contiguous f) to the page main thread's FireAnimationFrame slices by
+// the offset that maximises the correlation of prof.main 'main' ms with slice duration. Then reports, for every
+// non-compile build/warm unit over 2 ms (traced run; NOT the timed values), the aligned rAF slice: self time by event
+// name, top sampled JS functions (v8.cpu_profiler) and GPU-process main-thread busy time in the slice window; plus
+// GPU-process busy ms per frame on VAO / non-VAO / show run frames. usage: node trace_units.mjs <dir> <arm>
+import fs from 'node:fs';import path from 'node:path';
+const [dir,arm]=process.argv.slice(2);
+const fly=JSON.parse(fs.readFileSync(path.join(dir,'fly_'+arm+'.json'),'utf8'));const p=fly.prof;
+const raw=JSON.parse(fs.readFileSync(path.join(dir,'trace_'+arm+'.json'),'utf8'));const ev=Array.isArray(raw)?raw:raw.traceEvents;
+const tname=new Map(),pname=new Map();
+for(const e of ev)if(e.ph==='M'){if(e.name==='thread_name')tname.set(e.pid+':'+e.tid,e.args.name);if(e.name==='process_name')pname.set(e.pid,e.args.name);}
+const fc=new Map();for(const e of ev)if(e.ph==='X'&&e.name==='FunctionCall')fc.set(e.pid+':'+e.tid,(fc.get(e.pid+':'+e.tid)||0)+(e.dur||0));
+const main=[...fc].filter(([k])=>tname.get(k)==='CrRendererMain').sort((a,b)=>b[1]-a[1])[0][0];
+const gpuPid=[...pname].find(([,n])=>/GPU/i.test(n))?.[0];
+const gpuMain=[...tname].find(([k,n])=>k.startsWith(gpuPid+':')&&n==='CrGpuMain')?.[0];
+function slices(key){const T=ev.filter(e=>e.pid+':'+e.tid===key&&(e.ph==='X'||e.ph==='B'||e.ph==='E')&&e.ts);
+  T.sort((a,b)=>a.ts-b.ts||(a.ph==='E'?-1:1));const sl=[],open=[];
+  for(const e of T){if(e.ph==='X')sl.push({n:e.name,a:e.ts,b:e.ts+(e.dur||0)});else if(e.ph==='B')open.push({n:e.name,a:e.ts});
+    else for(let i=open.length-1;i>=0;i--)if(open[i].n===e.name||!e.name){const o=open.splice(i,1)[0];o.b=e.ts;sl.push(o);break;}}
+  return sl.sort((x,y)=>x.a-y.a||y.b-x.b);}
+const M=slices(main),G=gpuMain?slices(gpuMain):[];
+const faf=M.filter(s=>s.n==='FireAnimationFrame');
+// alignment: prof.main[i] = [f, main, render, ...]; FAF slice k = frame f + off
+const mains=p.main.map(r=>r[1]),f0=p.main[0][0];
+function corr(off){const xs=[],ys=[];for(let i=0;i<mains.length;i++){const k=i+off;if(k<0||k>=faf.length)continue;xs.push(mains[i]);ys.push((faf[k].b-faf[k].a)/1000);}
+  if(xs.length<200)return -2;const mx=xs.reduce((a,b)=>a+b)/xs.length,my=ys.reduce((a,b)=>a+b)/ys.length;let sxy=0,sxx=0,syy=0;
+  for(let i=0;i<xs.length;i++){sxy+=(xs[i]-mx)*(ys[i]-my);sxx+=(xs[i]-mx)**2;syy+=(ys[i]-my)**2;}return sxy/Math.sqrt(sxx*syy);}
+let best=0,bc=-3;for(let off=-50;off<=faf.length-mains.length+50;off++){const c=corr(off);if(c>bc){bc=c;best=off;}}
+console.log(`arm ${arm}: main thread ${main}, GPU main ${gpuMain||'none'}, FAF ${faf.length}, prof.main frames ${mains.length} (f ${f0}..${p.main.at(-1)[0]}), offset ${best}, corr ${bc.toFixed(3)}`);
+const sliceOf=f=>faf[f-f0+best];
+function selfIn(a,b){const self=new Map(),st=[];for(const s of M){if(s.b<=a||s.a>=b)continue;while(st.length&&st[st.length-1].b<=s.a)st.pop();
+  const d=Math.min(s.b,b)-Math.max(s.a,a),q=st[st.length-1];if(q&&s.b<=q.b)self.set(q.n,(self.get(q.n)||0)-d);self.set(s.n,(self.get(s.n)||0)+d);st.push(s);}
+  return [...self].filter(([,v])=>v>100).sort((x,y)=>y[1]-x[1]).slice(0,8).map(([k,v])=>k+' '+(v/1000).toFixed(2)).join('; ');}
+function busy(S,a,b){let t=0,end=-Infinity;for(const s of S){if(s.b<=a||s.a>=b)continue;const x=Math.max(s.a,a,end),y=Math.min(s.b,b);if(y>x){t+=y-x;end=y;}}return t/1000;}
+// v8 cpu profile samples: Profile (startTime) + ProfileChunk (cumulative timeDeltas) with the same id; prefer the
+// profile emitted on the main thread's tid, else the one with most samples in the main pid.
+const nodes=new Map();let samples=[];
+{const [mp,mt]=main.split(':');const profs=new Map();
+ for(const e of ev){if(String(e.pid)!==mp)continue;
+   if(e.name==='Profile')profs.set(e.id,{tid:String(e.tid),start:e.args?.data?.startTime,chunks:[]});
+   else if(e.name==='ProfileChunk'){if(!profs.has(e.id))profs.set(e.id,{tid:String(e.tid),start:undefined,chunks:[]});profs.get(e.id).chunks.push(e);}}
+ const scored=[...profs].map(([id,x])=>[id,x,x.chunks.reduce((t,c)=>t+(c.args?.data?.cpuProfile?.samples?.length||0),0)]);
+ scored.sort((a,b)=>(b[1].tid===mt)-(a[1].tid===mt)||b[2]-a[2]);
+ const pick=scored[0];
+ if(pick&&pick[1].start!==undefined){let ts=pick[1].start;const ns=new Map();
+   for(const c of pick[1].chunks){const d=c.args.data,cp=d.cpuProfile||{};for(const n of cp.nodes||[])ns.set(n.id,n);
+     (cp.samples||[]).forEach((sid,i)=>{ts+=(d.timeDeltas||[])[i]||0;samples.push({ts,id:sid});});}
+   for(const [k,v] of ns)nodes.set(k,v);
+   console.log(`cpu profile ${pick[0]} tid ${pick[1].tid} (main tid ${mt}) samples ${samples.length}`);}}
+function topFns(a,b){const c=new Map();for(const s of samples){if(s.ts<a||s.ts>=b)continue;const n=nodes.get(s.id);const cf=n?.callFrame;
+  const k=cf?(cf.functionName||'(anon)')+(cf.url?'@'+cf.url.split('/').pop()+':'+cf.lineNumber:''):'?';c.set(k,(c.get(k)||0)+1);}
+  return [...c].sort((x,y)=>y[1]-x[1]).slice(0,6).map(([k,v])=>k+' x'+v).join('; ');}
+const fr=new Map();for(const r of p.frames)fr.set(r[1],r);
+console.log('units > 2 ms (traced run; build/warm, no compile):');
+p.units.forEach((u,i)=>{if(!['build','warm'].includes(u[0])||u[4]<=2)return;const pr=p.programs[i];if(pr[1]>pr[0])return;
+  const s=sliceOf(u[1]);if(!s){console.log(`  f${u[1]} ${u[0]} ${u[2]} ${u[4].toFixed(1)} ms: no aligned slice`);return;}
+  const r=fr.get(u[1]);
+  console.log(`  f${u[1]} ${u[0]} ${u[2]} unit ${u[4].toFixed(1)} ms objs ${u[5]} bytes? nVao ${r?.[10]} | rAF ${((s.b-s.a)/1000).toFixed(1)} ms | self: ${selfIn(s.a,s.b)} | GPU-main busy ${busy(G,s.a,s.b).toFixed(2)} ms | js: ${topFns(s.a,s.b)}`);});
+const run=p.main.filter(r=>r[4]==='run');const cls={vao:[],non:[],show:[]};
+for(const r of run){const s=sliceOf(r[0]);if(!s)continue;const k=r[3].length?'show':(fr.get(r[0])?.[10]>0?'vao':'non');
+  const nx=faf[faf.indexOf(s)+1];cls[k].push(busy(G,s.a,nx?nx.a:s.b));}
+const med=a=>{const b=[...a].sort((x,y)=>x-y);return b.length?b[b.length>>1]:null;};
+for(const k in cls)console.log(`GPU-main busy per run frame (rAF start to next rAF start), ${k}: n ${cls[k].length} median ${med(cls[k])?.toFixed(2)} ms p90 ${[...cls[k]].sort((x,y)=>x-y)[Math.floor(cls[k].length*.9)]?.toFixed(2)} ms`);
+console.log(`cpu samples ${samples.length}`);

@@ -1,0 +1,14 @@
+--- research/places/r0/tools/r0_serve.py (HEAD 8149ba2)
++++ Windows scratch copy r24w2/repo/research/places/r0/tools/r0_serve.py (sha256 bb16f94e...)
+@@ -50,7 +50,10 @@
+     Handler.out = Path(a.out)
+     Handler.out.mkdir(parents=True, exist_ok=True)
+     h = functools.partial(Handler, directory=a.dir)
+-    http.server.ThreadingHTTPServer(("127.0.0.1", a.port), h).serve_forever()
++    class Server(http.server.ThreadingHTTPServer):
++        request_queue_size = 511
++        daemon_threads = True
++    Server(("127.0.0.1", a.port), h).serve_forever(poll_interval=0.05)
+ 
+ 
+ if __name__ == "__main__":

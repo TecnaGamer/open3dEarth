@@ -1,0 +1,15 @@
+r24A_prime_0_30_stream_P0 perm -9.1 -16.2 -2.2 false vaoFit 3.5 nonmax warm/40/2_0_1/2/10.400000035762787 calls p50 332 tri p50 609800 first 0 524 926819
+r24A_prime_0_30_stream_P4 perm -0.5 -7.4 7.2 true vaoFit 3.7 nonmax warm/34/2_0_1/2/4 calls p50 334 tri p50 610389 first 0 524 926819
+r24A_prime_0_30_stream_P1a perm -5.3 -30.9 21.4 true vaoFit -13.6 nonmax warm/42/2_0_0/2/7.199999988079071 calls p50 530 tri p50 656369 first 0 691 985056
+r24A_P4_1_30_stream_P0 perm 5.9 -2.1 14.6 true vaoFit 5.9 nonmax warm/31/2_0_1/2/8 calls p50 328 tri p50 609740 first 0 524 926819
+r24A_P4_1_30_stream_P4 perm -3.9 -10.5 3.9 true vaoFit 6.6 nonmax warm/42/2_0_0/2/7 calls p50 331 tri p50 609800 first 0 524 926819
+r24A_P1a_1_30_stream_P0 perm 5.4 -2.3 13.2 true vaoFit 1.5 nonmax warm/725/2_0_-2/2/10.800000011920929 calls p50 332 tri p50 609800 first 0 524 926819
+r24A_P1a_1_30_stream_P1a perm 9.8 -23.5 40.4 true vaoFit 35.2 nonmax build/37/2_0_0/2/12.399999976158142 calls p50 530 tri p50 656369 first 0 691 985056
+r24A_P1a_2_30_stream_P1a perm -25.1 -60.6 11.4 true vaoFit 21.3 nonmax warm/39/2_1_0/2/9.100000023841858 calls p50 530 tri p50 656369 first 0 691 985056
+r24A_P1a_2_30_stream_P0 perm -7.7 -15.9 1.0 true vaoFit -3.6 nonmax warm/32/2_0_1/2/7.899999976158142 calls p50 332 tri p50 609800 first 0 524 926819
+r24A_P4_2_30_stream_P4 perm 1.4 -6.5 8.9 true vaoFit 12.1 nonmax warm/34/2_0_1/2/4.799999952316284 calls p50 330 tri p50 609800 first 0 524 926819
+r24A_P4_2_30_stream_P0 perm -4.4 -13.6 4.4 true vaoFit 11.0 nonmax warm/725/2_0_-1/2/10.800000011920929 calls p50 330 tri p50 609800 first 0 524 926819
+r24A_P4_3_30_stream_P0 perm -10.0 -17.0 -3.1 false vaoFit -2.1 nonmax warm/728/2_0_-1/2/11.899999976158142 calls p50 330 tri p50 609800 first 0 524 926819
+r24A_P4_3_30_stream_P4 perm 2.8 -3.8 9.5 true vaoFit -3.1 nonmax build/38/2_0_0/2/4.400000035762787 calls p50 332 tri p50 609800 first 0 524 926819
+r24A_P1a_3_30_stream_P0 perm -1.1 -10.0 9.0 true vaoFit 6.4 nonmax warm/32/2_0_1/2/8 calls p50 332 tri p50 609800 first 0 524 926819
+r24A_P1a_3_30_stream_P1a perm -1.9 -35.5 31.8 true vaoFit -9.5 nonmax warm/32/2_0_1/2/7.300000011920929 calls p50 530 tri p50 656369 first 0 691 985056

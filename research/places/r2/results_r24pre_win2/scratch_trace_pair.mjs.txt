@@ -1,0 +1,66 @@
+// R2-4pre-win-A2 scratch, DIAGNOSTIC ONLY, untimed (never pooled with stage timings). One street-30 P0/P1a pair under a CDP
+// trace (R2-4pre_RUN.md "Optionally capture one untimed street 30 P0/P1a pair outside A/B"). Same Chrome flags, site and
+// scratch server as the stage driver; separate port, profile and output dir diag_trace\. Tracing.start before navigation,
+// Tracing.end + tracingComplete (ReturnAsStream). Busy check (STOP file, BeamNG) before each arm.
+// usage: node trace_pair.mjs <port> <site dir name>    (from the project folder)
+import {spawn,spawnSync} from 'node:child_process';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
+const ROOT=path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,'$1'));
+const [portS,siteS]=process.argv.slice(2);if(!/^[A-Za-z0-9_]+$/.test(siteS||''))throw new Error('site');
+os.setPriority(0,os.constants.priority.PRIORITY_BELOW_NORMAL);
+const say=s=>console.log(new Date().toTimeString().slice(0,8)+' '+s);const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const PY='C:\\Users\\'+os.userInfo().username+'\\AppData\\Local\\Programs\\Python\\Python312\\python.exe';
+const OUT=path.join(ROOT,'diag_trace');fs.mkdirSync(OUT);
+const CATS=['gpu','gpu.service','viz','v8','devtools.timeline','disabled-by-default-devtools.timeline','disabled-by-default-v8.cpu_profiler'];
+let srv=null,ch=null,prof=null,ok=false;
+function cleanup(){for(const p of [ch?.pid,srv?.pid])if(p)spawnSync('taskkill',['/PID',String(p),'/T','/F'],{stdio:'ignore'});}
+process.on('SIGINT',()=>{cleanup();process.exit(2);});process.on('SIGTERM',()=>{cleanup();process.exit(2);});
+function busyNow(){if(fs.existsSync(path.join(ROOT,'STOP')))return 'STOP file';
+  const r=spawnSync('tasklist',['/FI','IMAGENAME eq BeamNG*','/NH'],{encoding:'utf8'});return /beamng/i.test(r.stdout||'')?'BeamNG process':null;}
+try{
+  srv=spawn(PY,['-I','-B',path.join(ROOT,'repo','research','places','r0','tools','r0_serve.py'),'--dir',path.join(ROOT,siteS),
+    '--out',path.join(OUT,'sink'),'--port',portS],{stdio:['ignore','ignore',fs.openSync(path.join(OUT,'serve.log'),'a')]});
+  os.setPriority(srv.pid,os.constants.priority.PRIORITY_NORMAL);
+  let ready=false;
+  for(let i=0;i<50&&!ready;i++){try{const res=await fetch('http://127.0.0.1:'+portS+'/suite.html',{signal:AbortSignal.timeout(100)});await res.arrayBuffer();ready=res.ok;}catch{}if(!ready)await sleep(100);}
+  if(!ready)throw Error('suite readiness failed');
+  prof=fs.mkdtempSync(path.join(ROOT,'prof-'));
+  ch=spawn(path.join(ROOT,'app','chrome-win64','chrome.exe'),['--headless=new','--no-sandbox','--enable-gpu','--window-size=2226,1125',
+    '--force-device-scale-factor=1.15','--disable-background-timer-throttling','--disable-renderer-backgrounding',
+    '--disable-backgrounding-occluded-windows','--no-first-run','--no-default-browser-check',
+    '--remote-debugging-port=0','--user-data-dir='+prof,'about:blank'],{stdio:'ignore'});
+  fs.writeFileSync(path.join(OUT,'pids.txt'),`server ${srv.pid}\nchrome ${ch.pid}\nnode ${process.pid}\n`);
+  say(`pids server ${srv.pid} chrome ${ch.pid} node ${process.pid}`);
+  let port=null;for(let i=0;i<300&&!port;i++){try{port=fs.readFileSync(path.join(prof,'DevToolsActivePort'),'utf8').split('\n')[0];}catch(e){await sleep(100);}}
+  if(!port)throw Error('no DevToolsActivePort');
+  let tabs;for(let i=0;i<50;i++){try{tabs=await (await fetch(`http://127.0.0.1:${port}/json`)).json();if(tabs.length)break;}catch(e){}await sleep(200);}
+  const ws=new WebSocket(tabs.find(t=>t.type==='page').webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);
+  let id=0;const pend={},waiters=[];ws.onmessage=m=>{const d=JSON.parse(m.data);if(d.id&&pend[d.id]){pend[d.id](d);delete pend[d.id];}
+    if(d.method)for(const w of waiters.splice(0))if(!w(d))waiters.push(w);};
+  const send=(method,params={})=>new Promise(r=>{const i=++id;pend[i]=r;ws.send(JSON.stringify({id:i,method,params}));});
+  const ev=async e=>{const r=await send('Runtime.evaluate',{expression:e,returnByValue:true});return r.result&&r.result.result?r.result.result.value:undefined;};
+  await send('Runtime.enable');
+  for(const arm of ['P0','P1a']){
+    const b=busyNow();if(b)throw Error('busy '+b);
+    await send('Page.navigate',{url:'about:blank'});await sleep(1500);
+    const q='fly=street&speed=30&flymode=stream&core=1&fix=10,14&prof=1&probe='+arm;
+    const t=await send('Tracing.start',{traceConfig:{recordMode:'recordAsMuchAsPossible',includedCategories:CATS},transferMode:'ReturnAsStream'});
+    if(t.error)throw Error('Tracing.start '+JSON.stringify(t.error));
+    await sleep(500);
+    await send('Page.navigate',{url:`http://127.0.0.1:${portS}/index.html?${q}`});say('trace '+arm+' started');
+    let res=null;
+    for(let i=0;i<200&&!res;i++){await sleep(2000);res=await ev('window.__flyResult?JSON.stringify(window.__flyResult):null');}
+    if(!res)throw Error('no fly result '+arm);
+    fs.writeFileSync(path.join(OUT,'fly_'+arm+'.json'),res);
+    const done=new Promise(r=>waiters.push(d=>d.method==='Tracing.tracingComplete'?(r(d.params),true):false));
+    await send('Tracing.end');
+    const {stream,dataLossOccurred}=await done;say('trace '+arm+' complete, dataLoss '+dataLossOccurred);
+    const fd=fs.openSync(path.join(OUT,'trace_'+arm+'.json'),'w');
+    for(;;){const r=await send('IO.read',{handle:stream,size:1<<22});const x=r.result;
+      fs.writeSync(fd,x.base64Encoded?Buffer.from(x.data,'base64'):x.data);if(x.eof)break;}
+    fs.closeSync(fd);await send('IO.close',{handle:stream});
+    say('trace '+arm+' written '+fs.statSync(path.join(OUT,'trace_'+arm+'.json')).size+' bytes');
+  }
+  ok=true;
+}catch(e){say('ABORT '+e.message);}
+finally{cleanup();await sleep(1500);if(prof)try{fs.rmSync(prof,{recursive:true,force:true});}catch(e){say('profile cleanup '+e.message);}
+  say(ok?'all done':'stopped');process.exit(ok?0:3);}
