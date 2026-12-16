@@ -13,6 +13,8 @@ import { decodeGeom, decodeNames, gpuMesh } from "./geom_decode.mjs";
 import { hgrdDecode } from "./geom_l0.mjs";
 import { decodeGeo2 } from "./geo2_decode.mjs";          // INSTR-5: GEOM v2 (GEO2) objects
 
+import {checkFrame,tileFrames} from "./frame_check.mjs";
+
 const man = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const KNOWN = new Set(["GEOM", "GEO2", "GMAT", "HGRD"]);
 const rep = { pass: true, problems: [], objects: [], totals: { objects: 0, meshes: 0, triangles: 0, max_dP_mm: 0, normals_differing: 0,
@@ -37,9 +39,17 @@ for (const o of man) {
   if (by.GEOM || by.GEO2) {
     const names = decodeNames(by.GMAT.payload), g = by.GEO2 ? decodeGeo2(by.GEO2.payload) : decodeGeom(by.GEOM.payload);
     if (names.length !== g.meshes.length) bad(`${o.file}: GMAT/GEOM counts`);
-    g.meshes.forEach((m, k) => dec.push({ material: names[k], m, qUm: g.qUm, uvUnits: g.uvUnits }));
+    g.meshes.forEach((m, k) => dec.push({ cls: 0, material: names[k], m, qUm: g.qUm, uvUnits: g.uvUnits }));
   }
-  if (by.HGRD) for (const m of hgrdDecode(by.HGRD.payload)) dec.push({ material: m.material, m, qUm: 1000, uvUnits: 1 });
+  if (by.HGRD) for (const m of hgrdDecode(by.HGRD.payload)) dec.push({ cls: 1, material: m.material, m, qUm: 1000, uvUnits: 1 });
+  const frames = [];
+  if (by.GEO2 || by.HGRD) {
+    for (const cls of by.GEO2 ? [0,1] : [1]) {
+      const rows = dec.filter(d=>d.cls===cls);
+      if (!rows.length) continue;
+      frames.push(checkFrame(cls,o.lvl,rows.map(d=>d.m),{qUm:rows[0].qUm,uvUnits:rows[0].uvUnits}).report);
+    }
+  }
   rep.totals.ms_decode += performance.now() - t0;
   const truth = readFileSync(o.truth);
   const T64 = new Float64Array(truth.buffer.slice(truth.byteOffset, truth.byteOffset + truth.byteLength));
@@ -80,7 +90,7 @@ for (const o of man) {
   });
   if (off !== T64.length) bad(`${o.file}: truth not consumed`);
   rep.totals.objects++; rep.totals.gpu_bytes += gpu;
-  rep.objects.push({ lvl: o.lvl, x: o.x, y: o.y, gpu_bytes: gpu });
+  rep.objects.push({ ...tileFrames(frames), lvl: o.lvl, x: o.x, y: o.y, gpu_bytes: gpu });
 }
 console.log(JSON.stringify(rep));
 process.exit(rep.pass ? 0 : 1);

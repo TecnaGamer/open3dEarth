@@ -228,12 +228,14 @@ pub unsafe extern "C" fn o3e_tile_begin(
             return Err(Argument.at(0));
         }
         let mut r = crate::bytes::Reader::new(unsafe { slice::from_raw_parts(opts, 32) });
-        if u32::from(r.u16()?) != o3e_abi_version() || r.u8()? != 0 {
+        if u32::from(r.u16()?) != o3e_abi_version() {
             return Err(Argument.at(0));
         }
+        let layout = r.u8()?;
         let level = r.u8()?;
         let flags = r.u16()?;
-        if flags & !2 != 0 || r.u16()? != 0 {
+        let groups = r.u16()?;
+        if flags & !2 != 0 {
             return Err(Argument.at(4));
         }
         let limit = r.u32()?;
@@ -246,12 +248,14 @@ pub unsafe extern "C" fn o3e_tile_begin(
                 .enumerate()
                 .find(|(_, s)| s.state.is_none() && s.generation < u32::MAX >> 3)
                 .ok_or(Allocation.at(0))?;
-            let (t, meta) = Tile::begin(
+            let (t, meta) = Tile::begin_layout(
                 unsafe { slice::from_raw_parts(obj, len as usize) },
                 unsafe { &*root.cast::<[u8; 32]>() },
                 level,
                 limit,
                 flags != 0,
+                layout,
+                groups,
             )?;
             s.generation = s.generation.checked_add(1).ok_or(Allocation.at(0))?;
             s.state = Some(State::Open(t));
@@ -328,10 +332,12 @@ impl PackedDesc {
 #[no_mangle]
 pub unsafe extern "C" fn o3e_tile_add_packed(handle: u32, d: *const PackedDesc) -> i32 {
     add(handle, |t| {
+        t.require_packed()?;
         if d.is_null() {
             return Err(Argument.at(0));
         }
-        t.add(unsafe { d.read_unaligned() }.read()?)
+        let desc = unsafe { d.read_unaligned() };
+        t.add(desc.read()?)
     })
 }
 

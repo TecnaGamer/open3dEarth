@@ -193,14 +193,14 @@ export function toThree(m, qUm, uvUnits) {
 // per mesh (mesh.position = origin + lo, mesh.scale = step), normals the decoded int8 values (identical to the baked tile),
 // uv Float32 (as the baked tile), index Uint16 when nv <= 65535. err.dP_m = max |quantised - decoded| in metres.
 export const QMAX = 65535;
-export function gpuMesh(m, qUm, uvUnits) {
-  const s = qUm / 1e6, nv = m.nv, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+export function gpuMesh(m, qUm, uvUnits, frame) {
+  const s = qUm / 1e6, nv = m.nv, lo = frame?.lo ?? [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   const X = new Float64Array(3 * nv);                     // three frame metres (float64, exact from the integers)
   for (let v = 0; v < nv; v++) {
     X[3 * v] = m.P[3 * v] * s; X[3 * v + 1] = m.P[3 * v + 2] * s; X[3 * v + 2] = -m.P[3 * v + 1] * s;
-    for (let a = 0; a < 3; a++) { const x = X[3 * v + a]; if (x < lo[a]) lo[a] = x; if (x > hi[a]) hi[a] = x; }
+    if (!frame) for (let a = 0; a < 3; a++) { const x = X[3 * v + a]; if (x < lo[a]) lo[a] = x; if (x > hi[a]) hi[a] = x; }
   }
-  const step = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-3) / QMAX;
+  const step = frame?.step ?? Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-3) / QMAX;
   const pos = new Uint16Array(4 * nv);
   let dP = 0;
   for (let v = 0; v < nv; v++) for (let a = 0; a < 3; a++) {
@@ -216,5 +216,5 @@ export function gpuMesh(m, qUm, uvUnits) {
   if (m.UV) { uv = new Float32Array(2 * nv); for (let k = 0; k < 2 * nv; k++) uv[k] = m.UV[k] / uvUnits; }
   const index = nv <= QMAX ? Uint16Array.from(m.T) : m.T;
   const bytes = pos.byteLength + (nrm ? nrm.byteLength : 0) + (uv ? uv.byteLength : 0) + index.byteLength;
-  return { lo, step, pos, nrm, uv, index, nv, nt: m.nt, bytes, err: { dP_m: dP } };
+  return { ...(frame && {source:X}), lo, step, pos, nrm, uv, index, nv, nt: m.nt, bytes, err: { dP_m: dP } };
 }

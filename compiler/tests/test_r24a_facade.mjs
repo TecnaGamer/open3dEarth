@@ -10,8 +10,9 @@ import {quantise} from "../instr/js/facade_quant.mjs";
 import {instantiate, readBlob} from "../instr/js/core_glue.mjs";
 import {checkHold} from "../instr/js/bench_kernels.mjs";
 
-const [wasm, native, site, mode] = process.argv.slice(2);
-const module = new WebAssembly.Module(readFileSync(wasm));
+export const [wasm, native, site, mode] = process.argv.slice(2);
+// A second import can drive the same raw harness against a pinned prior build.
+const module = new WebAssembly.Module(readFileSync(new URL(import.meta.url).searchParams.get("control") ?? wasm));
 const e = new WebAssembly.Instance(module).exports;
 const bytes = a => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
 const sha = a => createHash("sha256").update(a).digest("hex");
@@ -52,7 +53,7 @@ async function expand(node) {
 }
 
 // Before the export exists, simulate add_raw returning the following draw via ABI 2.
-if (mode === "fail-first") {
+if (mode === "fail-first" && import.meta.url === new URL(process.argv[1],"file:").href) {
   const t = await expand(index.nodes.find(n => n.fac));
   const ref = quantise(t.meshes).meshes;
   const wrong = ref.slice();
@@ -74,10 +75,11 @@ function scope(fn) {
   try { return fn(alloc); }
   finally { for (const [p,n] of live.reverse()) e.o3e_free(p,n); }
 }
-function begin(t, version=3, layout=0) {
+function begin(t, version=3, layout=t.layout??0) {
   return scope(alloc => {
     const opts = new Uint32Array(8);
     opts[0] = version | layout<<16 | t.level<<24;
+    opts[1] = (t.groups??(layout===2?24:0))<<16;
     opts[2] = 524288;
     return e.o3e_tile_begin(alloc(t.obj),t.obj.length,alloc(Buffer.from(t.root,"hex")),
       alloc(opts),alloc(new Uint8Array(40)));
@@ -121,7 +123,7 @@ async function nativeHash(t) {
   const frame = a => Buffer.concat([word(a.byteLength),bytes(a)]);
   const input = Buffer.concat([Buffer.of(t.level),word(524288),Buffer.from(t.root,"hex"),
     frame(t.obj),...t.meshes.flatMap(m=>fields(m).map(frame))]);
-  const child = spawn(native,["--raw"],{stdio:["pipe","pipe","inherit"],timeout:30000});
+  const child = spawn(native,t.layout===2 ? ["--raw",String(t.groups??24)] : ["--raw"],{stdio:["pipe","pipe","inherit"],timeout:30000});
   const chunks = [];
   child.stdout.on("data",b=>chunks.push(b));
   const done = new Promise((resolve,reject)=>{
@@ -143,7 +145,7 @@ function fixture() {
 }
 function faults(t) {
   assert.equal(begin(t,2),0);
-  assert.equal(begin(t,3,2),0);
+  assert.equal(begin(t,3,1),0);
   for (const ptr of [0, 0xfffffff0]) {
     const h = begin(t);
     assert.ok(h);
@@ -180,6 +182,8 @@ function faults(t) {
   const meshes = [tie,zero];
   compare(pack({...t,meshes}).blob,quantise(meshes).meshes);
 }
+export {module,e,bytes,sha,index,expand,scope,begin,stage,stagePacked,pack,nativeHash,fixture};
+if (import.meta.url === new URL(process.argv[1],"file:").href) {
 const sample = await expand(index.nodes.find(n=>n.fac));
 if (mode === "bench") {
   const tiles = [];
@@ -236,4 +240,5 @@ if (mode === "bench") {
   const digest = sha(JSON.stringify(hashes));
   assert.equal(digest,"cceaef73726e0e26f8e37f362135eefdf0d1b2704a5b2213557df160d2dcb333");
   console.log({count,floats,digest});
+}
 }

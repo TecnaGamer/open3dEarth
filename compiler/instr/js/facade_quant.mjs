@@ -89,21 +89,23 @@ function components(nv, I) {                    // union-find over triangle edge
   return p;
 }
 
-function part(P, N, SH, E, I, tris, half, stepScale) {
+function part(P, N, SH, E, I, tris, half, stepScale, frame) {
   // one sub-mesh: the triangles `tris` (indices into I / 3), compacted vertices, quantised attributes
   const nvAll = P.length / 3, map = new Int32Array(nvAll).fill(-1), vsAll = new Uint32Array(nvAll);
   const idx = new Uint32Array(3 * tris.length);
   let k = 0, nv = 0;
   for (const t of tris) for (let j = 0; j < 3; j++) { const v = I[3 * t + j]; if (map[v] < 0) { map[v] = nv; vsAll[nv++] = v; } idx[k++] = map[v]; }
   const vs = vsAll.subarray(0, nv);
-  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (const v of vs) for (let a = 0; a < 3; a++) { const x = P[3 * v + a]; if (x < lo[a]) lo[a] = x; if (x > hi[a]) hi[a] = x; }
-  const step = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-3) / QMAX * stepScale;
+  const lo = frame?.lo ?? [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  if (!frame) for (const v of vs) for (let a = 0; a < 3; a++) { const x = P[3 * v + a]; if (x < lo[a]) lo[a] = x; if (x > hi[a]) hi[a] = x; }
+  const step = (frame?.step ?? Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-3) / QMAX) * stepScale;
+  const source = frame ? new Float32Array(3 * nv) : null;
   const pos = new Uint16Array(4 * nv), nrm = new Int8Array(4 * nv), uv = half ? new Uint16Array(2 * nv) : new Float32Array(2 * nv);
   let dP = 0, cmin = 1, zeroN = 0, dU = 0;
   for (let i = 0; i < nv; i++) {
     const v = vs[i];
     for (let a = 0; a < 3; a++) {
+      if (source) source[3*i+a] = P[3*v+a];
       const q = Math.min(QMAX, Math.max(0, Math.round((P[3 * v + a] - lo[a]) / step)));
       pos[4 * i + a] = q;
       dP = Math.max(dP, Math.abs(Math.fround(q * step + lo[a]) - P[3 * v + a]));
@@ -123,7 +125,7 @@ function part(P, N, SH, E, I, tris, half, stepScale) {
     }
   }
   const index = nv <= QMAX ? Uint16Array.from(idx) : idx;
-  return { lo, step, pos, nrm, uv, uvHalf: half, index, nv, nt: tris.length, dP, nDeg: Math.acos(Math.min(1, cmin)) * 180 / Math.PI, zeroN, dU,
+  return { source, lo, step, pos, nrm, uv, uvHalf: half, index, nv, nt: tris.length, dP, nDeg: Math.acos(Math.min(1, cmin)) * 180 / Math.PI, zeroN, dU,
     bytes: pos.byteLength + nrm.byteLength + uv.byteLength + index.byteLength };
 }
 
@@ -163,10 +165,10 @@ export function quantise(meshes, opts = {}) {
     for (let t = 0; t < nt; t++) ((!half || bad[comp[I[3 * t]]]) ? tF : tH).push(t);
     for (const [tris, h] of [[tH, true], [tF, false]]) {
       if (!tris.length) continue;
-      const q = part(P, N, SH, h ? EH : EF, I, tris, h, stepScale);
+      const q = part(P, N, SH, h ? EH : EF, I, tris, h, stepScale, opts.frame);
       const dUV = q.dU;
-      out.push({ material: m.material, lo: q.lo, step: q.step, pos: q.pos, nrm: q.nrm, uv: q.uv, uvHalf: h, index: q.index,
-        nv: q.nv, nt: q.nt, bytes: q.bytes, err: { dP_mm: q.dP * 1000, normal_deg: q.nDeg, dUV } });
+      out.push({ ...(opts.frame && {source:q.source}), material: m.material, lo: q.lo, step: q.step, pos: q.pos, nrm: q.nrm, uv: q.uv, uvHalf: h, index: q.index,
+        nv: q.nv, nt: q.nt, bytes: q.bytes, err: { ...(opts.frame && {dP_m:q.dP}), dP_mm: q.dP * 1000, normal_deg: q.nDeg, dUV } });
       tot.meshes++; tot.vertices += q.nv; tot.triangles += q.nt; tot.bytes += q.bytes; tot.zero_normals += q.zeroN;
       if (!h) { tot.uv_f32_meshes++; tot.vertices_uv_f32 += q.nv; }
       if (!(q.index instanceof Uint16Array)) tot.u32_index_meshes++;

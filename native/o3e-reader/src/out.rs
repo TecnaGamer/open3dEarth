@@ -7,6 +7,9 @@ use crate::{
 };
 use std::io::Write;
 pub(crate) struct Draw {
+    pub hi: [f64; 3],
+    pub source: Vec<[f32; 3]>,
+    pub error: f64,
     pub class: u8,
     pub src: usize,
     pub name: String,
@@ -32,6 +35,9 @@ impl Draw {
             Index::Long(t) => encode!(t),
         };
         Ok(Self {
+            source: Vec::new(),
+            hi: [0.; 3],
+            error: p.error,
             class,
             src,
             name,
@@ -68,40 +74,58 @@ impl Draw {
             self.data[3].len() / 4
         }
     }
-    fn bounds(&self, w: &mut &mut [u8]) -> Result<()> {
-        let mut low = [u16::MAX; 3];
-        let mut high = [0u16; 3];
-        let mut r = Reader::new(&self.data[0]);
-        while r.remaining() > 0 {
-            for (l, h) in low.iter_mut().zip(&mut high) {
-                let q = r.u16()?;
-                *l = (*l).min(q);
-                *h = (*h).max(q);
-            }
-            r.u16()?;
-        }
-        let mut radius = 0;
-        let mut r = Reader::new(&self.data[0]);
-        while r.remaining() > 0 {
-            let mut s = 0u64;
-            for (l, h) in low.into_iter().zip(high) {
-                let q = u64::from(r.u16()?);
-                let mid = u64::from(l).checked_add(h.into()).ok_or(Range.at(0))?;
-                let delta = q.checked_mul(2).ok_or(Range.at(0))?.abs_diff(mid);
-                s = s
-                    .checked_add(delta.checked_mul(delta).ok_or(Range.at(0))?)
-                    .ok_or(Range.at(0))?;
-            }
-            radius = radius.max(s);
-            r.u16()?;
-        }
-        for q in low.into_iter().chain(high) {
-            put(w, &q.to_le_bytes())?
-        }
-        words(w, &[0])?;
-        put(w, &radius.to_le_bytes())
+    fn points(&self) -> impl Iterator<Item = [u16; 3]> + '_ {
+        self.data[0].chunks_exact(8).map(|p| {
+            let [a, b, c, d, e, f, _, _] = *p else {
+                unreachable!()
+            };
+            [
+                u16::from_le_bytes([a, b]),
+                u16::from_le_bytes([c, d]),
+                u16::from_le_bytes([e, f]),
+            ]
+        })
     }
 }
+
+#[derive(Clone, Copy)]
+struct Bounds {
+    low: [u16; 3],
+    high: [u16; 3],
+    radius: u64,
+}
+impl Bounds {
+    const EMPTY: Self = Self {
+        low: [u16::MAX; 3],
+        high: [0; 3],
+        radius: 0,
+    };
+    fn include(&mut self, p: [u16; 3]) {
+        for ((l, h), q) in self.low.iter_mut().zip(&mut self.high).zip(p) {
+            *l = (*l).min(q);
+            *h = (*h).max(q);
+        }
+    }
+    fn measure(&mut self, p: [u16; 3]) {
+        let mut s = 0u64;
+        for ((l, h), q) in self.low.into_iter().zip(self.high).zip(p) {
+            // Signed delta has magnitude <= 131070. Squaring modulo
+            // 2^64 gives the exact nonnegative square. Sum fits in 36 bits.
+            let mid = u64::from(l).wrapping_add(h.into());
+            let delta = (u64::from(q) << 1).wrapping_sub(mid);
+            s = s.wrapping_add(delta.wrapping_mul(delta));
+        }
+        self.radius = self.radius.max(s);
+    }
+    fn write(self, frame: u8, w: &mut &mut [u8]) -> Result<()> {
+        for q in self.low.into_iter().chain(self.high) {
+            put(w, &q.to_le_bytes())?
+        }
+        put(w, &[frame, 0, 0, 0])?;
+        put(w, &self.radius.to_le_bytes())
+    }
+}
+
 #[derive(Default)]
 struct Chunk {
     class: u8,
@@ -134,7 +158,12 @@ fn words(w: &mut &mut [u8], values: &[usize]) -> Result<()> {
 fn tail(b: &mut [u8], off: usize) -> Result<&mut [u8]> {
     b.get_mut(off..).ok_or(Allocation.at(off))
 }
-pub(crate) fn write(mut draws: Vec<Draw>, level: u8, limit: usize) -> Result<Vec<u8>> {
+pub(crate) fn write(
+    mut draws: Vec<Draw>,
+    level: u8,
+    limit: usize,
+    groups: Option<usize>,
+) -> Result<Vec<u8>> {
     // Unique src within class makes this total order independent of sort stability.
     draws.sort_unstable_by_key(|d| (d.class, d.fmt(), d.src));
     let mut chunks: Vec<Chunk> = vec_for(draws.len().min(65535))?;
@@ -165,7 +194,8 @@ pub(crate) fn write(mut draws: Vec<Draw>, level: u8, limit: usize) -> Result<Vec
         let split = match chunks.last() {
             None => true,
             Some(c) => {
-                c.class != d.class
+                groups.is_some_and(|n| n != 0 && c.count >= n)
+                    || c.class != d.class
                     || c.fmt != d.fmt()
                     || sum(c.bytes, bytes)? > limit
                     || sum(c.nv, d.nv())? > 65535
@@ -191,8 +221,16 @@ pub(crate) fn write(mut draws: Vec<Draw>, level: u8, limit: usize) -> Result<Vec
             *n = sum(*n, a.len())?
         }
     }
-    let co = align(sum(64, names_len)?)?;
-    let dr = sum(co, product(40, chunks.len())?)?;
+    let baked = groups.is_some();
+    let (header, stride) = if baked { (72, 64) } else { (64, 40) };
+    let frames = align(sum(header, names_len)?)?;
+    let classes = || draws.chunk_by(|a, b| a.class == b.class);
+    let co = if baked {
+        sum(frames, sum(8, product(48, classes().count())?)?)?
+    } else {
+        frames
+    };
+    let dr = sum(co, product(stride, chunks.len())?)?;
     let data = sum(dr, product(88, draws.len())?)?;
     let mut end = data;
     let mut oversized = 0;
@@ -211,7 +249,14 @@ pub(crate) fn write(mut draws: Vec<Draw>, level: u8, limit: usize) -> Result<Vec
     let mut blob = filled(end, 0u8)?;
     let mut w = blob.as_mut_slice();
     put(&mut w, b"O3TO")?;
-    put(&mut w, &[2, 0, 0, level])?;
+    put(
+        &mut w,
+        &if baked {
+            [3, 0, 2, level]
+        } else {
+            [2, 0, 0, level]
+        },
+    )?;
     words(&mut w, &[end, flags as usize, 0])?;
     put(&mut w, &(chunks.len() as u16).to_le_bytes())?;
     put(&mut w, &(names.len() as u16).to_le_bytes())?;
@@ -221,7 +266,7 @@ pub(crate) fn write(mut draws: Vec<Draw>, level: u8, limit: usize) -> Result<Vec
             draws.len(),
             oversized,
             limit,
-            64,
+            header,
             names_len,
             co,
             dr,
@@ -230,21 +275,65 @@ pub(crate) fn write(mut draws: Vec<Draw>, level: u8, limit: usize) -> Result<Vec
             0,
         ],
     )?;
+    if baked {
+        words(&mut w, &[frames, 0])?;
+    }
     for name in names {
         put(&mut w, &(name.len() as u16).to_le_bytes())?;
         put(&mut w, name.as_bytes())?;
     }
+    let mut frame_ids = [0u8; 3];
+    if baked {
+        let mut w = tail(&mut blob, frames)?;
+        words(&mut w, &[classes().count(), 0])?;
+        for (id, class) in classes().enumerate() {
+            let d = class.first().ok_or(Empty.at(0))?;
+            *frame_ids.get_mut(d.class as usize).ok_or(Range.at(0))? = id as u8;
+            words(&mut w, &[d.class as usize, 0])?;
+            for x in d.lo.into_iter().chain([d.step]) {
+                put(&mut w, &x.to_le_bytes())?;
+            }
+            let error = class.iter().map(|d| d.error).fold(0f64, f64::max);
+            words(&mut w, &[(error * 1e6).ceil() as usize, 0])?;
+        }
+    }
+    let mut boxes = vec_for(chunks.iter().map(|c| c.count).max().unwrap_or(0))?;
     for (k, c) in chunks.iter().enumerate() {
         let group = draws
             .get(c.first..sum(c.first, c.count)?)
             .ok_or(Allocation.at(0))?;
         let width = if c.nv > 65535 { 4 } else { 2 };
-        let mut w = tail(&mut blob, sum(co, product(k, 40)?)?)?;
+        let mut w = tail(&mut blob, sum(co, product(k, stride)?)?)?;
         put(&mut w, &[c.fmt, width])?;
         put(&mut w, &(c.count as u16).to_le_bytes())?;
         words(&mut w, &[c.first, c.nv, c.ni])?;
         words(&mut w, &c.offsets)?;
         words(&mut w, &[c.bytes, 0])?;
+        boxes.clear();
+        let mut chunk = Bounds::EMPTY;
+        for d in group {
+            let mut bounds = Bounds::EMPTY;
+            for p in d.points() {
+                bounds.include(p);
+            }
+            chunk.include(bounds.low);
+            chunk.include(bounds.high);
+            boxes.push(bounds);
+        }
+        for (d, bounds) in group.iter().zip(&mut boxes) {
+            for p in d.points() {
+                bounds.measure(p);
+                if baked && group.len() > 1 {
+                    chunk.measure(p);
+                }
+            }
+        }
+        if baked {
+            if let [only] = boxes.as_slice() {
+                chunk = *only;
+            }
+            chunk.write(*frame_ids.get(c.class as usize).ok_or(Range.at(0))?, &mut w)?;
+        }
         for (a, &off) in c.offsets.iter().take(3).enumerate() {
             if off == 0 {
                 continue;
@@ -265,7 +354,7 @@ pub(crate) fn write(mut draws: Vec<Draw>, level: u8, limit: usize) -> Result<Vec
             for v in d.lo.into_iter().chain([d.step]) {
                 put(&mut w, &v.to_le_bytes())?
             }
-            d.bounds(&mut w)?;
+            boxes.get(j).ok_or(Range.at(j))?.write(0, &mut w)?;
             let mut w = tail(&mut blob, sum(c.offsets[3], product(start, d.width())?)?)?;
             if base == 0 {
                 put(&mut w, &d.data[3])?

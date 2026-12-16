@@ -17,6 +17,7 @@ pub struct Info {
 pub struct Tile {
     draws: Vec<out::Draw>,
     level: u8,
+    groups: Option<usize>,
     limit: usize,
     require_fac: bool,
     fac_count: usize,
@@ -37,6 +38,22 @@ impl Tile {
         limit: u32,
         no_fac: bool,
     ) -> Result<(Self, Info)> {
+        Self::begin_layout(bytes, root, level, limit, no_fac, 0, 0)
+    }
+    pub fn begin_layout(
+        bytes: &[u8],
+        root: &[u8; 32],
+        level: u8,
+        limit: u32,
+        no_fac: bool,
+        layout: u8,
+        max_groups: u16,
+    ) -> Result<(Self, Info)> {
+        let groups = match layout {
+            0 if max_groups == 0 => None,
+            2 => Some(usize::from(max_groups)),
+            _ => return Err(Argument.at(2)),
+        };
         if level > 2 || limit == 0 {
             return Err(Argument.at(0));
         }
@@ -97,12 +114,13 @@ impl Tile {
             draws
                 .try_reserve_exact(names.len())
                 .map_err(|_| Allocation.at(0))?;
+            let frame = pack::geometry_frame(groups.is_some(), geo.meshes.iter(), geo.q_um)?;
             for (src, (name, mesh)) in names.into_iter().zip(geo.meshes).enumerate() {
                 draws.push(out::Draw::geometry(
                     0,
                     src,
                     name,
-                    pack::geometry(&mesh, geo.q_um, geo.uv_units)?,
+                    pack::on_frame(&mesh, geo.q_um, geo.uv_units, frame)?,
                 )?);
             }
         }
@@ -112,12 +130,13 @@ impl Tile {
             draws
                 .try_reserve_exact(grid.len())
                 .map_err(|_| Allocation.at(0))?;
+            let frame = pack::geometry_frame(groups.is_some(), grid.iter().map(|(_, m)| m), 1000)?;
             for (src, (name, mesh)) in grid.into_iter().enumerate() {
                 draws.push(out::Draw::geometry(
                     1,
                     src,
                     name,
-                    pack::geometry(&mesh, 1000, 1)?,
+                    pack::on_frame(&mesh, 1000, 1, frame)?,
                 )?);
             }
         }
@@ -125,6 +144,7 @@ impl Tile {
         Ok((
             Self {
                 draws,
+                groups,
                 level,
                 limit: limit as usize,
                 require_fac: a.is_some() && !no_fac,
@@ -135,7 +155,14 @@ impl Tile {
             info,
         ))
     }
+    pub(crate) fn require_packed(&self) -> Result<()> {
+        if self.groups.is_some() {
+            return Err(PackedLayout.at(0));
+        }
+        Ok(())
+    }
     pub fn add(&mut self, p: Facade<'_>) -> Result<()> {
+        self.require_packed()?;
         if !self.require_fac {
             return Err(Argument.at(0));
         }
@@ -199,6 +226,9 @@ impl Tile {
             class: 2,
             src: self.fac_count,
             name,
+            source: Vec::new(),
+            hi: [0.; 3],
+            error: 0.,
             lo: p.lo,
             step: p.step,
             half: p.half,
@@ -224,7 +254,7 @@ impl Tile {
         if vertices > 1 << 20 || indices > 3 << 20 {
             return Err(RawInput.at(0));
         }
-        let draws = pack::facade(&m)?;
+        let draws = pack::facade(&m, self.groups.is_some())?;
         if sum(self.fac_count, draws.len())? > 65536 {
             return Err(RawInput.at(0));
         }
@@ -240,11 +270,14 @@ impl Tile {
         self.indices = indices;
         Ok(())
     }
-    pub fn finish(self) -> Result<Vec<u8>> {
+    pub fn finish(mut self) -> Result<Vec<u8>> {
         if self.require_fac && self.fac_count == 0 {
             return Err(MissingFacade.at(0));
         }
-        out::write(self.draws, self.level, self.limit)
+        if self.groups.is_some() {
+            pack::finish(&mut self.draws, self.level)?;
+        }
+        out::write(self.draws, self.level, self.limit, self.groups)
     }
 }
 pub struct Facade<'a> {

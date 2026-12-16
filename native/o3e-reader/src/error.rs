@@ -28,6 +28,8 @@ pub enum Code {
     Legacy = 204,
     Empty = 205,
     MissingFacade = 206,
+    PackedLayout = 207,
+    FrameError = 208,
     RawInput = 209,
     ShortStream = 300,
     NonCanonical = 301,

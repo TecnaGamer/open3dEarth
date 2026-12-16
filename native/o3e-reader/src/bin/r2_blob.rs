@@ -10,12 +10,20 @@ fn field<'a>(r: &mut Reader<'a>) -> Result<&'a [u8]> {
     let n = r.u32()?;
     r.take(n as usize)
 }
-fn run(data: &[u8], raw: bool) -> Result<[u8; 32]> {
+fn run(data: &[u8], raw: bool, groups: Option<u16>) -> Result<[u8; 32]> {
     let mut r = Reader::new(data);
     let level = r.u8()?;
     let limit = r.u32()?;
     let root = r.array()?;
-    let (mut tile, _) = Tile::begin(field(&mut r)?, &root, level, limit, false)?;
+    let (mut tile, _) = Tile::begin_layout(
+        field(&mut r)?,
+        &root,
+        level,
+        limit,
+        false,
+        if groups.is_some() { 2 } else { 0 },
+        groups.unwrap_or_default(),
+    )?;
     while r.remaining() != 0 {
         if raw {
             let name = field(&mut r)?;
@@ -66,6 +74,11 @@ fn rows<T: Copy + Default, const N: usize>(
 }
 fn main() -> io::Result<()> {
     let raw = std::env::args().nth(1).as_deref() == Some("--raw");
+    let groups = std::env::args()
+        .nth(2)
+        .map(|s| s.parse())
+        .transpose()
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
     let mut r = io::stdin().lock();
     let mut out = io::stdout().lock();
     while !r.fill_buf()?.is_empty() {
@@ -77,7 +90,7 @@ fn main() -> io::Result<()> {
         }
         let mut data = vec![0; len];
         r.read_exact(&mut data)?;
-        match run(&data, raw) {
+        match run(&data, raw, groups) {
             Ok(hash) => {
                 out.write_all(&0u32.to_le_bytes())?;
                 out.write_all(&hash)?

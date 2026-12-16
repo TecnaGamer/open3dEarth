@@ -1,4 +1,4 @@
-// ABI 2, classic layout. No DOM dependencies.
+// ABI 3, classic layout (wire version 2). No DOM dependencies.
 export class CoreError extends Error {
   constructor(code, stage, chunk = "", offset = 0) {
     super("reader core " + stage + " (" + code + ")");
@@ -61,6 +61,7 @@ export function instantiate(module) {
     try {
       if(!(obj instanceof Uint8Array) || typeof root!=="string" || !/^[a-f\d]{64}$/i.test(root)) throw new CoreError(601,"begin");
       if(obj.byteLength>64*1024*1024) throw new CoreError(104,"begin");
+      if((opts.layout??0)!==0) throw new CoreError(601,"opts");
       const limit=opts.chunkLimit??524288, level=opts.level??obj[72]??0;
       if(!Number.isInteger(limit)||limit<1||limit>0xffffffff||!Number.isInteger(level)||level<0||level>2)
         throw new CoreError(601,"opts");
