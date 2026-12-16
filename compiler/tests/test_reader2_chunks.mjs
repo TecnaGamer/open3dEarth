@@ -177,6 +177,108 @@ async function main(){
     }
     return chunks.reduce((a,c)=>a+2+!!(c.fmt&1)+!!(c.fmt&2),0);
   }
+  // Synthetic positive merge (same frame), then independent material,
+  // translation, scale and index-gap barriers. Real Fells need not contain such a pair.
+  function experiment(reader){
+    globalThis.location={search:'?core=1&fix=10,11,12,13&prof=1'};
+    globalThis.O3E_VIEW={};
+    const scene=new T.Scene(),root=new T.Group(),o=new T.Group(),other=new T.Group();
+    scene.add(root);root.add(o,other);o.visible=false;
+    const sky={visible:true};
+    let scissor=false;
+    const renderer={shadowMap:{needsUpdate:true},domElement:{},setScissorTest(v){scissor=v;},setScissor(){},
+      render(sc){
+        sc.updateMatrixWorld();
+        assert.ok(root.children.length===1&&o.children.length===1,'warm list');
+        const visible=[];
+        sc.traverseVisible(x=>{if(x.isMesh)visible.push(x);});
+        assert.ok(scissor&&o.visible&&visible.length===1&&visible[0]===first&&!first.frustumCulled,'warm selection');
+        assert.ok(!sky.visible&&!renderer.shadowMap.needsUpdate,'warm state');
+        throw Error('render failure');
+      }};
+    const get=Function('fixture',reader.replace('start();\n})();',`
+      ({root,renderer,Lk}=fixture);mats={a:new THREE.MeshBasicMaterial(),b:new THREE.MeshBasicMaterial()};
+      S.prof={fixesEffective:[]};
+      return {chunkBuild,freezeTile,warmOnly,storedBounds,facGroup};
+    })();`).replace('(function(){','return (function(){'));
+    const f=get({root,renderer,Lk:{scene,sky}});
+    const blob=new ArrayBuffer(186),pos=new Uint16Array(blob,0,72),idx=new Uint16Array(blob,144,21);
+    const draws=[0,1,2,3,4,5].map(i=>{
+      const x=i*4,idxStart=i===5?18:3*i;
+      pos.set([x,0,0,0,x+2,0,0,0,x,2,0,0],12*i);idx.set([3*i,3*i+1,3*i+2],idxStart);
+      return {class:0,src:i,material:i>=2?1:0,lo:[i>=3?1:0,0,0],step:i>=4?2:1,
+        idxStart,idxCount:3,qmin:[x,0,0],qmax:[x+2,2,0],rad2x4:8};
+    });
+    const chunks=[{firstDraw:0,nDraws:6,nv:18,ni:21,posOff:0,idxOff:144,is:2,fmt:0,bytes:186}];
+    f.chunkBuild({m:{blob,core:{draws,chunks,names:['a','b']}},n:{geo:{origin:[0,0,0]}},o,ci:0,gb:0});
+    assert.deepEqual(o.children.map(x=>x.geometry.drawRange),
+      [[0,6],[6,3],[9,3],[12,3],[18,3]].map(([start,count])=>({start,count})),'merge barriers');
+    assert.deepEqual(O3E_STATS.prof.fixesEffective,[11],'merge profile');
+    const [first,last]=o.children;
+    const hit=new T.Raycaster(new T.Vector3(4.5,.5,1),new T.Vector3(0,0,-1)).intersectObject(first)[0];
+    assert.ok(hit?.faceIndex===1&&first.userData.ranges[1].idxStart===3,'second pick');
+    for(const {geometry:g} of o.children){
+      const {start,count}=g.drawRange,v=new T.Vector3();
+      for(let i=start;i<start+count;i++){
+        v.fromBufferAttribute(g.attributes.position,g.index.getX(i));
+        assert.ok(g.boundingBox.containsPoint(v)&&v.distanceTo(g.boundingSphere.center)<=g.boundingSphere.radius,'draw enclosure');
+      }
+    }
+    const g=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute([-1,2,3,4,1,7,3,9,1],3));
+    f.storedBounds(g);const sphere=g.boundingSphere.clone();g.computeBoundingSphere();
+    assert.ok(sphere.equals(g.boundingSphere),'radius');
+    const frame=new T.Matrix4().makeRotationY(.5).setPosition(7,8,9);
+    const group=f.facGroup(other,{fac:{frame:frame.toArray()}}),leaf=new T.Object3D();
+    leaf.position.set(1,2,3);group.add(leaf);
+    scene.updateMatrixWorld();f.freezeTile(other);f.freezeTile(o);
+    function checkFrame(){
+      const world=root.matrixWorld.clone().multiply(frame);
+      assert.ok(group.matrix.equals(frame)&&group.matrixWorld.equals(world)&&
+        leaf.matrixWorld.equals(world.multiply(leaf.matrix)),'explicit frame');
+    }
+    checkFrame();
+    const expected=last.matrixWorld.clone(),children=root.children,list=o.children;
+    let updates=0;
+    const update=last.updateMatrixWorld;
+    last.updateMatrixWorld=function(force){updates++;update.call(this,force);};
+    scene.updateMatrixWorld();assert.equal(updates,0,'forced cascade');
+    root.position.x=13;expected.elements[12]+=13;
+    assert.throws(()=>f.warmOnly([first]),/render failure/);
+    assert.ok(!scissor&&sky.visible&&renderer.shadowMap.needsUpdate&&children===root.children&&o.children===list&&!o.visible&&first.frustumCulled,'restore');
+    assert.ok(last.matrixWorld.equals(expected),'rebase');
+    assert.equal(updates,1,'refresh omitted sibling once');
+    scene.updateMatrixWorld();scene.updateMatrixWorld();
+    assert.equal(updates,1,'repeated cascade');
+    checkFrame();
+  }
+  const reader=readFileSync(site+'/reader.js','utf8');
+  experiment(reader);
+  for(const [from,to,why] of [
+    ['if(FX[11])while','if(false)while',/merge barriers/],
+    ['next.material!==d.material||','',/merge barriers/],
+    ['next.step!==d.step||','',/merge barriers/],
+    ['next.lo.some((v,k)=>v!==d.lo[k])','false',/merge barriers/],
+    ['g.boundingBox.expandByPoint(new THREE.Vector3(...next.qmax));','',/second pick/],
+    ['new THREE.Sphere(c,Math.sqrt(r2))','new THREE.Sphere(c,0)',/radius/],
+    ['if(parentWorld.equals(this.parent.matrixWorld))return;','',/forced cascade/],
+    ['if(FX[10])o.updateMatrixWorld(true);','',/rebase/],
+    ['root.children=children;','',/restore/],
+    ['o.children.push(x);x.frustumCulled=false;','o.children.push(x);',/warm selection/],
+    ['root.children=[];Lk.sky.visible=false;','root.children=[];',/warm state/],
+    ['next.idxStart!==d.idxStart+g.drawRange.count','false',/merge barriers/],
+    ['g.boundingBox.getBoundingSphere(g.boundingSphere);','$&g.boundingSphere.radius/=2;',/draw enclosure/],
+    ['parentWorld.copy(this.parent.matrixWorld);','',/repeated cascade/],
+    ['g.matrix.fromArray(n.fac.frame);','',/explicit frame/],
+    ['effectiveFix(11);','',/merge profile/],
+    ['g.drawRange.count+=next.idxCount;','g.drawRange.count+=next.idxCount-3;',/merge barriers/],
+    ['g.boundingBox.getBoundingSphere(g.boundingSphere);','',/second pick/],
+    ['const {array:a,itemSize:k}=g.attributes.position;','const a=g.attributes.position.array,k=4;',/radius/],
+    ['o.children=list;o.visible=false;','o.visible=false;',/restore/],
+    ['for(const x of sel)x.frustumCulled=true;\n    root.children','root.children',/restore/],
+  ]){
+    assert.equal(reader.split(from).length,2);
+    assert.throws(()=>experiment(reader.replace(from,to)),why);
+  }
   const mixed=await open('core=1','mixed');
   await mixed.load(0);
   assert.deepEqual(mixed.S.core.workers,[{on:true,why:null},{on:false,why:'no-module'}]);
@@ -210,6 +312,69 @@ async function main(){
   assert.equal(warm.reduce((a,u)=>a+u[7],0),expected);
   assert.deepEqual(p.createBuffer,p.units.map(u=>u[7]));assert.deepEqual(p.bufferData,p.createBuffer);
   console.log({expected,jsBuffers:js.count,warm:warm.length,bytes:core.bytes,vaos:core.vaos.size});
+  // Compare the experimental arms to the already verified unmerged corpus.
+  const bounded=await open('core=0&fix=12'),merged=await open('core=1&fix=10,11,12,13&prof=1&sms=1');
+  const cameras=[];
+  for(let i=0;i<12;i++){
+    const cam=new T.PerspectiveCamera(45,1.6,.5,9000);
+    cam.position.set(100*Math.sin(i),18,100*Math.cos(i));cam.lookAt(0,0,0);cam.updateMatrixWorld();
+    cameras.push(new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse)));
+  }
+  let sameMaterial=0,repeats=0,compatible=0,inside=0,outside=0;
+  for(let i=0;i<33;i++){
+    const a=await bounded.load(i),b=await merged.load(i),ref=meshes(js.api.nodes[i]);
+    for(const [k,x] of meshes(a).entries()){
+      const g=x.geometry,h=ref[k].geometry;
+      assert.ok(g.boundingBox?.equals(h.boundingBox)&&g.boundingSphere?.equals(h.boundingSphere),'stored bounds');
+      const v=new T.Vector3(),p=g.attributes.position;
+      for(let j=0;j<p.count;j++){
+        v.fromBufferAttribute(p,j);
+        assert.ok(g.boundingBox.containsPoint(v)&&v.distanceTo(g.boundingSphere.center)<=g.boundingSphere.radius,'enclosure');
+      }
+      for(const f of cameras){
+        const visible=f.intersectsObject(x);
+        assert.equal(visible,f.intersectsObject(ref[k]),'frustum');if(visible)inside++;else outside++;
+      }
+    }
+    const original=meshes(api.nodes[i]),xs=meshes(b);
+    let cursor=0,picked=false;
+    for(const x of xs){
+      const g=x.geometry,r=g.drawRange;
+      let j=r.start;
+      while(j<r.start+r.count){
+        const y=original[cursor++],h=y.geometry,d=h.drawRange;
+        assert.equal(j,d.start);assert.equal(x.material.name,y.material.name);
+        assert.ok(x.matrixWorld.equals(y.matrixWorld),'merged world');
+        assert.ok(g.index.array.subarray(j,j+d.count).every((v,k)=>v===h.index.array[j+k]),'index range');
+        assert.ok(g.boundingBox.containsBox(h.boundingBox));
+        if(!picked){
+          const tri=new T.Triangle();
+          tri.setFromAttributeAndIndices(g.attributes.position,...g.index.array.subarray(j,j+3));
+          if(tri.getArea()>0){
+            const normal=tri.getNormal(new T.Vector3()).transformDirection(x.matrixWorld);
+            const center=tri.getMidpoint(new T.Vector3()).applyMatrix4(x.matrixWorld);
+            const ray=new T.Raycaster(center.addScaledVector(normal,1),normal.negate());
+            const hit=z=>ray.intersectObject(z).some(t=>t.faceIndex===j/3);
+            assert.ok(hit(y)&&hit(x),'CPU pick');picked=true;
+          }
+        }
+        j+=d.count;
+      }
+      assert.equal(j,r.start+r.count);
+    }
+    assert.ok(picked);assert.equal(cursor,original.length);
+    const {draws}=readBlob(merged.blobs.get(i+1));
+    repeats+=draws.length-new Set(draws.map(d=>[d.chunk,d.material].join())).size;
+    compatible+=draws.length-new Set(draws.map(d=>[d.chunk,d.material,...d.lo,d.step].join())).size;
+    sameMaterial+=draws.filter((d,k)=>k&&d.chunk===draws[k-1].chunk&&d.material===draws[k-1].material).length;
+    bounded.api.evict(a);merged.api.evict(b);
+  }
+  assert.ok(inside&&outside);assert.equal(merged.S.r0.warmBytes,api.mem);
+  assert.deepEqual(merged.S.core.fallbacks,[]);
+  assert.deepEqual([repeats,compatible,merged.S.r0.warmMeshes],[0,0,2251]);
+  assert.deepEqual(merged.S.prof.fixesEffective,[10,13]);
+  console.log({sameMaterial,repeats,compatible,mergedMeshes:merged.S.r0.warmMeshes,inside,outside});
+  await bounded.close();await merged.close();
   for(const n of api.nodes)api.evict(n);
   assert.equal(api.mem,0);assert.equal(core.buffers.size+core.vaos.size,0);
   assert.equal(p.methods.deleteBuffer.calls,expected);

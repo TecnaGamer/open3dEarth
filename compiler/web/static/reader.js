@@ -15,9 +15,10 @@
 'use strict';
 const V=window.O3E_VIEW,$=function(id){return document.getElementById(id);};
 const Q=new URLSearchParams(location.search),AREA=Q.get('area')||'fellspoint';
-const FIXES=[1,2,3,4,5,6,7,8,9],FX={},FIX_ON=[1,2],OLD=(Q.get('fix')||'').split(',').indexOf('off')>=0;
+// Keep historical all stable. R2 experiments require explicit numbers.
+const FIXES=[1,2,3,4,5,6,7,8,9],FX={},KNOWN_FIXES=FIXES.concat([10,11,12,13]),FIX_ON=[1,2],OLD=(Q.get('fix')||'').split(',').indexOf('off')>=0;
 (function(){const f=Q.get('fix')||'';if(!OLD)FIX_ON.forEach(function(k){FX[k]=true;});
-  (f==='all'?FIXES:f.split(',').map(Number)).forEach(function(k){if(FIXES.indexOf(k)>=0)FX[k]=true;});})();
+  (f==='all'?FIXES:f.split(',').map(Number)).forEach(function(k){if(KNOWN_FIXES.indexOf(k)>=0)FX[k]=true;});})();
 function qn(k,d){return Q.has(k)&&Q.get(k)!==''&&isFinite(+Q.get(k))?+Q.get(k):d;}
 const SSE_PX=Q.has('sse')?+Q.get('sse'):24,MAX_INFLIGHT=6;
 let BUDGET=(Q.has('budget')?+Q.get('budget'):(/Mobi|Android/.test(navigator.userAgent)?150:400))*1048576;   // ?budget=<MB>: test knob
@@ -32,7 +33,7 @@ const RING_T=Math.max(0,qn('ring',OLD?0:2)),RING_K=4,RING_PAD=qn('ringpad',1.25)
   CANCEL_MS=300,TELE_V=1000,ACTIVE_MS=3000,SMS=Math.max(0,qn('sms',0)),SMS_NOW=Math.max(SMS,qn('smsnow',0)),WARM_UNIT=1048576,RING3_MB=Math.max(0,qn('ring3mb',64)),FADE_MS=Math.max(0,qn('fade',0)),FADE_SLOTS=16,
   TEX_WAIT_MS=2000;
 const S=window.O3E_STATS={debugNodes:function(){return index.nodes.map(function(n){return [n.id,n.state||'',!!(n.obj&&n.obj.visible)];});},t0:performance.now(),bytes:0,requests:0,firstFrameMs:null,viewCompleteMs:null,mode:null,
-  tilesLoaded:0,tilesShown:0,fps:null,errors:[],fix:FIXES.filter(function(k){return FX[k];}),swaps:0};
+  tilesLoaded:0,tilesShown:0,fps:null,errors:[],fix:KNOWN_FIXES.filter(function(k){return FX[k];}),swaps:0};
 S.r0={evictions:0,refetches:0,cancels:0,warmMeshes:0,warmBytes:0,texUploads:0,shaderWarmMs:null,programsAfterWarm:null,khrParallel:null,lazyFac:LAZY_FAC};
 function U0(){return {n:0,ms:0,max:0,over:0};}
 S.r1={ring:RING_T,sms:SMS,fade:FADE_MS,wantIssued:0,ringIssued:0,wantBytes:0,ringBytes:0,ringCancels:0,ringEvictedUnshown:0,teleports:0,
@@ -123,8 +124,8 @@ function shaderStep(){const t0=performance.now();
     shaderKeep.forEach(function(m){WS.remove(m);});if(WSsun.shadow.map){WSsun.shadow.map.dispose();WSsun.shadow.map=null;}
     shaderQ=null;S.r0.programsAfterWarm=renderer.info.programs.length;shadowDirty=true;}   // dummy materials stay referenced: the programs live on
   const dt=performance.now()-t0;S.r0.shaderWarmMs+=dt;SIN+=dt;}
-function scissorRender(sc){renderer.setScissorTest(true);renderer.setScissor(0,0,1,1);renderer.render(sc,cam);renderer.setScissorTest(false);
-  renderer.setScissor(0,0,renderer.domElement.clientWidth,renderer.domElement.clientHeight);}
+function scissorRender(sc){renderer.setScissorTest(true);renderer.setScissor(0,0,1,1);try{renderer.render(sc,cam);}finally{renderer.setScissorTest(false);
+  renderer.setScissor(0,0,renderer.domElement.clientWidth,renderer.domElement.clientHeight);}}
 
 // ---- fetching: packs by range (object storage) or per-tile files (plain static servers)
 async function detectMode(){const pack=index.nodes.find(function(n){return n.pack;});if(!pack){S.mode='files';return;}
@@ -184,12 +185,32 @@ function facGroup(o,n){
   // CITY-1: records of a chunk build stay in the chunk's frame; fac.frame (glTF axes, column-major) places them in the site frame
   if(n.fac.frame){const g=new THREE.Group();g.matrix.fromArray(n.fac.frame);g.matrixAutoUpdate=false;g.userData.fac=true;o.add(g);o=g;}
   return o;}
+// JS descriptors have no per-draw bounds. Match r147's box-center sphere
+// directly on the stored XYZ lanes (quantized positions have a fourth pad).
+function storedBounds(g){
+  const {array:a,itemSize:k}=g.attributes.position;
+  if(!a.length)return;
+  let x=Infinity,y=Infinity,z=Infinity,X=-Infinity,Y=-Infinity,Z=-Infinity;
+  for(let i=0;i<a.length;i+=k){
+    x=Math.min(x,a[i]);y=Math.min(y,a[i+1]);z=Math.min(z,a[i+2]);
+    X=Math.max(X,a[i]);Y=Math.max(Y,a[i+1]);Z=Math.max(Z,a[i+2]);
+  }
+  g.boundingBox=new THREE.Box3(new THREE.Vector3(x,y,z),new THREE.Vector3(X,Y,Z));
+  const c=g.boundingBox.getCenter(new THREE.Vector3());
+  let r2=0;
+  for(let i=0;i<a.length;i+=k){
+    const dx=a[i]-c.x,dy=a[i+1]-c.y,dz=a[i+2]-c.z;
+    r2=Math.max(r2,dx*dx+dy*dy+dz*dz);
+  }
+  g.boundingSphere=new THREE.Sphere(c,Math.sqrt(r2));
+  effectiveFix(12);
+}
 function facMesh(o,og,d){const g=new THREE.BufferGeometry();
   if(d.pos){g.setAttribute('position',new THREE.BufferAttribute(d.pos,4));g.setAttribute('normal',new THREE.BufferAttribute(d.nrm,4,true));
     g.setAttribute('uv',d.uvHalf?new THREE.Float16BufferAttribute(d.uv,2):new THREE.BufferAttribute(d.uv,2));}
   else{g.setAttribute('position',new THREE.BufferAttribute(d.position,3));g.setAttribute('normal',new THREE.BufferAttribute(d.normal,3));
     g.setAttribute('uv',new THREE.BufferAttribute(d.uv,2));}
-  g.setIndex(new THREE.BufferAttribute(d.index,1));
+  g.setIndex(new THREE.BufferAttribute(d.index,1));if(FX[12]&&!CORE)storedBounds(g);
   const x=new THREE.Mesh(g,material(d.material));if(x.material.aoMap)g.setAttribute('uv2',g.attributes.uv);
   if(d.pos){x.position.set(og.x+d.lo[0],og.y+d.lo[1],og.z+d.lo[2]);x.scale.setScalar(d.step);}else x.position.copy(og);
   x.userData.fac=true;x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();o.add(x);return d.bytes;}
@@ -225,7 +246,7 @@ function geoMesh(o,og,d){const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.BufferAttribute(d.pos,4));
   if(d.nrm)g.setAttribute('normal',new THREE.BufferAttribute(d.nrm,4,true));
   if(d.uv)g.setAttribute('uv',new THREE.BufferAttribute(d.uv,2));
-  g.setIndex(new THREE.BufferAttribute(d.index,1));
+  g.setIndex(new THREE.BufferAttribute(d.index,1));if(FX[12]&&!CORE)storedBounds(g);
   const x=new THREE.Mesh(g,material(d.material));if(x.material.aoMap&&d.uv)g.setAttribute('uv2',g.attributes.uv);
   x.position.set(og.x+d.lo[0],og.y+d.lo[1],og.z+d.lo[2]);x.scale.setScalar(d.step);
   x.userData.geo=true;x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();o.add(x);return d.bytes;}
@@ -243,6 +264,7 @@ function chunkBuild(j){
   const normal=c.fmt&1?attr(Int8Array,c.nrmOff,c.nv,4,true):null;
   const uv=c.fmt&2?attr(c.fmt&4?Uint16Array:Float32Array,c.uvOff,c.nv,2):null;
   if(c.fmt&4)uv.isFloat16BufferAttribute=true; // r147 Float16BufferAttribute would copy
+  j.built=0;
   for(let i=0;i<c.nDraws;i++){
     const d=draws[c.firstDraw+i],g=new THREE.BufferGeometry(),mat=material(names[d.material]);
     g.setAttribute('position',pos);if(normal)g.setAttribute('normal',normal);
@@ -253,10 +275,25 @@ function chunkBuild(j){
     const x=new THREE.Mesh(g,mat);
     x.position.set(og.x+d.lo[0],og.y+d.lo[1],og.z+d.lo[2]);x.scale.setScalar(d.step);
     x.userData[fac?'fac':'geo']=true;x.userData.chunk=true;x.userData.wb=i?0:c.bytes;
+    // r147 raycast respects drawRange and reports chunk-relative faceIndex.
+    // Preserve source intervals for mapping a merged hit (3 * faceIndex).
+    if(FX[11])while(i+1<c.nDraws){
+      const next=draws[c.firstDraw+i+1];
+      if(next.material!==d.material||next.step!==d.step||next.lo.some((v,k)=>v!==d.lo[k])||
+         next.idxStart!==d.idxStart+g.drawRange.count)break;
+      const ranges=x.userData.ranges||(x.userData.ranges=[d]);
+      effectiveFix(11);
+      ranges.push(next);g.drawRange.count+=next.idxCount;
+      g.boundingBox.expandByPoint(new THREE.Vector3(...next.qmin));
+      g.boundingBox.expandByPoint(new THREE.Vector3(...next.qmax));
+      g.boundingBox.getBoundingSphere(g.boundingSphere);
+      i++;
+    }
     x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();parent.add(x);
+    j.built++;
   }
   if(fac)j.fb+=c.bytes;else j.gb+=c.bytes;
-  j.built=c.nDraws;
+
 }
 function blobDone(j){
   const {m,n}=j,h=m.core.header;
@@ -380,6 +417,19 @@ function cancelStep(now){if(!loadingL.length)return;const t0=performance.now();
   SIN+=performance.now()-t0;}
 
 function memEst(n){return n.memE||(n.raw||0)+(n.geo&&n.geo.gpu||0)+(n.fac?(n.fac.gpu||2600000):0);}   // 2.6 MB: mean Fells facade tile (ESTIMATE until loaded once)
+// r147 propagates force even through matrixWorldAutoUpdate=false. Skip
+// the entire static subtree until its parent world changes (e.g. rebasing).
+let frozenObjects=0;
+function freezeTile(o){
+  effectiveFix(10);
+  o.traverse(function(x){x.matrixAutoUpdate=false;frozenObjects++;});
+  const parentWorld=o.parent.matrixWorld.clone(),update=o.updateMatrixWorld;
+  o.updateMatrixWorld=function(){
+    if(!this.parent)return update.call(this,true);
+    if(parentWorld.equals(this.parent.matrixWorld))return;
+    parentWorld.copy(this.parent.matrixWorld);update.call(this,true);
+  };
+}
 async function load(n){n.state='loading';inflight++;n.loads=(n.loads||0)+1;if(n.loads>1)S.r0.refetches++;
   n.pendE=memEst(n);memPend+=n.pendE;n.seen=false;
   if((FX[7]||RING_T>0)&&!ORACLE){n.ac=new AbortController();loadingL.push(n);}
@@ -400,7 +450,11 @@ async function load(n){n.state='loading';inflight++;n.loads=(n.loads||0)+1;if(n.
     if(fp)addFacades(o,n,await fp);
     if(gp)addGeoms(o,n,await gp);
     const t3=performance.now();
-    o.visible=false;root.add(o);o.updateMatrixWorld(true);n.obj=o;n.used=performance.now();S.tilesLoaded++;
+    o.visible=false;root.add(o);
+    if(FX[10])root.updateWorldMatrix(true,false);
+    o.updateMatrixWorld(true);
+    if(FX[10])freezeTile(o);
+    n.obj=o;n.used=performance.now();S.tilesLoaded++;
     mem+=n.raw+(n.facBytes||0)+(n.geoBytes||0);n.memE=n.raw+(n.facBytes||0)+(n.geoBytes||0);n.fa=1;n.ft=0;
     if(n.c3){mem3+=n.memE-n.c3E;n.c3E=n.memE;}
     if(FX[1]){n.state='warm';n.warmM=[];n.warmI=0;n.warmDone=false;n.warmT=null;o.traverse(function(x){if(x.isMesh)n.warmM.push(x);});
@@ -411,7 +465,7 @@ async function load(n){n.state='loading';inflight++;n.loads=(n.loads||0)+1;if(n.
   finally{inflight--;memPend-=n.pendE;n.pendE=0;dirty=true;if(n.c3&&n.state!=='warm'&&n.state!=='ready')c3Drop(n);netDone(n);n.ac=null;n.job=null;n.cancelled=false;
     if(FX[7]||RING_T>0){const k=loadingL.indexOf(n);if(k>=0)loadingL.splice(k,1);}if(FX[9])pump();}}
 function evict(n){if(!n.obj)return;if(n.fs)fadeClear(n);n.fa=1;n.ft=0;if(n.c3)c3Drop(n);
-  root.remove(n.obj);n.obj.traverse(function(x){if(x.isMesh)x.geometry.dispose();});
+  root.remove(n.obj);n.obj.traverse(function(x){if(FX[10])frozenObjects--;if(x.isMesh)x.geometry.dispose();});
   if(CORE){
     // A partially warmed tile can be reissued before its stale queue entry drains.
     const i=warmQ.indexOf(n);if(i>=0)warmQ.splice(i,1);
@@ -452,6 +506,30 @@ function warmStep(){const t0=performance.now();warmRun(WARM_MB*1048576,true);SIN
 function urgent(q,job){if(!q.length)return 9e9;let bi=0,bk=Infinity;
   for(let i=0;i<q.length;i++){const n=job?q[i].n:q[i],k=RING_T>0?(n.needF>=frameNo-1?n.pri:9e9+i):(n.wantF>=frameNo-1?n.lvl:9e9+i);if(k<bk){bk=k;bi=i;}}
   if(bi>0){const x=q[bi];q[bi]=q[0];q[0]=x;}return bk;}
+// Only flat static tiles. Narrow the synchronous traversal without
+// reparenting or changing scene lights, environment, fog or material state.
+function warmOnly(sel){
+  const lists=new Map(),children=root.children,sky=Lk.sky.visible,sd=renderer.shadowMap.needsUpdate;
+  try{
+    // A rebase must reach even the siblings we are about to omit.
+    if(FX[10])root.updateWorldMatrix(true,false);
+    root.children=[];Lk.sky.visible=false;renderer.shadowMap.needsUpdate=false;
+    for(const x of sel){
+      const o=x.parent;
+      if(!lists.has(o)){
+        if(FX[10])o.updateMatrixWorld(true);
+        lists.set(o,o.children);o.children=[];o.visible=true;root.children.push(o);
+      }
+      o.children.push(x);x.frustumCulled=false;
+    }
+    scissorRender(Lk.scene);
+    effectiveFix(13);
+  }finally{
+    for(const [o,list] of lists){o.children=list;o.visible=false;}
+    for(const x of sel)x.frustumCulled=true;
+    root.children=children;Lk.sky.visible=sky;renderer.shadowMap.needsUpdate=sd;
+  }
+}
 // force: take one mesh even when it is larger than lim (so the queue always moves)
 function warmRun(lim,force){const sel=warmSel,tiles=warmTiles;let bytes=0;sel.length=0;tiles.length=0;
   while(warmQ.length&&(bytes<lim||(force&&!sel.length))){urgent(warmQ,false);const n=warmQ[0];if(n.state!=='warm'){warmQ.shift();continue;}
@@ -465,18 +543,28 @@ function warmRun(lim,force){const sel=warmSel,tiles=warmTiles;let bytes=0;sel.le
       }
       n.warmI++;sel.push(x);bytes+=x.userData.wb;}
     if(fit&&n.warmI>=n.warmM.length){warmQ.shift();n.warmDone=true;}else break;}
-  if(sel.length){const sh=curShowList();for(let i=0;i<sh.length;i++)if(sh[i].obj)sh[i].obj.visible=false;Lk.sky.visible=false;
-    for(let i=0;i<fadeL.length;i++){const f=fadeL[i];f.wv=!!(f.obj&&f.obj.visible);if(f.wv)f.obj.visible=false;}      // tiles still dithering out
-    for(const n of tiles){n.obj.visible=true;n.obj.traverse(hideMesh);}
-    for(const x of sel){x.visible=true;x.frustumCulled=false;}
-    const sd=renderer.shadowMap.needsUpdate;renderer.shadowMap.needsUpdate=false;scissorRender(Lk.scene);renderer.shadowMap.needsUpdate=sd;
-    for(const n of tiles){n.obj.traverse(showMesh);n.obj.visible=false;}
-    for(const x of sel)x.frustumCulled=true;
-    Lk.sky.visible=true;for(let i=0;i<sh.length;i++)if(sh[i].obj)sh[i].obj.visible=true;
-    for(let i=0;i<fadeL.length;i++){const f=fadeL[i];if(f.wv&&f.obj)f.obj.visible=true;}
+  if(sel.length){
+    if(FX[13]&&tiles.every(n=>!n.file&&!n.pack)&&sel.every(x=>x.parent.parent===root&&x.visible&&x.frustumCulled&&!x.children.length&&!x.parent.visible))
+      warmOnly(sel);
+    else{
+      const sh=curShowList();for(let i=0;i<sh.length;i++)if(sh[i].obj)sh[i].obj.visible=false;Lk.sky.visible=false;
+      for(let i=0;i<fadeL.length;i++){const f=fadeL[i];f.wv=!!(f.obj&&f.obj.visible);if(f.wv)f.obj.visible=false;}      // tiles still dithering out
+      for(const n of tiles){n.obj.visible=true;n.obj.traverse(hideMesh);}
+      for(const x of sel){x.visible=true;x.frustumCulled=false;}
+      const sd=renderer.shadowMap.needsUpdate;renderer.shadowMap.needsUpdate=false;scissorRender(Lk.scene);renderer.shadowMap.needsUpdate=sd;
+      for(const n of tiles){n.obj.traverse(showMesh);n.obj.visible=false;}
+      for(const x of sel)x.frustumCulled=true;
+      Lk.sky.visible=true;for(let i=0;i<sh.length;i++)if(sh[i].obj)sh[i].obj.visible=true;
+      for(let i=0;i<fadeL.length;i++){const f=fadeL[i];if(f.wv&&f.obj)f.obj.visible=true;}
+    }
     S.r0.warmMeshes+=sel.length;S.r0.warmBytes+=bytes;}
   for(let i=0;i<tiles.length;i++)if(tiles[i].warmDone)warmFinish(tiles[i]);
   return bytes;}
+// Only experimental switches, in order of first use. A request may
+// fall back to another worker path or never encounter a mergeable pair.
+function effectiveFix(k){
+  if(PROF&&!S.prof.fixesEffective.includes(k))S.prof.fixesEffective.push(k);
+}
 // M1 (R2-3_RUN_PLAN section 3). Only the profiled reader decorates the existing hooks.
 // Rows: stage, frame, tile, level, ms, meshes, chunks, nBuf, bytes, bufMs, nVao,
 // nAttrPtr, nDraw, drawMs, nTex, texMs, mipMs, nDel. Frame ms sums ALL wrapped calls.
@@ -484,6 +572,8 @@ function warmRun(lim,force){const sel=warmSel,tiles=warmTiles;let bytes=0;sel.le
 function installProfile(gl){
   const p=S.r2=S.prof={units:[],frames:[],multi:[],methods:{},dropped:0};
   // Keep the M1 row ABI. These extra counters align with units by ordinal.
+  if(S.fix.some(k=>k>=10)){p.fixes=S.fix.slice();p.fixesEffective=[];}
+  if(FX[10])p.matrixAutoUpdateOff=[];
   if(CORE){p.createBuffer=[];p.bufferData=[];}
   let creates=0,uploads=0;
   function blank(){return [null,0,null,null,0,0,0,0,0,0,0,0,0,0,0,0,0,0];}
@@ -549,7 +639,10 @@ function installProfile(gl){
     };
   }
   frame=function(now){
-    tick(now);
+    const before=frameNo;tick(now);
+    if(FX[10]&&before!==frameNo&&p.matrixAutoUpdateOff.length<20000){
+      p.matrixAutoUpdateOff.push([frameNo,frozenObjects]);
+    }
     if(active){
       outside[0]='frame';outside[1]=frameNo;
       if(p.frames.length<20000)p.frames.push(outside);else p.dropped++;

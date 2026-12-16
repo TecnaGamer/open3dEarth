@@ -19,7 +19,7 @@ pytestmark = pytest.mark.skipif(not shutil.which("node") or not THREE.is_file(),
 
 # The renderer calls all methods outside units, and calls upload/draw inside warm units.
 GL = """
-const gl={}, originals={}, seen={}, other={}, assert=require('node:assert/strict'), token={}, thrown={};
+const gl={getExtension(){return null;}}, originals={}, seen={}, other={}, assert=require('node:assert/strict'), token={}, thrown={};
 const names='bufferData bufferSubData texImage2D texSubImage2D texStorage2D generateMipmap createBuffer deleteBuffer createVertexArray deleteVertexArray vertexAttribPointer drawElements'.split(' ');
 for(const name of names) originals[name]=gl[name]=function(...args){
   seen[name]=(seen[name]||0)+1;
@@ -49,7 +49,7 @@ function probe(sc){
 """
 
 
-def simulate(query, reader=None):
+def simulate(query, reader=None, *, raw=False):
     enabled = "prof=1" in query
     src = SIM.read_text().replace("function makeRenderer()", GL + "function makeRenderer()")
     src = src.replace("return {getExtension:function(){return null;}};", "return gl;")
@@ -66,7 +66,7 @@ def simulate(query, reader=None):
     assert result.returncode == 0, result.stderr[-1200:]
     data = json.loads(result.stdout)
     assert not data["errors"] and data["result"]
-    return data
+    return result.stdout if raw else data
 
 
 Q = "fly=street&speed=30&dur=2&sms=1.5&core=0"
@@ -204,3 +204,89 @@ def test_site_failure(tmp_path):
     site.parent.unlink()
     failure = subprocess.run(setup, env=env, capture_output=True)
     assert failure.returncode and b"missing " in failure.stderr and not site.exists()
+
+
+@pytest.mark.parametrize("opts", ["", "&fix=all", "&fix=off", "&prof=1&sms=1.5", "&speed=82&sms=1&smsnow=3", "&flymode=oracle"])
+def test_r23f_replay(opts):
+    old = subprocess.check_output(["git", "show", "b9a2bfa:compiler/web/static/reader.js"], cwd=ROOT, text=True)
+    q = "fly=street&dur=2" + opts
+    current = simulate(q, raw=True)
+    assert current == simulate(q, old, raw=True)
+    if opts == "&fix=all":
+        assert json.loads(current)["fix"] == list(range(1, 10))
+
+
+def test_r23f_fly():
+    q = "fly=street&speed=82&dur=15&sms=1.5&prof=1&fix=10,11,12,13&budget=30"
+    # Snapshot before freeze, outside the transient warm traversal.
+    snapshot = """
+    const frozen = new WeakMap();
+    function snapshot(tile){
+      tile.traverse(x=>frozen.set(x,{
+        auto:x.matrixAutoUpdate, local:x.matrix.clone(), children:x.children.slice(),
+        trs:new THREE.Matrix4().compose(x.position,x.quaternion,x.scale)
+      }));
+    }
+    """
+    probe = """
+    const rootCheck=Lk.scene.children.find(x=>x===root);
+    if(frameNo%11===0)root.position.x+=31;
+    Lk.scene.updateMatrixWorld();
+    if(!rootCheck||!cam.matrixAutoUpdate||!root.matrixAutoUpdate)throw Error('dynamic object frozen');
+    let count=0;
+    root.traverse(x=>{
+      if(x===root)return;
+      if(x.matrixAutoUpdate)throw Error('unfrozen tile');
+      count++;
+      const ref=frozen.get(x);
+      if(!ref||ref.children.length!==x.children.length||ref.children.some((c,i)=>c!==x.children[i]))
+        throw Error('changed frozen children');
+      const trs=new THREE.Matrix4().compose(x.position,x.quaternion,x.scale);
+      if(!ref.local.equals(x.matrix)||!ref.trs.equals(trs)||(ref.auto&&!trs.equals(x.matrix)))
+        throw Error('changed frozen local');
+      const expected=new THREE.Matrix4().multiplyMatrices(x.parent.matrixWorld,x.matrix);
+      if(!expected.equals(x.matrixWorld))throw Error('wrong world');
+    });
+    if(count!==p.matrixAutoUpdateOff.at(-1)[1])throw Error('wrong counter');
+    """
+    render = """
+    const render=renderer.render;
+    p.checkedWarm=0;
+    renderer.render=function(scene,...args){
+      if(this._sc&&scene===Lk.scene&&warmSel.length){
+        const visible=[];
+        scene.traverseVisible(x=>{if(x.isMesh)visible.push(x);});
+        if(visible.length!==warmSel.length||visible.some((x,i)=>x!==warmSel[i]||x.frustumCulled)
+           ||Lk.sky.visible||this.shadowMap.needsUpdate)throw Error('warm selection');
+        p.checkedWarm++;
+      }
+      return render.call(this,scene,...args);
+    };
+    """
+    src = READER.read_text()
+    for anchor, replacement in [
+        ("function freezeTile(o){", snapshot + "function freezeTile(o){snapshot(o);"),
+        ("root.add(o);", "root.position.y+=7;root.add(o);"),
+        ("if(FX[10])freezeTile(o);", """
+         if(FX[10]){
+           if(o.matrixWorld.elements[13]!==root.position.y)S.prof.staleAttach=true;
+           freezeTile(o);
+         }"""),
+        ("if(active){", probe + "if(active){"),
+        ("if(FX[10])p.matrixAutoUpdateOff=[];", render + "if(FX[10])p.matrixAutoUpdateOff=[];"),
+    ]:
+        assert src.count(anchor) == 1
+        src = src.replace(anchor, replacement)
+    data = simulate(q, src)["result"]
+    assert data["r0"]["evictions"] > 0
+    p = data["prof"]
+    assert not p.get("staleAttach")
+    refresh = "if(FX[10])root.updateWorldMatrix(true,false);"
+    assert src.count(refresh) == 2
+    assert simulate(q.replace("dur=15", "dur=2"), src.replace(refresh, "", 1))["result"]["prof"]["staleAttach"]
+    assert p["fixes"] == [1, 2, 10, 11, 12, 13]
+    assert sorted(p["fixesEffective"]) == [10, 12, 13]
+    assert max(n for _, n in p["matrixAutoUpdateOff"]) > 100
+    warm = [u for u in p["units"] if u[0] == "warm"]
+    assert p["checkedWarm"] == len(warm) > 0
+    assert all(u[5] == u[12] for u in warm)
