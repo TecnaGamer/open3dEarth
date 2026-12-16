@@ -161,7 +161,8 @@ generator's integer core). A second member `native/o3e-reader-host` (binary) is 
 
 Rules for the boundaries: parse modules never allocate from an unchecked count (every count is bounded by the
 remaining payload length first); `facade/*` never sees bytes, only decoded records; `pack.rs` and `rect.rs` never see
-rules; no module but `fmath.rs` calls a float library function; `#![forbid(unsafe_code)]` everywhere except `abi.rs`.
+rules; no module but `fmath.rs` calls a float library function; `#![deny(unsafe_code)]` at the library root,
+`#[allow(unsafe_code)]` only on module `abi`, and `#![forbid(unsafe_code)]` in binaries.
 
 Crates (all in the local cargo cache, resolved offline here, section 3.4): `sha2 =0.10.9` (as o3e-core),
 `libm =0.2.16`. Host binary only: `brotli-decompressor =5.0.3` (+ alloc-no-stdlib, alloc-stdlib). Change against
@@ -171,17 +172,28 @@ code; `toHalf` is 15 lines of integer code), drop `bytemuck` (explicit `to_le_by
 only in the host binary and only later. No wasm-bindgen: raw exports and hand-written glue, as o3e-bench.
 
 ### 2.4 ABI (identical on wasm32 and native)
+DEDUCED — ABI v1 is provisional until the R2-3 glue and tile functions land. R2-1 exposes version,
+allocation, free, errors, the four o3e_{sin,cos,atan2,hypot} f64 math exports and the following two
+diagnostic exports. The harness checks the version now. Recheck refusal in core_glue.mjs at R2-3.
 ```
 o3e_abi_version() -> u32                         // 1
 o3e_alloc(len: u32) -> ptr      o3e_free(ptr, len: u32)
+o3e_smoke(out: *mut [u8; 32]) -> i32            // diagnostic SHA-256, §2.7 item 6
+o3e_container_check(ptr, len: u32, root: *const [u8; 32], out: *mut [u8; 68]) -> i32
+o3e_last_error(out: *mut ErrorRec) -> i32        // code, chunk tag, byte offset of the last failed call
+// Planned table and tile exports
 o3e_tables_load(ptr, len, sha256: *const [u8; 32]) -> i32        // 0 or error code; replaces the loaded tables
-o3e_tile_decode(obj_ptr, obj_len, root: *const [u8; 16], opts: *const Opts) -> u32    // handle, 0 = error
+o3e_tile_decode(obj_ptr, obj_len, root: *const [u8; 32], opts: *const Opts) -> u32    // handle, 0 = error
 o3e_tile_blob(handle) -> ptr     o3e_tile_blob_len(handle) -> u32
 o3e_tile_free(handle)
-o3e_last_error(out: *mut ErrorRec) -> i32        // code, chunk tag, byte offset of the last failed call
 Opts (32 bytes, LE): abi u16, layout u8 (0 classic, 1 rect records), level u8 (0..2), flags u16 (bit 0 half-float uv,
                      bit 1 no facades), pad u16, fac_origin [f64; 3]
 ```
+- ErrorRec is 12 bytes LE, code u16 at 0, tag[4] at 2, zero u16 at 6, offset u32 at 8.
+  o3e_last_error returns 0 before any failure. Success leaves the last failed call recorded.
+- Diagnostic calls return 0 on success or an error code. Container output is the full root, CRC32 LE
+  and SHA-256 of the file, written only on success. The index pins all 32 root bytes. Each raw chunk
+  digest uses 16 bytes.
 - Input copy: the host writes the object into memory from `o3e_alloc` (one copy, 0.46 MB median per L2 object) and
   frees it after the call. The core never keeps `obj_ptr`.
 - wasm32: views into linear memory die on `memory.grow`, so the glue takes views only after the decode call returns
@@ -260,9 +272,10 @@ vertex arena | index arena | rect arena (layout 1 only)
    error. No `HashMap` iteration reaches output (use `BTreeMap` or insertion-ordered vectors).
 5. NaN and infinity never reach the blob (checked at `pack` and `rect`); so NaN payload differences between engines
    cannot show.
-6. Evidence that rule 3 is sufficient (LOCAL-MEASURED smoke here, not proof): a scratch crate with `libm` 0.2.16
-   hashing 2,000,000 samples each of sin, cos, atan2, hypot and a mixed `+ - * / sqrt floor` chain gave digest
-   31402a9a97a99c17 on native x86_64 and on wasm32 under node.
+6. LOCAL-MEASURED smoke evidence from `native/o3e-reader/src/fmath.rs` (`fmath::smoke`) with
+   `libm` 0.2.16, default features disabled. SHA-256 of 2,000,000 samples each of sin, cos, atan2,
+   hypot and a mixed `+ - * / sqrt floor` chain on native x86_64 and wasm32 under Node was
+   `270c6f2fde0f6a5399e3240030cd7135f041946a45582d17106850f92dd52b46`. This tests parity on that sequence only.
 7. **Tolerance.** WASM against native: zero. Core against the JS oracle on integer paths: zero. Core against the JS
    oracle on float paths: zero **when the oracle is run with the core's math** (2.8); with the engine's own `Math`
    the comparison is INSTR-2's (counts and indices equal, dP <= 1e-3 mm, dN and dUV <= 1e-6) and is informative only.
@@ -323,6 +336,10 @@ Golden digests are keyed by (corpus build id, rules_version, layout, level). A r
 with new goldens, reviewed as a diff of counts and bounds, never an edit of old goldens.
 
 ### 2.12 Failure cases considered
+DEDUCED residual for community editing — Unknown ancillary payloads, including `IDS `, are skipped.
+The root authenticates their table entries only. Before stable IDs or community editing consume
+`IDS `, add it to the known set and require stored CRC and raw digest verification for its body.
+
 | Case | Outcome |
 |---|---|
 | Truncated or partially written object; host re-encoding; wrong object for the id | 1xx; root digest against the index catches all three |
@@ -419,7 +436,7 @@ stages it has; no per-stage mixing flags except the documented hybrid of R2-4).
    tables.
 9. **Browser acceptance** (GPU window, coordinator-run): static shots against INSTR-5b (<= 0.06 % px > 24), the R1
    fly suite (0 late frames at 13.9 / 30 / 82 m/s must hold), streaming work p99, first-view time.
-Pytest wraps cargo (`--offline`, `nice -n 19`, `-j2`) as test_r0bench.py does; builds go to a temp dir.
+Pytest runs serial Cargo builds in a temporary directory with `--offline`, `nice -n 19` and `-j1`.
 
 ## 6. Migration slices
 Implementer: Codex (Rust, glue). Reviewer: Opus or Fable (different family, read-only). Each slice: design note

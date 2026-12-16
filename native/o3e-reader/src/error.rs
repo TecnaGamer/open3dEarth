@@ -1,0 +1,48 @@
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u16)]
+pub enum Code {
+    Truncated = 100,
+    Magic = 101,
+    Version = 102,
+    HeaderFlags = 103,
+    Length = 104,
+    Table = 105,
+    HeaderCrc = 106,
+    Reserved = 107,
+    ChunkFlags = 108,
+    Offset = 109,
+    Padding = 110,
+    Order = 111,
+    Root = 112,
+    Critical = 113,
+    StoredCrc = 114,
+    Codec = 115,
+    RawLength = 116,
+    Digest = 117,
+    Trailing = 118,
+    Index = 119,
+    ShortStream = 300,
+    NonCanonical = 301,
+    Range = 302,
+    NonFinite = 500,
+    Allocation = 600,
+    Argument = 601,
+    Panic = 900,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Error {
+    pub code: Code,
+    pub chunk: [u8; 4],
+    pub offset: u32,
+}
+pub type Result<T> = std::result::Result<T, Error>;
+impl Code {
+    pub fn at(self, offset: usize) -> Error {
+        Error {
+            code: self,
+            chunk: [0; 4],
+            offset: u32::try_from(offset).unwrap_or(u32::MAX),
+        }
+    }
+}

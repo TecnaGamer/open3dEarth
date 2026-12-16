@@ -17,6 +17,7 @@ the project's MIT licence.
 | cpufeatures | 0.2.17 | MIT OR Apache-2.0 | transitive (sha2): runtime SHA-NI detection (same digest either way) |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 | transitive (sha2) |
 | libc | 0.2.191 | MIT OR Apache-2.0 | listed in the lockfile for non-x86 targets of cpufeatures; not compiled on x86_64 Linux |
+| libm | 0.2.16 | MIT | deterministic sin/cos/hypot etc. identical on native and wasm32 (o3e-reader fmath.rs; default `arch` feature off); build.rs only reads env vars. Direct dependency of o3e-reader. |
 
 Not used, by decision: serde/serde_json (a strict canonical parser is in-crate, ~250 lines, differential-tested),
 num-bigint (fixed 512-bit overflow-checked integer in-crate), rayon, pyo3/maturin (C ABI + ctypes chosen).
