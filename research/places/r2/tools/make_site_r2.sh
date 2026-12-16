@@ -1,8 +1,12 @@
 #!/bin/sh
-# Early JS control only. No WASM or core modules required.
+# One argument keeps the JS control site. Optional second argument enables both arms.
 set -eu
-[ "$#" -eq 1 ] || { echo "usage: $0 NEW_SITE" >&2; exit 2; }
+[ "$#" -eq 1 ] || [ "$#" -eq 2 ] || { echo "usage: $0 NEW_SITE [WASM]" >&2; exit 2; }
 out=${1:?}
+if [ "$#" -eq 2 ]; then
+    wasm=$(realpath -e -- "$2")
+    [ -f "$wasm" ] || { echo "not a file: $wasm" >&2; exit 2; }
+fi
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../../../.." && pwd)
 data=${O3E_DATA_ROOT:-"$HOME/open3dearth-data"}
 src=$data/instr5/site
@@ -31,6 +35,10 @@ for f in "$src"/instr/*; do
     b=$(basename "$f")
     link "$repo/compiler/instr/js/$b" "$out/instr/$b"
 done
+if [ "$#" -eq 2 ]; then
+    for f in core_glue.mjs core_worker.mjs; do link "$repo/compiler/instr/js/$f" "$out/instr/$f"; done
+    link "$wasm" "$out/instr/o3e_reader.wasm"
+fi
 link "$repo/research/places/r0/tools/suite.html" "$out/suite.html"
 mkdir -p "$data/r0/plans"
 link "$data/r0/plans" "$out/plans"
@@ -40,6 +48,7 @@ link "$data/r0/plans" "$out/plans"
     git rev-parse HEAD
     git status --short
     sha256sum compiler/web/static/reader.js compiler/web/static/fly.js compiler/instr/js/tile_worker.mjs
+    if [ "$#" -eq 2 ]; then sha256sum compiler/instr/js/core_glue.mjs compiler/instr/js/core_worker.mjs "$wasm"; fi
 ) >> run.log
 trap - EXIT HUP INT TERM
-echo "JS control site $root/$name"
+echo "R2 site $root/$name"

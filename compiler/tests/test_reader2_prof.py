@@ -116,7 +116,9 @@ def test_frame_limit():
 def test_disabled():
     a = simulate(Q)
     assert "prof" not in a["result"]
-    assert a == simulate(Q + "&prof=0") == simulate(Q.replace("core=0", "core=1"))
+    requested = simulate(Q.replace("core=0", "core=1"))
+    assert requested["result"].pop("core")["on"] is False
+    assert a == simulate(Q + "&prof=0") == requested
 
 
 @pytest.mark.parametrize("old,new,flag,message", [
