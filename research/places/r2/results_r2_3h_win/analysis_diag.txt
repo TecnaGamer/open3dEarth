@@ -1,0 +1,295 @@
+
+=== r3hd1_street82_stream_v2 core true fixes [1,2,10] frames 672 dt {"n":672,"p50":16.7,"p90":16.7,"p99":33.4,"max":66.6,"mean":17.09} work {"n":672,"p50":2.6,"p90":4.7,"p99":7.7,"max":9.9,"mean":2.88} late 26 episodes 1 longest 433.4 pop 1.0033 | vs r3hd1_street82_oracle_core1: dt p99 33.4 vs 16.8, streamWork p99 3.7
+  frames dt>20: 15; of them work>8: 1, wMs>2: 0, big: 1, newProg: 0; prev-frame work>8: 1
+  work dist all n 672 p50 2.6 p90 4.7 max 9.9; warm ms dist (frames that warmed) n 98 p50 0.6 p90 1 max 1.5; warm frames 98, big frames 24, new programs 0
+  max warm queue: tiles 10 meshes 633; max inflight 4; max busy workers 4; texQ max 6
+  EPISODE frames 251-276 (26 frames, 433.4 ms) at s=364.9 m; late tiles 2_-1_-1 2_-1_-2 2_-1_-3 2_-2_-1 2_-2_-2 2_-2_-3 2_0_-1 2_0_-2 2_0_-3 2_1_-1 2_1_-2 2_1_-3 2_2_-3
+   i	dt	work	sin	sw	late	wQ	wLeft	bQ	tQ	infl	busy	wMesh	wKB	big	wMs	tMs	load	ring	want	canc	evic	tex	prog	lateL
+   221	16.7	6.4	4.1	1.5	0	5	431	0	1	4	2	24	0	0	0.4	3.5	1	1	0	0	0	2	0	
+   222	33.3	3.9	1.5	0	0	5	409	0	0	4	2	22	101	0	0.8	0.7	0	0	0	0	0	1	0	
+   223	33.4	4.2	0.7	0	0	5	408	0	0	4	3	1	1040	1	0.6	0	0	0	0	0	0	0	0	
+   224	16.6	4.5	0.9	0	0	5	407	0	0	4	4	1	830	1	0.8	0	0	0	0	0	0	0	0	
+   225	16.7	3.9	1.1	0.9	0	6	503	0	0	4	3	24	376	0	1	0	1	1	0	0	0	0	0	
+   226	33.4	3.7	1.4	0	0	5	479	0	0	4	3	24	0	0	0.7	0.6	0	0	0	0	0	1	0	
+   227	16.6	5.4	1.8	1.3	0	6	583	0	0	4	1	24	1061	0	1.1	0.6	2	2	0	0	0	1	0	
+   228	33.3	6.5	3.7	0	0	6	559	0	2	4	2	24	0	0	0.6	3	0	0	0	0	0	7	0	
+   229	33.3	4.9	2.2	0.8	0	7	585	0	0	3	1	23	81	0	0.9	1.3	1	0	0	0	0	2	0	
+   230	16.7	3.6	0.6	0	0	7	584	0	0	3	3	1	964	1	0.6	0	0	0	0	0	0	0	0	
+   231	33.4	3.1	0.4	0.2	0	8	584	0	0	2	2	1	2	0	0.3	0	1	0	0	0	0	0	0	
+   232	16.7	3.4	0.7	0	0	8	583	0	0	2	2	1	1059	1	0.6	0	0	0	0	0	0	0	0	
+   233	16.6	3.8	1.3	0.6	0	9	613	0	0	1	1	24	380	0	0.6	0.6	1	0	0	0	0	1	0	
+   234	16.7	3.6	1.5	0.5	0	10	633	0	0	0	0	24	0	0	0.6	0.9	1	0	0	0	0	2	0	
+   235	33.3	4.8	2.1	0	0	9	609	0	0	0	0	24	720	0	0.9	1.2	0	0	0	0	0	1	0	
+   236	16.7	2.9	1.6	0	0	9	585	0	0	0	0	24	502	0	0.6	0.9	0	0	0	0	0	3	0	
+   237	33.3	2.2	0.8	0	0	9	561	0	0	0	0	24	188	0	0.7	0	0	0	0	0	0	0	0	
+   238	16.7	2	0.4	0	0	9	556	0	0	0	0	5	20	0	0.4	0	0	0	0	0	0	0	0	
+   239	16.6	2	0.9	0	0	9	555	0	0	0	0	1	1460	1	0.4	0.4	0	0	0	0	0	1	0	
+   240	16.7	1.9	0.7	0	0	9	554	0	0	0	0	1	101	0	0.2	0.4	0	0	0	0	0	1	0	
+   241	16.6	1.8	0.6	0	0	9	553	0	0	0	0	1	1079	1	0.5	0	0	0	0	0	0	0	0	
+   242	16.7	2	0.5	0	0	9	529	0	0	0	0	24	350	0	0.5	0	0	0	0	0	0	0	0	
+   243	16.6	1.9	0.8	0	0	8	505	0	0	0	0	24	457	0	0.8	0	0	0	0	0	0	0	0	
+   244	16.7	2	0.8	0	0	8	481	0	0	0	0	24	490	0	0.8	0	0	0	0	0	0	0	0	
+   245	16.7	2.7	0.8	0	0	8	457	0	0	0	0	24	355	0	0.8	0	0	0	0	0	0	0	0	
+   246	16.6	1.8	0.6	0	0	8	433	0	0	0	0	24	0	0	0.6	0	0	0	0	0	0	0	0	
+   247	16.7	1.4	0.3	0	0	8	431	0	0	0	0	2	9	0	0.3	0	0	0	0	0	0	0	0	
+   248	16.7	1.6	0.4	0	0	8	430	0	0	0	0	1	864	1	0.3	0	0	0	0	0	0	0	0	
+   249	16.6	1.8	0.7	0	0	8	406	0	0	0	0	24	647	0	0.6	0	0	0	0	0	0	0	0	
+   250	16.7	2.1	0.6	0	0	7	382	0	0	0	0	24	292	0	0.6	0	0	0	0	0	0	0	0	
+   251	16.7	2.5	0.9	0	6	7	358	0	0	0	0	24	496	0	0.6	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q3 2_-2_-1:ready 2_-2_-2:warm:30/112:q0 2_-2_-3:warm:0/54:q5
+   252	16.6	1.9	0.7	0	13	7	334	0	0	0	0	24	132	0	0.6	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q3 2_-2_-1:ready 2_-2_-2:warm:54/112:q0 2_-2_-3:warm:0/54:q5 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:0/106:q2 2_1_-3:warm:0/44:q6 2_2_-3:warm:0/1:q4
+   253	16.8	1.5	0.3	0	13	7	325	0	0	0	0	9	44	0	0.3	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q3 2_-2_-1:ready 2_-2_-2:warm:63/112:q0 2_-2_-3:warm:0/54:q5 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:0/106:q2 2_1_-3:warm:0/44:q6 2_2_-3:warm:0/1:q4
+   254	16.6	1.7	0.5	0	13	7	324	0	0	0	0	1	1605	1	0.5	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q3 2_-2_-1:ready 2_-2_-2:warm:64/112:q0 2_-2_-3:warm:0/54:q5 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:0/106:q2 2_1_-3:warm:0/44:q6 2_2_-3:warm:0/1:q4
+   255	16.6	1.5	0.2	0	13	7	323	0	0	0	0	1	74	0	0.2	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q3 2_-2_-1:ready 2_-2_-2:warm:65/112:q0 2_-2_-3:warm:0/54:q5 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:0/106:q2 2_1_-3:warm:0/44:q6 2_2_-3:warm:0/1:q4
+   256	16.8	3.1	0.4	0	13	7	322	0	0	0	0	1	719	1	0.4	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q3 2_-2_-1:ready 2_-2_-2:warm:66/112:q0 2_-2_-3:warm:0/54:q5 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:0/106:q2 2_1_-3:warm:0/44:q6 2_2_-3:warm:0/1:q4
+   257	16.6	2	0.6	0	13	7	298	0	0	0	0	24	264	0	0.5	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q3 2_-2_-1:ready 2_-2_-2:warm:90/112:q0 2_-2_-3:warm:0/54:q5 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:0/106:q2 2_1_-3:warm:0/44:q6 2_2_-3:warm:0/1:q4
+   258	16.7	3.5	1.1	0	13	6	274	0	0	0	0	24	418	0	1	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q2 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:2/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q3
+   259	16.6	3.8	1	0	13	6	250	0	0	0	0	24	729	0	0.9	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q2 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:26/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q3
+   260	16.7	2.2	0.7	0	13	6	226	0	0	0	0	24	0	0	0.7	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q2 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:50/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q3
+   261	16.7	1.6	0.6	0	13	6	211	0	0	0	0	15	5	0	0.5	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q2 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:65/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q3
+   262	16.6	1.5	0.5	0	13	6	210	0	0	0	0	1	1066	1	0.4	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q2 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:66/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q3
+   263	16.7	1.6	0.5	0	13	6	209	0	0	0	0	1	795	1	0.5	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q2 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:67/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q3
+   264	16.7	1.8	0.6	0	13	6	185	0	0	0	0	24	328	0	0.6	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q2 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:91/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q3
+   265	16.6	1.8	0.7	0	13	5	161	0	0	0	0	24	294	0	0.6	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q1 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q3 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:9/22:q0 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q4 2_2_-3:warm:0/1:q2
+   266	16.7	2	1.1	0	13	4	137	0	0	0	0	24	1539	0	0.9	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:11/49:q0 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q2 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q3 2_2_-3:warm:0/1:q1
+   267	16.7	1.7	0.7	0	13	4	115	0	0	0	0	22	327	0	0.7	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:33/49:q0 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q2 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q3 2_2_-3:warm:0/1:q1
+   268	16.7	1.9	0.5	0	13	4	114	0	0	0	0	1	1136	1	0.5	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:34/49:q0 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q2 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q3 2_2_-3:warm:0/1:q1
+   269	16.6	2.3	0.9	0	13	3	90	0	0	0	0	24	632	0	0.7	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:ready 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:9/54:q0 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q2 2_2_-3:warm:0/1:q1
+   270	16.6	1.7	0.7	0	13	3	66	0	0	0	0	24	328	0	0.7	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:ready 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:33/54:q0 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q2 2_2_-3:warm:0/1:q1
+   271	16.8	1.4	0.3	0	13	3	65	0	0	0	0	1	4	0	0.3	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:ready 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:34/54:q0 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q2 2_2_-3:warm:0/1:q1
+   272	16.6	2.3	0.3	0	13	3	64	0	0	0	0	1	813	1	0.2	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:ready 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:35/54:q0 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q2 2_2_-3:warm:0/1:q1
+   273	16.7	5.8	1.4	0	7	2	40	0	0	0	0	24	742	0	1	0	0	0	0	0	0	0	0	2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:5/44:q0 2_2_-3:warm:0/1:q1
+   274	16.6	3.8	0.6	0	7	2	16	0	0	0	0	24	184	0	0.6	0	0	0	0	0	0	0	0	2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:29/44:q0 2_2_-3:warm:0/1:q1
+   275	16.7	3.3	0.3	0	7	2	14	0	0	0	0	2	1	0	0.3	0	0	0	0	0	0	0	0	2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:31/44:q0 2_2_-3:warm:0/1:q1
+   276	16.7	3.5	0.3	0	7	2	13	0	0	0	0	1	540	1	0.3	0	0	0	0	0	0	0	0	2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:32/44:q0 2_2_-3:warm:0/1:q1
+   277	16.6	5.3	0.5	0	0	0	0	0	0	0	0	13	314	0	0.4	0	0	0	0	0	0	0	0	
+   278	16.6	4.7	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	
+   279	16.7	4.9	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	
+   280	16.7	4.6	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	
+   281	16.7	5	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	
+   tile 2_-1_-1 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-56 F@-56 P0@-56 W@-40 B@-40 w0@-39 R@-33 S@22
+   tile 2_-1_-2 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-56 F@-55 P0@-55 W@-37 B@-37 w0@-16 R@-8 S@22
+   tile 2_-1_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-30 F@-28 P0@-28 W@-23 B@-23 w0@15 R@18 S@22
+   tile 2_-2_-1 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-56 F@-56 P0@-56 W@-45 B@-45 w0@-44 R@-24 S@22
+   tile 2_-2_-2 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-56 F@-56 P0@-56 W@-40 B@-40 w0@-1 R@7 S@22
+   tile 2_-2_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-26 F@-24 P0@-24 W@-19 B@-19 w0@18 R@22 S@22
+   tile 2_0_-1 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-44 F@-43 P0@-43 W@-32 B@-32 w0@-31 R@-25 S@26
+   tile 2_0_-2 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-39 F@-37 P0@-37 W@-31 B@-31 w0@-8 R@-1 S@26
+   tile 2_0_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-31 F@-29 P0@-29 W@-25 B@-25 w0@14 R@15 S@26
+   tile 2_1_-1 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-39 F@-37 P0@-37 W@-27 B@-27 w0@-24 R@-16 S@26
+   tile 2_1_-2 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-36 F@-34 P0@-34 W@-25 B@-25 w0@7 R@14 S@26
+   tile 2_1_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-24 F@-22 P0@-22 W@-18 B@-18 w0@22 R@26 S@26
+   tile 2_2_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-24 F@-22 P0@-22 W@-21 B@-21 w0@26 R@26 S@26
+  stage latencies, load cycles issued during the run:
+  stage fetch            frames n 19 p50 1 p90 2 max 2 | ms n 19 p50 33.8 p90 86 max 86.1
+  stage worker(+queue)   frames n 19 p50 10 p90 16 max 18 | ms n 19 p50 198.4 p90 308.8 max 361.7
+  stage build            frames n 19 p50 0 p90 0 max 0 | ms n 19 p50 1 p90 2 max 3.2
+  stage warmWait         frames n 19 p50 12 p90 40 max 47 | ms n 19 p50 179 p90 797.2 max 842.3
+  stage warm             frames n 19 p50 6 p90 9 max 20 | ms n 19 p50 102.7 p90 198.6 max 496.9
+  stage readyToShown     frames n 19 p50 42 p90 81 max 89 | ms n 19 p50 706.9 p90 1339.9 max 1480.9
+  stage issueToShown     frames n 19 p50 78 p90 100 max 100 | ms n 19 p50 1462.7 p90 1683.1 max 1683.3
+
+=== r3hd2_street82_stream_v2 core true fixes [1,2,10] frames 677 dt {"n":677,"p50":16.7,"p90":16.7,"p99":33.3,"max":50,"mean":16.96} work {"n":677,"p50":2.7,"p90":5.2,"p99":7.1,"max":9.2,"mean":3.04} late 17 episodes 1 longest 283.3 pop 0.717 | vs r3hd2_street82_oracle_core1: dt p99 33.3 vs 16.8, streamWork p99 4
+  frames dt>20: 11; of them work>8: 1, wMs>2: 0, big: 2, newProg: 0; prev-frame work>8: 1
+  work dist all n 677 p50 2.7 p90 5.2 max 9.2; warm ms dist (frames that warmed) n 98 p50 0.6 p90 1.1 max 2; warm frames 98, big frames 24, new programs 0
+  max warm queue: tiles 9 meshes 518; max inflight 4; max busy workers 4; texQ max 6
+  EPISODE frames 255-271 (17 frames, 283.3 ms) at s=364.9 m; late tiles 2_-1_-1 2_-1_-2 2_-1_-3 2_-2_-1 2_-2_-2 2_-2_-3 2_0_-1 2_0_-2 2_0_-3 2_1_-1 2_1_-2 2_1_-3 2_2_-3
+   i	dt	work	sin	sw	late	wQ	wLeft	bQ	tQ	infl	busy	wMesh	wKB	big	wMs	tMs	load	ring	want	canc	evic	tex	prog	lateL
+   225	16.6	4.3	1.2	0	0	4	383	0	0	4	3	24	1061	0	1.1	0	0	0	0	0	0	0	0	
+   226	16.7	3.8	0.8	0.8	0	5	381	0	0	4	3	24	0	0	0.7	0	1	1	0	0	0	0	0	
+   227	16.7	4.3	1.4	0	0	5	364	0	0	4	3	17	81	0	0.6	0.7	0	0	0	0	0	2	0	
+   228	16.6	6.3	3.7	0	0	5	363	0	3	4	3	1	964	1	0.6	3	0	0	0	0	0	5	0	
+   229	33.4	5.8	2.8	1.4	0	6	468	0	0	4	3	1	2	0	0.3	2.2	1	1	0	0	0	3	0	
+   230	16.6	3.9	0.7	0	0	6	467	0	0	4	3	1	1059	1	0.7	0	0	0	0	0	0	0	0	
+   231	16.7	5	0.9	0	0	6	443	0	0	4	3	24	380	0	0.9	0	0	0	0	0	0	0	0	
+   232	16.7	4.6	1.8	1.8	0	7	468	0	0	3	3	24	0	0	0.8	0.7	1	0	0	0	0	1	0	
+   233	33.3	2.6	0.8	4.3	0	8	499	0	0	1	1	24	0	0	0.7	0	2	0	0	0	0	0	0	
+   234	16.6	3.4	1	0	0	8	475	0	0	1	1	24	188	0	0.9	0	0	0	0	0	0	0	0	
+   235	16.8	2.5	0.7	0.5	0	9	518	0	0	0	0	1	20	0	0.2	0.5	1	0	0	0	0	1	0	
+   236	16.6	3.3	1	0	0	9	517	0	0	0	0	1	1460	1	0.5	0.5	0	0	0	0	0	1	0	
+   237	16.6	2.4	0.4	0	0	9	516	0	0	0	0	1	101	0	0.3	0	0	0	0	0	0	0	0	
+   238	16.7	3.7	1.7	0	0	9	515	0	0	0	0	1	1079	1	0.4	1.3	0	0	0	0	0	1	0	
+   239	16.7	2.6	1.3	0	0	9	491	0	0	0	0	24	350	0	0.5	0.8	0	0	0	0	0	3	0	
+   240	16.6	2.4	1.1	0	0	8	467	0	0	0	0	24	457	0	0.6	0.4	0	0	0	0	0	1	0	
+   241	16.7	2.5	1.2	0	0	8	443	0	0	0	0	24	490	0	0.7	0.5	0	0	0	0	0	1	0	
+   242	16.7	2.7	1.2	0	0	8	419	0	0	0	0	24	355	0	1.1	0	0	0	0	0	0	0	0	
+   243	16.7	2	0.6	0	0	8	395	0	0	0	0	24	0	0	0.6	0	0	0	0	0	0	0	0	
+   244	16.6	1.6	0.3	0	0	8	393	0	0	0	0	2	9	0	0.3	0	0	0	0	0	0	0	0	
+   245	16.7	2	0.8	0	0	8	369	0	0	0	0	24	132	0	0.7	0	0	0	0	0	0	0	0	
+   246	16.7	1.8	0.4	0	0	8	368	0	0	0	0	1	864	1	0.4	0	0	0	0	0	0	0	0	
+   247	16.6	2	0.7	0	0	8	344	0	0	0	0	24	647	0	0.7	0	0	0	0	0	0	0	0	
+   248	16.7	1.7	0.4	0	0	7	325	0	0	0	0	19	44	0	0.4	0	0	0	0	0	0	0	0	
+   249	16.7	2.1	0.4	0	0	7	324	0	0	0	0	1	1605	1	0.4	0	0	0	0	0	0	0	0	
+   250	16.6	1.6	0.4	0	0	7	323	0	0	0	0	1	74	0	0.3	0	0	0	0	0	0	0	0	
+   251	16.7	1.9	0.5	0	0	7	322	0	0	0	0	1	719	1	0.4	0	0	0	0	0	0	0	0	
+   252	16.6	1.8	0.7	0	0	7	298	0	0	0	0	24	264	0	0.6	0	0	0	0	0	0	0	0	
+   253	16.8	1.9	0.7	0	0	6	274	0	0	0	0	24	418	0	0.6	0	0	0	0	0	0	0	0	
+   254	16.6	2	0.8	0	0	6	250	0	0	0	0	24	729	0	0.7	0	0	0	0	0	0	0	0	
+   255	16.7	2.3	0.7	0	6	6	226	0	0	0	0	24	0	0	0.5	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q2 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4
+   256	16.6	2.1	1	0	13	6	202	0	0	0	0	24	652	0	0.8	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:24/49:q0 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:50/106:q2 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q3
+   257	16.7	1.8	0.6	0	13	6	187	0	0	0	0	15	5	0	0.6	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:24/49:q2 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:65/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q3
+   258	16.7	1.8	0.4	0	13	6	186	0	0	0	0	1	1066	1	0.4	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:24/49:q2 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:66/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q3
+   259	16.6	1.9	0.5	0	13	6	185	0	0	0	0	1	795	1	0.5	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:24/49:q2 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:67/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q3
+   260	16.7	2.4	0.8	0	13	6	161	0	0	0	0	24	328	0	0.7	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:24/49:q2 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:91/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q3
+   261	16.7	2.5	1	0	13	5	137	0	0	0	0	24	294	0	0.8	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:24/49:q1 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q3 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:9/22:q0 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q4 2_2_-3:warm:0/1:q2
+   262	16.6	2.8	1.4	0	13	4	115	0	0	0	0	22	1215	0	1.2	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:33/49:q0 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q2 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q3 2_2_-3:warm:0/1:q1
+   263	16.6	2	0.5	0	13	4	114	0	0	0	0	1	1136	1	0.4	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:34/49:q0 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q2 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q3 2_2_-3:warm:0/1:q1
+   264	16.8	2.6	1.1	0	13	3	90	0	0	0	0	24	632	0	0.9	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:ready 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:9/54:q0 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q2 2_2_-3:warm:0/1:q1
+   265	16.6	2.6	0.9	0	13	3	66	0	0	0	0	24	328	0	0.9	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:ready 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:33/54:q0 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q2 2_2_-3:warm:0/1:q1
+   266	16.7	2	0.3	0	13	3	65	0	0	0	0	1	4	0	0.2	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:ready 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:34/54:q0 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q2 2_2_-3:warm:0/1:q1
+   267	16.6	2	0.5	0	13	3	64	0	0	0	0	1	813	1	0.5	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:ready 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:35/54:q0 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q2 2_2_-3:warm:0/1:q1
+   268	16.7	5.2	1.1	0	7	2	40	0	0	0	0	24	742	0	0.9	0	0	0	0	0	0	0	0	2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:5/44:q0 2_2_-3:warm:0/1:q1
+   269	16.7	4.9	0.8	0	7	2	16	0	0	0	0	24	184	0	0.8	0	0	0	0	0	0	0	0	2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:29/44:q0 2_2_-3:warm:0/1:q1
+   270	16.6	4.5	0.6	0	7	2	14	0	0	0	0	2	1	0	0.5	0	0	0	0	0	0	0	0	2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:31/44:q0 2_2_-3:warm:0/1:q1
+   271	16.7	4.8	0.4	0	7	2	13	0	0	0	0	1	540	1	0.4	0	0	0	0	0	0	0	0	2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:32/44:q0 2_2_-3:warm:0/1:q1
+   272	16.7	7	0.8	0	0	0	0	0	0	0	0	13	314	0	0.6	0	0	0	0	0	0	0	0	
+   273	16.6	6.6	0.1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	
+   274	16.7	6.7	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	
+   275	16.7	6.7	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	
+   276	16.6	5.4	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	
+   tile 2_-1_-1 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-63 F@-63 P0@-63 W@-46 B@-46 w0@-45 R@-39 S@13
+   tile 2_-1_-2 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-63 F@-62 P0@-62 W@-43 B@-43 w0@-39 R@-15 S@13
+   tile 2_-1_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-34 F@-32 P0@-32 W@-24 B@-24 w0@1 R@9 S@13
+   tile 2_-2_-1 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-63 F@-63 P0@-63 W@-54 B@-54 w0@-53 R@-47 S@13
+   tile 2_-2_-2 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-63 F@-63 P0@-63 W@-48 B@-48 w0@-47 R@-2 S@13
+   tile 2_-2_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-32 F@-30 P0@-30 W@-23 B@-23 w0@9 R@13 S@13
+   tile 2_0_-1 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-53 F@-51 P0@-51 W@-38 B@-38 w0@-37 R@-31 S@17
+   tile 2_0_-2 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-45 F@-43 P0@-43 W@-35 B@-35 w0@-15 R@-7 S@17
+   tile 2_0_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-37 F@-35 P0@-35 W@-30 B@-30 w0@6 R@7 S@17
+   tile 2_1_-1 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-47 F@-45 P0@-45 W@-33 B@-33 w0@-30 R@-22 S@17
+   tile 2_1_-2 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-42 F@-40 P0@-40 W@-27 B@-27 w0@-2 R@6 S@17
+   tile 2_1_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-29 F@-27 P0@-27 W@-21 B@-21 w0@13 R@17 S@17
+   tile 2_2_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-26 F@-24 P0@-24 W@-23 B@-23 w0@17 R@17 S@17
+  stage latencies, load cycles issued during the run:
+  stage fetch            frames n 19 p50 2 p90 17 max 17 | ms n 19 p50 57.1 p90 298.4 max 298.6
+  stage worker(+queue)   frames n 19 p50 9 p90 17 max 19 | ms n 19 p50 185.3 p90 325.4 max 365.5
+  stage build            frames n 19 p50 0 p90 0 max 0 | ms n 19 p50 1.1 p90 2.5 max 4
+  stage warmWait         frames n 19 p50 4 p90 36 max 40 | ms n 19 p50 58.9 p90 609.5 max 648.9
+  stage warm             frames n 19 p50 6 p90 24 max 45 | ms n 19 p50 116 p90 486.2 max 849
+  stage readyToShown     frames n 19 p50 39 p90 61 max 63 | ms n 19 p50 644.2 p90 1046 max 1098.8
+  stage issueToShown     frames n 19 p50 70 p90 97 max 97 | ms n 19 p50 1231.1 p90 1682.8 max 1683
+
+=== r3hd3_street82_stream_v2 core true fixes [1,2,10] frames 672 dt {"n":672,"p50":16.7,"p90":16.7,"p99":33.3,"max":50,"mean":17.09} work {"n":672,"p50":2.6,"p90":5.5,"p99":7.5,"max":12.2,"mean":2.97} late 24 episodes 1 longest 400 pop 0.9109 | vs r3hd3_street82_oracle_core1: dt p99 33.3 vs 16.8, streamWork p99 3.6
+  frames dt>20: 15; of them work>8: 2, wMs>2: 1, big: 4, newProg: 0; prev-frame work>8: 2
+  work dist all n 672 p50 2.6 p90 5.5 max 12.2; warm ms dist (frames that warmed) n 98 p50 0.7 p90 1.1 max 2.1; warm frames 98, big frames 24, new programs 0
+  max warm queue: tiles 10 meshes 643; max inflight 4; max busy workers 4; texQ max 5
+  EPISODE frames 250-273 (24 frames, 400 ms) at s=364.9 m; late tiles 2_-1_-1 2_-1_-2 2_-1_-3 2_-2_-1 2_-2_-2 2_-2_-3 2_0_-1 2_0_-2 2_0_-3 2_1_-1 2_1_-2 2_1_-3 2_2_-3
+   i	dt	work	sin	sw	late	wQ	wLeft	bQ	tQ	infl	busy	wMesh	wKB	big	wMs	tMs	load	ring	want	canc	evic	tex	prog	lateL
+   220	33.3	3.3	0.5	2.3	0	5	408	0	0	4	3	1	1040	1	0.4	0	1	1	0	0	0	0	0	
+   221	16.6	3.6	0.7	1.2	0	6	527	0	0	4	2	1	830	1	0.6	0	1	1	0	0	0	0	0	
+   222	16.7	3.3	0.9	0	0	6	503	0	0	4	2	24	376	0	0.8	0	0	0	0	0	0	0	0	
+   223	16.7	3.6	1.2	0	0	5	479	0	0	4	3	24	0	0	0.7	0.5	0	0	0	0	0	1	0	
+   224	33.4	3.8	1.1	0.7	0	5	477	0	0	4	3	24	395	0	1	0	1	1	0	0	0	0	0	
+   225	16.6	4.3	1.5	1.5	0	6	559	0	0	4	2	24	667	0	1.3	0	1	1	0	0	0	0	0	
+   226	33.3	4.4	1.6	0	0	6	535	0	0	4	2	24	0	0	0.6	0.9	0	0	0	0	0	1	0	
+   227	16.7	5.8	3.8	0	0	6	522	0	3	4	3	13	81	0	0.6	3.1	0	0	0	0	0	6	0	
+   228	50	5.8	3.1	0	0	6	521	0	0	4	4	1	964	1	0.9	2.1	0	0	0	0	0	3	0	
+   229	16.6	2.6	0.4	1.2	0	8	570	0	0	2	2	1	2	0	0.3	0	2	0	0	0	0	0	0	
+   230	16.7	3.9	1.4	0.9	0	9	623	0	0	1	1	1	1059	1	0.6	0.7	1	0	0	0	0	1	0	
+   231	33.4	2.8	1.2	0.5	0	10	643	0	0	0	0	24	380	0	0.5	0.6	1	0	0	0	0	1	0	
+   232	16.6	2.4	0.8	0	0	10	619	0	0	0	0	24	0	0	0.3	0.5	0	0	0	0	0	1	0	
+   233	16.6	3.2	1.3	0	0	9	595	0	0	0	0	24	720	0	1.1	0	0	0	0	0	0	0	0	
+   234	16.7	2.6	1.1	0	0	9	571	0	0	0	0	24	502	0	1	0	0	0	0	0	0	0	0	
+   235	16.7	3.7	2.3	0	0	9	547	0	0	0	0	24	188	0	0.6	1.7	0	0	0	0	0	3	0	
+   236	16.7	2.3	1.2	0	0	9	542	0	0	0	0	5	20	0	0.2	0.9	0	0	0	0	0	2	0	
+   237	16.7	2.2	0.8	0	0	9	541	0	0	0	0	1	1460	1	0.4	0.4	0	0	0	0	0	1	0	
+   238	16.6	2.1	0.2	0	0	9	540	0	0	0	0	1	101	0	0.2	0	0	0	0	0	0	0	0	
+   239	16.7	2.4	0.6	0	0	9	539	0	0	0	0	1	1079	1	0.5	0	0	0	0	0	0	0	0	
+   240	16.7	2.3	0.8	0	0	9	515	0	0	0	0	24	350	0	0.8	0	0	0	0	0	0	0	0	
+   241	16.6	2.5	0.9	0	0	8	491	0	0	0	0	24	457	0	0.9	0	0	0	0	0	0	0	0	
+   242	16.6	2.2	0.9	0	0	8	467	0	0	0	0	24	490	0	0.9	0	0	0	0	0	0	0	0	
+   243	16.7	2.9	1	0	0	8	443	0	0	0	0	24	355	0	1	0	0	0	0	0	0	0	0	
+   244	16.7	2.3	0.8	0	0	8	419	0	0	0	0	24	0	0	0.8	0	0	0	0	0	0	0	0	
+   245	16.7	2	0.3	0	0	8	417	0	0	0	0	2	9	0	0.3	0	0	0	0	0	0	0	0	
+   246	16.6	2.1	0.4	0	0	8	416	0	0	0	0	1	864	1	0.4	0	0	0	0	0	0	0	0	
+   247	16.7	2.5	0.8	0	0	8	392	0	0	0	0	24	647	0	0.7	0	0	0	0	0	0	0	0	
+   248	16.6	2.1	0.8	0	0	7	368	0	0	0	0	24	0	0	0.7	0	0	0	0	0	0	0	0	
+   249	16.7	2.1	0.7	0	0	7	344	0	0	0	0	24	0	0	0.6	0	0	0	0	0	0	0	0	
+   250	16.6	2.5	1	0	6	7	325	0	0	0	0	19	176	0	0.7	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q4 2_-2_-1:ready 2_-2_-2:warm:63/112:q0 2_-2_-3:warm:0/54:q5
+   251	16.7	2.5	0.8	0	13	7	324	0	0	0	0	1	1605	1	0.6	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q4 2_-2_-1:ready 2_-2_-2:warm:64/112:q0 2_-2_-3:warm:0/54:q5 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:0/106:q2 2_1_-3:warm:0/44:q6 2_2_-3:warm:0/1:q3
+   252	16.7	1.9	0.2	0	13	7	323	0	0	0	0	1	74	0	0.2	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q4 2_-2_-1:ready 2_-2_-2:warm:65/112:q0 2_-2_-3:warm:0/54:q5 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:0/106:q2 2_1_-3:warm:0/44:q6 2_2_-3:warm:0/1:q3
+   253	16.7	2.2	0.3	0	13	7	322	0	0	0	0	1	719	1	0.3	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q4 2_-2_-1:ready 2_-2_-2:warm:66/112:q0 2_-2_-3:warm:0/54:q5 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:0/106:q2 2_1_-3:warm:0/44:q6 2_2_-3:warm:0/1:q3
+   254	16.7	2.1	0.6	0	13	7	298	0	0	0	0	24	264	0	0.6	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q4 2_-2_-1:ready 2_-2_-2:warm:90/112:q0 2_-2_-3:warm:0/54:q5 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:0/106:q2 2_1_-3:warm:0/44:q6 2_2_-3:warm:0/1:q3
+   255	16.6	3	1	0	13	6	274	0	0	0	0	24	418	0	0.9	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q3 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:2/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q2
+   256	16.7	2.3	0.8	0	13	6	250	0	0	0	0	24	729	0	0.7	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q3 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:26/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q2
+   257	16.6	2.2	0.8	0	13	6	226	0	0	0	0	24	0	0	0.7	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q3 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:50/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q2
+   258	16.7	2	0.7	0	13	6	211	0	0	0	0	15	5	0	0.7	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q3 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:65/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q2
+   259	16.6	2	0.6	0	13	6	210	0	0	0	0	1	1066	1	0.5	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q3 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:66/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q2
+   260	16.7	2	0.6	0	13	6	209	0	0	0	0	1	795	1	0.5	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q3 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:67/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q2
+   261	16.7	2.1	0.8	0	13	6	185	0	0	0	0	24	328	0	0.7	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q3 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q4 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:0/22:q1 2_1_-1:ready 2_1_-2:warm:91/106:q0 2_1_-3:warm:0/44:q5 2_2_-3:warm:0/1:q2
+   262	16.6	2.4	0.8	0	13	5	161	0	0	0	0	24	294	0	0.7	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:0/49:q2 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q3 2_0_-1:ready 2_0_-2:ready 2_0_-3:warm:9/22:q0 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q4 2_2_-3:warm:0/1:q1
+   263	16.8	2.7	1.3	0	13	4	137	0	0	0	0	24	1539	0	1.1	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:11/49:q0 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q2 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q3 2_2_-3:warm:0/1:q1
+   264	16.6	2.5	0.8	0	13	4	115	0	0	0	0	22	327	0	0.8	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:33/49:q0 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q2 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q3 2_2_-3:warm:0/1:q1
+   265	16.7	2	0.4	0	13	4	114	0	0	0	0	1	1136	1	0.4	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:warm:34/49:q0 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:0/54:q2 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q3 2_2_-3:warm:0/1:q1
+   266	16.7	2.5	1	0	13	3	90	0	0	0	0	24	632	0	0.9	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:ready 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:9/54:q0 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q2 2_2_-3:warm:0/1:q1
+   267	16.6	2.4	1.1	0	13	3	66	0	0	0	0	24	328	0	1	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:ready 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:33/54:q0 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q2 2_2_-3:warm:0/1:q1
+   268	16.6	2	0.3	0	13	3	65	0	0	0	0	1	4	0	0.3	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:ready 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:34/54:q0 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q2 2_2_-3:warm:0/1:q1
+   269	16.7	2	0.4	0	13	3	64	0	0	0	0	1	813	1	0.4	0	0	0	0	0	0	0	0	2_-1_-1:ready 2_-1_-2:ready 2_-1_-3:ready 2_-2_-1:ready 2_-2_-2:ready 2_-2_-3:warm:35/54:q0 2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:0/44:q2 2_2_-3:warm:0/1:q1
+   270	16.7	5.6	1	0	7	2	40	0	0	0	0	24	742	0	0.9	0	0	0	0	0	0	0	0	2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:5/44:q0 2_2_-3:warm:0/1:q1
+   271	16.7	3.8	0.7	0	7	2	16	0	0	0	0	24	184	0	0.6	0	0	0	0	0	0	0	0	2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:29/44:q0 2_2_-3:warm:0/1:q1
+   272	16.7	4.4	0.5	0	7	2	14	0	0	0	0	2	1	0	0.5	0	0	0	0	0	0	0	0	2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:31/44:q0 2_2_-3:warm:0/1:q1
+   273	16.6	4.5	0.5	0	7	2	13	0	0	0	0	1	540	1	0.4	0	0	0	0	0	0	0	0	2_0_-1:ready 2_0_-2:ready 2_0_-3:ready 2_1_-1:ready 2_1_-2:ready 2_1_-3:warm:32/44:q0 2_2_-3:warm:0/1:q1
+   274	16.6	7.3	0.8	0	0	0	0	0	0	0	0	13	314	0	0.6	0	0	0	0	0	0	0	0	
+   275	16.8	6.5	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	
+   276	16.6	6.6	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	
+   277	16.7	6.1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	
+   278	16.6	6.3	0.1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	
+   tile 2_-1_-1 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-55 F@-55 P0@-55 W@-40 B@-40 w0@-39 R@-26 S@20
+   tile 2_-1_-2 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-55 F@-54 P0@-54 W@-40 B@-40 w0@-17 R@-9 S@20
+   tile 2_-1_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-30 F@-28 P0@-28 W@-22 B@-22 w0@13 R@16 S@20
+   tile 2_-2_-1 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-55 F@-55 P0@-55 W@-47 B@-47 w0@-46 R@-40 S@20
+   tile 2_-2_-2 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-55 F@-55 P0@-55 W@-42 B@-42 w0@-40 R@5 S@20
+   tile 2_-2_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-29 F@-27 P0@-27 W@-21 B@-21 w0@16 R@20 S@20
+   tile 2_0_-1 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-46 F@-44 P0@-44 W@-34 B@-34 w0@-33 R@-27 S@24
+   tile 2_0_-2 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-39 F@-37 P0@-37 W@-31 B@-31 w0@-9 R@-2 S@24
+   tile 2_0_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-33 F@-31 P0@-31 W@-27 B@-27 w0@12 R@13 S@24
+   tile 2_1_-1 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-41 F@-39 P0@-39 W@-30 B@-30 w0@-26 R@-17 S@24
+   tile 2_1_-2 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-39 F@-37 P0@-37 W@-26 B@-26 w0@5 R@12 S@24
+   tile 2_1_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-26 F@-24 P0@-24 W@-20 B@-20 w0@20 R@24 S@24
+   tile 2_2_-3 lvl 2 events (frame rel. to episode start, ms rel.): Lr@-25 F@-23 P0@-23 W@-22 B@-22 w0@24 R@24 S@24
+  stage latencies, load cycles issued during the run:
+  stage fetch            frames n 19 p50 2 p90 2 max 2 | ms n 19 p50 50.8 p90 82.3 max 103.5
+  stage worker(+queue)   frames n 19 p50 9 p90 14 max 15 | ms n 19 p50 189.6 p90 316.5 max 326.2
+  stage build            frames n 19 p50 0 p90 0 max 0 | ms n 19 p50 1.1 p90 2.3 max 3
+  stage warmWait         frames n 19 p50 6 p90 40 max 46 | ms n 19 p50 82 p90 690.7 max 755
+  stage warm             frames n 19 p50 6 p90 15 max 45 | ms n 19 p50 117.9 p90 344.7 max 949
+  stage readyToShown     frames n 19 p50 41 p90 79 max 82 | ms n 19 p50 673.1 p90 1311.3 max 1357.5
+  stage issueToShown     frames n 19 p50 75 p90 100 max 100 | ms n 19 p50 1465.2 p90 1683.1 max 1683.2
+
+=== r3hd1_street82_stream_v0 core - fixes [1,2] frames 665 dt {"n":665,"p50":16.7,"p90":16.7,"p99":33.4,"max":50,"mean":17.27} work {"n":665,"p50":3.2,"p90":6.2,"p99":9.6,"max":28.4,"mean":3.74} late 0 episodes 0 longest 0 pop 0.717 | vs r3hd1_street82_oracle_core0: dt p99 33.4 vs 16.8, streamWork p99 5.9
+  frames dt>20: 22; of them work>8: 5, wMs>2: 7, big: 0, newProg: 0; prev-frame work>8: 6
+  work dist all n 665 p50 3.2 p90 6.2 max 28.4; warm ms dist (frames that warmed) n 19 p50 3.2 p90 5.7 max 6.3; warm frames 19, big frames 0, new programs 0
+  max warm queue: tiles 1 meshes 16; max inflight 4; max busy workers 4; texQ max 3
+  stage latencies, load cycles issued during the run:
+  stage fetch            frames n 19 p50 2 p90 2 max 2 | ms n 19 p50 52.3 p90 94.1 max 103.1
+  stage worker(+queue)   frames n 19 p50 9 p90 17 max 21 | ms n 19 p50 226.4 p90 332.6 max 432.9
+  stage build            frames n 19 p50 0 p90 0 max 0 | ms n 19 p50 1.1 p90 1.6 max 1.9
+  stage warmWait         frames n 19 p50 1 p90 1 max 1 | ms n 19 p50 0.6 p90 1.5 max 2.9
+  stage warm             frames n 19 p50 0 p90 0 max 1 | ms n 19 p50 3.2 p90 6.3 max 34.9
+  stage readyToShown     frames n 19 p50 30 p90 83 max 86 | ms n 19 p50 726.4 p90 1419.9 max 1476
+  stage issueToShown     frames n 19 p50 52 p90 97 max 97 | ms n 19 p50 1182.7 p90 1683 max 1683.2
+
+=== r3hd2_street82_stream_v0 core - fixes [1,2] frames 660 dt {"n":660,"p50":16.7,"p90":16.7,"p99":33.4,"max":50,"mean":17.4} work {"n":660,"p50":3.1,"p90":6.1,"p99":10.3,"max":25.3,"mean":3.59} late 0 episodes 0 longest 0 pop 0.717 | vs r3hd2_street82_oracle_core0: dt p99 33.4 vs 16.8, streamWork p99 6
+  frames dt>20: 27; of them work>8: 2, wMs>2: 6, big: 0, newProg: 0; prev-frame work>8: 9
+  work dist all n 660 p50 3.1 p90 6.1 max 25.3; warm ms dist (frames that warmed) n 20 p50 3 p90 5 max 14.3; warm frames 20, big frames 0, new programs 0
+  max warm queue: tiles 1 meshes 117; max inflight 4; max busy workers 4; texQ max 5
+  stage latencies, load cycles issued during the run:
+  stage fetch            frames n 19 p50 2 p90 2 max 2 | ms n 19 p50 58.9 p90 79.7 max 82.3
+  stage worker(+queue)   frames n 19 p50 10 p90 18 max 18 | ms n 19 p50 236.5 p90 360.1 max 376
+  stage build            frames n 19 p50 0 p90 0 max 0 | ms n 19 p50 1 p90 2.1 max 2.7
+  stage warmWait         frames n 19 p50 1 p90 1 max 1 | ms n 19 p50 0.6 p90 4.8 max 11.6
+  stage warm             frames n 19 p50 0 p90 0 max 2 | ms n 19 p50 3.8 p90 14.2 max 69.5
+  stage readyToShown     frames n 19 p50 30 p90 82 max 85 | ms n 19 p50 724.6 p90 1409.6 max 1476.5
+  stage issueToShown     frames n 19 p50 51 p90 96 max 96 | ms n 19 p50 1187.9 p90 1683.3 max 1683.4
+
+=== r3hd3_street82_stream_v0 core - fixes [1,2] frames 676 dt {"n":676,"p50":16.7,"p90":16.7,"p99":33.3,"max":33.4,"mean":16.99} work {"n":676,"p50":3.1,"p90":5.7,"p99":8.6,"max":20.7,"mean":3.49} late 0 episodes 0 longest 0 pop 0.717 | vs r3hd3_street82_oracle_core0: dt p99 33.3 vs 16.8, streamWork p99 5.1
+  frames dt>20: 13; of them work>8: 3, wMs>2: 4, big: 0, newProg: 0; prev-frame work>8: 4
+  work dist all n 676 p50 3.1 p90 5.7 max 20.7; warm ms dist (frames that warmed) n 18 p50 3.2 p90 4.5 max 4.7; warm frames 18, big frames 0, new programs 0
+  max warm queue: tiles 2 meshes 128; max inflight 4; max busy workers 4; texQ max 5
+  stage latencies, load cycles issued during the run:
+  stage fetch            frames n 19 p50 2 p90 2 max 2 | ms n 19 p50 56.3 p90 80.6 max 80.6
+  stage worker(+queue)   frames n 19 p50 12 p90 19 max 20 | ms n 19 p50 262.9 p90 326.7 max 352.6
+  stage build            frames n 19 p50 0 p90 0 max 0 | ms n 19 p50 0.9 p90 1.6 max 2.9
+  stage warmWait         frames n 19 p50 1 p90 1 max 3 | ms n 19 p50 0.3 p90 3.4 max 56.2
+  stage warm             frames n 19 p50 0 p90 1 max 2 | ms n 19 p50 3.2 p90 32 max 60.2
+  stage readyToShown     frames n 19 p50 39 p90 82 max 84 | ms n 19 p50 779 p90 1378.9 max 1425.3
+  stage issueToShown     frames n 19 p50 61 p90 98 max 98 | ms n 19 p50 1183.1 p90 1682.9 max 1683

@@ -1,0 +1,28 @@
+r3hd1_street82_stream_v0.json              late   0 longest      0 pop 0.717 | dt p99 33.4 (oracle 16.8) max 50 dt>20 22 | work p99/max 9.6/28.4 streamWork p99 5.9 | warm frames 19 warm ms p99/max 6.3/6.3 meshes/frame max 122 queue meshes max 16
+r3hd1_street82_stream_v2.json              late  26 longest  433.4 pop 1.0033 | dt p99 33.4 (oracle 16.8) max 66.6 dt>20 15 | work p99/max 7.7/9.9 streamWork p99 3.7 | warm frames 98 warm ms p99/max 1.5/1.5 meshes/frame max 24 queue meshes max 633
+r3hd2_street82_stream_v0.json              late   0 longest      0 pop 0.717 | dt p99 33.4 (oracle 16.8) max 50 dt>20 27 | work p99/max 10.3/25.3 streamWork p99 6 | warm frames 20 warm ms p99/max 14.3/14.3 meshes/frame max 122 queue meshes max 117
+r3hd2_street82_stream_v2.json              late  17 longest  283.3 pop 0.717 | dt p99 33.3 (oracle 16.8) max 50 dt>20 11 | work p99/max 7.1/9.2 streamWork p99 4 | warm frames 98 warm ms p99/max 2/2 meshes/frame max 24 queue meshes max 518
+r3hd3_street82_stream_v0.json              late   0 longest      0 pop 0.717 | dt p99 33.3 (oracle 16.8) max 33.4 dt>20 13 | work p99/max 8.6/20.7 streamWork p99 5.1 | warm frames 18 warm ms p99/max 4.7/4.7 meshes/frame max 128 queue meshes max 128
+r3hd3_street82_stream_v2.json              late  24 longest    400 pop 0.9109 | dt p99 33.3 (oracle 16.8) max 50 dt>20 15 | work p99/max 7.5/12.2 streamWork p99 3.6 | warm frames 98 warm ms p99/max 2.1/2.1 meshes/frame max 24 queue meshes max 643
+r3hm1_street82_stream_v2base.json          late  17 longest    300 pop 0.7439 | dt p99 33.4 (oracle 16.8) max 33.4 dt>20 10 | work p99/max 7.5/10.1 streamWork p99 3.7 | warm frames 98 warm ms p99/max 3.4/3.4 meshes/frame max 24 queue meshes max 517
+r3hm1_street82_stream_warmn1000.json       late   0 longest      0 pop 0.717 | dt p99 33.3 (oracle 16.8) max 50.1 dt>20 13 | work p99/max 8.1/11 streamWork p99 4.3 | warm frames 52 warm ms p99/max 2.7/2.7 meshes/frame max 117 queue meshes max 271
+r3hm1_street82_stream_warmn96.json         late   0 longest      0 pop 0.717 | dt p99 33.3 (oracle 16.8) max 33.4 dt>20 11 | work p99/max 8.2/12.6 streamWork p99 3.9 | warm frames 54 warm ms p99/max 3.2/3.2 meshes/frame max 96 queue meshes max 371
+r3hm2_street82_stream_v2base.json          late  21 longest    350 pop 0.8244 | dt p99 33.3 (oracle 16.8) max 50 dt>20 8 | work p99/max 7.5/11.2 streamWork p99 3.9 | warm frames 98 warm ms p99/max 4.4/4.4 meshes/frame max 24 queue meshes max 575
+r3hm2_street82_stream_warmn1000.json       late   0 longest      0 pop 0.717 | dt p99 33.3 (oracle 16.8) max 33.4 dt>20 18 | work p99/max 8/12.1 streamWork p99 4.1 | warm frames 50 warm ms p99/max 3.4/3.4 meshes/frame max 122 queue meshes max 269
+r3hm2_street82_stream_warmn96.json         late   0 longest      0 pop 0.717 | dt p99 33.3 (oracle 16.8) max 50 dt>20 13 | work p99/max 8.2/10.6 streamWork p99 4 | warm frames 51 warm ms p99/max 3.5/3.5 meshes/frame max 96 queue meshes max 218
+r3hm30_street30_stream_v2base.json         late   0 longest      0 pop 0.7194 | dt p99 16.8 (oracle 16.8) max 33.4 dt>20 9 | work p99/max 6.8/16.8 streamWork p99 2.5 | warm frames 99 warm ms p99/max 3.1/3.1 meshes/frame max 24 queue meshes max 547
+r3hm30_street30_stream_warmn1000.json      late   0 longest      0 pop 0.7194 | dt p99 16.8 (oracle 16.8) max 33.4 dt>20 12 | work p99/max 6.8/15.1 streamWork p99 2.6 | warm frames 49 warm ms p99/max 6/6 meshes/frame max 153 queue meshes max 336
+r3hm30_street30_stream_warmn96.json        late   0 longest      0 pop 0.7194 | dt p99 16.8 (oracle 16.8) max 33.4 dt>20 14 | work p99/max 5.7/15.1 streamWork p99 2.7 | warm frames 54 warm ms p99/max 3.3/3.3 meshes/frame max 96 queue meshes max 349
+r3hm3_street82_stream_v2base.json          late  26 longest  433.3 pop 1.0027 | dt p99 33.4 (oracle 16.8) max 33.4 dt>20 20 | work p99/max 7.5/24.1 streamWork p99 3.7 | warm frames 98 warm ms p99/max 2.1/2.1 meshes/frame max 24 queue meshes max 657
+r3hm3_street82_stream_warmn1000.json       late   0 longest      0 pop 0.717 | dt p99 33.3 (oracle 16.8) max 50 dt>20 7 | work p99/max 8.2/11.7 streamWork p99 4.9 | warm frames 51 warm ms p99/max 4.8/4.8 meshes/frame max 140 queue meshes max 216
+r3hm3_street82_stream_warmn96.json         late   0 longest      0 pop 0.717 | dt p99 33.4 (oracle 16.8) max 33.4 dt>20 14 | work p99/max 8.7/10.9 streamWork p99 5.2 | warm frames 54 warm ms p99/max 6.7/6.7 meshes/frame max 96 queue meshes max 266
+
+per variant (reps): late frames | longest ms | pop | dt>20 | work p99 | streamWork p99 | warm ms max
+82 v0              n 3: late 0|0|0 | longest 0|0|0 | pop 0.717|0.717|0.717 | dt>20 22|27|13 | work p99 9.6|10.3|8.6 | sw p99 5.9|6|5.1 | warm max 6.3|14.3|4.7
+82 v2              n 3: late 26|17|24 | longest 433.4|283.3|400 | pop 1.0033|0.717|0.9109 | dt>20 15|11|15 | work p99 7.7|7.1|7.5 | sw p99 3.7|4|3.6 | warm max 1.5|2|2.1
+82 v2base          n 3: late 17|21|26 | longest 300|350|433.3 | pop 0.7439|0.8244|1.0027 | dt>20 10|8|20 | work p99 7.5|7.5|7.5 | sw p99 3.7|3.9|3.7 | warm max 3.4|4.4|2.1
+82 warmn1000       n 3: late 0|0|0 | longest 0|0|0 | pop 0.717|0.717|0.717 | dt>20 13|18|7 | work p99 8.1|8|8.2 | sw p99 4.3|4.1|4.9 | warm max 2.7|3.4|4.8
+82 warmn96         n 3: late 0|0|0 | longest 0|0|0 | pop 0.717|0.717|0.717 | dt>20 11|13|14 | work p99 8.2|8.2|8.7 | sw p99 3.9|4|5.2 | warm max 3.2|3.5|6.7
+30 v2base          n 1: late 0 | longest 0 | pop 0.7194 | dt>20 9 | work p99 6.8 | sw p99 2.5 | warm max 3.1
+30 warmn1000       n 1: late 0 | longest 0 | pop 0.7194 | dt>20 12 | work p99 6.8 | sw p99 2.6 | warm max 6
+30 warmn96         n 1: late 0 | longest 0 | pop 0.7194 | dt>20 14 | work p99 5.7 | sw p99 2.7 | warm max 3.3
