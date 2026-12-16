@@ -1,0 +1,31 @@
+# TASK R2-4pre-win-A3 step 1: offline re-reduction of A2 attempt 1 (no GPU, no browser)
+$ErrorActionPreference = 'Stop'
+[System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
+Set-Location <project folder>\r24w2
+$env:PATH = "$PWD\app\node-v22.24.0-win-x64;$env:PATH"
+$log = 'rereduce_A3.log'
+function say($m) { "$(Get-Date -Format 'h:mm:ss tt') $m" | Tee-Object -Append $log }
+say "node $(node --version)"
+# independent sha256 check of the 16 raw files against the committed manifest
+$bad = 0; $n = 0
+foreach ($line in Get-Content repo/research/places/r2/results_r24pre_win2/raw_A2_attempt1_sha256.txt) {
+  if ($line -notmatch '^([a-f0-9]{64})  (\S+)$') { say "bad manifest line"; $bad++; continue }
+  $h = (Get-FileHash "results_r23i/$($matches[2])" -Algorithm SHA256).Hash.ToLower(); $n++
+  if ($h -ne $matches[1]) { say "MISMATCH $($matches[2])"; $bad++ }
+}
+say "raw files checked $n mismatches $bad"
+say "results_r23i file count $((Get-ChildItem results_r23i).Count)"
+if ($bad) { throw "raw hash mismatch" }
+# recipe block, verbatim except paths/stderr capture
+$tool = "repo/research/places/r2/tools/analyse_r24pre.mjs"
+$pin = "63544dbf67ce3111942b24b6c3f6e0a94c79ee16c2d8b7c917c6fa5464e04ee3"
+if ((Get-FileHash $tool -Algorithm SHA256).Hash -ne $pin) { throw "wrong reducer" }
+say "reducer pin ok"
+if (Test-Path report-A.json) { throw "preserve existing report" }
+$ErrorActionPreference = 'Continue'
+$report = node $tool rereduce results_r23i 2> rereduce-A_err.txt
+$code = $LASTEXITCODE
+say "rereduce exit $code"
+if ($code -ne 0) { $report | Set-Content -Encoding utf8 rereduce-A_rejected_stdout.txt; throw "record rejection and preserve attempt 1" }
+$report | Set-Content -Encoding utf8 report-A.json
+say "report-A.json written $((Get-FileHash report-A.json).Hash)"

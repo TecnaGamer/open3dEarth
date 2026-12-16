@@ -1,0 +1,43 @@
+11:33:59 AM n=6 beamng=0 cpu=13
+11:35:00 AM n=6 beamng=0 cpu=16
+11:36:02 AM n=6 beamng=0 cpu=3
+11:37:04 AM n=6 beamng=0 cpu=2
+11:38:05 AM n=6 beamng=0 cpu=2
+11:39:07 AM n=6 beamng=0 cpu=6
+11:40:09 AM n=6 beamng=0 cpu=5
+11:41:10 AM n=6 beamng=0 cpu=5
+11:42:12 AM n=6 beamng=0 cpu=2
+11:43:14 AM n=6 beamng=0 cpu=48
+11:44:15 AM n=6 beamng=0 cpu=2
+11:45:17 AM n=6 beamng=0 cpu=22
+11:46:19 AM n=6 beamng=0 cpu=4
+11:47:20 AM n=0 beamng=0 cpu=0
+11:47:41 AM py=0 beamng=0 gpuother=[] cpu=3
+11:47:50 AM py=0 beamng=0 gpuother=[] cpu=40
+11:50:21 AM py=6 beamng=0 gpuother=[] cpu=55
+11:51:35 AM n=6 beamng=0 cpu=9
+11:52:36 AM n=6 beamng=0 cpu=4
+11:53:38 AM n=6 beamng=0 cpu=2
+11:54:40 AM n=6 beamng=0 cpu=11
+11:55:41 AM n=6 beamng=0 cpu=13
+11:56:43 AM n=6 beamng=0 cpu=4
+11:57:45 AM n=6 beamng=0 cpu=4
+11:58:46 AM n=6 beamng=0 cpu=51
+11:59:48 AM n=6 beamng=0 cpu=3
+12:00:50 PM n=5 beamng=0 cpu=2
+12:01:51 PM n=6 beamng=0 cpu=3
+12:02:53 PM n=6 beamng=0 cpu=10
+12:03:55 PM n=6 beamng=0 cpu=4
+12:04:56 PM n=6 beamng=0 cpu=1
+12:05:58 PM n=6 beamng=0 cpu=10
+12:07:00 PM n=6 beamng=0 cpu=3
+12:08:01 PM n=6 beamng=0 cpu=6
+12:09:03 PM n=6 beamng=0 cpu=3
+12:10:05 PM n=6 beamng=0 cpu=20
+12:11:06 PM n=0 beamng=0 cpu=10
+12:12:08 PM n=0 beamng=0 cpu=1
+12:13:09 PM n=0 beamng=0 cpu=5
+12:14:11 PM n=0 beamng=0 cpu=0
+12:15:13 PM n=0 beamng=0 cpu=14
+12:15:31 PM py=0 beamng=0 gpuother=[] cpu=42
+12:16:33 PM py=7 beamng=0 gpuother=[] cpu=68

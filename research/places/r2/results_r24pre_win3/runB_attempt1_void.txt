@@ -1,0 +1,41 @@
+11:47:34 AM start stage B attempt 1
+11:47:34 AM reducer pin ok
+11:47:34 AM pre r24pre/reader.js c12a00c293b6d436e2c99319276749f6a147fb791ca01e14b119c71ecd6d7506 link=
+11:47:34 AM pre r24pre/instr/o3e_reader.wasm 6c9e5281c462d2699e823eaf863d0e85c56f95155c143b35c725de31ce8cdac1 link=
+11:47:35 AM pre beamng 0 python 0 cpu 3
+11:47:35 AM pre gpuapp 1800, C:\Windows\System32\dwm.exe
+11:47:35 AM pre gpuapp 1784, C:\Windows\System32\LogonUI.exe
+11:47:35 AM pre gpu NVIDIA GeForce RTX 3060, 610.88, 0 %, 67 MiB, P8
+11:47:35 AM pre Failed Connection Attempts          = 89
+11:47:35 AM pre Reset Connections                   = 58152
+11:47:35 AM pre Segments Retransmitted              = 1323
+11:47:49 AM power Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+11:47:49 AM chrome 159.0.8154.107 node v22.24.0
+11:47:49 AM plan written
+11:47:50 server ready
+11:47:50 pids server 2520 chrome 7720 node 4612
+11:47:50 EXCEPTION {"exceptionId":1,"text":"Uncaught (in promise) SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON","lineNumber":0,"columnNumber":0,"scriptId":"4","url":"http://127.0.0.1:8874/suite
+11:47:52 RENDERER Google Inc. (NVIDIA) | ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002503) Direct3D11 vs_5_0 ps_5_0, D3D11) | Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 | 1.149999976158142 | 2210x918
+11:47:52 plan r24B started
+11:47:54 r24B 0/54 r24B_prime_0_30_stream_P0 try1 retries 0 errors 0
+11:48:28 r24B 1/54 r24B_prime_0_30_stream_P0 try1 retries 0 errors 0
+11:48:30 r24B 1/54 r24B_prime_0_30_stream_P1a try1 retries 0 errors 0
+11:49:04 r24B 2/54 r24B_prime_0_30_stream_P2 try1 retries 0 errors 0
+11:49:41 r24B 3/54 r24B_prime_0_30_stream_P3 try1 retries 0 errors 0
+11:50:15 r24B 4/54 r24B_prime_0_30_stream_P3 try1 retries 0 errors 0
+11:50:17 r24B 4/54 r24B_prime_0_30_stream_P1b try1 retries 0 errors 0
+11:50:52 r24B 5/54 r24B_prime_0_30_stream_P1b try1 retries 0 errors 0
+11:50:54 r24B 5/54 r24B_prime_0_30_stream_P4 try1 retries 0 errors 0
+11:50:56 STOP STOP file
+11:50:57 stopped
+11:50:57 AM drive exit 3
+11:50:57 AM post r24pre/reader.js c12a00c293b6d436e2c99319276749f6a147fb791ca01e14b119c71ecd6d7506 link=
+11:50:57 AM post r24pre/instr/o3e_reader.wasm 6c9e5281c462d2699e823eaf863d0e85c56f95155c143b35c725de31ce8cdac1 link=
+11:50:58 AM post beamng 0 python 6 cpu 19
+11:50:58 AM post gpuapp 1800, C:\Windows\System32\dwm.exe
+11:50:58 AM post gpuapp 1784, C:\Windows\System32\LogonUI.exe
+11:50:59 AM post gpu NVIDIA GeForce RTX 3060, 610.88, 0 %, 67 MiB, P8
+11:50:59 AM post Failed Connection Attempts          = 90
+11:50:59 AM post Reset Connections                   = 58205
+11:50:59 AM post Segments Retransmitted              = 1335
+11:51:18 AM discard aborted plan

@@ -1,0 +1,36 @@
+12:15:30 PM start stage B attempt 2
+12:15:30 PM reducer pin ok
+12:15:30 PM pre r24pre/reader.js c12a00c293b6d436e2c99319276749f6a147fb791ca01e14b119c71ecd6d7506 link=
+12:15:30 PM pre r24pre/instr/o3e_reader.wasm 6c9e5281c462d2699e823eaf863d0e85c56f95155c143b35c725de31ce8cdac1 link=
+12:15:31 PM pre beamng 0 python 0 cpu 43
+12:15:31 PM pre gpuapp 1800, C:\Windows\System32\dwm.exe
+12:15:31 PM pre gpuapp 1784, C:\Windows\System32\LogonUI.exe
+12:15:31 PM pre gpu NVIDIA GeForce RTX 3060, 610.88, 0 %, 67 MiB, P8
+12:15:31 PM pre Failed Connection Attempts          = 90
+12:15:31 PM pre Reset Connections                   = 58469
+12:15:31 PM pre Segments Retransmitted              = 1335
+12:15:41 PM power Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+12:15:41 PM chrome 159.0.8154.107 node v22.24.0
+12:15:41 PM plan written
+12:15:41 server ready
+12:15:41 pids server 2452 chrome 2964 node 3168
+12:15:42 EXCEPTION {"exceptionId":1,"text":"Uncaught (in promise) SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON","lineNumber":0,"columnNumber":0,"scriptId":"4","url":"http://127.0.0.1:8874/suite
+12:15:43 RENDERER Google Inc. (NVIDIA) | ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002503) Direct3D11 vs_5_0 ps_5_0, D3D11) | Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 | 1.149999976158142 | 2210x918
+12:15:43 plan r24B started
+12:15:45 r24B 0/54 r24B_prime_0_30_stream_P0 try1 retries 0 errors 0
+12:16:20 r24B 1/54 r24B_prime_0_30_stream_P0 try1 retries 0 errors 0
+12:16:22 r24B 1/54 r24B_prime_0_30_stream_P1a try1 retries 0 errors 0
+12:16:56 r24B 2/54 r24B_prime_0_30_stream_P2 try1 retries 0 errors 0
+12:17:06 STOP STOP file
+12:17:08 stopped
+12:17:08 PM drive exit 3
+12:17:08 PM post r24pre/reader.js c12a00c293b6d436e2c99319276749f6a147fb791ca01e14b119c71ecd6d7506 link=
+12:17:08 PM post r24pre/instr/o3e_reader.wasm 6c9e5281c462d2699e823eaf863d0e85c56f95155c143b35c725de31ce8cdac1 link=
+12:17:09 PM post beamng 0 python 8 cpu 10
+12:17:09 PM post gpuapp 1800, C:\Windows\System32\dwm.exe
+12:17:09 PM post gpuapp 1784, C:\Windows\System32\LogonUI.exe
+12:17:09 PM post gpu NVIDIA GeForce RTX 3060, 610.88, 0 %, 67 MiB, P8
+12:17:09 PM post Failed Connection Attempts          = 91
+12:17:09 PM post Reset Connections                   = 58495
+12:17:09 PM post Segments Retransmitted              = 1339
+12:17:24 PM discard aborted plan

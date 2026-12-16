@@ -1,0 +1,42 @@
+# TASK R2-4pre-win-A3 step 2: stage B per research/places/r2/tools/R2-4pre_RUN.md "Staged window" (attempt given as arg)
+param([int]$attempt = 1)
+$ErrorActionPreference = 'Stop'
+Set-Location <project folder>\r24w2
+$env:PATH = "$PWD\app\node-v22.24.0-win-x64;$env:PATH"
+$log = "runB_$attempt.log"
+function say($m) { "$(Get-Date -Format 'h:mm:ss tt') $m" | Tee-Object -Append $log }
+function pins($when) {
+  foreach ($f in 'r24pre/reader.js','r24pre/instr/o3e_reader.wasm') { say "$when $f $((Get-FileHash $f).Hash.ToLower()) link=$((Get-Item $f).LinkType)" }
+}
+function iso($when) {
+  say "$when beamng $(@(Get-Process BeamNG* -EA SilentlyContinue).Count) python $(@(Get-Process python -EA SilentlyContinue).Count) cpu $((Get-CimInstance Win32_Processor).LoadPercentage)"
+  (nvidia-smi --query-compute-apps=pid,process_name --format=csv,noheader) | % { say "$when gpuapp $_" }
+  say "$when gpu $(nvidia-smi --query-gpu=name,driver_version,utilization.gpu,memory.used,pstate --format=csv,noheader)"
+}
+function tcp($when) { netstat -s -p tcp | Select-String 'Failed Connection|Reset Connections|Segments Retrans' | % { say "$when $($_.Line.Trim())" } }
+say "start stage B attempt $attempt"
+if (Test-Path STOP) { throw "STOP file present" }
+if (Test-Path report-B.json) { throw "preserve existing report-B" }
+if (Get-ChildItem results_r23i -Filter 'r24B_*' -EA SilentlyContinue) { throw "B files already present: use a clean output" }
+$tool = "repo/research/places/r2/tools/analyse_r24pre.mjs"
+$pin = "63544dbf67ce3111942b24b6c3f6e0a94c79ee16c2d8b7c917c6fa5464e04ee3"
+if ((Get-FileHash $tool -Algorithm SHA256).Hash -ne $pin) { throw "wrong reducer" }
+say "reducer pin ok"
+pins 'pre'; iso 'pre'; tcp 'pre'
+say "power $(powercfg /getactivescheme)"
+say "chrome $((Get-Item app/chrome-win64/chrome.exe).VersionInfo.FileVersion) node $(node --version)"
+$stage = "B"
+$ErrorActionPreference = 'Continue'
+node $tool plan r24pre $stage 2>&1 | % { say "plan $_" }
+if ($LASTEXITCODE -ne 0) { say "plan or hash failed"; exit 11 }
+say "plan written"
+node r23i_drive.mjs 8874 r24pre "r24$stage" 2>&1 | Tee-Object -FilePath "drive_B_$attempt.log"
+$dcode = $LASTEXITCODE
+say "drive exit $dcode"
+pins 'post'; iso 'post'; tcp 'post'
+if ($dcode -ne 0) { say "discard aborted plan"; exit 12 }
+node $tool reduce results_r23i $stage 2> reduce-B_err.txt | Set-Content -Encoding utf8 "report-$stage.json"
+$rcode = $LASTEXITCODE
+say "reduce exit $rcode"
+if ($rcode -ne 0) { Rename-Item "report-$stage.json" "report-${stage}_rejected_stdout.txt"; say "discard incomplete report"; exit 13 }
+say "report-B.json $((Get-FileHash report-B.json).Hash.ToLower())"
