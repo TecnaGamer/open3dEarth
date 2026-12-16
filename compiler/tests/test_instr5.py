@@ -452,5 +452,57 @@ class RealBuild5(unittest.TestCase):
                          DATA / "private/denylist.json", DATA / "cache/three-0.147.0", DATA, instr_format=2)
 
 
+class ReaderLimits5(unittest.TestCase):
+    def test_position_and_units(self):
+        for sign in (-1, 1):
+            for extra in (0, 1):
+                p = [[sign * ((1 << 51) + extra), 0, 0]]
+                mesh = (p, None, None, [[0, 0, 0]])
+                if extra:
+                    with self.assertRaises(InstrError):
+                        G2.encode_tile([mesh])
+                else:
+                    self.assertEqual(G2.decode_tile(G2.encode_tile([mesh]))[2][0][0].tolist(), p)
+        for args in [(0, 1), (1, 0)]:
+            with self.assertRaises(InstrError):
+                G2.encode_tile([([[0]*3], None, None, [[0]*3])], *args)
+
+    def test_chunk_budgets_after_welding(self):
+        from unittest.mock import patch
+        mesh = (np.eye(3, dtype=int), None, None, [[0, 1, 2]])
+        for name, limit in [('MAX_VERTICES', 1 << 20), ('MAX_CORNERS', 3 << 20), ('MAX_MESHES', 65536)]:
+            self.assertEqual(getattr(G2, name), limit)
+            with patch.object(G2, name, 1 if name == 'MAX_MESHES' else 3):
+                G2.encode_tile([mesh])
+                with self.assertRaises(InstrError):
+                    G2.encode_tile([mesh, mesh])
+        with patch.object(G2, 'MAX_VERTICES', 1):
+            G2.encode_tile([(np.zeros((3, 3)), None, None, mesh[3])])
+
+    def test_incidence_in_position_space(self):
+        # Split each position across 257 UV seams. Each source still costs 257.
+        p = np.tile(np.eye(3, dtype=int), (257, 1))
+        uv = np.arange(len(p)*2).reshape(-1, 2)
+        t = np.arange(len(p)).reshape(-1, 3)
+        G2.encode_tile([(p, None, uv, t[:256])])
+        with self.assertRaises(InstrError):
+            G2.encode_tile([(p, None, uv, t)])
+        G2.encode_tile([(p * 0, None, uv, t)])  # all loops cost zero
+
+    def test_projection_rounding_cannot_emit_unsafe_uv(self):
+        # Exact cross = (1, 1, -1), but binary64 loses the first component.
+        # JS projects along y and reconstructs 3 * (2^52 - 1) on the fourth vertex.
+        k = 1 << 30
+        p = [[0, 0, 0], [1, k, k+1], [1, k-1, k], [1, k+2, k+3]]
+        uv = [[0, 0], [(1 << 52)-1, 0], [0, 0], [0, 0]]
+        with self.assertRaises(InstrError):
+            G2.encode_tile([(p, None, uv, [[0, 1, 2], [0, 1, 3]])])
+
+    def test_unsafe_uv(self):
+        uv = [[i * (1 << 51), 0] for i in range(5)]
+        with self.assertRaises(InstrError):
+            G2.encode_tile([(np.zeros((5, 3)), None, uv, [[i]*3 for i in range(5)])])
+
+
 if __name__ == "__main__":
     unittest.main()

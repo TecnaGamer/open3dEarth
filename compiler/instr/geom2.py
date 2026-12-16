@@ -30,6 +30,11 @@ from .geom import BARY_MAX, FLAG_NRM, FLAG_UV, POS_Q_UM, UV_UNITS, canon
 VERSION = 2
 MRU = 32
 NONE = -1
+MAX_MESHES = 65536
+MAX_VERTICES = 1 << 20
+MAX_CORNERS = 3 << 20
+MAX_POSITION = 1 << 51
+MAX_WORK_PER_TRIANGLE = 768
 
 
 # ---- connectivity ---------------------------------------------------------------------------------------------------
@@ -210,15 +215,31 @@ def nrm_pred(Tl, Pl, Ul, Nl, t, sw, w):
 
 
 # ---- mesh ------------------------------------------------------------------------------------------------------------
-def _mesh_streams(P, N, UV, T):
+def _mesh_streams(P, N, UV, T, *, vertices_left):
     """canonical mesh -> (header, index codes, ref codes, pos residuals, uv residuals | None, normal residuals | None)"""
     P, N, UV, T = canon(P, N, UV, T)
-    if N is not None and np.abs(N).max() > 127:
+    if len(P) > vertices_left:
+        raise InstrError("GEO2: vertex budget exceeded")
+    if P.min() < -MAX_POSITION or P.max() > MAX_POSITION:
+        raise InstrError("GEO2: position outside ±2^51")
+    if UV is not None and (UV.min() < -C.MAX_SAFE or UV.max() > C.MAX_SAFE):
+        raise InstrError("GEO2: unsafe UV")
+    if N is not None and (N.min() < -127 or N.max() > 127):
         raise InstrError("GEO2: normal outside int8")
     Pp, pid = weld_positions(P)
-    Tl, Tpl, Pl, Ppl = T.tolist(), pid[T].tolist(), P.tolist(), Pp.tolist()
+    # geo2.rs scans all incident corners of a for each directed edge (a,b), a != b.
+    tp = pid[T]
+    valence = np.bincount(tp.ravel())
+    work = valence[tp[tp != np.roll(tp, -1, axis=1)]].sum(dtype=np.int64)
+    if work > MAX_WORK_PER_TRIANGLE * len(T):
+        raise InstrError("GEO2: incidence work budget exceeded")
+    Tl, Tpl, Pl, Ppl = T.tolist(), tp.tolist(), P.tolist(), Pp.tolist()
     Ul = UV.tolist() if UV is not None else None
     Nl = N.tolist() if N is not None else None
+    # With spans <= 2^26 the cross products used to choose the UV projection
+    # axis are exact through subtraction. For larger spans compare the reader's
+    # binary64 choice before emitting the original integer-based residual.
+    reader_pl = P.astype(float).tolist() if UV is not None and np.ptp(P, axis=0).max() > 1 << 26 else None
     vis = walk(Tpl)
     known, rp, last = bytearray(len(Ppl)), [], None
     for t, s, ea, eb in vis:
@@ -239,7 +260,14 @@ def _mesh_streams(P, N, UV, T):
                     continue
                 pu, sw = attr_pred(Tl, Tpl, Pl, Ul, Nl, kv, lastv, t, s, k, w)
                 if Ul is not None:
-                    ru.append([Ul[w][0] - pu[0], Ul[w][1] - pu[1]])
+                    if reader_pl is not None and s >= 0 and sw is None:
+                        reader_pu, _ = attr_pred(Tl, Tpl, reader_pl, Ul, Nl, kv, lastv, t, s, k, w)
+                        if reader_pu != pu:
+                            raise InstrError("GEO2: inexact UV projection")
+                    residual = [Ul[w][0] - pu[0], Ul[w][1] - pu[1]]
+                    if max(map(abs, residual)) > C.MAX_SAFE // 2:
+                        raise InstrError("GEO2: UV residual outside signed range")
+                    ru.append(residual)
                 if Nl is not None:
                     pn = nrm_pred(Tl, Pl, Ul, Nl, t, sw, w)
                     rn.append([Nl[w][i] - pn[i] for i in range(3)])
@@ -254,9 +282,13 @@ def encode_tile(meshes: list, q_um=POS_Q_UM, uv_units=UV_UNITS) -> bytes:
     """meshes: [(P int quanta, N int8 values | None, UV int units | None, T)] in order -> GEO2 payload"""
     if not meshes:
         raise InstrError("GEO2: no meshes")
+    if len(meshes) > MAX_MESHES or sum(np.size(m[3]) for m in meshes) > MAX_CORNERS:
+        raise InstrError("GEO2: mesh or corner budget exceeded")
+    if not (1 <= q_um <= C.MAX_SAFE and 1 <= uv_units <= C.MAX_SAFE):
+        raise InstrError("GEO2: invalid position or UV units")
     hd, ic, rc, rp, ru, rn = [], [], [], [], [], []
     for m in meshes:
-        h, i, r, p, u, n = _mesh_streams(*m)
+        h, i, r, p, u, n = _mesh_streams(*m, vertices_left=MAX_VERTICES - len(rc))
         hd += h
         ic += i
         rc += r

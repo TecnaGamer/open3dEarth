@@ -317,6 +317,13 @@ a wrap". Policy proposed (needs a DECISIONS.md entry, it refines that contract; 
   3xx stream (truncated, non-canonical varint, count over bound, value out of range), 4xx tables (digest, kind,
   missing cell or material), 5xx rules (unsupported rules version, non-finite value, sort key), 6xx limits (output
   over the configured maximum, allocation refused), 9xx internal (caught panic).
+- DEDUCED — Geometry stream codes are 303 Streams (layout, version or trailing bytes),
+  304 Count (counts or units), 305 Mesh (descriptor), 306 Vertex (index or vertex count),
+  307 Position (reference or position count), 308 Normal (component range), 309 Grid
+  (shape, step or metadata), 310 Mask (run or coverage), 311 Material (names or cell index)
+  and 312 Budget (mesh, vertex, corner, name, incidence work or grid corner cap).
+  These fixed [format limits](../../../compiler/instr/FORMAT_V2.md) use 312.
+  Configurable output and allocation limits remain in 6xx.
 - `Result` everywhere; no panic is reachable from input bytes (lint `clippy::indexing_slicing`, `unwrap_used`,
   `arithmetic_side_effects` denied in parse modules; fault-injection tests must see codes, never 9xx).
 - Native: `catch_unwind` at the ABI edge returns 900 and the instance stays usable. wasm32 has no unwinding: a panic

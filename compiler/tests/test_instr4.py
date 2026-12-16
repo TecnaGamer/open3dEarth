@@ -422,5 +422,50 @@ class RealBuild(unittest.TestCase):
             self.assertEqual(r2["geoms"]["taken_triangles"], {"kerbs": 145096})
 
 
+class ReaderLimits4(unittest.TestCase):
+    def grid(self, names=('a',), step=1, x=0, cell=0, n=1, z=None, mask=None):
+        h = np.zeros((2, n+1), np.int64) if z is None else np.array(z, np.int64)
+        return H.encode(x, 0, step, h, np.ones_like(h, bool) if mask is None else mask,
+                        np.full((1, n), cell), names)
+
+    def test_names(self):
+        self.grid(['😀'*99 + 'a'])
+        for names in [[''], [1], ['\ud800'], ['\udfff'], ['😀'*100], ['x']*65537]:
+            with self.subTest(length=len(names)), self.assertRaises(H.InstrError):
+                self.grid(names)
+
+    def test_shape_step_cell_and_coordinates(self):
+        self.grid(step=(1 << 53)-1)
+        for kwargs in [dict(step=0), dict(n=0), dict(n=1 << 17), dict(cell=1), dict(cell=-2),
+                       dict(step=(1 << 53)-1, x=1)]:
+            with self.subTest(kwargs=kwargs), self.assertRaises(H.InstrError):
+                self.grid(**kwargs)
+
+    def test_reconstructed_heights(self):
+        # All finite differences fit the signed codec, including the zero nodata residual.
+        d = 1 << 51
+        for last in [True, False]:
+            with self.assertRaises(H.InstrError):
+                self.grid(n=2, z=[[d, 2*d, 3*d], [2*d, 3*d, 4*d]],
+                          mask=np.array([[1, 1, 1], [1, 1, last]], bool))
+
+    def test_counts_and_mask_runs(self):
+        st = H.C.unpack_streams(self.grid(mask=np.array([[0, 1], [0, 1]], bool)))
+        self.assertEqual([c for _, c, _ in st], [4, 2, 1, 1, 1])
+        runs = H.C.unpack_streams(st[2][2])[1]
+        self.assertEqual(H.C.uvarint_decode(runs[2], runs[1]).tolist(), [0, 1, 1, 1, 1])
+
+    def test_height_rounding_at_safe_limit(self):
+        # Adding the diagonal before subtracting it rounds 5*d-1 up to 5*d in f64.
+        d = 1 << 51
+        with self.assertRaises(H.InstrError):
+            self.grid(z=[[d, 2*d], [2*d, 4*d-1]])
+
+    def test_coordinate_rounding_at_safe_limit(self):
+        # 3 * step rounds up by one before the reader adds the negative origin.
+        with self.assertRaises(H.InstrError):
+            self.grid(n=3, x=-8, step=3002399751580333)
+
+
 if __name__ == "__main__":
     unittest.main()

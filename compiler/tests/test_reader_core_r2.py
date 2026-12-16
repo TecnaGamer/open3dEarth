@@ -92,3 +92,22 @@ def test_geometry(builds):
         *([site] if site.exists() else []))
     if not site.exists():
         pytest.skip("Geometry vectors and hostile bodies passed, Fells build unavailable")
+
+
+def test_geometry_review_vectors(builds):
+    # Cargo tests on both targets assert these same values on these same files.
+    run("node", "--input-type=module", "-e", """
+        import assert from 'node:assert/strict';
+        import {readFileSync} from 'node:fs';
+        import {decodeGeo2} from './geo2_decode.mjs';
+        import {decodeNames, gpuMesh} from './geom_decode.mjs';
+        import {hgrdDecode} from './geom_l0.mjs';
+        const fixture = name => readFileSync(process.argv[1] + '/' + name);
+        const g = decodeGeo2(fixture('recent.geo2')), m = g.meshes[0];
+        assert.deepEqual([...m.T], [0,1,2,1,0,0]);
+        assert.equal(m.UV[0], 16777217);
+        assert.equal(g.uvUnits, 10000);
+        assert.equal(gpuMesh(m, g.qUm, g.uvUnits).uv[0], 1677.7216796875);
+        assert.deepEqual(decodeNames(fixture('bom.gmat')), ['soil']);
+        assert.deepEqual(hgrdDecode(fixture('bom.hgrd')).map(m => m.material), ['soil']);
+    """, ROOT / "native/o3e-reader/tests/fixtures", cwd=JS)

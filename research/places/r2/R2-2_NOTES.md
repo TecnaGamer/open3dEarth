@@ -139,3 +139,45 @@ median 41.52698200000032 21.312454500000058 0.5132194412779598
 median 48.27558950000093 24.289474999999584 0.5031419657754591
 pooled 41.64576699999998 21.347149000000172 0.5125886863843854 median pair ratio 0.5110483021490528
 ```
+
+## R2-2b writer invariant and repair plan
+
+DEDUCED — Reject unrepresentable payloads with InstrError before returning bytes. Check chunk
+totals after tuple welding and charge each non-loop directed edge its source position's full
+corner multiplicity before BFS. Counting distinct neighbours or input tuples would disagree
+with geo2.rs. Bound each P component by 2^51 so the parallelogram stays exact. Retain the
+existing varint bounds. Check HGRD emitted cells and reconstructed heights including nodata,
+with grid.py owning mask runs and geom_l0.py owning stream counts and names. No shared
+counters or cached results across calls, retries, failures or concurrent builds. geoms.py
+owns separate GMAT serialization outside this assignment. encode_tile receives no names.
+Keep permissive historical decoder probes separate from the new writer contract.
+Acceptance requires fail-first refusals, inclusive boundaries, unchanged golden bytes and
+build identifiers, plus native, WASM and JS checks for all three surviving review mutations.
+
+LOCAL-MEASURED (reviewer, [R2-2 review §1](../../../reviews/R2-2-review.md)) — A 3.19 MB
+GEO2 body with 4,096 triangles each repeated 256 times reaches 2^20 triangles and the
+incidence limit. WASM took 1.15–1.21 s and grew linear memory to 57 MB. JS took 2.3 s.
+This accepted case can occupy a worker for about 1.2 s and leave memory reserved.
+257 repeats exceeded the triangle limit and returned 312 in 0.3 ms. These measurements
+describe the tested fixture, not a guaranteed latency bound. For comparison, 300 decodes
+of Fells L1 1_0_0 held at 128 pages (8 MiB) after the first call. In Node the geometry
+stage took about 0.45× JS time, WASM container checks added about 1.7 ms relative to JS,
+and GPU byte copy-out took about 0.1 ms. Browser timing remains for R2-3.
+
+### R2-2b verification
+
+LOCAL-MEASURED — The writer regression suite first exposed 16 failures, including raw
+UnicodeEncodeError. Additional fail-first cases detected rounding at the height and
+coordinate bounds and an unsafe UV beyond the dominant-axis precision threshold.
+For k = 2^30, vectors (1,k,k+1) and (1,k−1,k) have cross product (1,1,−1) in integers
+and (0,1,−1) in binary64. JS refused the old writer's payload with UV out of range.
+The writer now compares the predictions for large spans, retaining the existing
+residual bytes on agreement. All 11 boundary tests and 12 subtests passed. A separate
+512 × 512 corner grid with 65,536 names passed at both inclusive limits.
+
+LOCAL-MEASURED — Re-encoded 33 GEO2 and 4 HGRD bodies in all 33 objects of Fells
+5b04c17b6c86582b. Every body matched its original bytes. Shared fixtures in
+native/o3e-reader/tests/fixtures passed in JS, native and WASM. In three separate
+native scratch builds the MRU mutant returned [1,1,1] instead of [1,0,0], the UV
+mutant returned 1677.7215576171875 instead of 1677.7216796875, and the BOM mutant
+returned 311. Each build failed only its intended test.

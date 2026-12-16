@@ -24,10 +24,54 @@ def encode(x0_mm, y0_mm, step_mm, z_mm, valid, cell, names) -> bytes:
     ny, nx = cell.shape
     if z_mm.shape != (ny + 1, nx + 1) or valid.shape != z_mm.shape:
         raise InstrError("HGRD: grid shapes")
+    if nx < 1 or ny < 1 or not 1 <= step_mm <= C.MAX_SAFE:
+        raise InstrError("HGRD: invalid dimensions or step")
+    if z_mm.size > 1 << 18 or len(names) > 65536:
+        raise InstrError("HGRD: grid or name budget exceeded")
+    if cell.min() < -1 or cell.max() >= len(names):
+        raise InstrError("HGRD: invalid material index")
+    for name in names:
+        try:
+            if not isinstance(name, str) or not 1 <= len(name.encode("utf-16-le")) // 2 < 200:
+                raise InstrError("HGRD: expected 1..199 UTF-16 units per name")
+        except UnicodeEncodeError as exc:
+            raise InstrError("HGRD: invalid Unicode name") from exc
+
+    valid = np.asarray(valid, bool)
+    step_mm, x0_mm, y0_mm = map(int, (step_mm, x0_mm, y0_mm))
+    if max(abs(x0_mm), abs(y0_mm)) > C.MAX_SAFE // 2:
+        raise InstrError("HGRD: origin outside signed range")
+    # Only cells with four valid corners and a material emit coordinates.
+    drawn = (cell >= 0) & valid[:-1, :-1] & valid[1:, :-1] & valid[:-1, 1:] & valid[1:, 1:]
+    if drawn.any():
+        rows, cols = np.nonzero(drawn)
+        for origin, indices in ((x0_mm, cols), (y0_mm, rows)):
+            end = int(indices.max()) + 1
+            # Positive step makes the last emitted corner the upper bound.
+            # The reader rounds the product before adding a negative origin.
+            if max(origin + end * step_mm, origin + end * float(step_mm)) > C.MAX_SAFE:
+                raise InstrError("HGRD: unsafe coordinate")
+
+    # The reader reconstructs even masked corners. Check the plane fill as well.
+    heights = Gd.fill_nodata(np.where(valid, z_mm, 0), valid)
+    magnitude = max(-int(heights.min()), int(heights.max()))
+    if magnitude > C.MAX_SAFE:
+        raise InstrError("HGRD: unsafe height")
+    grid = Gd.encode(heights, valid, step_mm)
+    # r + up = z - left + diag. Above this fast-path bound, replay the
+    # reader's operation order. Agreement at each corner proves the next
+    # corner starts with the same neighbours, including across nodata runs.
+    if magnitude > C.MAX_SAFE // 3:
+        residuals = C.unpack_streams(grid)[2]
+        r = C.svarint_decode(residuals[2], heights.size).reshape(heights.shape)
+        padded = np.pad(heights.astype(np.float64), ((1, 0), (1, 0)))
+        reconstructed = r + padded[:-1, 1:] + padded[1:, :-1] - padded[:-1, :-1]
+        if not np.array_equal(reconstructed, heights):
+            raise InstrError("HGRD: inexact height reconstruction")
     nm = json.dumps(list(names), separators=(",", ":"), ensure_ascii=False).encode()
     return C.pack_streams([(1, 4, C.uvarint_encode([nx, ny, step_mm, len(names)])),
                            (2, 2, C.svarint_encode([x0_mm, y0_mm])),
-                           (3, 1, Gd.encode(np.where(valid, z_mm, 0), valid, step_mm)),
+                           (3, 1, grid),
                            (4, nx * ny, C.uvarint_encode((np.asarray(cell, np.int64) + 1).ravel())),
                            (5, len(names), nm)])
 
