@@ -1,4 +1,13 @@
-# PROJECT_STATE (updated 2026-12-05; see TASKS.md '2026-12-05 status' for live detail)
+# PROJECT_STATE (updated 2026-12-16; live detail in TASKS.md, DECISIONS.md, handoffs/)
+
+CURRENT (2026-12-16): focus Fells Point, Baltimore; long goal = pregenerate Maryland as instruction files with two readers (browser, BeamNG); first step all of Baltimore City as a public demo. Hosting gate: no hosting/domain until instruction files replace 100% of baked geometry and the web reader is finished (tell owner then).
+- Reader core (Rust, native + wasm32, native/o3e-reader): R2-0..R2-3c committed and reviewed (container/digest, GEO2/names/HGRD decode, geometry pack, ABI v2 tile blob with shared-buffer chunks, core_glue/core_worker, reader.js chunk path behind ?core=1, default off). Latest commit 9610755. Decisions AE (policy) and AF (chunk path, items 1-8) in DECISIONS.md.
+- Measured (JS path control, headless GPU run 2026-12-16): ~428 bufferData calls per large tile; main-thread work p99 5.9-8.6 ms vs 2 ms target; 3 ms/tile target open. Chunk path cuts fake-GL uploads 8,880 -> 718 (not yet real GPU timing). Next: ~35 min GPU window (RUN_PLAN steps 1-6, core=0 vs core=1), waiting on the BeamNG session (overnight game probe + release gate; they will message 'gpu clear 35 min').
+- Next slices: R2-4 facade pack/quantise, R2-5/6 facade rules port, R2-7 rect records/levels/lattice, R2-8 native host helper, R2-9 default on / no JS fallback; then WASM expander port benchmark, heightfield pyramid, texture stream, KTX2/Basis trial (ask exact sizes before any download).
+- Pending owner approvals: stage 2 data downloads (lidar 11-15 GB, 1 m DEM 1.4 GB, real property 0.3-1 GB; exact sizes via question UI), DATA-3 safety margin (90%) before any city build.
+- Known: 3 pre-existing test_cal0 failures; map footer/Mapillary logo question open; BeamNG tests share this PC (GPU sharing protocol in memory).
+
+Older state below (2026-12-05 and earlier):
 
 CURRENT (2026-12-05): Phase 2, integration milestone (decisions U, V). Public repo MIT. Integrated Rotterdam/Bergen builds incl. markings + bridge records; refline decks 1/13 accepted (junction model BRG-4 next); Rust gate cross-check opt-in, Python authoritative; validators FAIL on both regions (register: docs/VALIDATION_REGISTER_INT1.md); no compiled products published (ODbL).
 The text below is older history.
