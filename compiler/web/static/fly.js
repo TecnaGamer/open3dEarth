@@ -46,7 +46,21 @@ F.flags=function(r){const dt=r.t.dt,work=r.t.work,late=r.t.late,med=F.pct(dt,0.5
     if(work[i]>=35||(dt[i]>2.5*med&&dt[i]>33.4))out.stallFrames.push(i);}
   out.late=out.lateFrames>0;out.stall=out.stallFrames.length>0;return out;};
 
-// REVIEW 8.4 acceptance, streaming run against the oracle run on the same path in the same session
+// late episodes: runs of consecutive late frames (how often a tile came late, and for how long at worst)
+F.lateEpisodes=function(r){const late=r.t.late,dt=r.t.dt;let n=0,cur=0,longest=0;
+  for(let i=0;i<late.length;i++){if(late[i]>0){if(!cur)n++;cur+=dt[i];if(cur>longest)longest=cur;}else cur=0;}
+  return {episodes:n,longestMs:Math.round(longest*10)/10};};
+// R1 counters of a run (reader.js S.r1; null for results of the R0 reader): what the prefetch ring requested and wasted,
+// and per streaming stage the number of work units, the largest one and how many exceeded the frame budget
+F.r1=function(s){const x=s.r1;if(!x)return null;const u=x.units||{},o={ring:s.ring,sms:s.sms,fadeMs:s.fadeMs||0,wantIssued:x.wantIssued,ringIssued:x.ringIssued,
+    wantBytes:x.wantBytes,ringBytes:x.ringBytes,ringCancels:x.ringCancels,ringEvictedUnshown:x.ringEvictedUnshown,teleports:x.teleports,
+    boostFrames:x.boostFrames,c3Issued:x.c3Issued,c3Bytes:x.c3Bytes,texWaitMs:x.texWaitMs==null?null:Math.round(x.texWaitMs),warmRate:x.warmRate==null?null:Math.round(x.warmRate),fades:x.fades,fadeSnaps:x.fadeSnaps,fadeShaderMiss:x.fadeShaderMiss,texWaits:x.texWaits,units:{}};
+  for(const k of Object.keys(u))o.units[k]={n:u[k].n,max:Math.round(u[k].max*100)/100,over:u[k].over,mean:u[k].n?Math.round(u[k].ms/u[k].n*1000)/1000:0};
+  return o;};
+// REVIEW 8.4 acceptance, streaming run against the oracle run on the same path in the same session. R1: pop.maxPct of a
+// run with the fade on is the per-frame change (reader.js flyPopFade), hardMaxPct the old-set-against-new-set change;
+// gated = the paths R1 is accepted on (street, up to 30 m/s; the rest is reported); pass84 = pass and the pop line
+// (null when the run recorded no pop data).
 F.analyse=function(o,s){const od=F.stats(o.t.dt),sd=F.stats(s.t.dt),ow=F.stats(o.t.work),sw=F.stats(s.t.work),
   ss=F.stats(s.t.sw.map(function(v,i){return v+(s.t.sin?s.t.sin[i]:0);})),fl=F.flags(s),of=F.flags(o);
   let over=0;for(const v of s.t.dt)if(v>od.max+16)over++;
@@ -61,7 +75,11 @@ F.analyse=function(o,s){const od=F.stats(o.t.dt),sd=F.stats(s.t.dt),ow=F.stats(o
     pop:{swaps:pop.n||0,maxPct:pop.maxPct==null?null:pop.maxPct,oracleMaxPct:opop.maxPct==null?null:opop.maxPct,fadeMs:s.fadeMs||0,
       pass:pop.n?(pop.maxPct<=0.5&&(s.fadeMs||0)>=250):null},
     flags:{stall:over>0||fl.stall,late:fl.late}};
-  a.pass=a.p99.pass&&a.worst.pass&&a.mainWork.pass&&a.late.pass;return a;};
+  const le=F.lateEpisodes(s);a.late.episodes=le.episodes;a.late.longestMs=le.longestMs;
+  a.mainWork.outsideP99=F.stats(s.t.sw).p99;a.mainWork.insideP99=s.t.sin?F.stats(s.t.sin).p99:null;a.mainWork.max=ss.max;
+  a.pop.hardMaxPct=pop.hardMaxPct==null?(pop.fade?null:a.pop.maxPct):pop.hardMaxPct;a.pop.perFrame=!!pop.fade;a.pop.over05=pop.over05==null?null:pop.over05;
+  a.r1=F.r1(s);a.gated=s.path==='street'&&s.speed<=30.5;
+  a.pass=a.p99.pass&&a.worst.pass&&a.mainWork.pass&&a.late.pass;a.pass84=a.pop.pass==null?null:a.pass&&a.pop.pass;return a;};
 
 if(typeof module==='object'&&module.exports)module.exports=F;else G.O3E_FLY=F;
 })(typeof window!=='undefined'?window:globalThis);
