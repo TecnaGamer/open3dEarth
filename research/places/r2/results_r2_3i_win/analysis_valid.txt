@@ -1,0 +1,13 @@
+r3i_c1_v6: done 1/1 finished true errors 0 retries 0
+r3i_c1_v8: done 1/1 finished true errors 0 retries 0
+r3i_c2_v6: done 1/1 finished true errors 0 retries 0
+r3i_c2_v8: done 1/1 finished true errors 0 retries 0
+r3i_c3_v6: done 1/1 finished true errors 0 retries 0
+r3i_c3_v8: done 1/1 finished true errors 0 retries 0
+r3i_p1: done 8/8 finished true errors 0 retries 0
+r3i_t1: done 27/27 finished true errors 0 retries 0
+r3i_t2: done 27/27 finished true errors 0 retries 0
+r3i_t3: done 9/9 finished true errors 0 retries 0
+r3i_warm: done 11/11 finished true errors 1 retries 0
+valid runs 87 (core=1 69): every check passed (0 load errors, core fallbacks 0, badBlob 0, fixes and warmN/warmIso as expected)
+INVALID runs 1: r3icold_street30_stream_v6prof invalid run ["Failed to fetch"]

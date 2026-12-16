@@ -1,0 +1,73 @@
+COLD main-session first run (V6): INVALID, r3icold_street30_stream_v6prof invalid run ["Failed to fetch"]
+COLD fresh browser 1 v6
+r3ic1_street30_stream_v6 fixes [1,2,10] effective [10] programs 10 bootCompileMs null bootPrograms null r0.shaderWarmMs null bootToRunMs 3532 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36,"warmN":96,"warmIso":false}
+  work/frame {"n":1861,"p50":3,"p90":5.8,"p99":7.7,"max":13.4,"mean":3.33} dt {"n":1861,"p50":16.7,"p90":16.7,"p99":33.2,"max":49.9,"mean":16.85} late 0
+  warm units n 35 p50 2.9 p99 742.8 max 742.8 sum 1053.7 ms, meshes 2251, >1ms 31, >2ms 21, >10ms 3, >20ms 2 (sum 948.8)
+  largest warm units: 742.8ms 2_0_1 f39 meshes 94 chunks 8 bytes 3909120 | 206ms 0_0_0 f6 meshes 26 chunks 8 bytes 243868 | 17.4ms 2_0_2 f45 meshes 96 chunks 8 bytes 3209510
+  build units n 0 sum 0; tex units n 0 sum 0
+  L2 tiles 24: warm ms/tile n 24 p50 3.7 p99 742.8 max 742.8; build ms/tile n 0; warm+build ms/tile n 24 p50 3.7 p99 742.8 max 742.8; warm units/tile n 24 p50 1 p99 2 max 2; meshes/tile n 24 p50 75 p99 192 max 192
+  outside-unit GL ms/frame n 1988 p50 0.2 p99 3.3 max 7.4; r1 units {"tex":{"n":0,"max":0,"over":0,"mean":0},"build":{"n":0,"max":0,"over":0,"mean":0},"warm":{"n":35,"max":742.8,"over":35,"mean":30.106}}
+  matrixAutoUpdateOff frames 1989, frozen objects last 2284
+COLD fresh browser 2 v6
+r3ic2_street30_stream_v6 fixes [1,2,10] effective [10] programs 10 bootCompileMs null bootPrograms null r0.shaderWarmMs null bootToRunMs 3516 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36,"warmN":96,"warmIso":false}
+  work/frame {"n":1863,"p50":2.9,"p90":5.4,"p99":6.3,"max":13,"mean":3.14} dt {"n":1863,"p50":16.7,"p90":16.7,"p99":16.8,"max":49.9,"mean":16.83} late 0
+  warm units n 35 p50 2.8 p99 739.4 max 739.4 sum 1036.6 ms, meshes 2251, >1ms 28, >2ms 24, >10ms 2, >20ms 2 (sum 946.2)
+  largest warm units: 739.4ms 2_0_1 f40 meshes 94 chunks 8 bytes 3909120 | 206.8ms 0_0_0 f6 meshes 26 chunks 8 bytes 243868 | 7.1ms 2_1_2 f43 meshes 96 chunks 7 bytes 4106642
+  build units n 0 sum 0; tex units n 0 sum 0
+  L2 tiles 23: warm ms/tile n 23 p50 4 p99 739.4 max 739.4; build ms/tile n 0; warm+build ms/tile n 23 p50 4 p99 739.4 max 739.4; warm units/tile n 23 p50 1 p99 2 max 2; meshes/tile n 23 p50 96 p99 192 max 192
+  outside-unit GL ms/frame n 1990 p50 0.2 p99 3.2 max 5.8; r1 units {"tex":{"n":0,"max":0,"over":0,"mean":0},"build":{"n":0,"max":0,"over":0,"mean":0},"warm":{"n":35,"max":739.4,"over":35,"mean":29.617}}
+  matrixAutoUpdateOff frames 1991, frozen objects last 2284
+COLD fresh browser 3 v6
+r3ic3_street30_stream_v6 fixes [1,2,10] effective [10] programs 10 bootCompileMs null bootPrograms null r0.shaderWarmMs null bootToRunMs 3533 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36,"warmN":96,"warmIso":false}
+  work/frame {"n":1864,"p50":2.9,"p90":5.2,"p99":6.5,"max":15.2,"mean":3.1} dt {"n":1864,"p50":16.7,"p90":16.7,"p99":16.8,"max":33.4,"mean":16.82} late 0
+  warm units n 37 p50 2.9 p99 753.8 max 753.8 sum 1051.5 ms, meshes 2251, >1ms 31, >2ms 22, >10ms 2, >20ms 2 (sum 958.9)
+  largest warm units: 753.8ms 2_0_1 f39 meshes 94 chunks 8 bytes 3909120 | 205.1ms 0_0_0 f6 meshes 26 chunks 8 bytes 243868 | 5.3ms 2_1_1 f40 meshes 75 chunks 6 bytes 3087834
+  build units n 0 sum 0; tex units n 0 sum 0
+  L2 tiles 24: warm ms/tile n 24 p50 3.6 p99 753.8 max 753.8; build ms/tile n 0; warm+build ms/tile n 24 p50 3.6 p99 753.8 max 753.8; warm units/tile n 24 p50 1 p99 2 max 2; meshes/tile n 24 p50 94 p99 192 max 192
+  outside-unit GL ms/frame n 1990 p50 0.2 p99 3.3 max 5.5; r1 units {"tex":{"n":0,"max":0,"over":0,"mean":0},"build":{"n":0,"max":0,"over":0,"mean":0},"warm":{"n":37,"max":753.8,"over":37,"mean":28.419}}
+  matrixAutoUpdateOff frames 1991, frozen objects last 2284
+COLD fresh browser 1 v8
+r3ic1_street30_stream_v8 fixes [1,2,14] effective [14] programs 10 bootCompileMs 917.1 bootPrograms 10 r0.shaderWarmMs 917.1 bootToRunMs 3700 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36,"warmN":96,"warmIso":false}
+  work/frame {"n":1868,"p50":3.3,"p90":6.1,"p99":7.6,"max":17.8,"mean":3.68} dt {"n":1868,"p50":16.7,"p90":16.7,"p99":16.8,"max":50.1,"mean":16.78} late 0
+  warm units n 36 p50 3.2 p99 11 max 11 sum 128.2 ms, meshes 2251, >1ms 33, >2ms 25, >10ms 1, >20ms 0 (sum 0)
+  largest warm units: 11ms 2_0_1 f40 meshes 94 chunks 8 bytes 3909120 | 9.1ms 2_0_0 f48 meshes 96 chunks 8 bytes 3209510 | 8.6ms 2_1_1 f41 meshes 75 chunks 6 bytes 3087834
+  build units n 0 sum 0; tex units n 0 sum 0
+  L2 tiles 23: warm ms/tile n 23 p50 4.8 p99 13.8 max 13.8; build ms/tile n 0; warm+build ms/tile n 23 p50 4.8 p99 13.8 max 13.8; warm units/tile n 23 p50 1 p99 2 max 2; meshes/tile n 23 p50 94 p99 172 max 172
+  outside-unit GL ms/frame n 1995 p50 0.2 p99 3.1 max 5.9; r1 units {"tex":{"n":0,"max":0,"over":0,"mean":0},"build":{"n":0,"max":0,"over":0,"mean":0},"warm":{"n":36,"max":11,"over":36,"mean":3.561}}
+  matrixAutoUpdateOff n/a
+COLD fresh browser 2 v8
+r3ic2_street30_stream_v8 fixes [1,2,14] effective [14] programs 10 bootCompileMs 918.4 bootPrograms 10 r0.shaderWarmMs 918.4 bootToRunMs 3497 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36,"warmN":96,"warmIso":false}
+  work/frame {"n":1854,"p50":3.2,"p90":5.6,"p99":6.7,"max":12.9,"mean":3.45} dt {"n":1854,"p50":16.7,"p90":16.7,"p99":33.3,"max":50,"mean":16.91} late 0
+  warm units n 34 p50 3.6 p99 8 max 8 sum 121 ms, meshes 2251, >1ms 32, >2ms 25, >10ms 0, >20ms 0 (sum 0)
+  largest warm units: 8ms 2_1_1 f42 meshes 75 chunks 6 bytes 3087834 | 7.5ms 2_0_1 f38 meshes 94 chunks 8 bytes 3909120 | 6.5ms 2_-1_-1 f718 meshes 96 chunks 8 bytes 4098422
+  build units n 0 sum 0; tex units n 0 sum 0
+  L2 tiles 24: warm ms/tile n 24 p50 4.5 p99 13 max 13; build ms/tile n 0; warm+build ms/tile n 24 p50 4.5 p99 13 max 13; warm units/tile n 24 p50 1 p99 2 max 2; meshes/tile n 24 p50 94 p99 188 max 188
+  outside-unit GL ms/frame n 1977 p50 0.2 p99 3 max 6.8; r1 units {"tex":{"n":0,"max":0,"over":0,"mean":0},"build":{"n":0,"max":0,"over":0,"mean":0},"warm":{"n":34,"max":8,"over":34,"mean":3.559}}
+  matrixAutoUpdateOff n/a
+COLD fresh browser 3 v8
+r3ic3_street30_stream_v8 fixes [1,2,14] effective [14] programs 10 bootCompileMs 918 bootPrograms 10 r0.shaderWarmMs 918 bootToRunMs 3658 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36,"warmN":96,"warmIso":false}
+  work/frame {"n":1865,"p50":3.1,"p90":5.7,"p99":7.6,"max":18.1,"mean":3.59} dt {"n":1865,"p50":16.7,"p90":16.7,"p99":16.8,"max":50.1,"mean":16.81} late 0
+  warm units n 37 p50 3.5 p99 11.4 max 11.4 sum 124.5 ms, meshes 2251, >1ms 32, >2ms 23, >10ms 1, >20ms 0 (sum 0)
+  largest warm units: 11.4ms 2_1_1 f40 meshes 75 chunks 6 bytes 3087834 | 7.6ms 2_1_1 f41 meshes 96 chunks 5 bytes 2770776 | 6.4ms 2_1_2 f43 meshes 96 chunks 8 bytes 4164182
+  build units n 0 sum 0; tex units n 0 sum 0
+  L2 tiles 23: warm ms/tile n 23 p50 4.2 p99 19 max 19; build ms/tile n 0; warm+build ms/tile n 23 p50 4.2 p99 19 max 19; warm units/tile n 23 p50 1 p99 2 max 2; meshes/tile n 23 p50 86 p99 192 max 192
+  outside-unit GL ms/frame n 1994 p50 0.2 p99 3.1 max 7.3; r1 units {"tex":{"n":0,"max":0,"over":0,"mean":0},"build":{"n":0,"max":0,"over":0,"mean":0},"warm":{"n":37,"max":11.4,"over":37,"mean":3.365}}
+  matrixAutoUpdateOff n/a
+WARM same query later in the main session v6
+r3ip1_street30_stream_v6 fixes [1,2,10] effective [10] programs 10 bootCompileMs null bootPrograms null r0.shaderWarmMs null bootToRunMs 2683 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36,"warmN":96,"warmIso":false}
+  work/frame {"n":1868,"p50":3.2,"p90":5.3,"p99":6.3,"max":13.2,"mean":3.36} dt {"n":1868,"p50":16.7,"p90":16.7,"p99":16.8,"max":33.5,"mean":16.78} late 0
+  warm units n 35 p50 2.6 p99 62.2 max 62.2 sum 167.2 ms, meshes 2251, >1ms 29, >2ms 22, >10ms 2, >20ms 1 (sum 62.2)
+  largest warm units: 62.2ms 2_0_1 f34 meshes 94 chunks 8 bytes 3909120 | 18.3ms 0_0_0 f6 meshes 26 chunks 8 bytes 243868 | 8ms 2_1_2 f35 meshes 96 chunks 8 bytes 4164182
+  build units n 0 sum 0; tex units n 0 sum 0
+  L2 tiles 23: warm ms/tile n 23 p50 3.9 p99 62.2 max 62.2; build ms/tile n 0; warm+build ms/tile n 23 p50 3.9 p99 62.2 max 62.2; warm units/tile n 23 p50 1 p99 2 max 2; meshes/tile n 23 p50 94 p99 192 max 192
+  outside-unit GL ms/frame n 1991 p50 0.2 p99 3.3 max 5.7; r1 units {"tex":{"n":0,"max":0,"over":0,"mean":0},"build":{"n":0,"max":0,"over":0,"mean":0},"warm":{"n":35,"max":62.2,"over":35,"mean":4.777}}
+  matrixAutoUpdateOff frames 1992, frozen objects last 2284
+WARM same query later in the main session v8
+r3ip1_street30_stream_v8 fixes [1,2,14] effective [14] programs 10 bootCompileMs 66.3 bootPrograms 10 r0.shaderWarmMs 66.3 bootToRunMs 2720 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36,"warmN":96,"warmIso":false}
+  work/frame {"n":1864,"p50":3.4,"p90":6.4,"p99":8.1,"max":12.5,"mean":3.78} dt {"n":1864,"p50":16.7,"p90":16.7,"p99":16.8,"max":49.9,"mean":16.82} late 0
+  warm units n 38 p50 2.7 p99 9.6 max 9.6 sum 110.9 ms, meshes 2251, >1ms 34, >2ms 23, >10ms 0, >20ms 0 (sum 0)
+  largest warm units: 9.6ms 2_0_1 f33 meshes 94 chunks 8 bytes 3909120 | 7.4ms 2_1_-2 f734 meshes 96 chunks 7 bytes 3421760 | 5.2ms 2_1_1 f35 meshes 75 chunks 6 bytes 3087834
+  build units n 0 sum 0; tex units n 0 sum 0
+  L2 tiles 24: warm ms/tile n 24 p50 3.8 p99 9.7 max 9.7; build ms/tile n 0; warm+build ms/tile n 24 p50 3.8 p99 9.7 max 9.7; warm units/tile n 24 p50 1 p99 2 max 2; meshes/tile n 24 p50 86 p99 192 max 192
+  outside-unit GL ms/frame n 1986 p50 0.2 p99 3.1 max 4.6; r1 units {"tex":{"n":0,"max":0,"over":0,"mean":0},"build":{"n":0,"max":0,"over":0,"mean":0},"warm":{"n":38,"max":9.6,"over":38,"mean":2.918}}
+  matrixAutoUpdateOff n/a
