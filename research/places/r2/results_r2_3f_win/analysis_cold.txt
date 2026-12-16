@@ -1,0 +1,36 @@
+COLD (first run of a fresh browser)
+r3fcold_street30_stream_v2prof fixes [1,2] effective null programs 10 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36}
+  work/frame {"n":1868,"p50":3.2,"p90":6,"p99":7.7,"max":8.9,"mean":3.75} dt {"n":1868,"p50":16.7,"p90":16.7,"p99":16.8,"max":33.4,"mean":16.78} late 0
+  warm units n 165 p50 1.1 p99 216.3 max 497.5 sum 1152.9 ms, meshes 2251, >1ms 90, >2ms 5, >20ms 4
+  largest warm unit ["warm",49,"2_0_1",2,497.5,17,2,8,587918,0,17,46,17,0.19999998807907104,0,0,0,0]
+  build units n 190 p50 0.1 p99 3.1 max 3.8 sum 40.6; tex units n 206 p50 0.5 p99 2.5 max 2.7 sum 116.5
+  L2 tiles 24: warm ms/tile n 24 p50 6.6 p99 635.8 max 635.8; build ms/tile n 25 p50 1.2 p99 8.8 max 8.8; warm+build ms/tile n 25 p50 8.3 p99 644.6 max 644.6; warm units/tile n 24 p50 7 p99 10 max 10; meshes/tile n 24 p50 98 p99 146 max 146
+  outside-unit GL ms/frame n 2054 p50 0.2 p99 0.9 max 1.4; r1 units {"tex":{"n":206,"max":2.7,"over":8,"mean":0.566},"build":{"n":190,"max":3.8,"over":3,"mean":0.214},"warm":{"n":165,"max":497.5,"over":22,"mean":6.987}}
+  matrixAutoUpdateOff n/a
+WARM (same query later in the session)
+r3fp1_street30_stream_v2 fixes [1,2] effective null programs 10 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36}
+  work/frame {"n":1875,"p50":3.3,"p90":5.5,"p99":6.4,"max":9.4,"mean":3.57} dt {"n":1875,"p50":16.7,"p90":16.7,"p99":16.8,"max":33.5,"mean":16.72} late 0
+  warm units n 167 p50 1.1 p99 26.6 max 35.7 sum 265.1 ms, meshes 2251, >1ms 88, >2ms 6, >20ms 2
+  largest warm unit ["warm",41,"2_1_1",2,35.700000047683716,12,2,8,653748,0.30000001192092896,12,34,12,0,0,0,0,0]
+  build units n 190 p50 0.1 p99 2.5 max 3.9 sum 35.8; tex units n 206 p50 0.5 p99 2.2 max 2.7 sum 111.5
+  L2 tiles 24: warm ms/tile n 24 p50 5.9 p99 77.3 max 77.3; build ms/tile n 25 p50 1.1 p99 6.7 max 6.7; warm+build ms/tile n 25 p50 7.3 p99 84 max 84; warm units/tile n 24 p50 7 p99 11 max 11; meshes/tile n 24 p50 98 p99 146 max 146
+  outside-unit GL ms/frame n 2045 p50 0.2 p99 0.8 max 1; r1 units {"tex":{"n":206,"max":2.7,"over":8,"mean":0.541},"build":{"n":190,"max":3.9,"over":3,"mean":0.188},"warm":{"n":167,"max":35.7,"over":15,"mean":1.587}}
+  matrixAutoUpdateOff n/a
+COLD (first run of a fresh browser)
+r3fcold_street30_stream_v0prof fixes [1,2] effective null programs 10 tiles 33 core {"on":false,"chunks":0,"draws":0,"oversize":0}
+  work/frame {"n":1863,"p50":3.4,"p90":6.4,"p99":8.3,"max":18.1,"mean":3.92} dt {"n":1863,"p50":16.7,"p90":16.7,"p99":16.8,"max":50,"mean":16.83} late 0
+  warm units n 108 p50 1.3 p99 21.6 max 21.8 sum 230.3 ms, meshes 2251, >1ms 70, >2ms 29, >20ms 2
+  largest warm unit ["warm",65,"2_1_1",2,21.80000001192093,35,0,140,822248,0.3999999761581421,35,103,35,0,0,0,0,0]
+  build units n 2284 p50 0 p99 0.3 max 4.7 sum 53; tex units n 206 p50 0.5 p99 2.6 max 3.1 sum 114.8
+  L2 tiles 24: warm ms/tile n 24 p50 6 p99 56.9 max 56.9; build ms/tile n 25 p50 1.4 p99 11.4 max 11.4; warm+build ms/tile n 25 p50 7.4 p99 68.3 max 68.3; warm units/tile n 24 p50 4 p99 7 max 7; meshes/tile n 24 p50 94 p99 155 max 155
+  outside-unit GL ms/frame n 2038 p50 0.2 p99 0.9 max 1.2; r1 units {"tex":{"n":206,"max":3.1,"over":11,"mean":0.557},"build":{"n":2284,"max":4.7,"over":2,"mean":0.023},"warm":{"n":108,"max":21.8,"over":41,"mean":2.132}}
+  matrixAutoUpdateOff n/a
+WARM (same query later in the session)
+r3fp1_street30_stream_v0 fixes [1,2] effective null programs 10 tiles 33 core {"on":false,"chunks":0,"draws":0,"oversize":0}
+  work/frame {"n":1856,"p50":3.4,"p90":6.2,"p99":8,"max":17.1,"mean":3.88} dt {"n":1856,"p50":16.7,"p90":16.7,"p99":33.3,"max":50,"mean":16.89} late 0
+  warm units n 103 p50 1.3 p99 21.9 max 22 sum 233.4 ms, meshes 2251, >1ms 64, >2ms 29, >20ms 2
+  largest warm unit ["warm",68,"2_1_1",2,22,35,0,140,822248,0.30000001192092896,35,103,35,0,0,0,0,0]
+  build units n 2284 p50 0 p99 0.3 max 1.3 sum 44.5; tex units n 206 p50 0.5 p99 2.2 max 2.9 sum 113.8
+  L2 tiles 24: warm ms/tile n 24 p50 5.8 p99 56.9 max 56.9; build ms/tile n 25 p50 1.4 p99 11.5 max 11.5; warm+build ms/tile n 25 p50 7.4 p99 68.4 max 68.4; warm units/tile n 24 p50 4 p99 6 max 6; meshes/tile n 24 p50 97 p99 139 max 139
+  outside-unit GL ms/frame n 2027 p50 0.2 p99 0.9 max 1.4; r1 units {"tex":{"n":206,"max":2.9,"over":8,"mean":0.552},"build":{"n":2284,"max":1.3,"over":0,"mean":0.019},"warm":{"n":103,"max":22,"over":39,"mean":2.266}}
+  matrixAutoUpdateOff n/a

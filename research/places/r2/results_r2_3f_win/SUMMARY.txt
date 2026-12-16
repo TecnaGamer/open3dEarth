@@ -1,0 +1,85 @@
+R2-3f-win-run: R2-3f reader variants on the Windows PC (RTX 3060, ANGLE D3D11 hardware, headless Chrome for Testing 159)
+Date 2026-12-16, 4:14 AM to 5:11 AM EST. HEAD 816d166. Site: make_site_r2.sh <data>/r2/sitef3 with the verified wasm
+(sha256 6c9e5281...cdac1, unchanged since R2-3c); reader.js sha256 232f6944...0f7e checked identical on the Windows PC.
+Only reader.js changed since the R2-3 Windows run (c8fc9e0..816d166). Renderer string checked before every browser:
+hardware, no SwiftShader. No BeamNG process before or during (driver checks every 20 s). One browser at a time, BelowNormal
+priority. No chrome/node/python left on the Windows PC afterwards. The old site there was replaced; old results kept in a
+renamed folder inside the same project folder. Linux side: nice 19, taskset -c 15, no builds.
+
+Variants: V0 core=0 | V1 core=0&fix=10,12 | V2 core=1 | V3 core=1&fix=10 | V4 core=1&fix=10,13 |
+          V5 core=1&fix=10,13&sms=1.5&smsnow=3
+Plans (tools/gen_plans_r23f.py), all in ONE browser so the GPU program cache is shared and warm after r3f_warm:
+  r3f_warm : V2 prof street30 (first run of a fresh browser = cold program cache), V0 prof street30, oracles + all variants at 82
+  r3f_t1/t2: timing, no prof, pop=1; per speed: oracle core0, V0, V1, oracle core1, V2..V5 (t2 reversed order)
+  r3f_p1   : attribution, prof=1. DEVIATION: V0-V4 run with sms=1.5 added, because warm/build units are only recorded
+             with sms > 0 on core=0 (reader.js unit accounting); V5 keeps its own sms=1.5&smsnow=3.
+Every run: 33 tiles, 0 load errors, 0 retries, 10 programs; every core run 190 chunks, 2251 draws, 0 fallbacks, badBlob 0
+(n_oversize 36, unchanged). fixesEffective matched the request on every prof run ([10], [10,13], [12,10]).
+Analyses: analysis_t.txt (timing), analysis_p.txt (prof), analysis_cold.txt (first use), cpuprof_v0/v2/v4.summary.txt.
+
+== Timing pass (LOCAL-MEASURED, no prof, 2 reps t1|t2; ms) ==
+street 30         work p50/p99/max          streamWork p99 (<=2)   dt p99 (oracle 16.8)   late
+  V0              3.0/7.5/21.0 | 3.1/6.6/16.9   3.1 | 3.0            33.3 | 33.3           0 | 0
+  V1              2.8/7.4/13.3 | 2.9/7.0/15.3   3.1 | 3.8            33.3 | 33.3           0 | 0
+  V2              3.0/6.8/12.3 | 3.0/6.6/12.9   2.1 | 2.4            16.8 | 16.8           0 | 0
+  V3              2.6/5.4/12.4 | 2.6/6.5/10.9   2.2 | 2.0            16.8 | 16.8           0 | 0
+  V4              2.7/6.8/14.7 | 2.6/6.5/15.6   1.9 | 1.9            16.8 | 16.8           0 | 0
+  V5              2.8/6.5/8.9  | 2.7/6.7/11.1   1.8 | 1.8            16.8 | 16.8           0 | 0
+street 13.9: every variant dt p99 16.8 (pass), late 0, streamWork p99 <= 1.5 (V0/V1 0.2: R0 budgets do little per frame
+  then); work p50 V0 3.0, V2 2.8, V3 2.6/2.5, V4 2.7/2.6, V5 2.8/2.6.
+street 82: every variant dt p99 33.3-33.4 against oracle 16.8 (fail). streamWork p99 V0 6.6|6.2, V1 7.9|9.8, V2 4.8|4.1,
+  V3 4.4|3.9, V4 4.3|3.4, V5 2.3|2.3. Late frames: core=0 0|0 (V0, V1); core=1 V2 24|17, V3 25|30, V4 17|27, V5 34|40,
+  always ONE episode of 283-667 ms. pop maxPct 0.717 = oracle except V2 t1 0.99, V3 0.99|1.19, V4 t2 1.07, V5 1.47|2.03.
+dt max: 33.4-50 in every stream run; the core=0 oracles also reach 33.4. The "dt max 16.8" line is met by no run.
+V5 R1 units (sms=1.5&smsnow=3): warm max 31.8-34.5 ms, build max 2.8-4.1 (6.1 at 82 t1), tex max 2.8-5.4; warm mean 1.05-1.17.
+
+== Attribution pass (LOCAL-MEASURED, prof=1, sms=1.5, single run; street 30; ms) ==
+           warm/L2 tile p50  build/L2 tile p50  warm+build p50  warm units n / p50 / >1ms / max   warm sum
+  V0           5.8               1.4               7.4           103 / 1.3 / 64 / 22.0            233
+  V1           4.6               4.7               9.3            95 / 1.1 / 48 / 20.5            187
+  V2           5.9               1.1               7.3           167 / 1.1 / 88 / 35.7            265
+  V3           4.3               1.3               5.5           157 / 0.7 / 25 / 32.8            181
+  V4           4.1               1.3               5.5           158 / 0.6 / 23 / 34.9            181
+  V5           4.3               1.1               5.5           155 / 0.7 / 23 / 32.8            180
+13.9 and 82 agree: fix 10 warm/tile 6.3->4.7 (13.9), 5.6->4.4 (82); fix 13 a further 0.2-0.4 (single runs, within noise).
+The largest warm unit in every run is a first-use program unit (tile 2_1_1 or 2_0_1; core=1 12-17 meshes, 32-36 ms;
+core=0 35 meshes, 20-22 ms), present even with the warm GPU program cache (HYPOTHESIS: per-page program link from cache, as R2-3e).
+Fix 12 (core=0): warm/tile -1.2 ms but build/tile +3.3 ms (exact bounds scan moved to build): net +1.9 ms per L2 tile, worse.
+Fix 10 counters: matrixAutoUpdateOff recorded every frame, 2284 frozen static objects at the end of every fix-10 run.
+Outside-unit GL per frame p50/p99 0.2/0.9 ms in all variants.
+
+== First-use compile (LOCAL-MEASURED, once) ==
+V2 street30 prof as the FIRST run of a fresh browser: warm units sum 1153 ms vs 265 ms for the same query later in the session;
+units > 20 ms: 497.5 (2_0_1), 216.3 (0_0_0), 132.5, ... => about 0.89 s of first-use program compile per fresh browser.
+V0 run right after it (programs already compiled): 230 ms, max 21.8 => the 10 programs are shared by core=0 and core=1.
+
+== CPU profiles (LOCAL-MEASURED, CDP Profiler, street 30, repeat mode = profiled second run in the same browser, ~34.7 s
+   each, effective sampling ~517 us) ==
+                                   V0 core=0     V2 core=1     V4 core=1&fix=10,13
+  JS+GL busy, run window /frame      3.45 ms       3.26 ms       2.85 ms
+  Matrix4.multiplyMatrices, run      853 ms (0.46/frame)  750 ms (0.40/frame)  not in top 20 (whole profile 76 ms vs 768 ms V2: -90 %)
+  Object3D.updateMatrixWorld, run    171 ms        230 ms        not in top 20
+  warm subtree excl. compile+PMREM   3.43 ms/tile  4.94 ms/tile  3.18 ms/tile (33-tile mean; x1.44 for a 98-mesh L2 tile)
+  multiplyMatrices inside warm       10.2 ms       48.1 ms       1.7 ms
+V4 top self, run window (ms/frame): WebGLBindingStates.needsUpdate 0.40, WebGLUniforms.copyArray 0.22, three ? u@6:254320 0.21,
+  WebGLBindingStates.setup 0.19, WebGLUniforms.setValueM4 0.16, renderBufferDirect 0.12, setProgram 0.10 (per-draw state).
+V4 top self, warm subtree: WebGLAttributes.createBuffer 22.7 ms (0.69 ms/tile), setProgram 8.0, getBindingState 7.6.
+Harness artifact persists: (program) = 58 % of wall in all three profiles (the per-frame compositor canvas readback of
+R2-3e item 6; headless-only is a HYPOTHESIS); it can inflate dt and late counts on this PC.
+
+== Acceptance, R2-3_DESIGN 5.4 / coordinator lines (DEDUCED from the numbers above) ==
+- Unit size <= 1.0 ms (design: core=1&sms=1): FAIL in every variant. Warm max 31.8-35.7 ms (first-use program unit);
+  warm units > 1 ms 19-35 with fix 10 (88-95 without); build max 2.8-5.3 ms. The coordinator's "work p99 <= 2 ms per unit":
+  warm-unit p99 17-27 ms, FAIL (driven by the first-use units).
+- Per L2 tile <= 3.0 ms: FAIL. Best 5.5 ms warm+build p50 (V3/V4/V5), 4.1 ms warm only (V4); V0 7.4, V2 7.3.
+- Streaming dt p99 <= oracle + 2: PASS for all core=1 variants at 13.9 and 30 (both reps); V0/V1 FAIL at 30 (33.3);
+  every variant FAIL at 82.
+- Main-thread streaming work p99 <= 2: PASS V4 and V5 at 13.9 and 30 both reps; V3 2.2|2.0; V2 2.1|2.4; V0/V1 3.0-3.8;
+  every variant FAIL at 82 (best V5 2.3).
+- 0 late frames: met at 13.9 and 30; at 82 core=0 0 late, every core=1 variant 17-40 (one episode). dt max 16.8: no run.
+- Fallbacks 0 / badBlob 0: PASS on every core run.
+
+Caveats: one platform (not the 7900 XTX); headless; 2 reps for timing, 1 for prof and for each CPU profile; prof runs use
+sms=1.5 (not the timing configuration); 82 m/s late counts swing between reps; three.js names are hand labels on minified
+code (labels.json from R2-3e); tools are scratch and unreviewed. A first CPU-profile attempt had its query mis-split by
+local shell quoting (loaded index.html?core=0 without fly); it was stopped by STOP file, produced no output and was rerun.

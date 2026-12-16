@@ -1,0 +1,144 @@
+r3fp1_street13.9_stream_v0 fixes [1,2] effective null programs 10 tiles 33 core {"on":false,"chunks":0,"draws":0,"oversize":0}
+  work/frame {"n":4030,"p50":3.5,"p90":6.1,"p99":8.1,"max":18,"mean":3.79} dt {"n":4030,"p50":16.7,"p90":16.7,"p99":16.8,"max":33.4,"mean":16.79} late 0
+  warm units n 101 p50 1.3 p99 20.3 max 20.5 sum 218.9 ms, meshes 2251, >1ms 63, >2ms 25, >20ms 2
+  largest warm unit ["warm",65,"2_1_1",2,20.5,35,0,140,822248,0.09999996423721313,35,103,35,0,0,0,0,0]
+  build units n 2284 p50 0 p99 0.3 max 0.9 sum 43.5; tex units n 206 p50 0.5 p99 2 max 2.6 sum 112.5
+  L2 tiles 23: warm ms/tile n 23 p50 6.2 p99 55.8 max 55.8; build ms/tile n 25 p50 1.2 p99 9.5 max 9.5; warm+build ms/tile n 25 p50 7.2 p99 65.3 max 65.3; warm units/tile n 23 p50 4 p99 7 max 7; meshes/tile n 23 p50 103 p99 139 max 139
+  outside-unit GL ms/frame n 4199 p50 0.2 p99 0.9 max 1.4; r1 units {"tex":{"n":206,"max":2.6,"over":8,"mean":0.546},"build":{"n":2284,"max":0.9,"over":0,"mean":0.019},"warm":{"n":101,"max":20.5,"over":43,"mean":2.167}}
+  matrixAutoUpdateOff n/a
+r3fp1_street13.9_stream_v1 fixes [1,2,10,12] effective [12,10] programs 10 tiles 33 core {"on":false,"chunks":0,"draws":0,"oversize":0}
+  work/frame {"n":4037,"p50":3.3,"p90":6.2,"p99":7.1,"max":9.8,"mean":3.48} dt {"n":4037,"p50":16.7,"p90":16.7,"p99":16.8,"max":49.9,"mean":16.76} late 0
+  warm units n 96 p50 0.9 p99 20.8 max 20.8 sum 185.1 ms, meshes 2251, >1ms 40, >2ms 22, >20ms 2
+  largest warm unit ["warm",77,"2_1_1",2,20.799999952316284,35,0,140,822248,0.10000002384185791,35,103,35,0,0,0,0,0]
+  build units n 2284 p50 0 p99 0.9 max 1.8 sum 124.1; tex units n 206 p50 0.5 p99 1.8 max 3 sum 107.9
+  L2 tiles 24: warm ms/tile n 24 p50 4.3 p99 55.9 max 55.9; build ms/tile n 25 p50 4.6 p99 18.3 max 18.3; warm+build ms/tile n 25 p50 9.2 p99 74.2 max 74.2; warm units/tile n 24 p50 4 p99 5 max 5; meshes/tile n 24 p50 96 p99 139 max 139
+  outside-unit GL ms/frame n 4224 p50 0.2 p99 0.9 max 1.4; r1 units {"tex":{"n":206,"max":3,"over":7,"mean":0.524},"build":{"n":2284,"max":1.8,"over":4,"mean":0.054},"warm":{"n":96,"max":20.8,"over":30,"mean":1.928}}
+  matrixAutoUpdateOff frames 4225, frozen objects last 2284 max 2284
+r3fp1_street13.9_stream_v2 fixes [1,2] effective null programs 10 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36}
+  work/frame {"n":4052,"p50":3.3,"p90":5.7,"p99":7.9,"max":8.5,"mean":3.57} dt {"n":4052,"p50":16.7,"p90":16.7,"p99":16.8,"max":33.4,"mean":16.7} late 0
+  warm units n 172 p50 1.1 p99 19.2 max 35.7 sum 263.5 ms, meshes 2251, >1ms 94, >2ms 6, >20ms 1
+  largest warm unit ["warm",44,"2_1_1",2,35.69999998807907,12,2,8,653748,0.20000004768371582,12,34,12,0,0,0,0,0]
+  build units n 190 p50 0.1 p99 4 max 4.3 sum 41.4; tex units n 206 p50 0.5 p99 2.1 max 2.8 sum 111.7
+  L2 tiles 24: warm ms/tile n 24 p50 6.3 p99 65.1 max 65.1; build ms/tile n 25 p50 1.1 p99 6.7 max 6.7; warm+build ms/tile n 25 p50 8 p99 71.8 max 71.8; warm units/tile n 24 p50 7 p99 11 max 11; meshes/tile n 24 p50 98 p99 146 max 146
+  outside-unit GL ms/frame n 4228 p50 0.2 p99 0.9 max 1.6; r1 units {"tex":{"n":206,"max":2.8,"over":9,"mean":0.542},"build":{"n":190,"max":4.3,"over":5,"mean":0.218},"warm":{"n":172,"max":35.7,"over":21,"mean":1.532}}
+  matrixAutoUpdateOff n/a
+r3fp1_street13.9_stream_v3 fixes [1,2,10] effective [10] programs 10 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36}
+  work/frame {"n":4055,"p50":3,"p90":5.6,"p99":6.9,"max":8.1,"mean":3.28} dt {"n":4055,"p50":16.7,"p90":16.7,"p99":16.8,"max":33.3,"mean":16.69} late 0
+  warm units n 160 p50 0.7 p99 17.3 max 34.5 sum 182.2 ms, meshes 2251, >1ms 29, >2ms 4, >20ms 1
+  largest warm unit ["warm",41,"2_1_1",2,34.5,12,2,8,653748,0.30000001192092896,12,34,12,0,0,0,0,0]
+  build units n 190 p50 0.1 p99 2.3 max 5.3 sum 38.3; tex units n 206 p50 0.5 p99 2.1 max 3.1 sum 120.4
+  L2 tiles 24: warm ms/tile n 24 p50 4.7 p99 59.2 max 59.2; build ms/tile n 25 p50 1 p99 8.7 max 8.7; warm+build ms/tile n 25 p50 5.4 p99 67.9 max 67.9; warm units/tile n 24 p50 7 p99 9 max 9; meshes/tile n 24 p50 98 p99 146 max 146
+  outside-unit GL ms/frame n 4226 p50 0.2 p99 0.9 max 1.5; r1 units {"tex":{"n":206,"max":3.1,"over":11,"mean":0.584},"build":{"n":190,"max":5.3,"over":3,"mean":0.202},"warm":{"n":160,"max":34.5,"over":6,"mean":1.139}}
+  matrixAutoUpdateOff frames 4227, frozen objects last 2284 max 2284
+r3fp1_street13.9_stream_v4 fixes [1,2,10,13] effective [10,13] programs 10 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36}
+  work/frame {"n":4054,"p50":2.8,"p90":5.1,"p99":7.7,"max":9.4,"mean":3.25} dt {"n":4054,"p50":16.7,"p90":16.7,"p99":16.8,"max":33.4,"mean":16.69} late 0
+  warm units n 163 p50 0.7 p99 18.5 max 33.5 sum 183.7 ms, meshes 2251, >1ms 24, >2ms 4, >20ms 1
+  largest warm unit ["warm",41,"2_1_1",2,33.5,12,2,8,653748,0.19999992847442627,12,34,12,0,0,0,0,0]
+  build units n 190 p50 0.1 p99 4.8 max 25.8 sum 67.5; tex units n 206 p50 0.5 p99 2.3 max 3.5 sum 116.7
+  L2 tiles 24: warm ms/tile n 24 p50 4.4 p99 59 max 59; build ms/tile n 25 p50 1.1 p99 27.1 max 27.1; warm+build ms/tile n 25 p50 5.8 p99 67.6 max 67.6; warm units/tile n 24 p50 7 p99 10 max 10; meshes/tile n 24 p50 98 p99 146 max 146
+  outside-unit GL ms/frame n 4226 p50 0.2 p99 0.9 max 1.6; r1 units {"tex":{"n":206,"max":3.5,"over":10,"mean":0.567},"build":{"n":190,"max":25.8,"over":6,"mean":0.355},"warm":{"n":163,"max":33.5,"over":9,"mean":1.127}}
+  matrixAutoUpdateOff frames 4227, frozen objects last 2284 max 2284
+r3fp1_street13.9_stream_v5 fixes [1,2,10,13] effective [10,13] programs 10 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36}
+  work/frame {"n":4037,"p50":3,"p90":5.8,"p99":7.7,"max":10.2,"mean":3.39} dt {"n":4037,"p50":16.7,"p90":16.7,"p99":16.8,"max":49.9,"mean":16.76} late 0
+  warm units n 157 p50 0.6 p99 19 max 33.6 sum 184.3 ms, meshes 2251, >1ms 23, >2ms 5, >20ms 1
+  largest warm unit ["warm",38,"2_0_1",2,33.59999996423721,17,2,8,587918,0.2999999523162842,17,46,17,0,0,0,0,0]
+  build units n 190 p50 0.1 p99 2.4 max 3.5 sum 36.1; tex units n 206 p50 0.5 p99 2.4 max 3.8 sum 110.9
+  L2 tiles 24: warm ms/tile n 24 p50 4 p99 37.3 max 37.3; build ms/tile n 25 p50 1 p99 7.7 max 7.7; warm+build ms/tile n 25 p50 5.3 p99 45 max 45; warm units/tile n 24 p50 7 p99 10 max 10; meshes/tile n 24 p50 98 p99 146 max 146
+  outside-unit GL ms/frame n 4192 p50 0.2 p99 0.9 max 1.4; r1 units {"tex":{"n":206,"max":3.8,"over":8,"mean":0.538},"build":{"n":190,"max":3.5,"over":3,"mean":0.19},"warm":{"n":157,"max":33.6,"over":7,"mean":1.174}}
+  matrixAutoUpdateOff frames 4193, frozen objects last 2284 max 2284
+r3fp1_street30_stream_v0 fixes [1,2] effective null programs 10 tiles 33 core {"on":false,"chunks":0,"draws":0,"oversize":0}
+  work/frame {"n":1856,"p50":3.4,"p90":6.2,"p99":8,"max":17.1,"mean":3.88} dt {"n":1856,"p50":16.7,"p90":16.7,"p99":33.3,"max":50,"mean":16.89} late 0
+  warm units n 103 p50 1.3 p99 21.9 max 22 sum 233.4 ms, meshes 2251, >1ms 64, >2ms 29, >20ms 2
+  largest warm unit ["warm",68,"2_1_1",2,22,35,0,140,822248,0.30000001192092896,35,103,35,0,0,0,0,0]
+  build units n 2284 p50 0 p99 0.3 max 1.3 sum 44.5; tex units n 206 p50 0.5 p99 2.2 max 2.9 sum 113.8
+  L2 tiles 24: warm ms/tile n 24 p50 5.8 p99 56.9 max 56.9; build ms/tile n 25 p50 1.4 p99 11.5 max 11.5; warm+build ms/tile n 25 p50 7.4 p99 68.4 max 68.4; warm units/tile n 24 p50 4 p99 6 max 6; meshes/tile n 24 p50 97 p99 139 max 139
+  outside-unit GL ms/frame n 2027 p50 0.2 p99 0.9 max 1.4; r1 units {"tex":{"n":206,"max":2.9,"over":8,"mean":0.552},"build":{"n":2284,"max":1.3,"over":0,"mean":0.019},"warm":{"n":103,"max":22,"over":39,"mean":2.266}}
+  matrixAutoUpdateOff n/a
+r3fp1_street30_stream_v1 fixes [1,2,10,12] effective [12,10] programs 10 tiles 33 core {"on":false,"chunks":0,"draws":0,"oversize":0}
+  work/frame {"n":1867,"p50":3.4,"p90":6.5,"p99":8.2,"max":8.7,"mean":3.74} dt {"n":1867,"p50":16.7,"p90":16.7,"p99":16.8,"max":33.4,"mean":16.79} late 0
+  warm units n 95 p50 1.1 p99 20.5 max 20.5 sum 187 ms, meshes 2251, >1ms 48, >2ms 23, >20ms 1
+  largest warm unit ["warm",77,"2_1_1",2,20.5,35,0,140,822248,0.09999996423721313,35,103,35,0,0,0,0,0]
+  build units n 2284 p50 0 p99 1 max 2.7 sum 135.2; tex units n 206 p50 0.5 p99 2.1 max 2.9 sum 107.7
+  L2 tiles 24: warm ms/tile n 24 p50 4.6 p99 54.7 max 54.7; build ms/tile n 25 p50 4.7 p99 21.1 max 21.1; warm+build ms/tile n 25 p50 9.3 p99 75.8 max 75.8; warm units/tile n 24 p50 4 p99 5 max 5; meshes/tile n 24 p50 97 p99 139 max 139
+  outside-unit GL ms/frame n 2049 p50 0.2 p99 0.9 max 1.3; r1 units {"tex":{"n":206,"max":2.9,"over":9,"mean":0.523},"build":{"n":2284,"max":2.7,"over":9,"mean":0.059},"warm":{"n":95,"max":20.5,"over":35,"mean":1.968}}
+  matrixAutoUpdateOff frames 2050, frozen objects last 2284 max 2284
+r3fp1_street30_stream_v2 fixes [1,2] effective null programs 10 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36}
+  work/frame {"n":1875,"p50":3.3,"p90":5.5,"p99":6.4,"max":9.4,"mean":3.57} dt {"n":1875,"p50":16.7,"p90":16.7,"p99":16.8,"max":33.5,"mean":16.72} late 0
+  warm units n 167 p50 1.1 p99 26.6 max 35.7 sum 265.1 ms, meshes 2251, >1ms 88, >2ms 6, >20ms 2
+  largest warm unit ["warm",41,"2_1_1",2,35.700000047683716,12,2,8,653748,0.30000001192092896,12,34,12,0,0,0,0,0]
+  build units n 190 p50 0.1 p99 2.5 max 3.9 sum 35.8; tex units n 206 p50 0.5 p99 2.2 max 2.7 sum 111.5
+  L2 tiles 24: warm ms/tile n 24 p50 5.9 p99 77.3 max 77.3; build ms/tile n 25 p50 1.1 p99 6.7 max 6.7; warm+build ms/tile n 25 p50 7.3 p99 84 max 84; warm units/tile n 24 p50 7 p99 11 max 11; meshes/tile n 24 p50 98 p99 146 max 146
+  outside-unit GL ms/frame n 2045 p50 0.2 p99 0.8 max 1; r1 units {"tex":{"n":206,"max":2.7,"over":8,"mean":0.541},"build":{"n":190,"max":3.9,"over":3,"mean":0.188},"warm":{"n":167,"max":35.7,"over":15,"mean":1.587}}
+  matrixAutoUpdateOff n/a
+r3fp1_street30_stream_v3 fixes [1,2,10] effective [10] programs 10 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36}
+  work/frame {"n":1877,"p50":3,"p90":6.2,"p99":8,"max":8.5,"mean":3.44} dt {"n":1877,"p50":16.7,"p90":16.7,"p99":16.8,"max":33.3,"mean":16.7} late 0
+  warm units n 157 p50 0.7 p99 19.2 max 32.8 sum 181.3 ms, meshes 2251, >1ms 25, >2ms 5, >20ms 1
+  largest warm unit ["warm",41,"2_1_1",2,32.80000001192093,12,2,8,653748,0.09999996423721313,12,34,12,0,0,0,0,0]
+  build units n 190 p50 0.1 p99 2.4 max 3.8 sum 40.4; tex units n 206 p50 0.5 p99 2.1 max 4 sum 116.1
+  L2 tiles 24: warm ms/tile n 24 p50 4.3 p99 58.4 max 58.4; build ms/tile n 25 p50 1.3 p99 6.7 max 6.7; warm+build ms/tile n 25 p50 5.5 p99 65.1 max 65.1; warm units/tile n 24 p50 7 p99 10 max 10; meshes/tile n 24 p50 98 p99 146 max 146
+  outside-unit GL ms/frame n 2049 p50 0.2 p99 1 max 1.4; r1 units {"tex":{"n":206,"max":4,"over":8,"mean":0.564},"build":{"n":190,"max":3.8,"over":3,"mean":0.213},"warm":{"n":157,"max":32.8,"over":7,"mean":1.155}}
+  matrixAutoUpdateOff frames 2050, frozen objects last 2284 max 2284
+r3fp1_street30_stream_v4 fixes [1,2,10,13] effective [10,13] programs 10 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36}
+  work/frame {"n":1877,"p50":3.3,"p90":5.3,"p99":6.2,"max":8.7,"mean":3.35} dt {"n":1877,"p50":16.7,"p90":16.7,"p99":16.8,"max":33.4,"mean":16.7} late 0
+  warm units n 158 p50 0.6 p99 18.7 max 34.9 sum 181.3 ms, meshes 2251, >1ms 23, >2ms 5, >20ms 1
+  largest warm unit ["warm",41,"2_1_1",2,34.89999997615814,12,2,8,653748,0.19999998807907104,12,34,12,0,0,0,0,0]
+  build units n 190 p50 0.1 p99 2.9 max 3 sum 39.1; tex units n 206 p50 0.5 p99 2 max 3.3 sum 117.6
+  L2 tiles 24: warm ms/tile n 24 p50 4.1 p99 58.6 max 58.6; build ms/tile n 25 p50 1.3 p99 5.1 max 5.1; warm+build ms/tile n 25 p50 5.5 p99 63.7 max 63.7; warm units/tile n 24 p50 7 p99 10 max 10; meshes/tile n 24 p50 98 p99 146 max 146
+  outside-unit GL ms/frame n 2046 p50 0.2 p99 0.9 max 1.4; r1 units {"tex":{"n":206,"max":3.3,"over":11,"mean":0.571},"build":{"n":190,"max":3,"over":3,"mean":0.206},"warm":{"n":158,"max":34.9,"over":6,"mean":1.147}}
+  matrixAutoUpdateOff frames 2047, frozen objects last 2284 max 2284
+r3fp1_street30_stream_v5 fixes [1,2,10,13] effective [10,13] programs 10 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36}
+  work/frame {"n":1877,"p50":3.1,"p90":5.4,"p99":7.4,"max":10.1,"mean":3.32} dt {"n":1877,"p50":16.7,"p90":16.7,"p99":16.8,"max":33.4,"mean":16.7} late 0
+  warm units n 155 p50 0.7 p99 19.1 max 32.8 sum 180.3 ms, meshes 2251, >1ms 23, >2ms 4, >20ms 1
+  largest warm unit ["warm",38,"2_1_1",2,32.80000001192093,12,2,8,653748,0.09999996423721313,12,34,12,0,0,0,0,0]
+  build units n 190 p50 0.1 p99 2.6 max 2.8 sum 37.8; tex units n 206 p50 0.5 p99 2.7 max 4 sum 115.8
+  L2 tiles 24: warm ms/tile n 24 p50 4.3 p99 60.1 max 60.1; build ms/tile n 25 p50 1.1 p99 8.4 max 8.4; warm+build ms/tile n 25 p50 5.5 p99 62.7 max 62.7; warm units/tile n 24 p50 7 p99 9 max 9; meshes/tile n 24 p50 98 p99 146 max 146
+  outside-unit GL ms/frame n 2031 p50 0.2 p99 0.9 max 1.3; r1 units {"tex":{"n":206,"max":4,"over":8,"mean":0.562},"build":{"n":190,"max":2.8,"over":3,"mean":0.199},"warm":{"n":155,"max":32.8,"over":5,"mean":1.163}}
+  matrixAutoUpdateOff frames 2032, frozen objects last 2284 max 2284
+r3fp1_street82_stream_v0 fixes [1,2] effective null programs 10 tiles 33 core {"on":false,"chunks":0,"draws":0,"oversize":0}
+  work/frame {"n":667,"p50":3.8,"p90":6.7,"p99":9.3,"max":23.5,"mean":4.26} dt {"n":667,"p50":16.7,"p90":16.7,"p99":33.4,"max":50.1,"mean":17.22} late 34
+  warm units n 113 p50 1.3 p99 20.2 max 20.4 sum 237.3 ms, meshes 2251, >1ms 71, >2ms 32, >20ms 2
+  largest warm unit ["warm",62,"2_1_1",2,20.400000035762787,35,0,140,822248,0.19999998807907104,35,103,35,0,0,0,0,0]
+  build units n 2284 p50 0 p99 0.3 max 2.8 sum 49.1; tex units n 206 p50 0.5 p99 1.7 max 3.6 sum 112.1
+  L2 tiles 24: warm ms/tile n 24 p50 6.3 p99 55.3 max 55.3; build ms/tile n 25 p50 1.5 p99 15.6 max 15.6; warm+build ms/tile n 25 p50 7.7 p99 70.9 max 70.9; warm units/tile n 24 p50 4 p99 7 max 7; meshes/tile n 24 p50 97 p99 137 max 137
+  outside-unit GL ms/frame n 835 p50 0.2 p99 0.9 max 1.2; r1 units {"tex":{"n":206,"max":3.6,"over":5,"mean":0.544},"build":{"n":2284,"max":2.8,"over":1,"mean":0.021},"warm":{"n":113,"max":20.4,"over":46,"mean":2.1}}
+  matrixAutoUpdateOff n/a
+r3fp1_street82_stream_v1 fixes [1,2,10,12] effective [12,10] programs 10 tiles 33 core {"on":false,"chunks":0,"draws":0,"oversize":0}
+  work/frame {"n":674,"p50":3.5,"p90":5.8,"p99":8.4,"max":9.8,"mean":3.75} dt {"n":674,"p50":16.7,"p90":16.7,"p99":33.3,"max":33.4,"mean":17.04} late 27
+  warm units n 94 p50 1 p99 21.3 max 21.3 sum 183 ms, meshes 2251, >1ms 46, >2ms 21, >20ms 2
+  largest warm unit ["warm",9,"0_0_0",0,21.299999952316284,26,0,73,243868,0.19999998807907104,33,47,26,0,9,0.09999996423721313,0,0]
+  build units n 2284 p50 0 p99 0.8 max 1.7 sum 116.4; tex units n 206 p50 0.5 p99 2.9 max 3.5 sum 110.2
+  L2 tiles 24: warm ms/tile n 24 p50 4.4 p99 55.5 max 55.5; build ms/tile n 25 p50 4.2 p99 15 max 15; warm+build ms/tile n 25 p50 8.6 p99 70.5 max 70.5; warm units/tile n 24 p50 4 p99 6 max 6; meshes/tile n 24 p50 97 p99 141 max 141
+  outside-unit GL ms/frame n 852 p50 0.2 p99 0.9 max 1.2; r1 units {"tex":{"n":206,"max":3.5,"over":6,"mean":0.535},"build":{"n":2284,"max":1.7,"over":1,"mean":0.051},"warm":{"n":94,"max":21.3,"over":33,"mean":1.947}}
+  matrixAutoUpdateOff frames 853, frozen objects last 2284 max 2284
+r3fp1_street82_stream_v2 fixes [1,2] effective null programs 10 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36}
+  work/frame {"n":676,"p50":3.6,"p90":6.1,"p99":8.4,"max":9.1,"mean":3.92} dt {"n":676,"p50":16.7,"p90":16.7,"p99":33.3,"max":33.4,"mean":16.99} late 43
+  warm units n 164 p50 1.1 p99 18.4 max 32.3 sum 249 ms, meshes 2251, >1ms 95, >2ms 7, >20ms 1
+  largest warm unit ["warm",38,"2_1_1",2,32.30000001192093,12,2,8,653748,0.10000002384185791,12,34,12,0,0,0,0,0]
+  build units n 190 p50 0.1 p99 3.9 max 5.3 sum 41.2; tex units n 206 p50 0.5 p99 2.1 max 2.5 sum 115.9
+  L2 tiles 24: warm ms/tile n 24 p50 5.6 p99 60.3 max 60.3; build ms/tile n 25 p50 0.9 p99 7 max 7; warm+build ms/tile n 25 p50 9.2 p99 67.3 max 67.3; warm units/tile n 24 p50 7 p99 9 max 9; meshes/tile n 24 p50 98 p99 146 max 146
+  outside-unit GL ms/frame n 846 p50 0.2 p99 0.9 max 1.2; r1 units {"tex":{"n":206,"max":2.5,"over":9,"mean":0.563},"build":{"n":190,"max":5.3,"over":4,"mean":0.217},"warm":{"n":164,"max":32.3,"over":20,"mean":1.518}}
+  matrixAutoUpdateOff n/a
+r3fp1_street82_stream_v3 fixes [1,2,10] effective [10] programs 10 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36}
+  work/frame {"n":676,"p50":3.2,"p90":6.1,"p99":7.8,"max":10,"mean":3.65} dt {"n":676,"p50":16.7,"p90":16.7,"p99":33.3,"max":33.4,"mean":16.99} late 32
+  warm units n 157 p50 0.8 p99 18.4 max 32.8 sum 186.6 ms, meshes 2251, >1ms 35, >2ms 5, >20ms 1
+  largest warm unit ["warm",35,"2_1_1",2,32.80000001192093,12,2,8,653748,0.10000002384185791,12,34,12,0,0,0,0,0]
+  build units n 190 p50 0.1 p99 2.5 max 2.6 sum 36.6; tex units n 206 p50 0.5 p99 2 max 2.4 sum 112.4
+  L2 tiles 24: warm ms/tile n 24 p50 4.4 p99 57.9 max 57.9; build ms/tile n 25 p50 1.1 p99 7 max 7; warm+build ms/tile n 25 p50 6.1 p99 62 max 62; warm units/tile n 24 p50 7 p99 9 max 9; meshes/tile n 24 p50 98 p99 146 max 146
+  outside-unit GL ms/frame n 841 p50 0.2 p99 1 max 1.3; r1 units {"tex":{"n":206,"max":2.4,"over":9,"mean":0.546},"build":{"n":190,"max":2.6,"over":3,"mean":0.193},"warm":{"n":157,"max":32.8,"over":5,"mean":1.189}}
+  matrixAutoUpdateOff frames 842, frozen objects last 2284 max 2284
+r3fp1_street82_stream_v4 fixes [1,2,10,13] effective [10,13] programs 10 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36}
+  work/frame {"n":681,"p50":2.9,"p90":6.1,"p99":8.4,"max":11.5,"mean":3.38} dt {"n":681,"p50":16.7,"p90":16.7,"p99":33.3,"max":33.4,"mean":16.86} late 30
+  warm units n 156 p50 0.7 p99 18.5 max 33.9 sum 185.9 ms, meshes 2251, >1ms 21, >2ms 5, >20ms 1
+  largest warm unit ["warm",44,"2_1_1",2,33.90000003576279,12,2,8,653748,0.10000002384185791,12,34,12,0,0,0,0,0]
+  build units n 190 p50 0.1 p99 2.9 max 3 sum 36.5; tex units n 206 p50 0.5 p99 2.5 max 3.4 sum 115.7
+  L2 tiles 24: warm ms/tile n 24 p50 4 p99 69.6 max 69.6; build ms/tile n 25 p50 1.1 p99 4.8 max 4.8; warm+build ms/tile n 25 p50 5.1 p99 74.2 max 74.2; warm units/tile n 24 p50 7 p99 9 max 9; meshes/tile n 24 p50 98 p99 146 max 146
+  outside-unit GL ms/frame n 854 p50 0.2 p99 0.9 max 1.2; r1 units {"tex":{"n":206,"max":3.4,"over":5,"mean":0.562},"build":{"n":190,"max":3,"over":3,"mean":0.192},"warm":{"n":156,"max":33.9,"over":6,"mean":1.192}}
+  matrixAutoUpdateOff frames 855, frozen objects last 2284 max 2284
+r3fp1_street82_stream_v5 fixes [1,2,10,13] effective [10,13] programs 10 tiles 33 core {"on":true,"chunks":190,"draws":2251,"oversize":36}
+  work/frame {"n":675,"p50":3,"p90":5.3,"p99":7.6,"max":9.2,"mean":3.28} dt {"n":675,"p50":16.7,"p90":16.7,"p99":33.3,"max":33.4,"mean":17.01} late 39
+  warm units n 156 p50 0.7 p99 18.5 max 33.3 sum 176.7 ms, meshes 2251, >1ms 19, >2ms 4, >20ms 1
+  largest warm unit ["warm",38,"2_1_1",2,33.30000001192093,12,2,8,653748,0.10000002384185791,12,34,12,0.09999996423721313,0,0,0,0]
+  build units n 190 p50 0.1 p99 3 max 13.8 sum 50; tex units n 206 p50 0.5 p99 1.9 max 2.2 sum 111.6
+  L2 tiles 24: warm ms/tile n 24 p50 4.3 p99 61.3 max 61.3; build ms/tile n 25 p50 1.1 p99 16.8 max 16.8; warm+build ms/tile n 25 p50 5.5 p99 63 max 63; warm units/tile n 24 p50 7 p99 9 max 9; meshes/tile n 24 p50 99 p99 146 max 146
+  outside-unit GL ms/frame n 829 p50 0.2 p99 0.7 max 1; r1 units {"tex":{"n":206,"max":2.2,"over":11,"mean":0.542},"build":{"n":190,"max":13.8,"over":4,"mean":0.263},"warm":{"n":156,"max":33.3,"over":6,"mean":1.133}}
+  matrixAutoUpdateOff frames 830, frozen objects last 2284 max 2284
