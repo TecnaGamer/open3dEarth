@@ -14,10 +14,11 @@
 (function(){
 'use strict';
 const V=window.O3E_VIEW,$=function(id){return document.getElementById(id);};
-const Q=new URLSearchParams(location.search),AREA=Q.get('area')||'fellspoint';
-// Keep historical all stable. R2 experiments require explicit numbers.
-const FIXES=[1,2,3,4,5,6,7,8,9],FX={},KNOWN_FIXES=FIXES.concat([10,11,12,13]),FIX_ON=[1,2],OLD=(Q.get('fix')||'').split(',').indexOf('off')>=0;
+const Q=new URLSearchParams(location.search),AREA=Q.get('area')||'fellspoint',CORE_REQUESTED=Q.get('core')==='1';
+// Keep historical all stable. Only an absent fix parameter permits the core default, including on fallback.
+const FIXES=[1,2,3,4,5,6,7,8,9],FX={},KNOWN_FIXES=FIXES.concat([10,11,12,13,14]),FIX_ON=[1,2],OLD=(Q.get('fix')||'').split(',').indexOf('off')>=0;
 (function(){const f=Q.get('fix')||'';if(!OLD)FIX_ON.forEach(function(k){FX[k]=true;});
+  if(!Q.has('fix')&&CORE_REQUESTED)FX[10]=true;
   (f==='all'?FIXES:f.split(',').map(Number)).forEach(function(k){if(KNOWN_FIXES.indexOf(k)>=0)FX[k]=true;});})();
 function qn(k,d){return Q.has(k)&&Q.get(k)!==''&&isFinite(+Q.get(k))?+Q.get(k):d;}
 const SSE_PX=Q.has('sse')?+Q.get('sse'):24,MAX_INFLIGHT=6;
@@ -39,9 +40,11 @@ function U0(){return {n:0,ms:0,max:0,over:0};}
 S.r1={ring:RING_T,sms:SMS,fade:FADE_MS,wantIssued:0,ringIssued:0,wantBytes:0,ringBytes:0,ringCancels:0,ringEvictedUnshown:0,teleports:0,
   boostFrames:0,c3Issued:0,c3Bytes:0,texWaitMs:0,warmUnitMax:0,fades:0,fadeSnaps:0,fadeClones:0,fadeShaderMiss:0,texWaits:0,warmRate:262144,units:{tex:U0(),build:U0(),warm:U0()}};
 const U=S.r1.units;
-const PROF=Q.get('prof')==='1',CORE_REQUESTED=Q.get('core')==='1';
+const PROF=Q.get('prof')==='1';
 S.core={on:false,why:CORE_REQUESTED?'unavailable':'off',tiles:0,chunks:0,draws:0,oversize:0,fallbacks:[],badBlob:0,compileMs:null};
-const CORE=CORE_REQUESTED&&!OLD,CHUNK_LIMIT=524288,WARM_N=Math.max(1,Math.floor(qn('warmn',24)));
+const CORE=CORE_REQUESTED&&!OLD,CHUNK_LIMIT=524288,WARM_N=Math.max(1,Math.floor(qn('warmn',SMS>0?24:96))),
+  WARM_ISO=Q.has('warmiso')?Q.get('warmiso')==='1':WARM_N===24;
+if(CORE){S.core.warmN=WARM_N;S.core.warmIso=WARM_ISO;}
 let coreConfig=null,readBlob=null,oversizeFrame=-1;
 function coreFallback(stage){
   S.core.on=false;S.core.why=stage;S.core.fallbacks.push({stage});
@@ -116,7 +119,63 @@ function shaderInit(){const gl=renderer.getContext();S.r0.khrParallel=!!gl.getEx
     t.needsUpdate=true;t.wrapS=t.wrapT=THREE.RepeatWrapping;if(srgb)t.encoding=THREE.sRGBEncoding;ph[k]=t;}return ph[k];};
   shaderQ=Object.keys(lib).sort().map(function(name){const mm=V.material(name,lib[name],phTex);if(FADE_MS>0)fadePatch(mm,FADE_U0);const m=new THREE.Mesh(g,mm);
     m.castShadow=m.receiveShadow=true;m.frustumCulled=false;return m;});
-  S.r0.shaderWarmMs=0;}
+  S.r0.shaderWarmMs=0;return g;}
+// #14 uses #3's factory, placeholders and lighting. r147 selects UVs by map
+// use, not buffer presence. Object tiles have no tangents, skin or morphs.
+// Match chunkBuild and the indexed JS object meshes, including r147's half UV marker.
+function bootLayouts(){
+  const layouts=[];
+  for(const fmt of [0,1,2,3,7])for(const Index of [Uint16Array,Uint32Array]){
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.BufferAttribute(new Uint16Array([0,0,0,0,1,0,0,0,0,1,0,0]),4));
+    if(fmt&1)g.setAttribute('normal',new THREE.BufferAttribute(new Int8Array([0,0,127,0,0,0,127,0,0,0,127,0]),4,true));
+    if(fmt&2){
+      const uv=new THREE.BufferAttribute(fmt&4?new Uint16Array([0,0,15360,0,0,15360]):new Float32Array([0,0,1,0,0,1]),2);
+      if(fmt&4)uv.isFloat16BufferAttribute=true;
+      g.setAttribute('uv',uv);g.setAttribute('uv2',uv);
+    }
+    g.setIndex(new THREE.BufferAttribute(new Index([0,1,2]),1));layouts.push(g);
+  }
+  return layouts;
+}
+function bootCompile(){
+  const start=performance.now(),sd=renderer.shadowMap.needsUpdate;
+  const geometry=shaderInit(),layouts=bootLayouts(),seen=new Set(),fadeDepth=FADE_MS>0?makeFadeDepth(FADE_U0):null;
+  WSsun.position.set(0,0,2);WSsun.shadow.mapSize.set(16,16);
+  for(const x of shaderQ){
+    const m=x.material,key=[m.type,m.side,m.shadowSide,m.flatShading,m.vertexColors,m.alphaTest>0,
+      !!m.map,!!m.normalMap,!!m.roughnessMap,!!m.aoMap,m.customProgramCacheKey()].join('|');
+    if(seen.has(key))continue;
+    seen.add(key);shaderKeep.push(x);
+    for(const g of [geometry,...layouts]){
+      if(m.normalMap&&!g.attributes.normal)continue;
+      if((m.map||m.normalMap||m.roughnessMap||m.aoMap)&&!g.attributes.uv)continue;
+      const caster=g===geometry?x:new THREE.Mesh(g,m);
+      caster.frustumCulled=false;caster.castShadow=caster.receiveShadow=true;WS.add(caster);
+      if(fadeDepth&&!(m.alphaTest>0)){
+        const faded=new THREE.Mesh(g,m);
+        faded.frustumCulled=false;faded.castShadow=true;faded.customDepthMaterial=fadeDepth;
+        WS.add(faded);
+      }
+    }
+  }
+  if(Lk.sky.material){
+    const sky=new THREE.Mesh(geometry,Lk.sky.material);
+    sky.frustumCulled=false;WS.add(sky);
+  }
+  shaderQ=null;
+  try{
+    renderer.compile(WS,cam);
+    // compile omits the shadow pass. Let Three select the actual depth variants.
+    renderer.shadowMap.needsUpdate=true;scissorRender(WS);
+  }finally{
+    renderer.shadowMap.needsUpdate=sd;
+    if(WSsun.shadow.map){WSsun.shadow.map.dispose();WSsun.shadow.map=null;}
+  }
+  S.r0.shaderWarmMs=performance.now()-start;S.r0.programsAfterWarm=renderer.info.programs.length;
+  if(PROF){S.prof.bootCompileMs=S.r0.shaderWarmMs;S.prof.bootPrograms=S.r0.programsAfterWarm;}
+  effectiveFix(14);
+}
 function shaderStep(){const t0=performance.now();
   while(shaderQ.length&&performance.now()-t0<SHADER_MS){const m=shaderQ.shift();WS.add(m);renderer.compile(WS,cam);WS.remove(m);shaderKeep.push(m);}
   if(!shaderQ.length){shaderKeep.forEach(function(m){WS.add(m);});                  // depth programs: one shadow pass
@@ -537,7 +596,8 @@ function warmRun(lim,force){const sel=warmSel,tiles=warmTiles;let bytes=0;sel.le
     while(n.warmI<n.warmM.length){const x=n.warmM[n.warmI];if(x.userData.wb==null)x.userData.wb=geoBytes(x.geometry);
       if(bytes+x.userData.wb>lim&&(sel.length||!force)){fit=false;break;}
       if(CORE){
-        const big=x.userData.chunk&&x.userData.wb>CHUNK_LIMIT;
+        // The byte check above already isolates an over-budget upload.
+        const big=WARM_ISO&&x.userData.chunk&&x.userData.wb>CHUNK_LIMIT;
         if(oversizeFrame===frameNo||(big&&sel.length)||(x.userData.chunk&&sel.length>=WARM_N)){fit=false;break;}
         if(big)oversizeFrame=frameNo;
       }
@@ -832,8 +892,9 @@ function fadeKey(){return 'o3e-fade@1';}
 function fadeHook(u){return function(sh){const a=sh.fragmentShader,b=a.replace('void main() {',FADE_GLSL);
   if(a===b){S.r1.fadeShaderMiss++;return;}sh.uniforms.o3eFade=u;sh.fragmentShader='uniform float o3eFade;\n'+b;};}
 function fadePatch(m,u){m.onBeforeCompile=fadeHook(u);m.customProgramCacheKey=fadeKey;return m;}
+function makeFadeDepth(u){return fadePatch(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking}),u);}
 function slotGet(){if(fadeFree.length)return fadeFree.pop();if(fadeN>=FADE_SLOTS)return null;fadeN++;
-  const u={value:1},s={u:u,mats:{},depth:fadePatch(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking}),u)};fadeSlots.push(s);return s;}
+  const u={value:1},s={u:u,mats:{},depth:makeFadeDepth(u)};fadeSlots.push(s);return s;}
 function fadeSet(n,slot){n.fs=slot;S.r1.fades++;
   n.obj.traverse(function(x){if(!x.isMesh)return;const b=x.material;let c=slot.mats[b.name];
     if(!c){c=slot.mats[b.name]=fadePatch(b.clone(),slot.u);c.name=b.name;S.r1.fadeClones++;}
@@ -1093,7 +1154,13 @@ async function start(){
     if(FX[8]){if(index.objects){objInit();               // first requests and the facade decoders before the materials arrive
         cam.updateMatrixWorld();if(idealAt([],null).some(function(n){return !!n.fac;}))objW.forEach(function(w){w.postMessage({type:'warmfac'});});}
       await detectMode();cam.updateMatrixWorld();if(FX[5])select5();else select();await libP;}
-    if(FX[3])shaderInit();
+    if(FX[14]){
+      try{bootCompile();}
+      catch(e){
+        shaderQ=null;S.r0.bootCompileError=String(e&&e.message||e);
+        console.warn('reader boot compile failed',S.r0.bootCompileError);
+      }
+    }else if(FX[3])shaderInit();
     status('Loading');if(!S.mode)await detectMode();requestAnimationFrame(frame);
   }catch(e){fail(e);}}
 start();

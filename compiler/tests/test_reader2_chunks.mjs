@@ -36,14 +36,68 @@ async function main(){
     .replace('start();\n})();',`globalThis.boot=start().then(()=>({load,evict,warmQ,waitT,core:S.core,nodes:index.nodes,
       step(){frameNo++;if(SMS)streamStep();else if(warmQ.length)warmStep();},
       get mem(){return mem;},get frame(){return frameNo;}}));})();`);
+  Function(readFileSync(site+'/view.js','utf8'))();
+  const view=globalThis.O3E_VIEW;
+  view.makeEnv=()=>new T.CubeTexture();
+  // Independent signature for the features produced by view.js on object tiles.
+  function signature(x){
+    const m=x.material,a=x.geometry.attributes;
+    assert.ok(!a.tangent&&!a.color&&!x.isSkinnedMesh);
+    if(m.normalMap)assert.ok(a.normal&&a.uv);
+    if(m.aoMap)assert.ok(a.uv2);
+    return JSON.stringify([m.type,m.side,m.shadowSide,m.vertexColors,m.flatShading,m.fog,m.alphaTest>0,
+      ...['map','normalMap','aoMap','roughnessMap'].map(k=>m[k]?.encoding),m.customProgramCacheKey()]);
+  }
+  function layout(g){
+    return [g.attributes.position,g.attributes.normal,g.attributes.uv,g.index].map(a=>
+      a?[a.array.constructor.name,a.itemSize,+a.normalized,+!!a.isFloat16BufferAttribute].join('/'):'-').join('|');
+  }
+  function checkBoot(renderer,look,fade){
+    const keys=new Map();
+    renderer.info.programs=[];
+    renderer.compile=(sc,cam)=>{
+      assert.ok(cam.isPerspectiveCamera&&sc!==look.scene&&sc.environment===look.scene.environment&&sc.fog===look.scene.fog,'scene');
+      assert.equal(sc.children.filter(x=>x.isDirectionalLight&&x.castShadow).length,1,'sun');
+      assert.equal(sc.children.filter(x=>x.isHemisphereLight).length,1,'fill');
+      assert.equal(sc.children.filter(x=>x.material===look.sky.material).length,1,'sky');
+      for(const x of sc.children.filter(x=>x.isMesh&&x.castShadow&&!x.customDepthMaterial)){
+        assert.equal(x.geometry.attributes.position.count,3);
+        assert.equal(x.material.customProgramCacheKey()==='o3e-fade@1',fade,'fade hook');
+        const key=signature(x);
+        if(!keys.has(key))keys.set(key,new Set());
+        const formats=keys.get(key),fmt=layout(x.geometry);
+        assert.ok(!formats.has(fmt),'duplicate variant');formats.add(fmt);
+      }
+      renderer.info.programs.push(...keys.keys(),'sky');
+    };
+    const render=renderer.render;
+    renderer.render=function(sc,...rest){
+      if(sc===look.scene)return render.call(this,sc,...rest);
+      assert.ok(keys.size&&this.shadowMap.needsUpdate,'depth pass');
+      for(const formats of keys.values())for(const index of ['Uint16Array','Uint32Array']){
+        for(const uv of ['Uint16Array/2/0/1','Float32Array/2/0/0']){
+          assert.ok(formats.has('Uint16Array/4/0/0|Int8Array/4/1/0|'+uv+'|'+index+'/1/0/0'),'chunk layout');
+        }
+      }
+      const depth=sc.children.filter(x=>x.customDepthMaterial);
+      assert.equal(depth.length,fade?sc.children.filter(x=>x.isMesh&&x.castShadow&&!x.customDepthMaterial&&!x.material.alphaTest).length:0,'fade depth');
+      for(const x of depth)assert.equal(x.customDepthMaterial.customProgramCacheKey(),'o3e-fade@1');
+      this.info.programs.push('depth');
+    };
+    return keys;
+  }
   async function open(query,fault=''){
     checkHold();
     navigator.hardwareConcurrency=fault==='mixed'?4:2;
     const invalid=['corrupt','level','parts'].includes(fault);
     const workers=[],blobs=new Map(),buffers=new Set(),vaos=new Set(),bigFrames=new Set();
+    const opts=new URLSearchParams(query),sms=Number(opts.get('sms'))>0;
+    const cap=Number(opts.get('warmn'))||(sms?24:96);
+    const isolate=opts.has('warmiso')?opts.get('warmiso')==='1':cap===24;
+    const isolatedAbove=isolate?524288:sms?1048576:4194304;
     let renderFrame=-1,frameMeshes=0;
     let compiled=false,api,count=0,bytes=0;
-    const gl={createBuffer(){},bufferData(){},createVertexArray(){},drawElements(){},deleteBuffer(){},deleteVertexArray(){}};
+    const gl={getExtension:()=>null,createBuffer(){},bufferData(){},createVertexArray(){},drawElements(){},deleteBuffer(){},deleteVertexArray(){}};
     const renderer={domElement:el,capabilities:{isWebGL2:true},shadowMap:{},info:{memory:{},render:{}},
       getContext:()=>gl,setScissorTest(){},setScissor(){},render(scene){
         if(renderFrame!==api.frame){renderFrame=api.frame;frameMeshes=0;}
@@ -51,7 +105,7 @@ async function main(){
           if(!x.isMesh)return;
           frameMeshes++;
           const g=x.geometry;
-          if(api.core.on&&x.userData.wb>524288){
+          if(api.core.on&&x.userData.wb>isolatedAbove){
             assert.ok(!bigFrames.has(api.frame),'two oversize uploads in a frame');bigFrames.add(api.frame);
           }
           const attrs=new Set([g.index,...Object.values(g.attributes)]);
@@ -71,6 +125,13 @@ async function main(){
       }};
     globalThis.O3E_VIEW={renderer:()=>renderer,scene:()=>({scene:new T.Scene(),sky:{}}),
       material:(name,r)=>Object.assign(new T.MeshStandardMaterial(),{name,aoMap:r.maps?.aoMap?new T.Texture():null})};
+    const precompile=query.includes(',14');
+    let keys;
+    if(precompile){
+      const look=view.scene({azimuth_deg:0,elevation_deg:45});
+      keys=checkBoot(renderer,look,false);
+      globalThis.O3E_VIEW={renderer:()=>renderer,scene:()=>look,material:view.material};
+    }
     globalThis.location={href:'https://fixture/index.html',hash:'',search:'?'+query};
     globalThis.fetch=async url=>{
       if(url.endsWith('latest.json'))return Response.json({build});
@@ -114,11 +175,18 @@ async function main(){
       }
       terminate(){this.w.terminate();}
     };
-    Function(src)();
+    // Stub texture transport only. Preserve the actual factory and encoding.
+    Function(precompile?src.replace('function tex(url,srgb){',`function tex(url,srgb){
+      const mock=new THREE.Texture();if(srgb)mock.encoding=THREE.sRGBEncoding;return mock;`):src)();
     api=await globalThis.boot;
     WebAssembly.compileStreaming=compile;
     const S=globalThis.O3E_STATS;
     assert.deepEqual(S.errors,[]);
+    if(api.core.on)assert.deepEqual([S.core.warmN,S.core.warmIso],[cap,isolate]);
+    if(precompile){
+      assert.equal(keys.size,6,'boot variants');
+      if(S.prof)assert.equal(S.prof.bootPrograms,renderer.info.programs.length);
+    }
     // Bound stalled workers and scheduler regressions, even when profiling each step.
     async function advance(n,partial=false){
       const pending=api.load(n);
@@ -136,6 +204,7 @@ async function main(){
         const n=api.nodes[i];
         await advance(n);
         if(!invalid){assert.deepEqual(S.errors,[]);assert.equal(n.state,'ready');}
+        if(precompile)for(const x of meshes(n))assert.ok(keys.get(signature(x))?.has(layout(x.geometry)),'uncompiled '+x.material.name+' '+layout(x.geometry));
         return n;
       },close:()=>Promise.all(workers.map(w=>w.terminate()))};
   }
@@ -279,13 +348,47 @@ async function main(){
     assert.equal(reader.split(from).length,2);
     assert.throws(()=>experiment(reader.replace(from,to)),why);
   }
+  function shaderProbe(source){
+    globalThis.location={search:'?fix=14&prof=1&fade=250'};
+    globalThis.O3E_VIEW=view;
+    const Lk=view.scene({azimuth_deg:0,elevation_deg:45});
+    const renderer={info:{},domElement:el,shadowMap:{needsUpdate:false},getContext:()=>({getExtension:()=>null}),
+      setScissorTest(){},setScissor(){}};
+    const keys=checkBoot(renderer,Lk,true);
+    const lib={},base={roughness:1,metalness:0,color:[1,1,1]};
+    for(const [i,r] of [{},{},{double:true},{flat:true},{maps:{map:'a'}},{maps:{map:'a'},alpha_test:.5},
+      {maps:{normalMap:'b'}},{maps:{aoMap:'c'}},{maps:{roughnessMap:'d'}}].entries())lib[i]={...base,...r};
+    Function('fixture',source.replace('start();\n})();',`
+      ({renderer,Lk,lib}=fixture);cam=new THREE.PerspectiveCamera();S.prof={fixesEffective:[]};
+      bootCompile();
+    })();`))({renderer,Lk,lib});
+    assert.equal(keys.size,8,'feature split');
+    assert.equal(globalThis.O3E_STATS.prof.bootPrograms,10,'program count');
+    assert.equal(renderer.shadowMap.needsUpdate,false,'restore shadow');
+  }
+  shaderProbe(reader);
+  for(const [from,to,why] of [
+    ['new Int8Array([0,0,127,0,0,0,127,0,0,0,127,0]),4,true','new Int8Array(12),4,false',/chunk layout/],
+    ['[Uint16Array,Uint32Array]','[Uint16Array]',/chunk layout/],
+    ['m.side,m.shadowSide','m.shadowSide',/feature split/],
+    ['m.vertexColors,m.alphaTest>0','m.vertexColors',/feature split/],
+    ['!!m.roughnessMap,!!m.aoMap','!!m.roughnessMap',/feature split/],
+    ['if(seen.has(key))continue;','',/duplicate variant/],
+    ['if(Lk.sky.material)','if(false)',/sky/],
+    ['WS.fog=Lk.scene.fog','WS.fog=null',/scene/],
+    ['if(fadeDepth&&','if(false&&',/fade depth/],
+    ['S.prof.bootPrograms=S.r0.programsAfterWarm','S.prof.bootPrograms=0',/program count/],
+  ]){
+    assert.equal(reader.split(from).length,2);
+    assert.throws(()=>shaderProbe(reader.replace(from,to)),why);
+  }
   const mixed=await open('core=1','mixed');
   await mixed.load(0);
   assert.deepEqual(mixed.S.core.workers,[{on:true,why:null},{on:false,why:'no-module'}]);
   assert.equal(mixed.S.core.on,false);
   assert.equal(mixed.S.core.why,'no-module');
   await mixed.close();
-  const js=await open('core=0'),core=await open('core=1&sms=1&prof=1');
+  const js=await open('core=0'),core=await open('core=1&sms=1&prof=1&warmn=24');
   const {S,api}=core;
   let expected=0;
   assert.equal(api.nodes.length,33);
@@ -303,6 +406,7 @@ async function main(){
   assert.equal(api.mem,js.api.mem);assert.equal(api.mem,80507314);
   assert.equal(core.bytes,api.mem);assert.equal(S.r0.warmBytes,api.mem);
   const p=S.prof,warm=p.units.filter(u=>u[0]==='warm'),built=p.units.filter(u=>u[0]==='build');
+  assert.deepEqual(p.fixesEffective,[10]);
   assert.equal(built.length,190);assert.ok(built.every(u=>u[6]===1));
   assert.equal(built.reduce((a,u)=>a+u[5],0),2251);
   assert.ok(warm.some(u=>!u[8]&&u[5]));
@@ -312,8 +416,106 @@ async function main(){
   assert.equal(warm.reduce((a,u)=>a+u[7],0),expected);
   assert.deepEqual(p.createBuffer,p.units.map(u=>u[7]));assert.deepEqual(p.bufferData,p.createBuffer);
   console.log({expected,jsBuffers:js.count,warm:warm.length,bytes:core.bytes,vaos:core.vaos.size});
+  // Replay B events relative to the first street82 V2 episode (3h analysis_diag,
+  // run 1). Use actual worker draw charges. Isolate service from build/texture
+  // contention and priority changes, with the R1 scissor and upload cost model.
+  function replay(source,options,arrivals){
+    let time=0,peak=0,age=0,due=0;
+    const frames=[],tiles=[];
+    const win={};
+    const hook=`renderer={shadowMap:{}};Lk={sky:{}};
+      scissorRender=()=>charge(warmSel);
+      window.tick=f=>{frameNo=f;if(SMS)streamStep();else warmStep();};
+      window.queue=warmQ;`;
+    Function('window','location','performance','charge',source.replace('start();\n})();',hook+'})();'))(
+      win,{search:'?core=1'+options},{now:()=>time},sel=>{
+        const bytes=sel.reduce((s,x)=>s+x.userData.wb,0);
+        time+=0.15+0.002*sel.length+4*bytes/1048576;
+        frames.push(sel.length);
+      });
+    for(let f=-45;f<512;f++){
+      for(const [at,charges] of arrivals)if(f===at){
+        const warmM=charges.map(wb=>({isMesh:true,userData:{chunk:true,wb}}));
+        const n={at,state:'warm',warmM,warmI:0,obj:{traverse:fn=>warmM.forEach(fn)}};
+        tiles.push(n);win.queue.push(n);
+      }
+      if(f===0)due=win.queue.length;
+      if(win.queue.length){
+        for(const n of win.queue){
+          age=Math.max(age,f-n.at);
+          if(f>=0){n.needF=f+100;n.pri=0;}
+        }
+        win.tick(f+100);
+        peak=Math.max(peak,win.queue.reduce((s,n)=>s+n.warmM.length-n.warmI,0));
+      }
+      if(f>=0&&!win.queue.length)break;
+    }
+    assert.equal(tiles.length,arrivals.length);
+    assert.ok(tiles.every(n=>n.state==='ready'&&n.warmI===n.warmM.length),'drain');
+    assert.equal(win.O3E_STATS.r0.warmBytes,arrivals.flatMap(a=>a[1]).reduce((a,b)=>a+b,0));
+    return {peak,age,due,frames};
+  }
+  const street82=Object.entries({
+    '2_-1_-1':-40,'2_-1_-2':-37,'2_-1_-3':-23,
+    '2_-2_-1':-45,'2_-2_-2':-40,'2_-2_-3':-19,
+    '2_0_-1':-32,'2_0_-2':-31,'2_0_-3':-25,
+    '2_1_-1':-27,'2_1_-2':-25,'2_1_-3':-18,'2_2_-3':-21,
+  }).map(([id,at])=>[at,api.nodes.find(n=>n.id===id).warmM.map(x=>x.userData.wb)]);
+  const baseline=readFileSync(process.argv[4],'utf8');
+  const sms='&sms=1.5&smsnow=3';
+  for(const opts of ['',sms]){
+    const old=replay(reader,opts+'&warmn=24',street82),now=replay(reader,opts+(opts?'&warmn=96':''),street82);
+    if(opts)assert.deepEqual(replay(reader,opts,street82),old,'SMS default');
+    for(const {peak,age,due,frames} of [old,now])console.log('street82',opts,{peak,age,due,units:frames.length});
+    assert.deepEqual(old,replay(baseline,opts,street82),'legacy replay');
+    assert.ok(old.peak>400&&old.age>20&&old.due>0,'legacy backlog');
+    assert.ok(now.peak<old.peak&&now.age<old.age&&now.due<old.due,'backlog reduction');
+    if(!opts)assert.equal(now.due,0,'episode deadline');
+  }
+  function boundaries(source){
+    const batch=(o,...charges)=>replay(source,o,[[0,charges]]).frames;
+    const big=600000,M=1048576;
+    assert.deepEqual(batch('',1,big,big,1),[4],'sharing');
+    assert.deepEqual(batch('&warmn=24',1,big,big,1),[1,1,1,1],'isolation');
+    assert.deepEqual(batch('&warmn=12',1,big,big,1),[4],'below 24');
+    assert.deepEqual(batch('&warmn=96&warmiso=1',1,big,big,1),[1,1,1,1],'force isolation');
+    assert.deepEqual(batch('&warmn=24&warmiso=0',1,big,big,1),[4],'disable isolation');
+    assert.deepEqual(batch('&warmiso=1',1,524288,1),[3],'exact threshold');
+    assert.deepEqual(batch('',M,3*M,1),[2,1],'exact fit');
+    assert.deepEqual(batch('&warmmb=1',1,M+1,0,2),[1,1,2],'force alone');
+    assert.deepEqual(batch('&warmmb=0',1,2),[1,1],'zero budget');
+    for(const opts of ['',sms]){
+      const draws=[1,...Array(100).fill(0)];
+      assert.deepEqual(batch(opts,...draws),opts?[24,24,24,24,5]:[96,5],'mesh cap');
+      assert.deepEqual(batch(opts+'&warmn=50',...draws),[50,50,1],'custom cap');
+      assert.deepEqual(batch(opts+'&warmn=24',...draws),[24,24,24,24,5],'legacy cap');
+    }
+    assert.deepEqual(batch(sms,1,big,1),[1,1,1],'SMS isolation');
+    assert.deepEqual(batch(sms+'&warmiso=0',1,big,1),[3],'boost sharing');
+    assert.deepEqual(batch('&sms=1.5&warmiso=0',1,big,1),[1,1,1],'rate limit');
+    assert.deepEqual(batch('&sms=10&warmiso=0',big,big),[1,1],'unit ceiling');
+  }
+  boundaries(reader);
+  for(const [from,to,why] of [
+    ["qn('warmn',SMS>0?24:96)","qn('warmn',24)",/sharing/],
+    ['WARM_ISO&&','false&&',/isolation/],
+    ['WARM_N===24','WARM_N<=24',/below 24/],
+    ['WARM_ISO&&','WARM_N===24&&',/force isolation/],
+    ["Q.get('warmiso')==='1'","true",/disable isolation/],
+    ['SMS>0?24:96','96',/mesh cap/],
+    ['if(big)oversizeFrame=frameNo;','',/isolation/],
+    ['(big&&sel.length)','false',/isolation/],
+    ['sel.length>=WARM_N','sel.length>WARM_N',/mesh cap/],
+    ["qn('warmn',SMS>0?24:96)",'96',/isolation/],
+    ['bytes+x.userData.wb>lim','bytes+x.userData.wb>=lim',/exact fit/],
+    ['Math.min(WARM_UNIT,','Math.min(Infinity,',/unit ceiling/],
+    ['Math.max(0,left)*S.r1.warmRate','Infinity',/rate limit/],
+  ]){
+    assert.equal(reader.split(from).length,2,from);
+    assert.throws(()=>boundaries(reader.replace(from,to)),why,from);
+  }
   // Compare the experimental arms to the already verified unmerged corpus.
-  const bounded=await open('core=0&fix=12'),merged=await open('core=1&fix=10,11,12,13&prof=1&sms=1');
+  const bounded=await open('core=0&fix=12,14'),merged=await open('core=1&fix=10,11,12,13,14&prof=1&sms=1');
   const cameras=[];
   for(let i=0;i<12;i++){
     const cam=new T.PerspectiveCamera(45,1.6,.5,9000);
@@ -372,7 +574,7 @@ async function main(){
   assert.ok(inside&&outside);assert.equal(merged.S.r0.warmBytes,api.mem);
   assert.deepEqual(merged.S.core.fallbacks,[]);
   assert.deepEqual([repeats,compatible,merged.S.r0.warmMeshes],[0,0,2251]);
-  assert.deepEqual(merged.S.prof.fixesEffective,[10,13]);
+  assert.deepEqual(merged.S.prof.fixesEffective,[14,10,13]);
   console.log({sameMaterial,repeats,compatible,mergedMeshes:merged.S.r0.warmMeshes,inside,outside});
   await bounded.close();await merged.close();
   for(const n of api.nodes)api.evict(n);
@@ -418,7 +620,7 @@ async function main(){
     api.evict(n);
   }
   await core.close();
-  const single=await open('core=1&coreinject=2&prof=1&fix=8');
+  const single=await open('core=1&coreinject=2&prof=1&fix=8&warmn=24');
   compare(await single.load(i),js.api.nodes[i],single.blobs.get(1));
   assert.equal(single.S.prof.bufferData.reduce((a,b)=>a+b,0),single.count);
   assert.ok(single.bigFrames.size>1);

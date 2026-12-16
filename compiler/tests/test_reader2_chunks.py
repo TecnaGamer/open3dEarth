@@ -33,10 +33,13 @@ def test_chunks(tmp_path):
     subprocess.run(["sh", ROOT / "research/places/r2/tools/make_site_r2.sh", site,
                     target / TARGET / "release/o3e_reader.wasm"],
                    env=dict(os.environ, O3E_DATA_ROOT=str(tmp_path)), check=True)
+    baseline = tmp_path / "reader-282980f.js"
+    baseline.write_bytes(subprocess.check_output(
+        ["git", "show", "282980f:compiler/web/static/reader.js"], cwd=ROOT))
     # Avoid multi-GiB virtual reservations per worker under the local address-space cap.
     subprocess.run(["nice", "-n", "19", "node", "--max-old-space-size=4096",
                     "--disable-wasm-trap-handler", "--wasm-max-mem-pages=8192",
-                    Path(__file__).with_suffix(".mjs"), site, BUILD],
+                    Path(__file__).with_suffix(".mjs"), site, BUILD, baseline],
                    cwd=ROOT, check=True, timeout=180)
 
 
@@ -74,4 +77,4 @@ def test_unprofiled_startup_fallback(stage):
     core = requested["result"].pop("core")
     assert core["on"] is False and core["why"] == stage
     assert core["fallbacks"] == [{"stage": stage}]
-    assert requested == prof.simulate(prof.Q)
+    assert requested == prof.simulate(prof.Q + "&fix=10")

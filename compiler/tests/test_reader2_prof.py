@@ -49,10 +49,13 @@ function probe(sc){
 """
 
 
-def simulate(query, reader=None, *, raw=False):
+def simulate(query, reader=None, *, raw=False, compile_probe=False):
     enabled = "prof=1" in query
     src = SIM.read_text().replace("function makeRenderer()", GL + "function makeRenderer()")
     src = src.replace("return {getExtension:function(){return null;}};", "return gl;")
+    if compile_probe:
+        fault = "throw Error('fixture compile failure');" if compile_probe == "throw" else ""
+        src = src.replace("compile:function(){}", "compile:function(){seen.compiles=(seen.compiles||0)+1;" + fault + "}")
     src = src.replace("const sc=this._sc;", "const sc=this._sc;probe(sc);")
     src = src.replace("g.__up=true;", "g.__up=true;gl.bufferData(token,{byteLength:gbytes(g)});")
     src = src.replace("calls++;const g=", "calls++;if(sc)gl.drawElements(token);const g=")
@@ -64,6 +67,8 @@ def simulate(query, reader=None, *, raw=False):
     result = subprocess.run(["node", "-", json.dumps(dict(q=query, enabled=enabled, trace=1))],
                             input="(function(){"+src+"\n})();delete globalThis.module;", cwd=SIM.parent, text=True, capture_output=True, timeout=60)
     assert result.returncode == 0, result.stderr[-1200:]
+    if compile_probe == "throw":
+        assert "reader boot compile failed fixture compile failure" in result.stderr
     data = json.loads(result.stdout)
     assert not data["errors"] and data["result"]
     return result.stdout if raw else data
@@ -118,7 +123,8 @@ def test_disabled():
     assert "prof" not in a["result"]
     requested = simulate(Q.replace("core=0", "core=1"))
     assert requested["result"].pop("core")["on"] is False
-    assert a == simulate(Q + "&prof=0") == requested
+    assert a == simulate(Q + "&prof=0")
+    assert requested == simulate(Q + "&fix=10")
 
 
 @pytest.mark.parametrize("old,new,flag,message", [
@@ -207,8 +213,9 @@ def test_site_failure(tmp_path):
 
 
 @pytest.mark.parametrize("opts", ["", "&fix=all", "&fix=off", "&prof=1&sms=1.5", "&speed=82&sms=1&smsnow=3", "&flymode=oracle"])
-def test_r23f_replay(opts):
-    old = subprocess.check_output(["git", "show", "b9a2bfa:compiler/web/static/reader.js"], cwd=ROOT, text=True)
+@pytest.mark.parametrize("revision", ["b9a2bfa", "7e471bc", "282980f"])
+def test_r23f_replay(opts, revision):
+    old = subprocess.check_output(["git", "show", f"{revision}:compiler/web/static/reader.js"], cwd=ROOT, text=True)
     q = "fly=street&dur=2" + opts
     current = simulate(q, raw=True)
     assert current == simulate(q, old, raw=True)
@@ -290,3 +297,32 @@ def test_r23f_fly():
     warm = [u for u in p["units"] if u[0] == "warm"]
     assert p["checkedWarm"] == len(warm) > 0
     assert all(u[5] == u[12] for u in warm)
+
+
+@pytest.mark.parametrize("suffix,expected", [
+    ("", [1, 2, 10]), ("&fix=", [1, 2]), ("&fix=off", []),
+    ("&fix=8", [1, 2, 8]), ("&fix=all", list(range(1, 10))),
+    ("&fix=3,8,14", [1, 2, 3, 8, 14]),
+    ("&fix=14", [1, 2, 14]), ("&fix=10,14", [1, 2, 10, 14]),
+])
+def test_core_fix_precedence(suffix, expected):
+    data = simulate(Q.replace("core=0", "core=1") + "&prof=1" + suffix, compile_probe=True)
+    r = data["result"]
+    assert r["fixes"] == expected
+    p = r["prof"]
+    assert ("matrixAutoUpdateOff" in p) == (10 in expected)
+    assert ("bootCompileMs" in p) == (14 in expected)
+    if 14 in expected:
+        assert p["bootCompileMs"] > 0 and p["bootPrograms"] == r["programs"]
+        assert p["fixesEffective"][:1] == [14]
+        assert data["seen"]["compiles"] == 1
+        assert r["r0"]["shaderWarmMs"] == p["bootCompileMs"]
+
+
+def test_boot_compile_failure():
+    data = simulate(Q + "&prof=1&fix=3,14", compile_probe="throw")
+    assert data["seen"]["compiles"] == 1
+    r = data["result"]
+    assert "fixture compile failure" in r["r0"]["bootCompileError"]
+    assert r["load"]["tilesLoaded"] > 0
+    assert "bootCompileMs" not in r["prof"] and 14 not in r["prof"]["fixesEffective"]

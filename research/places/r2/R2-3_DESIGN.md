@@ -360,3 +360,17 @@ Decisions:
 - `add_packed` trusts host arrays except for the listed checks; it is a transition entry (gone at R2-6) and must not
   ship in the BeamNG helper.
 - Not designed here: texture units (44 % of the work), INSTR-5a classes, layout 1.
+
+## Addendum 2026-12-16 (R2-3f..R2-3i): reader.js knobs after the Windows measurements
+The R2-3 knobs row above (`WARM_N=CORE?qn('warmn',24):Infinity`) is superseded. Current behaviour (reader.js; flags off = core=0 unchanged):
+| Flag | Effect |
+|---|---|
+| `?fix=10` | freeze static transforms (matrixAutoUpdate=false); removes the matrix cascade (warm per L2 tile 7.4 -> 5.5 ms, LOCAL-MEASURED Windows PC). Implicit under `?core=1` unless an explicit `?fix=` list is given (explicit wins; `fix=off` disables) |
+| `?fix=11` | merge draws per chunk+material (no merges on Fells until R2-4 transform baking) |
+| `?fix=12` | precomputed bounds (core=0; net worse on measurement; not default) |
+| `?fix=13` | warm-only render list (within noise; not default) |
+| `?fix=14` | boot-time shader precompile (renderer.compile on a dummy scene of all material variants); boot cost and program count recorded under `?prof=1`; a compile throw is caught and logged, not fatal |
+| `?fix=15` | reserved; ideas only in R2-3g_NOTES.md |
+| `?warmn=<n>` | core=1 warm cap in meshes per frame. Default 96 (24 when `?sms>0`); with the byte/ms budget and oversize chunks sharing a frame while the budget allows. Legacy: `?warmn=24` |
+| `?warmiso=0\|1` | oversize-chunk isolation (one oversize chunk alone per frame); default on only when warmn==24 (legacy), off otherwise |
+Why: R2-3h diagnosed the 82 m/s core=1 late-frame episode as a warm-queue backlog (WARM_N=24 + oversize 1 mesh/frame + ring burst); `?warmn=96` removed it on the 3060 (0 late, pop = oracle). The new defaults are pending a Windows re-run (R2-3i-win-run).
