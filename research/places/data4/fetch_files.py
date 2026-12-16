@@ -40,10 +40,16 @@ def main():
     ap.add_argument("--cap-bytes", type=int, required=True)
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--with-xml", action="store_true", help="also fetch each file's vendor metadata XML")
+    ap.add_argument("--from-index", type=int, default=0, help="only files at list index >= N (second worker)")
+    ap.add_argument("--reverse", action="store_true", help="walk the list from the end (second worker, at most 2 workers)")
     a = ap.parse_args()
     cov = json.loads(Path(a.coverage).read_text())
     sel = sorted((n, v) for n, v in cov[a.tag].items() if v["project"] == a.project and v["city_overlap_m2"])
     total = sum(v["bytes"] for _, v in sel)
+    if a.from_index or a.reverse:
+        sel = sel[a.from_index:]
+        if a.reverse:
+            sel = sel[::-1]
     dest = Path(a.dest)
     dest.mkdir(parents=True, exist_ok=a.resume)
     log = open(dest / "fetch_log.txt", "a")
