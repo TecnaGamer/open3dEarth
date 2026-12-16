@@ -1,0 +1,299 @@
+r2m1_street13.9_stream_js core off | tiles 33 dt { n: 4027, p50: 16.7, p90: 16.7, p99: 16.8, max: 33.5, mean: 16.8 } work { n: 4027, p50: 3.6, p90: 6, p99: 8.5, max: 22.5, mean: 3.92 } flags { lateFrames: 0, stallFrames: [], late: false, stall: false } R1 {
+  ring: 2,
+  sms: 1.5,
+  fadeMs: 0,
+  wantIssued: 12,
+  ringIssued: 21,
+  wantBytes: 1883291,
+  ringBytes: 2823280,
+  ringCancels: 0,
+  ringEvictedUnshown: 0,
+  teleports: 0,
+  boostFrames: 0,
+  c3Issued: 0,
+  c3Bytes: 0,
+  texWaitMs: 2944,
+  warmRate: 299187,
+  fades: 0,
+  fadeSnaps: 0,
+  fadeShaderMiss: 0,
+  texWaits: 10,
+  units: {
+    tex: { n: 206, max: 4.4, over: 10, mean: 0.567 },
+    build: { n: 2284, max: 2, over: 1, mean: 0.021 },
+    warm: { n: 114, max: 290.3, over: 46, mean: 9.648 }
+  }
+}
+r2m1_street30_stream_js core off | tiles 33 dt { n: 1861, p50: 16.7, p90: 16.7, p99: 33.2, max: 50, mean: 16.85 } work { n: 1861, p50: 3.6, p90: 6.3, p99: 8.6, max: 21.8, mean: 3.88 } flags { lateFrames: 0, stallFrames: [ 602 ], late: false, stall: true } R1 {
+  ring: 2,
+  sms: 1.5,
+  fadeMs: 0,
+  wantIssued: 10,
+  ringIssued: 23,
+  wantBytes: 1561117,
+  ringBytes: 3145454,
+  ringCancels: 0,
+  ringEvictedUnshown: 0,
+  teleports: 0,
+  boostFrames: 0,
+  c3Issued: 0,
+  c3Bytes: 0,
+  texWaitMs: 2596,
+  warmRate: 370896,
+  fades: 0,
+  fadeSnaps: 0,
+  fadeShaderMiss: 0,
+  texWaits: 9,
+  units: {
+    tex: { n: 206, max: 1.9, over: 10, mean: 0.527 },
+    build: { n: 2284, max: 8.7, over: 1, mean: 0.022 },
+    warm: { n: 106, max: 24.5, over: 42, mean: 2.208 }
+  }
+}
+r2m1_street82_stream_js core off | tiles 33 dt { n: 671, p50: 16.7, p90: 16.7, p99: 33.4, max: 133.4, mean: 17.11 } work { n: 671, p50: 4, p90: 6.8, p99: 9, max: 19.6, mean: 4.4 } flags { lateFrames: 33, stallFrames: [ 236 ], late: true, stall: true } R1 {
+  ring: 2,
+  sms: 1.5,
+  fadeMs: 0,
+  wantIssued: 12,
+  ringIssued: 21,
+  wantBytes: 1883291,
+  ringBytes: 2823280,
+  ringCancels: 0,
+  ringEvictedUnshown: 0,
+  teleports: 0,
+  boostFrames: 0,
+  c3Issued: 3,
+  c3Bytes: 443544,
+  texWaitMs: 3426,
+  warmRate: 301861,
+  fades: 0,
+  fadeSnaps: 0,
+  fadeShaderMiss: 0,
+  texWaits: 10,
+  units: {
+    tex: { n: 206, max: 3, over: 12, mean: 0.573 },
+    build: { n: 2284, max: 1.1, over: 0, mean: 0.02 },
+    warm: { n: 113, max: 20.6, over: 45, mean: 2.209 }
+  }
+}
+LOCAL-MEASURED for real runs only. Single runs. Timer resolution estimate ~100 us in non-isolated Chromium, coarse call sums. Fits use unit totals. bufferData returns before GPU completion. Wrapper overhead included.
+r2m1_street13.9_stream_js warm units 114 GL buffer uploads 8901 warm bytes 80513362 R0 bytes 80507314
+a,b,c (decimal MB) {
+  msPerMB: -2.0355698687407884,
+  msPerMesh: 0.12449662884724172,
+  msPerUnit: 8.62761984402492,
+  R2: 0.0069549559537832595,
+  residualP95: -4.10713777616477,
+  absResidualP95: 15.353152146352066
+}
+median tile a*3.28, b*98 ms -6.676669169469785 12.200669627029688
+separate GL costs {
+  msPerMB: 2.0562959342626814,
+  msPerBuffer: -2.188287048478177,
+  msPerVAO: 8.92073969796174,
+  msPerUnit: 2.3618726456841204,
+  R2: 0.0696299700453511,
+  residualP95: -1.7582579858635201,
+  absResidualP95: 69.24518228114535
+} with meshes {
+  msPerMB: 3.7173056194773624,
+  msPerMesh: -29.90093040799389,
+  msPerUnit: 2.940331785475534,
+  msPerBuffer: 0.29316867282022957,
+  msPerVAO: 28.858684408816348,
+  R2: 0.23117762837541345,
+  residualP95: -5.684341886080802e-14,
+  absResidualP95: 14.963398711883201
+}
+warm ms 1099.9000000357628 bufferData + bufferSubData %, drawElements %, remainder % [ 2.9366305929322136, 0.11819256404024547, 96.94517684302754 ]
+texture units 206 total, image/storage, mip ms 116.89999985694885 106.2000002861023 0.19999998807907104
+L2 build + warm ms by run and tile (mixed units charged to first tile) { n: 25, p50: 9, p90: 13.7, p99: 731.2, max: 731.2, mean: 37.22 } mixed units 21
+stage frame tile level ms meshes chunks nBuf bufBytes bufMs nVao nAttrPtr nDraw drawMs textureCalls texMs mipMs nDel
+r2m1_street13.9_stream_js mixed ["warm",71,"2_1_1",2,290.30000001192093,34,0,136,815668,0.30000007152557373,34,100,34,0.09999996423721313,0,0,0,0]
+r2m1_street13.9_stream_js mixed ["warm",7,"0_0_0",0,206.60000002384186,11,0,43,136478,0.09999996423721313,18,32,11,0,9,0.30000001192092896,0,0]
+r2m1_street13.9_stream_js single ["warm",59,"2_1_1",2,162.10000002384186,2,0,8,20344,0,2,6,2,0,0,0,0,0]
+r2m1_street13.9_stream_js single ["warm",68,"2_1_1",2,134.70000004768372,98,0,392,1042602,0.8000000715255737,98,294,98,0.10000002384185791,0,0,0,0]
+r2m1_street13.9_stream_js single ["warm",62,"2_1_1",2,130.30000001192093,1,0,4,1696520,0.10000002384185791,1,3,1,0,0,0,0,0]
+r2m1_street13.9_stream_js mixed ["warm",668,"2_-1_0",2,4.599999964237213,17,0,68,820356,0.3999999761581421,17,53,17,0,0,0,0,0]
+r2m1_street13.9_stream_js single ["warm",1597,"2_-1_-1",2,4.399999976158142,82,0,328,1041616,1.100000023841858,82,247,82,0,0,0,0,0]
+r2m1_street13.9_stream_js single ["warm",1586,"2_-2_-1",2,4.199999988079071,67,0,268,648048,0.800000011920929,67,202,67,0,0,0,0,0]
+r2m1_street13.9_stream_js mixed ["warm",1598,"2_-1_-1",2,3.900000035762787,28,0,112,763182,0.5,28,77,28,0.09999996423721313,0,0,0,0]
+r2m1_street13.9_stream_js single ["warm",1635,"2_0_-2",2,3.400000035762787,88,0,352,566682,0.5000000596046448,88,259,88,0.20000004768371582,0,0,0,0]
+outside units, active frames GL ms { n: 4212, p50: 0.2, p90: 0.6, p99: 0.9, max: 1.6, mean: 0.27 } buffer, draw, image/storage, mip ms [ 0, 1136.7000035643578, 0, 0 ] worst frame ["frame",1751,null,null,1.6000002026557922,0,0,0,0,0,0,0,1269,1.6000002026557922,0,0,0,0]
+bufferData all calls, bytes, ms 8905 80537074 32.29999989271164
+bufferSubData all calls, bytes, ms 0 0 0
+texImage2D all calls, bytes, ms 3 0 0
+texSubImage2D all calls, bytes, ms 212 0 106.40000033378601
+texStorage2D all calls, bytes, ms 207 0 0.09999996423721313
+generateMipmap all calls, bytes, ms 207 0 0.19999998807907104
+createBuffer all calls, bytes, ms 8905 0 7.299999952316284
+deleteBuffer all calls, bytes, ms 0 0 0
+createVertexArray all calls, bytes, ms 3636 0 14.799999713897705
+deleteVertexArray all calls, bytes, ms 0 0 0
+vertexAttribPointer all calls, bytes, ms 7963 0 4.700000047683716
+drawElements all calls, bytes, ms 2531133 0 1138.0000035762787
+r2m1_street30_stream_js warm units 106 GL buffer uploads 8901 warm bytes 80513362 R0 bytes 80507314
+a,b,c (decimal MB) {
+  msPerMB: -0.5022169183098089,
+  msPerMesh: 0.04274061882201479,
+  msPerUnit: 1.6823211283197048,
+  R2: 0.10475658859391324,
+  residualP95: 1.4500021345181384,
+  absResidualP95: 2.449314106942487
+}
+median tile a*3.28, b*98 ms -1.6472714920561728 4.188580644557449
+separate GL costs {
+  msPerMB: 0.0902877219629016,
+  msPerBuffer: -0.31833179432173236,
+  msPerVAO: 1.3205760055807632,
+  msPerUnit: 0.7400123833741884,
+  R2: 0.3605118600492472,
+  residualP95: 1.8535250082611414,
+  absResidualP95: 5.201971221832663
+} with meshes {
+  msPerMB: 0.28836654183380117,
+  msPerMesh: -3.4737052711200205,
+  msPerUnit: 0.9480459505178664,
+  msPerBuffer: 0.039631515425406084,
+  msPerVAO: 3.355597969879195,
+  R2: 0.4872967562060263,
+  residualP95: 1.3753612627874787,
+  absResidualP95: 2.144879458103162
+}
+warm ms 234.10000002384186 bufferData + bufferSubData %, drawElements %, remainder % [ 12.772319535547897, 0.5553181432592703, 86.67236232119284 ]
+texture units 206 total, image/storage, mip ms 108.60000014305115 99.80000001192093 0.2999999523162842
+L2 build + warm ms by run and tile (mixed units charged to first tile) { n: 25, p50: 7.3, p90: 13.4, p99: 76.1, max: 76.1, mean: 10.08 } mixed units 21
+stage frame tile level ms meshes chunks nBuf bufBytes bufMs nVao nAttrPtr nDraw drawMs textureCalls texMs mipMs nDel
+r2m1_street30_stream_js mixed ["warm",10,"0_0_-1",0,24.5,21,0,63,160338,0.30000001192092896,28,42,21,0,9,0.19999998807907104,0,0]
+r2m1_street30_stream_js mixed ["warm",71,"2_1_1",2,21.799999952316284,35,0,140,822248,0.19999992847442627,35,103,35,0.09999996423721313,0,0,0,0]
+r2m1_street30_stream_js single ["warm",68,"2_1_1",2,16.19999998807907,98,0,392,1042602,0.9999999403953552,98,294,98,0,0,0,0,0]
+r2m1_street30_stream_js single ["warm",59,"2_1_1",2,9.699999988079071,2,0,8,20344,0,2,6,2,0,0,0,0,0]
+r2m1_street30_stream_js single ["warm",62,"2_1_1",2,8.800000011920929,1,0,4,1696520,0.09999996423721313,1,3,1,0,0,0,0,0]
+r2m1_street30_stream_js single ["warm",779,"2_-1_-1",2,4.5,73,0,292,991354,0.8999999165534973,73,220,73,0.09999996423721313,0,0,0,0]
+r2m1_street30_stream_js mixed ["warm",781,"2_-1_-1",2,4,36,0,144,768180,0.6999999284744263,36,101,36,0,0,0,0,0]
+r2m1_street30_stream_js single ["warm",795,"2_0_-1",2,3.899999976158142,79,0,316,868738,0.9000000357627869,79,237,79,0,0,0,0,0]
+r2m1_street30_stream_js single ["warm",350,"2_-1_2",2,3.700000047683716,22,0,88,741944,2.5,22,66,22,0,0,0,0,0]
+r2m1_street30_stream_js single ["warm",86,"2_1_0",2,3.399999976158142,82,0,328,1040046,0.8000000715255737,82,246,82,0.09999996423721313,0,0,0,0]
+outside units, active frames GL ms { n: 2038, p50: 0.2, p90: 0.6, p99: 0.9, max: 1.2, mean: 0.26 } buffer, draw, image/storage, mip ms [ 0.10000002384185791, 529.4999966025352, 0, 0 ] worst frame ["frame",1023,null,null,1.2000001072883606,0,0,0,0,0,0,0,1195,1.2000001072883606,0,0,0,0]
+bufferData all calls, bytes, ms 8905 80537074 30.000000059604645
+bufferSubData all calls, bytes, ms 0 0 0
+texImage2D all calls, bytes, ms 3 0 0
+texSubImage2D all calls, bytes, ms 212 0 99.69999992847443
+texStorage2D all calls, bytes, ms 207 0 0.30000007152557373
+generateMipmap all calls, bytes, ms 207 0 0.2999999523162842
+createBuffer all calls, bytes, ms 8905 0 8.799999952316284
+deleteBuffer all calls, bytes, ms 0 0 0
+createVertexArray all calls, bytes, ms 3636 0 11.800000309944153
+deleteVertexArray all calls, bytes, ms 0 0 0
+vertexAttribPointer all calls, bytes, ms 7963 0 4.900000154972076
+drawElements all calls, bytes, ms 1189731 0 530.7999963760376
+r2m1_street82_stream_js warm units 113 GL buffer uploads 8901 warm bytes 80513362 R0 bytes 80507314
+a,b,c (decimal MB) {
+  msPerMB: -0.05924797109681844,
+  msPerMesh: 0.05106742564075813,
+  msPerUnit: 1.2337829923183152,
+  R2: 0.15726771794733096,
+  residualP95: 0.5654871441894813,
+  absResidualP95: 2.71336911853159
+}
+median tile a*3.28, b*98 ms -0.19433334519756446 5.0046077127942965
+separate GL costs {
+  msPerMB: 0.4095280917090657,
+  msPerBuffer: -0.24207284789280975,
+  msPerVAO: 1.0214791034404234,
+  msPerUnit: 0.573611680824025,
+  R2: 0.3641575785938831,
+  residualP95: 0.8252622762869637,
+  absResidualP95: 3.0890250170691402
+} with meshes {
+  msPerMB: 0.404963241656103,
+  msPerMesh: -2.8988826751058374,
+  msPerUnit: 0.8383139282293336,
+  msPerBuffer: 0.05114367864836307,
+  msPerVAO: 2.7424360460392943,
+  R2: 0.41743904944251875,
+  residualP95: 0.27374909293323313,
+  absResidualP95: 2.1065786553115515
+}
+warm ms 249.59999990463257 bufferData + bufferSubData %, drawElements %, remainder % [ 11.698717685731069, 0.6410256269425252, 87.66025668732641 ]
+texture units 206 total, image/storage, mip ms 118.00000041723251 108.80000042915344 0.19999998807907104
+L2 build + warm ms by run and tile (mixed units charged to first tile) { n: 25, p50: 8.3, p90: 12.7, p99: 72, max: 72, mean: 10.7 } mixed units 21
+stage frame tile level ms meshes chunks nBuf bufBytes bufMs nVao nAttrPtr nDraw drawMs textureCalls texMs mipMs nDel
+r2m1_street82_stream_js mixed ["warm",59,"2_1_1",2,20.600000023841858,35,0,140,822248,0,35,103,35,0.09999996423721313,0,0,0,0]
+r2m1_street82_stream_js mixed ["warm",8,"0_0_0",0,19.80000001192093,26,0,73,243868,0.09999996423721313,33,47,26,0.10000002384185791,9,0.19999998807907104,0,0]
+r2m1_street82_stream_js single ["warm",56,"2_1_1",2,18.599999964237213,98,0,392,1042602,0.800000011920929,98,294,98,0.19999998807907104,0,0,0,0]
+r2m1_street82_stream_js single ["warm",47,"2_1_1",2,10.400000035762787,2,0,8,20344,0,2,6,2,0,0,0,0,0]
+r2m1_street82_stream_js single ["warm",50,"2_1_1",2,9.800000011920929,1,0,4,1696520,0.19999998807907104,1,3,1,0,0,0,0,0]
+r2m1_street82_stream_js single ["warm",74,"2_1_0",2,4.699999988079071,82,0,328,1040046,0.30000001192092896,82,246,82,0,0,0,0,0]
+r2m1_street82_stream_js single ["warm",398,"2_-1_-1",2,4,83,0,332,1044276,0.7999999523162842,83,250,83,0.10000002384185791,0,0,0,0]
+r2m1_street82_stream_js single ["warm",408,"2_0_-1",2,4,60,0,240,710528,0.7999998927116394,60,180,60,0.09999996423721313,0,0,0,0]
+r2m1_street82_stream_js single ["warm",67,"2_1_2",2,3.899999976158142,59,0,236,889112,0.6999999284744263,59,177,59,0,0,0,0,0]
+r2m1_street82_stream_js single ["warm",86,"2_0_2",2,3.800000011920929,89,0,356,1038830,0.6000000238418579,89,267,89,0,0,0,0,0]
+outside units, active frames GL ms { n: 844, p50: 0.2, p90: 0.6, p99: 0.9, max: 1.2, mean: 0.26 } buffer, draw, image/storage, mip ms [ 0.20000004768371582, 209.00000059604645, 0, 0 ] worst frame ["frame",475,null,null,1.199999988079071,0,0,0,0,0,0,0,1184,1.199999988079071,0,0,0,0]
+bufferData all calls, bytes, ms 8905 80537074 29.399999380111694
+bufferSubData all calls, bytes, ms 0 0 0
+texImage2D all calls, bytes, ms 3 0 0
+texSubImage2D all calls, bytes, ms 212 0 108.80000042915344
+texStorage2D all calls, bytes, ms 207 0 0.19999998807907104
+generateMipmap all calls, bytes, ms 207 0 0.19999998807907104
+createBuffer all calls, bytes, ms 8905 0 6.600000023841858
+deleteBuffer all calls, bytes, ms 0 0 0
+createVertexArray all calls, bytes, ms 3630 0 9.800000488758087
+deleteVertexArray all calls, bytes, ms 0 0 0
+vertexAttribPointer all calls, bytes, ms 7957 0 4.5000001192092896
+drawElements all calls, bytes, ms 424703 0 210.60000056028366
+pooled warm units 333 GL buffer uploads 26703 warm bytes 241540086 R0 bytes 241521942
+a,b,c (decimal MB) {
+  msPerMB: -1.1692473852220857,
+  msPerMesh: 0.07246832550241276,
+  msPerUnit: 4.134058594078865,
+  R2: 0.006484684817986808,
+  residualP95: -0.858773379830418,
+  absResidualP95: 6.471044485829452
+}
+median tile a*3.28, b*98 ms -3.835131423528441 7.1018958992364505
+separate GL costs {
+  msPerMB: 0.17507655960573695,
+  msPerBuffer: -0.7261451872590716,
+  msPerVAO: 2.9896088347772043,
+  msPerUnit: 2.0419119558519228,
+  R2: 0.03458784488205624,
+  residualP95: -0.47568647532542263,
+  absResidualP95: 10.768648368003598
+} with meshes {
+  msPerMB: 0.7775202203553713,
+  msPerMesh: -17.92975450867534,
+  msPerUnit: 3.1464892170995853,
+  msPerBuffer: 1.0206582402802837,
+  msPerVAO: 13.9021275460081,
+  R2: 0.12865869071089775,
+  residualP95: 8.914722018999,
+  absResidualP95: 9.252278761873185
+}
+warm ms 1583.5999999642372 bufferData + bufferSubData %, drawElements %, remainder % [ 5.771659463435622, 0.26521847371529056, 93.96312206284908 ]
+texture units 618 total, image/storage, mip ms 343.5000004172325 314.80000072717667 0.6999999284744263
+L2 build + warm ms by run and tile (mixed units charged to first tile) { n: 75, p50: 8.1, p90: 13.4, p99: 731.2, max: 731.2, mean: 19.33 } mixed units 63
+stage frame tile level ms meshes chunks nBuf bufBytes bufMs nVao nAttrPtr nDraw drawMs textureCalls texMs mipMs nDel
+r2m1_street13.9_stream_js mixed ["warm",71,"2_1_1",2,290.30000001192093,34,0,136,815668,0.30000007152557373,34,100,34,0.09999996423721313,0,0,0,0]
+r2m1_street13.9_stream_js mixed ["warm",7,"0_0_0",0,206.60000002384186,11,0,43,136478,0.09999996423721313,18,32,11,0,9,0.30000001192092896,0,0]
+r2m1_street13.9_stream_js single ["warm",59,"2_1_1",2,162.10000002384186,2,0,8,20344,0,2,6,2,0,0,0,0,0]
+r2m1_street13.9_stream_js single ["warm",68,"2_1_1",2,134.70000004768372,98,0,392,1042602,0.8000000715255737,98,294,98,0.10000002384185791,0,0,0,0]
+r2m1_street13.9_stream_js single ["warm",62,"2_1_1",2,130.30000001192093,1,0,4,1696520,0.10000002384185791,1,3,1,0,0,0,0,0]
+r2m1_street30_stream_js mixed ["warm",10,"0_0_-1",0,24.5,21,0,63,160338,0.30000001192092896,28,42,21,0,9,0.19999998807907104,0,0]
+r2m1_street30_stream_js mixed ["warm",71,"2_1_1",2,21.799999952316284,35,0,140,822248,0.19999992847442627,35,103,35,0.09999996423721313,0,0,0,0]
+r2m1_street82_stream_js mixed ["warm",59,"2_1_1",2,20.600000023841858,35,0,140,822248,0,35,103,35,0.09999996423721313,0,0,0,0]
+r2m1_street82_stream_js mixed ["warm",8,"0_0_0",0,19.80000001192093,26,0,73,243868,0.09999996423721313,33,47,26,0.10000002384185791,9,0.19999998807907104,0,0]
+r2m1_street82_stream_js single ["warm",56,"2_1_1",2,18.599999964237213,98,0,392,1042602,0.800000011920929,98,294,98,0.19999998807907104,0,0,0,0]
+outside units, active frames GL ms { n: 7094, p50: 0.2, p90: 0.6, p99: 0.9, max: 1.6, mean: 0.27 } buffer, draw, image/storage, mip ms [ 0.30000007152557373, 1875.2000007629395, 0, 0 ] worst frame ["frame",1751,null,null,1.6000002026557922,0,0,0,0,0,0,0,1269,1.6000002026557922,0,0,0,0]
+bufferData all calls, bytes, ms 26715 241611222 91.69999933242798
+bufferSubData all calls, bytes, ms 0 0 0
+texImage2D all calls, bytes, ms 9 0 0
+texSubImage2D all calls, bytes, ms 636 0 314.9000006914139
+texStorage2D all calls, bytes, ms 621 0 0.6000000238418579
+generateMipmap all calls, bytes, ms 621 0 0.6999999284744263
+createBuffer all calls, bytes, ms 26715 0 22.699999928474426
+deleteBuffer all calls, bytes, ms 0 0 0
+createVertexArray all calls, bytes, ms 10902 0 36.400000512599945
+deleteVertexArray all calls, bytes, ms 0 0 0
+vertexAttribPointer all calls, bytes, ms 23883 0 14.100000321865082
+drawElements all calls, bytes, ms 4145567 0 1879.4000005126

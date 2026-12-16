@@ -1,0 +1,55 @@
+02:09:00 pids server 6612 chrome 3396 node 3748
+02:09:01 EXCEPTION {"exceptionId":1,"text":"Uncaught (in promise) SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON","lineNumber":0,"columnNumber":0,"scriptId":"4","url":"http://127.0.0.1:8964/suite
+02:09:02 RENDERER Google Inc. (NVIDIA) | ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002503) Direct3D11 vs_5_0 ps_5_0, D3D11) | Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 | 1.149999976158142 | 2210x918
+02:09:02 plan r2_m1_js started
+02:09:04 r2_m1_js 0/3 r2m1_street13.9_stream_js try1 retries 0 errors 0
+02:10:15 r2_m1_js 1/3 r2m1_street13.9_stream_js try1 retries 0 errors 0
+02:10:17 r2_m1_js 1/3 r2m1_street30_stream_js try1 retries 0 errors 0
+02:10:53 r2_m1_js 2/3 r2m1_street82_stream_js try1 retries 0 errors 0
+02:11:09 r2_m1_js 3/3 r2m1_street82_stream_js try1 retries 0 errors 0
+02:11:11 r2_m1_js 3/3  try1 retries 0 errors 0
+02:11:11 plan r2_m1_js finished
+02:11:11 plan r2w_m1_core started
+02:11:13 r2w_m1_core 0/3 r2m1_street13.9_stream_core try1 retries 0 errors 0
+02:12:24 r2w_m1_core 1/3 r2m1_street13.9_stream_core try1 retries 0 errors 0
+02:12:26 r2w_m1_core 1/3 r2m1_street30_stream_core try1 retries 0 errors 0
+02:13:01 r2w_m1_core 2/3 r2m1_street30_stream_core try1 retries 0 errors 0
+02:13:03 r2w_m1_core 2/3 r2m1_street82_stream_core try1 retries 0 errors 0
+02:13:17 r2w_m1_core 3/3 r2m1_street82_stream_core try1 retries 0 errors 0
+02:13:19 r2w_m1_core 3/3  try1 retries 0 errors 0
+02:13:19 plan r2w_m1_core finished
+02:13:19 plan r2w_head started
+02:13:21 r2w_head 0/12 r2whead_street13.9_oracle_core0 try1 retries 0 errors 0
+02:14:34 r2w_head 1/12 r2whead_street13.9_oracle_core0 try1 retries 0 errors 0
+02:14:36 r2w_head 1/12 r2whead_street13.9_stream_core0 try1 retries 0 errors 0
+02:15:48 r2w_head 2/12 r2whead_street13.9_stream_core0 try1 retries 0 errors 0
+02:15:50 r2w_head 2/12 r2whead_street13.9_oracle_core1 try1 retries 0 errors 0
+02:17:05 r2w_head 3/12 r2whead_street13.9_oracle_core1 try1 retries 0 errors 0
+02:17:07 r2w_head 3/12 r2whead_street13.9_stream_core1 try1 retries 0 errors 0
+02:18:20 r2w_head 4/12 r2whead_street13.9_stream_core1 try1 retries 0 errors 0
+02:18:22 r2w_head 4/12 r2whead_street30_oracle_core0 try1 retries 0 errors 0
+02:19:01 r2w_head 5/12 r2whead_street30_stream_core0 try1 retries 0 errors 0
+02:19:39 r2w_head 6/12 r2whead_street30_oracle_core1 try1 retries 0 errors 0
+02:20:20 r2w_head 7/12 r2whead_street30_stream_core1 try1 retries 0 errors 0
+02:20:58 r2w_head 8/12 r2whead_street82_oracle_core0 try1 retries 0 errors 0
+02:21:17 r2w_head 9/12 r2whead_street82_oracle_core0 try1 retries 0 errors 0
+02:21:19 r2w_head 9/12 r2whead_street82_stream_core0 try1 retries 0 errors 0
+02:21:35 r2w_head 10/12 r2whead_street82_stream_core0 try1 retries 0 errors 0
+02:21:37 r2w_head 10/12 r2whead_street82_oracle_core1 try1 retries 0 errors 0
+02:21:56 r2w_head 11/12 r2whead_street82_oracle_core1 try1 retries 0 errors 0
+02:21:58 r2w_head 11/12 r2whead_street82_stream_core1 try1 retries 0 errors 0
+02:22:14 r2w_head 12/12 r2whead_street82_stream_core1 try1 retries 0 errors 0
+02:22:16 r2w_head 12/12  try1 retries 0 errors 0
+02:22:16 plan r2w_head finished
+02:22:16 plan r2w_units started
+02:22:18 r2w_units 0/6 r2wunits_street13.9_stream_core0 try1 retries 0 errors 0
+02:23:29 r2w_units 1/6 r2wunits_street13.9_stream_core1 try1 retries 0 errors 0
+02:24:42 r2w_units 2/6 r2wunits_street30_stream_core0 try1 retries 0 errors 0
+02:25:16 r2w_units 3/6 r2wunits_street30_stream_core0 try1 retries 0 errors 0
+02:25:18 r2w_units 3/6 r2wunits_street30_stream_core1 try1 retries 0 errors 0
+02:25:54 r2w_units 4/6 r2wunits_street82_stream_core0 try1 retries 0 errors 0
+02:26:08 r2w_units 5/6 r2wunits_street82_stream_core0 try1 retries 0 errors 0
+02:26:10 r2w_units 5/6 r2wunits_street82_stream_core1 try1 retries 0 errors 0
+02:26:27 r2w_units 6/6  try1 retries 0 errors 0
+02:26:27 plan r2w_units finished
+02:26:28 all done

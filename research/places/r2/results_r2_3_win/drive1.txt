@@ -1,0 +1,35 @@
+02:05:19 pids server 2516 chrome 2416 node 6332
+02:05:21 EXCEPTION {"exceptionId":1,"text":"Uncaught (in promise) SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON","lineNumber":0,"columnNumber":0,"scriptId":"4","url":"http://127.0.0.1:8964/suite
+02:05:22 RENDERER Google Inc. (NVIDIA) | ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002503) Direct3D11 vs_5_0 ps_5_0, D3D11) | Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 | 1.149999976158142 | 2210x918
+02:05:22 plan r2_smoke started
+02:05:24 r2_smoke 0/3 r2smoke_street30_oracle_base try1 retries 0 errors 0
+02:05:34 r2_smoke 1/3 r2smoke_street30_oracle_base try1 retries 0 errors 0
+02:05:36 r2_smoke 1/3 r2smoke_street30_stream_base try1 retries 0 errors 0
+02:05:45 r2_smoke 2/3 r2smoke_street30_stream_base try1 retries 0 errors 0
+02:05:47 r2_smoke 2/3 r2smoke_street30_stream_prof try1 retries 0 errors 0
+02:05:57 r2_smoke 3/3 r2smoke_street30_stream_prof try1 retries 0 errors 0
+02:05:59 r2_smoke 3/3  try1 retries 0 errors 0
+02:05:59 plan r2_smoke finished
+02:05:59 plan r2_failfirst started
+02:06:01 r2_failfirst 0/2 r2ff_street30_oracle_base try1 retries 0 errors 0
+02:06:11 r2_failfirst 1/2 r2ff_street30_oracle_base try1 retries 0 errors 0
+02:06:13 r2_failfirst 1/2 r2ff_street30_stream_base try1 retries 0 errors 0
+02:06:25 r2_failfirst 2/2  try1 retries 0 errors 0
+02:06:25 plan r2_failfirst finished
+02:06:25 plan r2w_smoke started
+02:06:27 r2w_smoke 0/3 r2wsmoke_street30_oracle_base try1 retries 0 errors 0
+02:06:35 r2w_smoke 1/3 r2wsmoke_street30_oracle_base try1 retries 0 errors 0
+02:06:37 r2w_smoke 1/3 r2wsmoke_street30_stream_base try1 retries 0 errors 0
+02:06:47 r2w_smoke 2/3 r2wsmoke_street30_stream_prof try1 retries 0 errors 0
+02:06:57 r2w_smoke 3/3 r2wsmoke_street30_stream_prof try1 retries 0 errors 0
+02:06:59 r2w_smoke 3/3  try1 retries 0 errors 0
+02:06:59 plan r2w_smoke finished
+02:06:59 plan r2w_failfirst started
+02:07:01 r2w_failfirst 0/3 r2wff_street30_oracle_base try1 retries 0 errors 0
+02:07:11 r2w_failfirst 1/3 r2wff_street30_oracle_base try1 retries 0 errors 0
+02:07:13 r2w_failfirst 1/3 r2wff_street30_stream_coreinject try1 retries 0 errors 0
+02:07:26 r2w_failfirst 2/3 r2wff_street30_stream_inject try1 retries 0 errors 0
+02:07:38 r2w_failfirst 3/3 r2wff_street30_stream_inject try1 retries 0 errors 0
+02:07:40 r2w_failfirst 3/3  try1 retries 0 errors 0
+02:07:40 plan r2w_failfirst finished
+02:07:41 all done
