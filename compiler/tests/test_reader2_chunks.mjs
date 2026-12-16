@@ -34,7 +34,7 @@ async function main(){
   const src=readFileSync(site+'/reader.js','utf8')
     .replace("import('./instr/core_glue.mjs')","import('"+site+"/instr/core_glue.mjs')")
     .replace('start();\n})();',`globalThis.boot=start().then(()=>({load,evict,warmQ,waitT,core:S.core,nodes:index.nodes,
-      step(){frameNo++;if(SMS)streamStep();else if(warmQ.length)warmStep();},
+      step(){frameNo++;this.aged=warmQ.some(n=>frameNo-n.warmF>=4);if(SMS)streamStep();else if(warmQ.length)warmStep();},
       get mem(){return mem;},get frame(){return frameNo;}}));})();`);
   Function(readFileSync(site+'/view.js','utf8'))();
   const view=globalThis.O3E_VIEW;
@@ -92,15 +92,16 @@ async function main(){
     const invalid=['corrupt','level','parts'].includes(fault);
     const workers=[],blobs=new Map(),buffers=new Set(),vaos=new Set(),bigFrames=new Set();
     const opts=new URLSearchParams(query),sms=Number(opts.get('sms'))>0;
-    const cap=Number(opts.get('warmn'))||(sms?24:96);
+    const cap=Number(opts.get('warmn'))||96;
     const isolate=opts.has('warmiso')?opts.get('warmiso')==='1':cap===24;
-    const isolatedAbove=isolate?524288:sms?1048576:4194304;
+
     let renderFrame=-1,frameMeshes=0;
     let compiled=false,api,count=0,bytes=0;
     const gl={getExtension:()=>null,createBuffer(){},bufferData(){},createVertexArray(){},drawElements(){},deleteBuffer(){},deleteVertexArray(){}};
     const renderer={domElement:el,capabilities:{isWebGL2:true},shadowMap:{},info:{memory:{},render:{}},
       getContext:()=>gl,setScissorTest(){},setScissor(){},render(scene){
         if(renderFrame!==api.frame){renderFrame=api.frame;frameMeshes=0;}
+        const isolatedAbove=isolate?524288:sms?(api.aged?2097152:1048576):4194304;
         scene.traverseVisible(x=>{
           if(!x.isMesh)return;
           frameMeshes++;
@@ -399,6 +400,7 @@ async function main(){
     assert.equal(core.count,expected);
   }
   assert.deepEqual(S.core.fallbacks,[]);assert.ok(S.core.on);
+  assert.equal(S.core.warmAuto,false);
   assert.deepEqual([S.core.tiles,S.core.chunks,S.core.draws,S.core.oversize,S.core.badBlob],[33,190,2251,36,0]);
   assert.equal(core.bigFrames.size,36);
   assert.deepEqual([S.obj.worker.length,S.fac.worker.length,S.geo.worker.length],[33,0,0]);
@@ -419,24 +421,27 @@ async function main(){
   // Replay B events relative to the first street82 V2 episode (3h analysis_diag,
   // run 1). Use actual worker draw charges. Isolate service from build/texture
   // contention and priority changes, with the R1 scissor and upload cost model.
-  function replay(source,options,arrivals){
-    let time=0,peak=0,age=0,due=0;
+  function replay(source,options,arrivals,upload=4,probe,noise=()=>1){
+    let time=0,peak=0,age=0,due=0,over=0;
     const frames=[],tiles=[];
     const win={};
     const hook=`renderer={shadowMap:{}};Lk={sky:{}};
       scissorRender=()=>charge(warmSel);
       window.tick=f=>{frameNo=f;if(SMS)streamStep();else warmStep();};
-      window.queue=warmQ;`;
+      window.queue=warmQ;
+      window.buildFirst=fn=>{buildQ.push({n:{}});buildOne=()=>{buildQ.shift();fn();};};
+      if(typeof learnWarmDraw==='function')window.learn=learnWarmDraw;`;
     Function('window','location','performance','charge',source.replace('start();\n})();',hook+'})();'))(
       win,{search:'?core=1'+options},{now:()=>time},sel=>{
         const bytes=sel.reduce((s,x)=>s+x.userData.wb,0);
-        time+=0.15+0.002*sel.length+4*bytes/1048576;
+        time+=noise()*(0.15+0.002*sel.length+upload*bytes/1048576);
         frames.push(sel.length);
       });
+    if(probe)probe(win,ms=>{time+=ms;});
     for(let f=-45;f<512;f++){
       for(const [at,charges] of arrivals)if(f===at){
         const warmM=charges.map(wb=>({isMesh:true,userData:{chunk:true,wb}}));
-        const n={at,state:'warm',warmM,warmI:0,obj:{traverse:fn=>warmM.forEach(fn)}};
+        const n={at,warmF:f+100,state:'warm',warmM,warmI:0,obj:{traverse:fn=>warmM.forEach(fn)}};
         tiles.push(n);win.queue.push(n);
       }
       if(f===0)due=win.queue.length;
@@ -445,15 +450,21 @@ async function main(){
           age=Math.max(age,f-n.at);
           if(f>=0){n.needF=f+100;n.pri=0;}
         }
+        const before=time,prior=frames.length;
+        const budget=f>=0?3:win.queue.some(n=>f-n.at>=4)?2:1.5;
         win.tick(f+100);
+        if(frames[prior]>1&&time-before>budget+1e-9)over++;
+        if(source===reader&&options===sms&&arrivals===street82&&frames.length>prior){
+          assert.ok(time-before<=budget+1e-9||frames[prior]===1,'frame allowance');
+        }
         peak=Math.max(peak,win.queue.reduce((s,n)=>s+n.warmM.length-n.warmI,0));
       }
-      if(f>=0&&!win.queue.length)break;
+      if(f>=0&&!win.queue.length&&tiles.length===arrivals.length)break;
     }
     assert.equal(tiles.length,arrivals.length);
     assert.ok(tiles.every(n=>n.state==='ready'&&n.warmI===n.warmM.length),'drain');
     assert.equal(win.O3E_STATS.r0.warmBytes,arrivals.flatMap(a=>a[1]).reduce((a,b)=>a+b,0));
-    return {peak,age,due,frames};
+    return {peak,age,due,frames,over};
   }
   const street82=Object.entries({
     '2_-1_-1':-40,'2_-1_-2':-37,'2_-1_-3':-23,
@@ -461,16 +472,48 @@ async function main(){
     '2_0_-1':-32,'2_0_-2':-31,'2_0_-3':-25,
     '2_1_-1':-27,'2_1_-2':-25,'2_1_-3':-18,'2_2_-3':-21,
   }).map(([id,at])=>[at,api.nodes.find(n=>n.id===id).warmM.map(x=>x.userData.wb)]);
+  console.log('street82 MiB',street82.flatMap(a=>a[1]).reduce((a,b)=>a+b,0)/1048576);
   const baseline=readFileSync(process.argv[4],'utf8');
   const sms='&sms=1.5&smsnow=3';
-  for(const opts of ['',sms]){
-    const old=replay(reader,opts+'&warmn=24',street82),now=replay(reader,opts+(opts?'&warmn=96':''),street82);
-    if(opts)assert.deepEqual(replay(reader,opts,street82),old,'SMS default');
-    for(const {peak,age,due,frames} of [old,now])console.log('street82',opts,{peak,age,due,units:frames.length});
-    assert.deepEqual(old,replay(baseline,opts,street82),'legacy replay');
+  for(const [opts,upload] of [['',4],[sms,4],[sms,1]]){
+    const old=replay(reader,opts+'&warmn=24',street82,upload),now=replay(reader,opts,street82,upload);
+    for(const {peak,age,due,frames} of [old,now])console.log('street82',opts,upload,{peak,age,due,units:frames.length});
+    assert.deepEqual(old,replay(baseline,opts,street82,upload),'legacy replay');
     assert.ok(old.peak>400&&old.age>20&&old.due>0,'legacy backlog');
     assert.ok(now.peak<old.peak&&now.age<old.age&&now.due<old.due,'backlog reduction');
-    if(!opts)assert.equal(now.due,0,'episode deadline');
+    if(opts)assert.ok(now.age<=(upload===1?11:41),'street82 age bound');
+    if(!opts||upload===1)assert.equal(now.due,0,'episode deadline');
+  }
+  // Reconstruct the review shapes with reproducible sizes and per-unit jitter.
+  function workloads(source){
+    function random(){
+      let seed=42;
+      return ()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+    }
+    for(const [name,count,width] of [['urgent',12,5],['noise A',12,5],['noise B',5,12]]){
+      const size=random(),urgent=name==='urgent';
+      const times=urgent?Array.from({length:64},(_,i)=>4*i):street82.map(a=>a[0]);
+      const arrivals=times.map(at=>[at,Array.from({length:count*width},(_,i)=>
+        i%width?0:Math.round(1024*(width===5?110+220*size():510+40*size())))]);
+      function run(opts){
+        const jitter=random();
+        const {age,peak,over}=replay(source,opts,arrivals,4,null,urgent?undefined:()=>0.5+jitter());
+        return {age,peak,over};
+      }
+      const old=run(sms+'&warmn=24'),now=run(sms);
+      if(source===reader)console.log(name,{old,now});
+      if(urgent)assert.ok(now.age<=old.age&&now.peak<=old.peak,'sustained backlog');
+      else assert.ok(now.over<=old.over,name);
+    }
+  }
+  workloads(reader);
+  for(const [from,to,why] of [
+    ['S.core.drawMs=0.004','S.core.drawMs=0.02',/sustained backlog/],
+    ['noisy?0.85*left:left','left',/noise B/],
+    ['allowance*Math.min(1,slow/rate)','allowance',/noise B/],
+  ]){
+    assert.equal(reader.split(from).length,2,from);
+    assert.throws(()=>workloads(reader.replace(from,to)),why,from);
   }
   function boundaries(source){
     const batch=(o,...charges)=>replay(source,o,[[0,charges]]).frames;
@@ -486,30 +529,110 @@ async function main(){
     assert.deepEqual(batch('&warmmb=0',1,2),[1,1],'zero budget');
     for(const opts of ['',sms]){
       const draws=[1,...Array(100).fill(0)];
-      assert.deepEqual(batch(opts,...draws),opts?[24,24,24,24,5]:[96,5],'mesh cap');
+      assert.deepEqual(batch(opts,...draws),[96,5],'mesh cap');
       assert.deepEqual(batch(opts+'&warmn=50',...draws),[50,50,1],'custom cap');
       assert.deepEqual(batch(opts+'&warmn=24',...draws),[24,24,24,24,5],'legacy cap');
     }
-    assert.deepEqual(batch(sms,1,big,1),[1,1,1],'SMS isolation');
+    replay(source,sms,[],4,win=>{
+      const ms=()=>win.O3E_STATS.core.drawMs;
+      win.learn(1,0);win.learn(0,1);
+      assert.equal(ms(),0.004,'empty sample');
+      win.learn(100,1);
+      assert.ok(Math.abs(ms()-0.0778)<1e-9,'upper clamp');
+      win.learn(0.1,1);
+      assert.ok(Math.abs(ms()-0.05506)<1e-9,'lower clamp');
+    });
+    assert.deepEqual(batch('&sms=0.158',0,0,0),[2,1],'exact time');
+    const zeros=Array(160).fill(0);
+    assert.deepEqual(batch('&sms=0.36',...zeros).slice(0,2),[52,61],'learn continuations');
+    // Frame 100 runs build before warm. Spending 0.5 ms leaves room for 87 draws.
+    const shared=replay(source,'&sms=1',[[0,zeros]],4,(w,spend)=>w.buildFirst(()=>spend(0.5)));
+    assert.equal(shared.frames[0],87,'earlier build');
+    const mixed=opts=>replay(source,opts,[[0,zeros.slice(0,101)]],4,w=>{
+      const tick=w.tick;
+      w.tick=f=>{
+        w.tick=tick;
+        for(const x of w.queue[0].warmM.slice(1))x.userData.chunk=false;
+        tick(f);
+      };
+    });
+    assert.equal(mixed('&sms=0.36').frames[0],52,'mixed batch');
+    assert.deepEqual(mixed('&sms=10').frames,[96,5],'mixed cap');
+    let stats;
+    const fallback=replay(source,'&sms=1',[[0,[131072]],[1,[120000,140000]]],4,w=>{
+      stats=w.O3E_STATS;
+      const tick=w.tick;
+      w.tick=f=>{
+        if(f===101){
+          assert.equal(stats.core.drawMs,0.004,'upload sample');
+          assert.ok(stats.r1.warmRate<260000&&stats.core.uploadRate===262144,'raw fallback rate');
+          for(const x of w.queue[0].warmM)x.userData.chunk=false;
+          w.queue[0].warmF=undefined;
+        }
+        tick(f);
+      };
+    });
+    assert.deepEqual(fallback.frames,[1,1,1],'fallback admission');
+    assert.equal(stats.core.warmAgeMax,0,'fallback age');
+    const aged=replay(source,sms,[[-20,Array(600).fill(0)]],4,w=>{stats=w.O3E_STATS;stats.core.drawMs=0.06;}).frames;
+    assert.ok(aged[3]<96&&aged[4]===96,'age boost');
+    assert.equal(stats.core.warmAuto,true);
+    assert.equal(stats.core.agedFrames,aged.length-4,'aged frames');
+    assert.equal(stats.core.warmAgeMax,aged.length-1,'service age');
+    assert.deepEqual(batch('&sms=0.36',...Array(60).fill(0)),[52,8],'draw budget');
+    assert.deepEqual(batch('&sms=0.36&warmn=96',...Array(60).fill(0)),[60],'fixed override');
+    assert.deepEqual(batch(sms+'&warmiso=1',1,big,1),[1,1,1],'SMS isolation');
     assert.deepEqual(batch(sms+'&warmiso=0',1,big,1),[3],'boost sharing');
-    assert.deepEqual(batch('&sms=1.5&warmiso=0',1,big,1),[1,1,1],'rate limit');
+    assert.deepEqual(batch('&sms=1.5&warmn=96&warmiso=0',1,big,1),[1,1,1],'rate limit');
+    const capped=replay(source,sms,[[-20,Array(40).fill(262144)]]).frames;
+    assert.equal(capped[4],1,'age time ceiling');
+    const packed=replay(source,'&sms=10',[[-20,Array(16).fill(big)]]).frames;
+    assert.deepEqual(packed.slice(0,5),[1,1,1,1,3],'aged ceiling');
     assert.deepEqual(batch('&sms=10&warmiso=0',big,big),[1,1],'unit ceiling');
   }
   boundaries(reader);
   for(const [from,to,why] of [
-    ["qn('warmn',SMS>0?24:96)","qn('warmn',24)",/sharing/],
+    ["qn('warmn',96)","qn('warmn',24)",/sharing/],
+    ["qn('warmn',null)===null","true",/fixed override/],
+    ['Math.min(2,SMS_NOW)','1e9',/age time ceiling/],
+    ['(sel.length+1)*S.core.drawMs','sel.length*S.core.drawMs',/exact time/],
+    ['frameNo-n.warmF>=4','frameNo-n.warmF>=3',/age boost|aged frames/],
+    ["qn('warmn',96)","qn('warmn',SMS>0?24:96)",/mesh cap/],
+    ['WARM_AUTO&&warmQ.some','WARM_AUTO||warmQ.some',/age boost|aged frames/],
+    ['if(adaptive&&!b)','if(adaptive)',/upload sample/],
+    ['if(WARM_AUTO&&hasChunk&&(sel.length||!force))','if(WARM_AUTO&&hasChunk)',/drain|tiles.length/],
+    ['d-WARM_FIXED_MS-0.002','d-0.002',/raw fallback rate/],
+    ['aged?2*WARM_UNIT','aged?4*WARM_UNIT',/aged ceiling/],
+    ['S.core.drawMs=0.004','S.core.drawMs=0.002',/empty sample/],
+    ['Math.min(2,SMS_NOW)','Math.min(2,SMS)',/age boost/],
+    ['0.7*S.core.drawMs+0.3*sample','0.3*S.core.drawMs+0.7*sample',/upper clamp/],
+    ['total/rate>budget','total/rate>=budget',/exact time/],
+    ['WARM_FIXED_MS=0.15','WARM_FIXED_MS=0',/lower clamp/],
+    ['if(count&&ms>0.02)','if(count)',/empty sample/],
+    ['left)*S.r1.warmRate);','left)*S.core.uploadRate);',/fallback admission/],
+    ['if(aged&&ceiling>B)','if(false)',/aged frames/],
+    ['frameNo-n.warmF);','frameNo-n.warmF+1);',/service age|fallback age/],
+    ['||(WARM_AUTO&&hasChunk)','',/mixed cap/],
+    ['if(WARM_AUTO&&hasChunk&&','if(WARM_AUTO&&x.userData.chunk&&',/mixed batch/],
+    ['Math.max(B,ceiling):B)-(performance.now()-t0)','Math.max(B,ceiling):B)',/earlier build/],
+    ['frameNo-n.warmF>=4','frameNo-n.warmF>=5',/age boost/],
+    ['if(count&&ms>0.02)','if(ms>0.02)',/empty sample/],
+    ['Math.min(0.25,Math.max(0.002','Math.min(1,Math.max(0.002',/upper clamp/],
+    ['Math.max(0.002,(ms','Math.max(0,(ms',/lower clamp/],
+    ['if(adaptive&&!b)','if(false)',/learn continuations/],
+    ['WARM_FIXED_MS+(sel.length+1)*S.core.drawMs','0',/exact time/],
     ['WARM_ISO&&','false&&',/isolation/],
     ['WARM_N===24','WARM_N<=24',/below 24/],
     ['WARM_ISO&&','WARM_N===24&&',/force isolation/],
     ["Q.get('warmiso')==='1'","true",/disable isolation/],
-    ['SMS>0?24:96','96',/mesh cap/],
     ['if(big)oversizeFrame=frameNo;','',/isolation/],
     ['(big&&sel.length)','false',/isolation/],
     ['sel.length>=WARM_N','sel.length>WARM_N',/mesh cap/],
-    ["qn('warmn',SMS>0?24:96)",'96',/isolation/],
+    ["qn('warmn',96)",'96',/isolation/],
     ['bytes+x.userData.wb>lim','bytes+x.userData.wb>=lim',/exact fit/],
-    ['Math.min(WARM_UNIT,','Math.min(Infinity,',/unit ceiling/],
-    ['Math.max(0,left)*S.r1.warmRate','Infinity',/rate limit/],
+    ['aged?2*WARM_UNIT:WARM_UNIT','WARM_UNIT',/aged ceiling/],
+    ['aged?2*WARM_UNIT:WARM_UNIT','Infinity',/aged ceiling/],
+    ['Math.min(WARM_UNIT,Math.max(0,left)*S.r1.warmRate),!did','Infinity,!did',/rate limit/],
   ]){
     assert.equal(reader.split(from).length,2,from);
     assert.throws(()=>boundaries(reader.replace(from,to)),why,from);
@@ -620,6 +743,20 @@ async function main(){
     api.evict(n);
   }
   await core.close();
+  const auto=await open('core=1&sms=1.5&coreinject=2&prof=1');
+  const stamps=[];
+  auto.api.warmQ.push=function(n){
+    stamps.push([n.warmF,auto.api.frame]);
+    return Array.prototype.push.call(this,n);
+  };
+  const first=await auto.load(i);
+  auto.api.evict(first);
+  const retry=await auto.load(i);
+  assert.equal(auto.S.core.fallbacks.length,1);
+  assert.ok(first===retry&&stamps.length===2&&stamps[0][1]<stamps[1][1]);
+  assert.equal(stamps[0][0],stamps[0][1],'chunk load stamp');
+  assert.equal(stamps[1][0],undefined,'fallback load stamp');
+  await auto.close();
   const single=await open('core=1&coreinject=2&prof=1&fix=8&warmn=24');
   compare(await single.load(i),js.api.nodes[i],single.blobs.get(1));
   assert.equal(single.S.prof.bufferData.reduce((a,b)=>a+b,0),single.count);

@@ -15,11 +15,11 @@
 'use strict';
 const V=window.O3E_VIEW,$=function(id){return document.getElementById(id);};
 const Q=new URLSearchParams(location.search),AREA=Q.get('area')||'fellspoint',CORE_REQUESTED=Q.get('core')==='1';
-// Keep historical all stable. Only an absent fix parameter permits the core default, including on fallback.
+// Keep historical all stable. Core defaults survive fallback. Prefix numeric additions with + (decoded as space) or %2B.
 const FIXES=[1,2,3,4,5,6,7,8,9],FX={},KNOWN_FIXES=FIXES.concat([10,11,12,13,14]),FIX_ON=[1,2],OLD=(Q.get('fix')||'').split(',').indexOf('off')>=0;
 (function(){const f=Q.get('fix')||'';if(!OLD)FIX_ON.forEach(function(k){FX[k]=true;});
-  if(!Q.has('fix')&&CORE_REQUESTED)FX[10]=true;
-  (f==='all'?FIXES:f.split(',').map(Number)).forEach(function(k){if(KNOWN_FIXES.indexOf(k)>=0)FX[k]=true;});})();
+  if(CORE_REQUESTED&&!OLD&&(!Q.has('fix')||/^[+ ]\d/.test(f)))FX[10]=true;
+  (f==='all'?FIXES:f.split(',').map(v=>CORE_REQUESTED&&/^[+ ]{2}/.test(v)?NaN:Number(v))).forEach(function(k){if(KNOWN_FIXES.indexOf(k)>=0)FX[k]=true;});})();
 function qn(k,d){return Q.has(k)&&Q.get(k)!==''&&isFinite(+Q.get(k))?+Q.get(k):d;}
 const SSE_PX=Q.has('sse')?+Q.get('sse'):24,MAX_INFLIGHT=6;
 let BUDGET=(Q.has('budget')?+Q.get('budget'):(/Mobi|Android/.test(navigator.userAgent)?150:400))*1048576;   // ?budget=<MB>: test knob
@@ -42,9 +42,17 @@ S.r1={ring:RING_T,sms:SMS,fade:FADE_MS,wantIssued:0,ringIssued:0,wantBytes:0,rin
 const U=S.r1.units;
 const PROF=Q.get('prof')==='1';
 S.core={on:false,why:CORE_REQUESTED?'unavailable':'off',tiles:0,chunks:0,draws:0,oversize:0,fallbacks:[],badBlob:0,compileMs:null};
-const CORE=CORE_REQUESTED&&!OLD,CHUNK_LIMIT=524288,WARM_N=Math.max(1,Math.floor(qn('warmn',SMS>0?24:96))),
+const CORE=CORE_REQUESTED&&!OLD,CHUNK_LIMIT=524288,WARM_N=Math.max(1,Math.floor(qn('warmn',96))),
+  WARM_AUTO=CORE&&SMS>0&&qn('warmn',null)===null,WARM_FIXED_MS=0.15,
   WARM_ISO=Q.has('warmiso')?Q.get('warmiso')==='1':WARM_N===24;
 if(CORE){S.core.warmN=WARM_N;S.core.warmIso=WARM_ISO;}
+if(CORE&&!FX[10])S.core.notes=['Explicit fix list disables default 10. Use fix=+14 to add 14 or include 10 in the list.'];
+if(CORE)S.core.warmAuto=WARM_AUTO;
+const uploadSamples=[];
+if(WARM_AUTO){
+  S.core.drawMs=0.004;S.core.uploadRate=S.r1.warmRate;
+  S.core.agedFrames=0;S.core.warmAgeMax=0;
+}
 let coreConfig=null,readBlob=null,oversizeFrame=-1;
 function coreFallback(stage){
   S.core.on=false;S.core.why=stage;S.core.fallbacks.push({stage});
@@ -517,7 +525,9 @@ async function load(n){n.state='loading';inflight++;n.loads=(n.loads||0)+1;if(n.
     mem+=n.raw+(n.facBytes||0)+(n.geoBytes||0);n.memE=n.raw+(n.facBytes||0)+(n.geoBytes||0);n.fa=1;n.ft=0;
     if(n.c3){mem3+=n.memE-n.c3E;n.c3E=n.memE;}
     if(FX[1]){n.state='warm';n.warmM=[];n.warmI=0;n.warmDone=false;n.warmT=null;o.traverse(function(x){if(x.isMesh)n.warmM.push(x);});
-      if(FX[2]&&SMS>0)texNeed(n);warmQ.push(n);}            // B2 gate: only with the streaming budget (both wait for a GPU run)
+      if(FX[2]&&SMS>0)texNeed(n);
+      if(WARM_AUTO)n.warmF=n.warmM.some(x=>x.userData.chunk)?frameNo:undefined;
+      warmQ.push(n);}
     else n.state='ready';
     SW+=performance.now()-t3;}
   catch(e){if(n.cancelled||(e&&e.name==='AbortError'))n.state=null;else{n.state='failed';fail(e);}}
@@ -590,17 +600,30 @@ function warmOnly(sel){
   }
 }
 // force: take one mesh even when it is larger than lim (so the queue always moves)
-function warmRun(lim,force){const sel=warmSel,tiles=warmTiles;let bytes=0;sel.length=0;tiles.length=0;
+function warmRun(lim,force,left){const sel=warmSel,tiles=warmTiles;let bytes=0,hasChunk=false;sel.length=0;tiles.length=0;
+  // Keep stable traces at full capacity. Guard noisy uploads against recent slow samples.
+  const slow=WARM_AUTO?Math.min(...uploadSamples):Infinity;
+  const noisy=WARM_AUTO&&Math.max(...uploadSamples)>1.15*slow;
+  const allowance=noisy?0.85*left:left;
   while(warmQ.length&&(bytes<lim||(force&&!sel.length))){urgent(warmQ,false);const n=warmQ[0];if(n.state!=='warm'){warmQ.shift();continue;}
     tiles.push(n);let fit=true;
     while(n.warmI<n.warmM.length){const x=n.warmM[n.warmI];if(x.userData.wb==null)x.userData.wb=geoBytes(x.geometry);
+      if(WARM_AUTO&&!hasChunk&&!x.userData.chunk)lim=Math.min(WARM_UNIT,Math.max(0,left)*S.r1.warmRate);
       if(bytes+x.userData.wb>lim&&(sel.length||!force)){fit=false;break;}
       if(CORE){
-        // The byte check above already isolates an over-budget upload.
+        // Only the forced first draw may exceed the remaining allowance.
+        if(x.userData.chunk)hasChunk=true;
+        if(WARM_AUTO&&hasChunk&&(sel.length||!force)){
+          const total=bytes+x.userData.wb;
+          const rate=S.core.uploadRate;
+          const budget=noisy&&total>CHUNK_LIMIT?allowance*Math.min(1,slow/rate):allowance;
+          if(WARM_FIXED_MS+(sel.length+1)*S.core.drawMs+total/rate>budget){fit=false;break;}
+        }
         const big=WARM_ISO&&x.userData.chunk&&x.userData.wb>CHUNK_LIMIT;
-        if(oversizeFrame===frameNo||(big&&sel.length)||(x.userData.chunk&&sel.length>=WARM_N)){fit=false;break;}
+        if(oversizeFrame===frameNo||(big&&sel.length)||((x.userData.chunk||(WARM_AUTO&&hasChunk))&&sel.length>=WARM_N)){fit=false;break;}
         if(big)oversizeFrame=frameNo;
       }
+      if(WARM_AUTO&&x.userData.chunk)S.core.warmAgeMax=Math.max(S.core.warmAgeMax,frameNo-n.warmF);
       n.warmI++;sel.push(x);bytes+=x.userData.wb;}
     if(fit&&n.warmI>=n.warmM.length){warmQ.shift();n.warmDone=true;}else break;}
   if(sel.length){
@@ -723,14 +746,44 @@ function texUrgent(){let b=null,bk=9e9;
   if(b&&b.warmT&&texQ.length>1&&b.warmT.indexOf(texQ[0][0])<0)for(let i=1;i<texQ.length;i++)if(b.warmT.indexOf(texQ[i][0])>=0){const x=texQ[i];texQ[i]=texQ[0];texQ[0]=x;break;}
   return bk;}
 function unit(st,t){const d=performance.now()-t;st.n++;st.ms+=d;if(d>st.max)st.max=d;if(d>SMS)st.over++;return d;}
+// Continuations isolate draw cost from buffer uploads. Keep the adaptive byte rate
+// conservative (includes draw work above the floor), and don't train on empty or sub-tick units.
+function learnWarmDraw(ms,count){
+  if(count&&ms>0.02){
+    const sample=Math.min(0.25,Math.max(0.002,(ms-WARM_FIXED_MS)/count));
+    S.core.drawMs=0.7*S.core.drawMs+0.3*sample;
+  }
+}
 function streamStep(){const t0=performance.now();let did=0;
   const B=Math.min(urgent(buildQ,true),urgent(warmQ,false),texUrgent())<1e8?SMS_NOW:SMS;if(B>SMS)S.r1.boostFrames++;
   for(let j=0;j<3;j++){const st=(frameNo+j)%3;
     if(st===0){while(texQ.length&&(!did||performance.now()-t0<B)){const t=performance.now();texOne();unit(U.tex,t);did++;texUrgent();}}
     else if(st===1){while(buildQ.length&&(!did||performance.now()-t0<B)){const t=performance.now();buildOne();unit(U.build,t);did++;}}
-    else if(warmQ.length){const left=B-(performance.now()-t0);
-      if(left>0||!did){const t=performance.now(),b=warmRun(Math.min(WARM_UNIT,Math.max(0,left)*S.r1.warmRate),!did);      // at most WARM_UNIT per unit, whatever the measured rate says
-        if(b>0||(CORE&&warmSel.length)){const d=unit(U.warm,t);did++;if(b>S.r1.warmUnitMax)S.r1.warmUnitMax=b;if(b>0&&d>0.02)S.r1.warmRate=0.7*S.r1.warmRate+0.3*Math.min(8388608,Math.max(32768,b/d));}}}}
+    else if(warmQ.length){
+      // Extend only warm service, never the following build or texture loops.
+      const ceiling=Math.min(2,SMS_NOW);
+      const aged=WARM_AUTO&&warmQ.some(n=>frameNo-n.warmF>=4);
+      if(aged&&ceiling>B)S.core.agedFrames++;
+      const left=(aged?Math.max(B,ceiling):B)-(performance.now()-t0);
+      if(left>0||!did){const t=performance.now(),b=warmRun(WARM_AUTO?(aged?2*WARM_UNIT:WARM_UNIT):Math.min(WARM_UNIT,Math.max(0,left)*S.r1.warmRate),!did,left);
+        if(b>0||(CORE&&warmSel.length)){const d=unit(U.warm,t);did++;
+          const adaptive=WARM_AUTO&&warmSel.some(x=>x.userData.chunk);
+          if(adaptive&&!b)learnWarmDraw(d,warmSel.length);
+          if(b>S.r1.warmUnitMax)S.r1.warmUnitMax=b;
+          if(b>0&&d>0.02){
+            // Fallback sees the historical raw rate, even after a chunk unit.
+            S.r1.warmRate=0.7*S.r1.warmRate+0.3*Math.min(8388608,Math.max(32768,b/d));
+            if(adaptive){
+              const uploadMs=Math.max(0.02,d-WARM_FIXED_MS-0.002*warmSel.length);
+              const sample=Math.min(8388608,Math.max(32768,b/uploadMs));
+              S.core.uploadRate=0.7*S.core.uploadRate+0.3*sample;
+              uploadSamples.push(sample);if(uploadSamples.length>8)uploadSamples.shift();
+            }
+          }
+        }
+      }
+    }
+  }
   waitStep();SIN+=performance.now()-t0;}
 
 // ---- LOD selection (replacement refinement: a parent stays until every in-view child is ready)

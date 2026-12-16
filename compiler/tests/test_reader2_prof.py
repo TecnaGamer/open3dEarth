@@ -303,12 +303,19 @@ def test_r23f_fly():
     ("", [1, 2, 10]), ("&fix=", [1, 2]), ("&fix=off", []),
     ("&fix=8", [1, 2, 8]), ("&fix=all", list(range(1, 10))),
     ("&fix=3,8,14", [1, 2, 3, 8, 14]),
+    ("&fix=+14", [1, 2, 10, 14]), ("&fix=%2B14,8", [1, 2, 8, 10, 14]),
+    ("&fix=+14,off", [14]), ("&fix=++14", [1, 2]), ("&fix=%2B%2B14", [1, 2]),
     ("&fix=14", [1, 2, 14]), ("&fix=10,14", [1, 2, 10, 14]),
 ])
 def test_core_fix_precedence(suffix, expected):
     data = simulate(Q.replace("core=0", "core=1") + "&prof=1" + suffix, compile_probe=True)
     r = data["result"]
     assert r["fixes"] == expected
+    if "off" not in suffix:
+        assert r["core"]["warmAuto"] is True
+        assert r["core"]["agedFrames"] == r["core"]["warmAgeMax"] == 0
+    if 14 in expected and 10 not in expected and "off" not in suffix:
+        assert "10" in r["core"]["notes"][0]
     p = r["prof"]
     assert ("matrixAutoUpdateOff" in p) == (10 in expected)
     assert ("bootCompileMs" in p) == (14 in expected)
