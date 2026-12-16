@@ -53,3 +53,6 @@ The generator must cope with different data availability and quality. Use the be
 
 ## AD (2026-12-07, user, requirements/USER_DIRECTIVE_2026-12-07_3d_facades.md)
 Building facades are to be real 3D geometry (windows, balconies, and the distinctive shapes of different buildings), in place of photos stretched over blocks. Photos and scans become evidence of where elements are and what they look like.
+
+## AE (2026-12-15, coordinator, provisional; reversible)
+Reader core (research/places/r2/DESIGN.md): (1) the reader's Rust core is built in slices R2-0..R2-9; pipeline + output blob first, facade rule port inside R2. (2) Arithmetic policy: checked arithmetic by default; explicit wrapping only in range-guarded hot kernels, each with a checked `paranoid` twin run in tests (basis: browser benchmark research/places/r0/wasm_browser/NOTES.txt: K3 with checks is a tie or loss, without checks 2.5-3.1x; K1/K2 ship with checks). (3) GPU-compressed textures with mips (KTX2/Basis, owner-approved trial) are reopened to address the 2 ms first-use upload line. (4) After R2-9 the reader fails closed without WebAssembly (no JS fallback); decided at R2-9, not before. Evidence labels: LOCAL-MEASURED (browser benchmark), DEDUCED (policy).
