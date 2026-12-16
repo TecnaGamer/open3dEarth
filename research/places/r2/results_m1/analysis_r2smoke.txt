@@ -1,0 +1,80 @@
+r2smoke_street30_oracle_base core off | tiles 20 dt { n: 361, p50: 16.7, p90: 16.7, p99: 16.8, max: 16.8, mean: 16.67 } work { n: 361, p50: 2.6, p90: 3.4, p99: 4.4, max: 11, mean: 2.6 } flags { lateFrames: 0, stallFrames: [], late: false, stall: false } R1 {
+  ring: 2,
+  sms: 0,
+  fadeMs: 0,
+  wantIssued: 14,
+  ringIssued: 0,
+  wantBytes: 2269351,
+  ringBytes: 0,
+  ringCancels: 0,
+  ringEvictedUnshown: 0,
+  teleports: 0,
+  boostFrames: 0,
+  c3Issued: 0,
+  c3Bytes: 0,
+  texWaitMs: 0,
+  warmRate: 262144,
+  fades: 0,
+  fadeSnaps: 0,
+  fadeShaderMiss: 0,
+  texWaits: 0,
+  units: {
+    tex: { n: 0, max: 0, over: 0, mean: 0 },
+    build: { n: 0, max: 0, over: 0, mean: 0 },
+    warm: { n: 0, max: 0, over: 0, mean: 0 }
+  }
+}
+r2smoke_street30_stream_base core off | tiles 20 dt { n: 361, p50: 16.7, p90: 16.7, p99: 16.8, max: 16.8, mean: 16.67 } work { n: 361, p50: 2.7, p90: 4, p99: 8.8, max: 11.3, mean: 2.95 } flags { lateFrames: 0, stallFrames: [], late: false, stall: false } R1 {
+  ring: 2,
+  sms: 0,
+  fadeMs: 0,
+  wantIssued: 13,
+  ringIssued: 7,
+  wantBytes: 2079704,
+  ringBytes: 947300,
+  ringCancels: 0,
+  ringEvictedUnshown: 0,
+  teleports: 0,
+  boostFrames: 0,
+  c3Issued: 0,
+  c3Bytes: 0,
+  texWaitMs: 0,
+  warmRate: 262144,
+  fades: 0,
+  fadeSnaps: 0,
+  fadeShaderMiss: 0,
+  texWaits: 0,
+  units: {
+    tex: { n: 0, max: 0, over: 0, mean: 0 },
+    build: { n: 0, max: 0, over: 0, mean: 0 },
+    warm: { n: 0, max: 0, over: 0, mean: 0 }
+  }
+}
+r2smoke_street30_stream_prof core off | tiles 20 dt { n: 361, p50: 16.7, p90: 16.7, p99: 16.8, max: 16.8, mean: 16.67 } work { n: 361, p50: 3.2, p90: 4.2, p99: 8.1, max: 11.8, mean: 3.27 } flags { lateFrames: 0, stallFrames: [], late: false, stall: false } R1 {
+  ring: 2,
+  sms: 1,
+  fadeMs: 0,
+  wantIssued: 10,
+  ringIssued: 10,
+  wantBytes: 1561117,
+  ringBytes: 1465887,
+  ringCancels: 0,
+  ringEvictedUnshown: 0,
+  teleports: 0,
+  boostFrames: 0,
+  c3Issued: 0,
+  c3Bytes: 0,
+  texWaitMs: 1904,
+  warmRate: 892463,
+  fades: 0,
+  fadeSnaps: 0,
+  fadeShaderMiss: 0,
+  texWaits: 6,
+  units: {
+    tex: { n: 166, max: 6, over: 15, mean: 0.709 },
+    build: { n: 1204, max: 4.5, over: 2, mean: 0.033 },
+    warm: { n: 63, max: 13, over: 25, mean: 1.535 }
+  }
+}
+r2smoke_street30_stream_base vs oracle {"path":"street","speed":30,"fixes":[1,2],"frames":361,"dt":{"oracle":{"n":361,"p50":16.7,"p90":16.7,"p99":16.8,"max":16.8,"mean":16.67},"stream":{"n":361,"p50":16.7,"p90":16.7,"p99":16.8,"max":16.8,"mean":16.67}},"work":{"oracle":{"n":361,"p50":2.6,"p90":3.4,"p99":4.4,"max":11,"mean":2.6},"stream":{"n":361,"p50":2.7,"p90":4,"p99":8.8,"max":11.3,"mean":2.95}},"streamWork":{"n":361,"p50":0,"p90":0.1,"p99":4.6,"max":10.6,"mean":0.15},"p99":{"delta":0,"pass":true},"worst":{"limit":32.8,"framesOver":0,"pass":true},"mainWork":{"p99":4.6,"pass":false,"outsideP99":1.1,"insideP99":3.2,"max":10.6},"late":{"frames":0,"frac":0,"oracleFrames":0,"pass":true,"episodes":0,"longestMs":0},"pop":{"swaps":0,"maxPct":null,"oracleMaxPct":null,"fadeMs":0,"pass":null,"hardMaxPct":null,"perFrame":false,"over05":null},"flags":{"stall":false,"late":false},"r1":{"ring":2,"sms":0,"fadeMs":0,"wantIssued":13,"ringIssued":7,"wantBytes":2079704,"ringBytes":947300,"ringCancels":0,"ringEvictedUnshown":0,"teleports":0,"boostFrames":0,"c3Issued":0,"c3Bytes":0,"texWaitMs":0,"warmRate":262144,"fades":0,"fadeSnaps":0,"fadeShaderMiss":0,"texWaits":0,"units":{"tex":{"n":0,"max":0,"over":0,"mean":0},"build":{"n":0,"max":0,"over":0,"mean":0},"warm":{"n":0,"max":0,"over":0,"mean":0}}},"gated":true,"pass":false,"pass84":null}
+r2smoke_street30_stream_prof vs oracle {"path":"street","speed":30,"fixes":[1,2],"frames":361,"dt":{"oracle":{"n":361,"p50":16.7,"p90":16.7,"p99":16.8,"max":16.8,"mean":16.67},"stream":{"n":361,"p50":16.7,"p90":16.7,"p99":16.8,"max":16.8,"mean":16.67}},"work":{"oracle":{"n":361,"p50":2.6,"p90":3.4,"p99":4.4,"max":11,"mean":2.6},"stream":{"n":361,"p50":3.2,"p90":4.2,"p99":8.1,"max":11.8,"mean":3.27}},"streamWork":{"n":361,"p50":0,"p90":0.1,"p99":1.7,"max":4,"mean":0.15},"p99":{"delta":0,"pass":true},"worst":{"limit":32.8,"framesOver":0,"pass":true},"mainWork":{"p99":1.7,"pass":true,"outsideP99":0,"insideP99":1.7,"max":4},"late":{"frames":0,"frac":0,"oracleFrames":0,"pass":true,"episodes":0,"longestMs":0},"pop":{"swaps":0,"maxPct":null,"oracleMaxPct":null,"fadeMs":0,"pass":null,"hardMaxPct":null,"perFrame":false,"over05":null},"flags":{"stall":false,"late":false},"r1":{"ring":2,"sms":1,"fadeMs":0,"wantIssued":10,"ringIssued":10,"wantBytes":1561117,"ringBytes":1465887,"ringCancels":0,"ringEvictedUnshown":0,"teleports":0,"boostFrames":0,"c3Issued":0,"c3Bytes":0,"texWaitMs":1904,"warmRate":892463,"fades":0,"fadeSnaps":0,"fadeShaderMiss":0,"texWaits":6,"units":{"tex":{"n":166,"max":6,"over":15,"mean":0.709},"build":{"n":1204,"max":4.5,"over":2,"mean":0.033},"warm":{"n":63,"max":13,"over":25,"mean":1.535}}},"gated":true,"pass":true,"pass84":null}
