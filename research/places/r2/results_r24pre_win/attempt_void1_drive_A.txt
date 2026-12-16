@@ -1,0 +1,11 @@
+10:00:19 pids server 3968 chrome 2700 node 8080
+10:00:20 EXCEPTION {"exceptionId":1,"text":"Uncaught (in promise) SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON","lineNumber":0,"columnNumber":0,"scriptId":"4","url":"http://127.0.0.1:8874/suite
+10:00:21 RENDERER Google Inc. (NVIDIA) | ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002503) Direct3D11 vs_5_0 ps_5_0, D3D11) | Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 | 1.149999976158142 | 2210x918
+10:00:21 plan r24A started
+10:00:24 r24A 0/15 r24A_prime_0_30_stream_P0 try1 retries 0 errors 0
+10:00:42 r24A 1/15 r24A_prime_0_30_stream_P0 try1 retries 0 errors 1
+10:00:44 r24A 1/15 r24A_prime_0_30_stream_P4 try1 retries 0 errors 1
+10:01:18 r24A 2/15 r24A_prime_0_30_stream_P4 try1 retries 0 errors 1
+10:01:20 r24A 2/15 r24A_prime_0_30_stream_P1a try1 retries 0 errors 1
+10:01:24 STOP STOP file
+10:01:26 stopped

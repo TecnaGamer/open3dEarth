@@ -1,0 +1,171 @@
+=== r3ip1_street30_stream_v11.json  id=r3ip1_street30_stream_v11 fixes=[1, 2, 10, 14] fixesEffective=[14, 10] bootCompileMs=69.7 bootPrograms=10 units=38 frames=1985 multi=[0, 1, 2, 6, 7, 11, 23, 36] dropped=0
+programs(top-level)= 10  core warmN= 96 warmIso= False chunks= 190
+units over 2 ms: 23 of 38; max 7.10
+outside-GL frame ms p50 0.300 p99 3.200 max 4.500
+  u2   warm f11 1_-1_0 L1 ms=1.30 meshes=18 chunks=6 nBuf=12 bytes=2302866 bufMs=0.50 nVao=18 nAttr=18 nDraw=18 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=12 bD=12 multi=True
+* u3   warm f31 2_0_1 L2 ms=7.10 meshes=94 chunks=8 nBuf=32 bytes=3909120 bufMs=1.40 nVao=94 nAttr=277 nDraw=94 drawMs=0.10 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+  u4   warm f32 2_1_0 L2 ms=4.70 meshes=62 chunks=6 nBuf=24 bytes=4050150 bufMs=0.90 nVao=62 nAttr=186 nDraw=62 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=24 bD=24 multi=False
+      outside frame f31: frame f31 None LNone ms=0.00 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=31 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f31: n=1 sum ms=7.10
+  u5   warm f33 2_1_1 L2 ms=5.90 meshes=75 chunks=6 nBuf=24 bytes=3087834 bufMs=0.80 nVao=75 nAttr=223 nDraw=75 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=24 bD=24 multi=False
+      outside frame f32: frame f32 None LNone ms=0.00 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=31 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f32: n=1 sum ms=4.70
+  u6   warm f34 2_1_1 L2 ms=3.30 meshes=96 chunks=5 nBuf=20 bytes=2754314 bufMs=0.60 nVao=96 nAttr=287 nDraw=96 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=20 bD=20 multi=True
+      outside frame f33: frame f33 None LNone ms=0.10 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=31 drawMs=0.10 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f33: n=1 sum ms=5.90
+  u7   warm f35 2_1_2 L2 ms=4.40 meshes=96 chunks=6 nBuf=24 bytes=3556986 bufMs=0.80 nVao=96 nAttr=288 nDraw=96 drawMs=0.10 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=24 bD=24 multi=True
+      outside frame f34: frame f34 None LNone ms=0.00 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=31 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f34: n=1 sum ms=3.30
+  u8   warm f36 2_1_0 L2 ms=0.90 meshes=27 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=27 nAttr=81 nDraw=27 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=0 bD=0 multi=False
+      outside frame f35: frame f35 None LNone ms=0.00 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=31 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f35: n=1 sum ms=4.40
+* u9   warm f39 2_0_0 L2 ms=3.00 meshes=96 chunks=8 nBuf=32 bytes=3209510 bufMs=0.70 nVao=96 nAttr=287 nDraw=96 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+  u10  warm f40 2_0_2 L2 ms=3.60 meshes=70 chunks=6 nBuf=24 bytes=3845970 bufMs=0.40 nVao=70 nAttr=202 nDraw=70 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=24 bD=24 multi=False
+      outside frame f39: frame f39 None LNone ms=3.10 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=45 drawMs=0.00 nTex=22 texMs=3.10 mipMs=0.00 nDel=0
+      units in frame f39: n=1 sum ms=3.00
+  u11  warm f41 2_0_2 L2 ms=1.50 meshes=50 chunks=1 nBuf=4 bytes=466236 bufMs=0.00 nVao=50 nAttr=150 nDraw=50 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=4 bD=4 multi=True
+      outside frame f40: frame f40 None LNone ms=3.00 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=45 drawMs=0.00 nTex=10 texMs=3.00 mipMs=0.00 nDel=0
+      units in frame f40: n=1 sum ms=3.60
+* u12  warm f273 2_-2_0 L2 ms=2.70 meshes=67 chunks=5 nBuf=20 bytes=1620780 bufMs=0.40 nVao=67 nAttr=202 nDraw=67 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=20 bD=20 multi=False
+  u13  warm f276 2_-1_2 L2 ms=3.20 meshes=75 chunks=8 nBuf=32 bytes=2560262 bufMs=0.90 nVao=75 nAttr=224 nDraw=75 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+      outside frame f273: frame f273 None LNone ms=0.30 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=1 nAttr=2 nDraw=579 drawMs=0.30 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f273: n=1 sum ms=2.70
+  u14  warm f278 2_-1_0 L2 ms=2.60 meshes=71 chunks=8 nBuf=32 bytes=3480028 bufMs=0.60 nVao=71 nAttr=216 nDraw=71 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+      outside frame f276: frame f276 None LNone ms=0.20 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=571 drawMs=0.20 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f276: n=1 sum ms=3.20
+  u15  warm f279 2_-1_1 L2 ms=2.40 meshes=65 chunks=7 nBuf=28 bytes=3191746 bufMs=0.80 nVao=65 nAttr=193 nDraw=65 drawMs=0.30 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=28 bD=28 multi=False
+      outside frame f278: frame f278 None LNone ms=0.80 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=569 drawMs=0.20 nTex=2 texMs=0.60 mipMs=0.00 nDel=0
+      units in frame f278: n=1 sum ms=2.60
+  u16  warm f284 2_-2_2 L2 ms=1.70 meshes=63 chunks=4 nBuf=16 bytes=1407246 bufMs=0.40 nVao=63 nAttr=188 nDraw=63 drawMs=0.20 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=16 bD=16 multi=False
+      outside frame f279: frame f279 None LNone ms=1.20 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=566 drawMs=0.40 nTex=4 texMs=0.80 mipMs=0.00 nDel=0
+      units in frame f279: n=1 sum ms=2.40
+* u17  warm f287 2_-2_1 L2 ms=3.30 meshes=96 chunks=8 nBuf=32 bytes=3258660 bufMs=0.50 nVao=96 nAttr=288 nDraw=96 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+  u18  warm f288 2_-2_1 L2 ms=0.60 meshes=19 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=19 nAttr=57 nDraw=19 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=0 bD=0 multi=False
+      outside frame f287: frame f287 None LNone ms=0.40 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=548 drawMs=0.40 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f287: n=1 sum ms=3.30
+* u19  warm f707 2_-2_-1 L2 ms=3.60 meshes=86 chunks=6 nBuf=24 bytes=2127458 bufMs=0.80 nVao=86 nAttr=258 nDraw=86 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=24 bD=24 multi=False
+  u20  warm f713 2_-2_-2 L2 ms=3.70 meshes=96 chunks=8 nBuf=32 bytes=3711568 bufMs=1.20 nVao=96 nAttr=289 nDraw=96 drawMs=0.20 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+      outside frame f707: frame f707 None LNone ms=0.20 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=461 drawMs=0.20 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f707: n=1 sum ms=3.60
+  u21  warm f714 2_-2_-2 L2 ms=0.60 meshes=16 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=16 nAttr=48 nDraw=16 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=0 bD=0 multi=False
+      outside frame f713: frame f713 None LNone ms=0.40 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=3 nAttr=6 nDraw=456 drawMs=0.30 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f713: n=1 sum ms=3.70
+* u22  warm f718 2_-1_-1 L2 ms=4.60 meshes=96 chunks=8 nBuf=32 bytes=4098422 bufMs=1.30 nVao=96 nAttr=282 nDraw=96 drawMs=0.10 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+  u23  warm f719 2_-1_-1 L2 ms=2.90 meshes=92 chunks=8 nBuf=32 bytes=4169572 bufMs=0.80 nVao=92 nAttr=267 nDraw=92 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=True
+      outside frame f718: frame f718 None LNone ms=0.30 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=451 drawMs=0.30 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f718: n=1 sum ms=4.60
+  u24  warm f720 2_-1_-2 L2 ms=1.20 meshes=43 chunks=1 nBuf=4 bytes=358350 bufMs=0.00 nVao=43 nAttr=129 nDraw=43 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=4 bD=4 multi=False
+      outside frame f719: frame f719 None LNone ms=0.70 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=451 drawMs=0.10 nTex=2 texMs=0.60 mipMs=0.00 nDel=0
+      units in frame f719: n=1 sum ms=2.90
+* u25  warm f722 2_0_-1 L2 ms=4.30 meshes=96 chunks=8 nBuf=32 bytes=3625230 bufMs=0.70 nVao=96 nAttr=284 nDraw=96 drawMs=0.10 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+  u26  warm f723 2_0_-1 L2 ms=7.10 meshes=24 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=24 nAttr=72 nDraw=24 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=0 bD=0 multi=False
+      outside frame f722: frame f722 None LNone ms=0.30 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=451 drawMs=0.30 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f722: n=1 sum ms=4.30
+  u27  warm f726 2_1_-1 L2 ms=4.50 meshes=96 chunks=8 nBuf=32 bytes=3633418 bufMs=1.00 nVao=96 nAttr=287 nDraw=96 drawMs=0.10 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+      outside frame f723: frame f723 None LNone ms=0.30 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=450 drawMs=0.30 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f723: n=1 sum ms=7.10
+  u28  warm f727 2_1_-1 L2 ms=1.10 meshes=24 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=24 nAttr=72 nDraw=24 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=0 bD=0 multi=False
+      outside frame f726: frame f726 None LNone ms=3.40 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=1 nAttr=1 nDraw=449 drawMs=0.10 nTex=10 texMs=3.30 mipMs=0.00 nDel=0
+      units in frame f726: n=1 sum ms=4.50
+* u29  warm f728 2_0_-2 L2 ms=3.30 meshes=96 chunks=8 nBuf=32 bytes=2889216 bufMs=0.80 nVao=96 nAttr=269 nDraw=96 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+  u30  warm f729 2_0_-2 L2 ms=0.80 meshes=26 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=26 nAttr=78 nDraw=26 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=0 bD=0 multi=False
+      outside frame f728: frame f728 None LNone ms=1.20 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=444 drawMs=0.20 nTex=4 texMs=1.00 mipMs=0.00 nDel=0
+      units in frame f728: n=1 sum ms=3.30
+* u31  warm f731 2_-1_-3 L2 ms=2.30 meshes=49 chunks=5 nBuf=20 bytes=2196286 bufMs=0.50 nVao=49 nAttr=147 nDraw=49 drawMs=0.10 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=20 bD=20 multi=False
+  u32  warm f732 2_1_-2 L2 ms=2.80 meshes=96 chunks=7 nBuf=28 bytes=3421760 bufMs=0.70 nVao=96 nAttr=281 nDraw=96 drawMs=0.20 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=28 bD=28 multi=False
+      outside frame f731: frame f731 None LNone ms=0.10 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=444 drawMs=0.10 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f731: n=1 sum ms=2.30
+  u33  warm f733 2_1_-2 L2 ms=0.60 meshes=10 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=10 nAttr=30 nDraw=10 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=0 bD=0 multi=False
+      outside frame f732: frame f732 None LNone ms=0.20 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=443 drawMs=0.20 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f732: n=1 sum ms=2.80
+  u35  warm f736 2_2_-3 L2 ms=0.40 meshes=1 chunks=1 nBuf=4 bytes=112 bufMs=0.00 nVao=1 nAttr=3 nDraw=1 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=4 bD=4 multi=False
+* u36  warm f738 2_-2_-3 L2 ms=2.30 meshes=96 chunks=10 nBuf=40 bytes=3328690 bufMs=0.50 nVao=96 nAttr=286 nDraw=96 drawMs=0.10 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=40 bD=40 multi=True
+  u37  warm f739 2_1_-3 L2 ms=0.20 meshes=2 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=2 nAttr=6 nDraw=2 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=0 bD=0 multi=False
+      outside frame f738: frame f738 None LNone ms=1.00 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=443 drawMs=0.10 nTex=6 texMs=0.90 mipMs=0.00 nDel=0
+      units in frame f738: n=1 sum ms=2.30
+
+=== r3ip1_street30_stream_v8.json  id=r3ip1_street30_stream_v8 fixes=[1, 2, 14] fixesEffective=[14] bootCompileMs=66.3 bootPrograms=10 units=38 frames=1986 multi=[0, 2, 3, 7, 8, 11, 30, 33] dropped=0
+programs(top-level)= 10  core warmN= 96 warmIso= False chunks= 190
+units over 2 ms: 23 of 38; max 9.60
+outside-GL frame ms p50 0.200 p99 3.100 max 4.600
+  u3   warm f11 1_-1_0 L1 ms=1.70 meshes=18 chunks=6 nBuf=12 bytes=2302866 bufMs=1.00 nVao=18 nAttr=18 nDraw=18 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=12 bD=12 multi=True
+* u4   warm f33 2_0_1 L2 ms=9.60 meshes=94 chunks=8 nBuf=32 bytes=3909120 bufMs=1.10 nVao=94 nAttr=277 nDraw=94 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+  u5   warm f34 2_1_0 L2 ms=4.10 meshes=62 chunks=6 nBuf=24 bytes=4050150 bufMs=1.30 nVao=62 nAttr=186 nDraw=62 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=24 bD=24 multi=False
+      outside frame f33: frame f33 None LNone ms=0.00 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=31 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f33: n=1 sum ms=9.60
+  u6   warm f35 2_1_1 L2 ms=5.20 meshes=75 chunks=6 nBuf=24 bytes=3087834 bufMs=0.70 nVao=75 nAttr=223 nDraw=75 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=24 bD=24 multi=False
+      outside frame f34: frame f34 None LNone ms=0.00 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=31 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f34: n=1 sum ms=4.10
+  u7   warm f36 2_1_1 L2 ms=4.20 meshes=96 chunks=5 nBuf=20 bytes=2754314 bufMs=0.60 nVao=96 nAttr=287 nDraw=96 drawMs=0.10 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=20 bD=20 multi=True
+      outside frame f35: frame f35 None LNone ms=0.00 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=31 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f35: n=1 sum ms=5.20
+  u8   warm f37 2_1_2 L2 ms=3.80 meshes=96 chunks=6 nBuf=24 bytes=3556986 bufMs=0.60 nVao=96 nAttr=288 nDraw=96 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=24 bD=24 multi=True
+      outside frame f36: frame f36 None LNone ms=0.00 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=31 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f36: n=1 sum ms=4.20
+  u9   warm f38 2_1_0 L2 ms=1.60 meshes=27 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=27 nAttr=81 nDraw=27 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=0 bD=0 multi=False
+      outside frame f37: frame f37 None LNone ms=0.00 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=31 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f37: n=1 sum ms=3.80
+* u10  warm f41 2_0_2 L2 ms=2.80 meshes=70 chunks=6 nBuf=24 bytes=3845970 bufMs=0.80 nVao=70 nAttr=202 nDraw=70 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=24 bD=24 multi=False
+  u11  warm f42 2_0_2 L2 ms=3.00 meshes=96 chunks=4 nBuf=16 bytes=1593210 bufMs=0.60 nVao=96 nAttr=286 nDraw=96 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=16 bD=16 multi=True
+      outside frame f41: frame f41 None LNone ms=2.90 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=45 drawMs=0.00 nTex=10 texMs=2.90 mipMs=0.00 nDel=0
+      units in frame f41: n=1 sum ms=2.80
+  u12  warm f43 2_0_0 L2 ms=1.70 meshes=50 chunks=5 nBuf=20 bytes=2082536 bufMs=0.30 nVao=50 nAttr=151 nDraw=50 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=20 bD=20 multi=False
+      outside frame f42: frame f42 None LNone ms=3.30 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=45 drawMs=0.20 nTex=20 texMs=3.10 mipMs=0.00 nDel=0
+      units in frame f42: n=1 sum ms=3.00
+* u13  warm f277 2_-2_0 L2 ms=3.00 meshes=67 chunks=5 nBuf=20 bytes=1620780 bufMs=0.50 nVao=67 nAttr=202 nDraw=67 drawMs=0.10 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=20 bD=20 multi=False
+  u14  warm f280 2_-1_2 L2 ms=3.20 meshes=75 chunks=8 nBuf=32 bytes=2560262 bufMs=0.30 nVao=75 nAttr=224 nDraw=75 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+      outside frame f277: frame f277 None LNone ms=0.50 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=580 drawMs=0.50 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f277: n=1 sum ms=3.00
+  u15  warm f281 2_-1_1 L2 ms=2.40 meshes=65 chunks=7 nBuf=28 bytes=3191746 bufMs=0.60 nVao=65 nAttr=193 nDraw=65 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=28 bD=28 multi=False
+      outside frame f280: frame f280 None LNone ms=0.40 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=571 drawMs=0.40 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f280: n=1 sum ms=3.20
+  u16  warm f282 2_-1_0 L2 ms=2.70 meshes=71 chunks=8 nBuf=32 bytes=3480028 bufMs=1.00 nVao=71 nAttr=216 nDraw=71 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+      outside frame f281: frame f281 None LNone ms=0.40 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=570 drawMs=0.40 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f281: n=1 sum ms=2.40
+  u17  warm f290 2_-2_2 L2 ms=1.90 meshes=63 chunks=4 nBuf=16 bytes=1407246 bufMs=0.40 nVao=63 nAttr=188 nDraw=63 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=16 bD=16 multi=False
+      outside frame f282: frame f282 None LNone ms=0.70 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=569 drawMs=0.30 nTex=2 texMs=0.40 mipMs=0.00 nDel=0
+      units in frame f282: n=1 sum ms=2.70
+* u18  warm f291 2_-2_1 L2 ms=2.70 meshes=96 chunks=8 nBuf=32 bytes=3258660 bufMs=0.40 nVao=96 nAttr=288 nDraw=96 drawMs=0.10 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+  u19  warm f292 2_-2_1 L2 ms=1.10 meshes=19 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=19 nAttr=57 nDraw=19 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=0 bD=0 multi=False
+      outside frame f291: frame f291 None LNone ms=1.00 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=548 drawMs=0.00 nTex=4 texMs=0.90 mipMs=0.10 nDel=0
+      units in frame f291: n=1 sum ms=2.70
+* u20  warm f709 2_-2_-1 L2 ms=4.70 meshes=86 chunks=6 nBuf=24 bytes=2127458 bufMs=0.90 nVao=86 nAttr=258 nDraw=86 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=24 bD=24 multi=False
+  u21  warm f715 2_-2_-2 L2 ms=4.50 meshes=96 chunks=8 nBuf=32 bytes=3711568 bufMs=0.40 nVao=96 nAttr=289 nDraw=96 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+      outside frame f709: frame f709 None LNone ms=0.40 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=1 nAttr=2 nDraw=461 drawMs=0.40 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f709: n=1 sum ms=4.70
+  u22  warm f716 2_-2_-2 L2 ms=1.20 meshes=16 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=16 nAttr=48 nDraw=16 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=0 bD=0 multi=False
+      outside frame f715: frame f715 None LNone ms=3.20 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=1 nAttr=2 nDraw=454 drawMs=0.30 nTex=10 texMs=2.90 mipMs=0.00 nDel=0
+      units in frame f715: n=1 sum ms=4.50
+* u23  warm f718 2_-1_-1 L2 ms=4.20 meshes=96 chunks=8 nBuf=32 bytes=4098422 bufMs=1.00 nVao=96 nAttr=282 nDraw=96 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+  u24  warm f719 2_-1_-1 L2 ms=1.00 meshes=16 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=16 nAttr=48 nDraw=16 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=0 bD=0 multi=False
+      outside frame f718: frame f718 None LNone ms=0.00 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=453 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f718: n=1 sum ms=4.20
+* u25  warm f721 2_-1_-2 L2 ms=3.50 meshes=76 chunks=8 nBuf=32 bytes=4169572 bufMs=0.80 nVao=76 nAttr=219 nDraw=76 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+  u26  warm f722 2_-1_-2 L2 ms=2.40 meshes=43 chunks=1 nBuf=4 bytes=358350 bufMs=0.10 nVao=43 nAttr=129 nDraw=43 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=4 bD=4 multi=False
+      outside frame f721: frame f721 None LNone ms=1.10 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=451 drawMs=0.20 nTex=4 texMs=0.90 mipMs=0.00 nDel=0
+      units in frame f721: n=1 sum ms=3.50
+  u27  warm f723 2_0_-1 L2 ms=4.50 meshes=96 chunks=8 nBuf=32 bytes=3625230 bufMs=0.70 nVao=96 nAttr=284 nDraw=96 drawMs=0.30 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+      outside frame f722: frame f722 None LNone ms=0.50 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=451 drawMs=0.50 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f722: n=1 sum ms=2.40
+  u28  warm f724 2_0_-1 L2 ms=0.90 meshes=24 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=24 nAttr=72 nDraw=24 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=0 bD=0 multi=False
+      outside frame f723: frame f723 None LNone ms=0.30 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=1 nAttr=2 nDraw=451 drawMs=0.30 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f723: n=1 sum ms=4.50
+* u29  warm f728 2_1_-1 L2 ms=3.80 meshes=96 chunks=8 nBuf=32 bytes=3633418 bufMs=0.90 nVao=96 nAttr=287 nDraw=96 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=32 bD=32 multi=False
+  u30  warm f729 2_1_-1 L2 ms=3.10 meshes=96 chunks=4 nBuf=16 bytes=1333172 bufMs=0.40 nVao=96 nAttr=269 nDraw=96 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=16 bD=16 multi=True
+      outside frame f728: frame f728 None LNone ms=0.00 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=1 nAttr=1 nDraw=450 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f728: n=1 sum ms=3.80
+  u31  warm f730 2_0_-2 L2 ms=2.00 meshes=50 chunks=4 nBuf=16 bytes=1556044 bufMs=0.20 nVao=50 nAttr=150 nDraw=50 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=16 bD=16 multi=False
+      outside frame f729: frame f729 None LNone ms=0.80 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=446 drawMs=0.10 nTex=2 texMs=0.70 mipMs=0.00 nDel=0
+      units in frame f729: n=1 sum ms=3.10
+* u32  warm f734 2_1_-2 L2 ms=7.40 meshes=96 chunks=7 nBuf=28 bytes=3421760 bufMs=1.10 nVao=96 nAttr=281 nDraw=96 drawMs=0.30 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=28 bD=28 multi=False
+  u33  warm f735 2_1_-2 L2 ms=2.30 meshes=59 chunks=5 nBuf=20 bytes=2196286 bufMs=0.40 nVao=59 nAttr=177 nDraw=59 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=20 bD=20 multi=True
+      outside frame f734: frame f734 None LNone ms=0.20 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=0 nAttr=0 nDraw=444 drawMs=0.20 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f734: n=1 sum ms=7.40
+  u34  warm f736 2_0_-3 L2 ms=1.90 meshes=22 chunks=5 nBuf=20 bytes=1494948 bufMs=0.20 nVao=22 nAttr=65 nDraw=22 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=20 bD=20 multi=False
+      outside frame f735: frame f735 None LNone ms=3.20 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=1 nAttr=1 nDraw=444 drawMs=0.00 nTex=16 texMs=3.20 mipMs=0.00 nDel=0
+      units in frame f735: n=1 sum ms=2.30
+* u35  warm f737 2_-2_-3 L2 ms=2.80 meshes=54 chunks=5 nBuf=20 bytes=1901412 bufMs=0.20 nVao=54 nAttr=162 nDraw=54 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=20 bD=20 multi=False
+  u36  warm f738 2_2_-3 L2 ms=1.00 meshes=1 chunks=1 nBuf=4 bytes=112 bufMs=0.10 nVao=1 nAttr=3 nDraw=1 drawMs=0.00 nTex=0 texMs=0.00 mipMs=0.00 nDel=0 | cB=4 bD=4 multi=False
+      outside frame f737: frame f737 None LNone ms=0.50 meshes=0 chunks=0 nBuf=0 bytes=0 bufMs=0.00 nVao=1 nAttr=2 nDraw=445 drawMs=0.50 nTex=0 texMs=0.00 mipMs=0.00 nDel=0
+      units in frame f737: n=1 sum ms=2.80
+

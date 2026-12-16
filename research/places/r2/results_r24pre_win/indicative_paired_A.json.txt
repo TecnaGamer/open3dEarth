@@ -1,0 +1,158 @@
+{
+ "P4_2reps": {
+  "treat": {
+   "charged": {
+    "p50": 12.535,
+    "min": 12.535,
+    "max": 13.774
+   },
+   "low": {
+    "p50": 9.253,
+    "min": 9.253,
+    "max": 9.974
+   },
+   "high": {
+    "p50": 12.553,
+    "min": 12.553,
+    "max": 13.774
+   },
+   "build": {
+    "p50": 0.8,
+    "min": 0.8,
+    "max": 0.9
+   },
+   "warm": {
+    "p50": 1.8,
+    "min": 1.8,
+    "max": 2.3
+   },
+   "raw": {
+    "p50": 2.9,
+    "min": 2.9,
+    "max": 3.1
+   },
+   "show": {
+    "p50": 3,
+    "min": 3,
+    "max": 3.8
+   }
+  },
+  "deltaCharged": {
+   "p50": 2.025,
+   "min": 2.025,
+   "max": 2.968
+  },
+  "low": -1.705,
+  "high": 3.095,
+  "spread": 1.239,
+  "noisy": false,
+  "showIncrease": [
+   -0.1,
+   3.1
+  ],
+  "paired": [
+   {
+    "charged": 2.97,
+    "show": 3.7,
+    "build": -0.2,
+    "warm": -1.22
+   },
+   {
+    "charged": 2.02,
+    "show": 3.1,
+    "build": 0.2,
+    "warm": -1.08
+   }
+  ]
+ },
+ "P1a_3reps": {
+  "treat": {
+   "charged": {
+    "p50": 4.379,
+    "min": 3.947,
+    "max": 4.839
+   },
+   "low": {
+    "p50": 3.337,
+    "min": 3.279,
+    "max": 3.347
+   },
+   "high": {
+    "p50": 4.379,
+    "min": 3.947,
+    "max": 5.437
+   },
+   "build": {
+    "p50": 0.6,
+    "min": 0.5,
+    "max": 0.6
+   },
+   "warm": {
+    "p50": 2.4,
+    "min": 2.3,
+    "max": 2.4
+   },
+   "raw": {
+    "p50": 3.3,
+    "min": 3.161,
+    "max": 3.4
+   },
+   "show": {
+    "p50": 0,
+    "min": 0,
+    "max": 0.1
+   }
+  },
+  "deltaCharged": {
+   "p50": -4.779,
+   "min": -4.927,
+   "max": -4.762
+  },
+  "low": -6.279,
+  "high": -3.995,
+  "spread": 1.057,
+  "noisy": false,
+  "showIncrease": [
+   0,
+   0.2
+  ],
+  "paired": [
+   {
+    "charged": -4.76,
+    "show": 0,
+    "build": -0.3,
+    "warm": -0.26
+   },
+   {
+    "charged": -4.93,
+    "show": 0.2,
+    "build": -0.2,
+    "warm": -1
+   },
+   {
+    "charged": -4.78,
+    "show": 1,
+    "build": -0.3,
+    "warm": -0.68
+   }
+  ]
+ },
+ "decide_indicative": {
+  "saving": 4.779,
+  "flags": {
+   "build": false,
+   "savingConflict": false,
+   "showAbove1": [
+    "P4"
+   ]
+  },
+  "bounds": [
+   "GO B",
+   "STOP"
+  ],
+  "decision": "HOLD attribution"
+ }
+}
+r24A_P1a_1_30_stream_P0 runFrames 1866 vaoFrames 600 outsideVAOs 1049 excess sum ms 92.0 of which tex+mip 0.0 draw 166.3 buf 0.0 vaoFramesWithTex 0
+r24A_P4_1_30_stream_P4 runFrames 1868 vaoFrames 633 outsideVAOs 2583 excess sum ms 138.2 of which tex+mip 0.0 draw 212.2 buf 0.0 vaoFramesWithTex 0
+r24A_P1a_1_30_stream_P1a runFrames 1868 vaoFrames 85 outsideVAOs 141 excess sum ms 14.2 of which tex+mip 0.0 draw 38.2 buf 0.0 vaoFramesWithTex 0

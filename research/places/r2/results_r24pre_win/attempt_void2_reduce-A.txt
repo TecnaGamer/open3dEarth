@@ -1,0 +1,26 @@
+node.exe : node:internal/modules/run_main:123
+At line:19 char:1
++ & $node $tool reduce results_r23i $stage 2> reduce-A.err | Set-Conten ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (node:internal/modules/run_main:123:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: core
+    at reduceRun (file:///C:/Users/<user>/o3e-r2/r24w/repo/research/places/r2/tools/analyse_r24pre.mjs:76:3)
+    at stageReport (file:///C:/Users/<user>/o3e-r2/r24w/repo/research/places/r2/tools/analyse_r24pre.mjs:205:31)
+    at file:///C:/Users/<user>/o3e-r2/r24w/repo/research/places/r2/tools/analyse_r24pre.mjs:266:13
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v22.24.0

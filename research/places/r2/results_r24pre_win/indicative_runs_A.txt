@@ -1,0 +1,24 @@
+rejected: {"r24A_P4_3_30_stream_P0":"core"}
+run                           build   warm    raw   show   maincharged    low   high  deferred base  shownRun early  maxUnit(stage,ms,compile) compiles bootProg u1
+r24A_prime_0_30_stream_P0      0.70   3.20   3.81   0.50   0.60   9.55   8.41  10.11    5.31  0.20    19     6    warm,8.5,false     0    10 false noncompileMax warm 8.5 outsideVao 1049
+r24A_prime_0_30_stream_P4      0.70   1.80   2.60   3.00   3.10  11.57   8.37  12.37    6.07  0.20    19     6    warm,7.8,false     0    11 false noncompileMax warm 7.8 outsideVao 2583
+r24A_prime_0_30_stream_P1a     0.60   2.30   3.20   0.20   0.30   4.38   3.21   5.01    0.91  0.40    19     6    warm,6.9,false     0    10 false noncompileMax warm 6.9 outsideVao 141
+r24A_P4_1_30_stream_P0         1.00   3.03   3.53   0.10   0.10  10.81   9.51  11.11    6.11  0.20    19     6     tex,7.2,false     0    10 false noncompileMax warm 6.5 outsideVao 1049
+r24A_P4_1_30_stream_P4         0.80   1.80   2.90   3.80   4.00  13.77   9.97  13.77    7.27  0.20    19     6   warm,10.2,false     0    11 false noncompileMax warm 10.2 outsideVao 2583
+r24A_P1a_1_30_stream_P0        0.90   2.56   3.82  -0.00   0.10   8.71   7.94   9.34    4.84  0.20    19     6    warm,8.3,false     0    10 false noncompileMax warm 8.3 outsideVao 1049
+r24A_P1a_1_30_stream_P1a       0.60   2.30   3.16   0.00   0.00   3.95   3.35   3.95    0.75  0.40    19     6   build,8.4,false     0    10 false noncompileMax build 8.4 outsideVao 141
+r24A_P1a_2_30_stream_P1a       0.60   2.40   3.40   0.10   0.20   4.84   3.34   5.44    1.04  0.40    19     6   build,7.6,false     0    10 false noncompileMax build 7.6 outsideVao 141
+r24A_P1a_2_30_stream_P0        0.80   3.40   4.70  -0.10   0.00   9.77   8.61   9.81    4.91  0.20    19     6    warm,7.7,false     0    10 false noncompileMax warm 7.7 outsideVao 1049
+r24A_P4_2_30_stream_P4         0.90   2.30   3.10   3.00   3.10  12.53   9.25  12.55    6.65  0.20    19     6     tex,5.9,false     0    11 false noncompileMax build 4.2 outsideVao 2583
+r24A_P4_2_30_stream_P0         0.70   3.37   4.25  -0.10   0.00  10.51   9.46  10.96    6.26  0.20    19     6   warm,10.0,false     0    10 false noncompileMax warm 10.0 outsideVao 1049
+r24A_P4_3_30_stream_P4         0.80   2.10   2.90   4.20   4.30  13.53   9.12  13.62    6.32  0.20    19     6     tex,5.5,false     0    11 false noncompileMax build 3.8 outsideVao 2583
+r24A_P1a_3_30_stream_P0        0.80   3.08   3.80  -1.00  -0.90   9.16   8.76   9.56    5.36  0.20    19     6    warm,6.6,false     0    10 false noncompileMax warm 6.6 outsideVao 1049
+r24A_P1a_3_30_stream_P1a       0.50   2.40   3.30   0.00   0.20   4.38   3.28   4.38    1.08  0.40    19     6    warm,8.6,false     0    10 false noncompileMax warm 8.6 outsideVao 141
+
+Paired (treatment - adjacent P0), charged/low/high/show p50 per rep:
+P4 rep 1 P0 charged 10.81 treat charged 13.77 delta 2.97 | treat low/high 9.97 13.77 | delta low (b.low-a.high) -1.13 high (b.high-a.low) 4.27 | show P0 0.10 treat 3.80 inc range -0.10 3.80 | build 1.00 0.80 warm 3.03 1.80
+P4 rep 2 P0 charged 10.51 treat charged 12.53 delta 2.02 | treat low/high 9.25 12.55 | delta low (b.low-a.high) -1.71 high (b.high-a.low) 3.09 | show P0 -0.10 treat 3.00 inc range 0.00 3.10 | build 0.70 0.90 warm 3.37 2.30
+P4 rep 3 INVALID pair (missing/rejected run)
+P1a rep 1 P0 charged 8.71 treat charged 3.95 delta -4.76 | treat low/high 3.35 3.95 | delta low (b.low-a.high) -5.99 high (b.high-a.low) -3.99 | show P0 -0.00 treat 0.00 inc range 0.00 0.00 | build 0.90 0.60 warm 2.56 2.30
+P1a rep 2 P0 charged 9.77 treat charged 4.84 delta -4.93 | treat low/high 3.34 5.44 | delta low (b.low-a.high) -6.47 high (b.high-a.low) -3.17 | show P0 -0.10 treat 0.10 inc range 0.00 0.20 | build 0.80 0.60 warm 3.40 2.40
+P1a rep 3 P0 charged 9.16 treat charged 4.38 delta -4.78 | treat low/high 3.28 4.38 | delta low (b.low-a.high) -6.28 high (b.high-a.low) -4.38 | show P0 -1.00 treat 0.00 inc range 0.00 1.00 | build 0.80 0.50 warm 3.08 2.40

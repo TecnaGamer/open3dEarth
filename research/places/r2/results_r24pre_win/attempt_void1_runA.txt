@@ -1,0 +1,3 @@
+start 10:00:19 AM
+drive exit 3 10:01:26 AM
+discard aborted plan
