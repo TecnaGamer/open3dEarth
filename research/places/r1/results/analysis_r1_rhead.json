@@ -1,0 +1,1274 @@
+[
+ {
+  "path": "flight",
+  "speed": 250,
+  "fixes": [
+   1,
+   2
+  ],
+  "frames": 2401,
+  "dt": {
+   "oracle": {
+    "n": 2401,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   },
+   "stream": {
+    "n": 2401,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   }
+  },
+  "work": {
+   "oracle": {
+    "n": 2401,
+    "p50": 0.1,
+    "p90": 0.3,
+    "p99": 0.4,
+    "max": 1.5,
+    "mean": 0.14
+   },
+   "stream": {
+    "n": 2401,
+    "p50": 0.1,
+    "p90": 0.3,
+    "p99": 0.5,
+    "max": 2.3,
+    "mean": 0.15
+   }
+  },
+  "streamWork": {
+   "n": 2401,
+   "p50": 0,
+   "p90": 0.1,
+   "p99": 0.1,
+   "max": 2.3,
+   "mean": 0.01
+  },
+  "p99": {
+   "delta": 0,
+   "pass": true
+  },
+  "worst": {
+   "limit": 32.8,
+   "framesOver": 0,
+   "pass": true
+  },
+  "mainWork": {
+   "p99": 0.1,
+   "pass": true,
+   "outsideP99": 0,
+   "insideP99": 0.1,
+   "max": 2.3
+  },
+  "late": {
+   "frames": 0,
+   "frac": 0,
+   "oracleFrames": 0,
+   "pass": true,
+   "episodes": 0,
+   "longestMs": 0
+  },
+  "pop": {
+   "swaps": 31,
+   "maxPct": 0.479,
+   "oracleMaxPct": 0.479,
+   "fadeMs": 0,
+   "pass": false,
+   "hardMaxPct": 0.479,
+   "perFrame": false,
+   "over05": 0
+  },
+  "flags": {
+   "stall": false,
+   "late": false
+  },
+  "r1": {
+   "ring": 2,
+   "sms": 0,
+   "fadeMs": 0,
+   "wantIssued": 2,
+   "ringIssued": 6,
+   "wantBytes": 31196,
+   "ringBytes": 1200606,
+   "ringCancels": 0,
+   "ringEvictedUnshown": 0,
+   "teleports": 0,
+   "boostFrames": 0,
+   "c3Issued": 0,
+   "c3Bytes": 0,
+   "texWaitMs": 0,
+   "warmRate": 262144,
+   "fades": 0,
+   "fadeSnaps": 0,
+   "fadeShaderMiss": 0,
+   "texWaits": 0,
+   "units": {
+    "tex": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    },
+    "build": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    },
+    "warm": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    }
+   }
+  },
+  "gated": false,
+  "pass": true,
+  "pass84": false,
+  "id": "rhead_flight250_stream_base",
+  "oracle": "rhead_flight250_oracle_base",
+  "errors": [],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 62,
+   "warmBytes": 5053442,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "hz": 60,
+  "calls": {
+   "n": 2401,
+   "p50": 11,
+   "p90": 37,
+   "p99": 37,
+   "max": 37,
+   "mean": 14.05
+  }
+ },
+ {
+  "path": "flight",
+  "speed": 70,
+  "fixes": [
+   1,
+   2
+  ],
+  "frames": 2401,
+  "dt": {
+   "oracle": {
+    "n": 2401,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   },
+   "stream": {
+    "n": 2401,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   }
+  },
+  "work": {
+   "oracle": {
+    "n": 2401,
+    "p50": 0.1,
+    "p90": 0.3,
+    "p99": 0.4,
+    "max": 1.7,
+    "mean": 0.15
+   },
+   "stream": {
+    "n": 2401,
+    "p50": 0.2,
+    "p90": 0.3,
+    "p99": 0.5,
+    "max": 2.5,
+    "mean": 0.17
+   }
+  },
+  "streamWork": {
+   "n": 2401,
+   "p50": 0,
+   "p90": 0.1,
+   "p99": 0.1,
+   "max": 1.5,
+   "mean": 0.01
+  },
+  "p99": {
+   "delta": 0,
+   "pass": true
+  },
+  "worst": {
+   "limit": 32.8,
+   "framesOver": 0,
+   "pass": true
+  },
+  "mainWork": {
+   "p99": 0.1,
+   "pass": true,
+   "outsideP99": 0,
+   "insideP99": 0.1,
+   "max": 1.5
+  },
+  "late": {
+   "frames": 0,
+   "frac": 0,
+   "oracleFrames": 0,
+   "pass": true,
+   "episodes": 0,
+   "longestMs": 0
+  },
+  "pop": {
+   "swaps": 9,
+   "maxPct": 0.479,
+   "oracleMaxPct": 0.479,
+   "fadeMs": 0,
+   "pass": false,
+   "hardMaxPct": 0.479,
+   "perFrame": false,
+   "over05": 0
+  },
+  "flags": {
+   "stall": false,
+   "late": false
+  },
+  "r1": {
+   "ring": 2,
+   "sms": 0,
+   "fadeMs": 0,
+   "wantIssued": 2,
+   "ringIssued": 6,
+   "wantBytes": 31196,
+   "ringBytes": 1200606,
+   "ringCancels": 0,
+   "ringEvictedUnshown": 0,
+   "teleports": 0,
+   "boostFrames": 0,
+   "c3Issued": 0,
+   "c3Bytes": 0,
+   "texWaitMs": 0,
+   "warmRate": 262144,
+   "fades": 0,
+   "fadeSnaps": 0,
+   "fadeShaderMiss": 0,
+   "texWaits": 0,
+   "units": {
+    "tex": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    },
+    "build": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    },
+    "warm": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    }
+   }
+  },
+  "gated": false,
+  "pass": true,
+  "pass84": false,
+  "id": "rhead_flight70_stream_base",
+  "oracle": "rhead_flight70_oracle_base",
+  "errors": [],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 62,
+   "warmBytes": 5053442,
+   "texUploads": 0,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "hz": 60,
+  "calls": {
+   "n": 2401,
+   "p50": 16,
+   "p90": 34,
+   "p99": 37,
+   "max": 37,
+   "mean": 15.93
+  }
+ },
+ {
+  "path": "street",
+  "speed": 13.9,
+  "fixes": [
+   1,
+   2
+  ],
+  "frames": 4060,
+  "dt": {
+   "oracle": {
+    "n": 4060,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   },
+   "stream": {
+    "n": 4060,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   }
+  },
+  "work": {
+   "oracle": {
+    "n": 4060,
+    "p50": 2,
+    "p90": 3.7,
+    "p99": 4.9,
+    "max": 12.3,
+    "mean": 2.16
+   },
+   "stream": {
+    "n": 4060,
+    "p50": 2,
+    "p90": 3.8,
+    "p99": 6.5,
+    "max": 12.5,
+    "mean": 2.25
+   }
+  },
+  "streamWork": {
+   "n": 4060,
+   "p50": 0,
+   "p90": 0.1,
+   "p99": 0.1,
+   "max": 10.7,
+   "mean": 0.05
+  },
+  "p99": {
+   "delta": 0,
+   "pass": true
+  },
+  "worst": {
+   "limit": 32.8,
+   "framesOver": 0,
+   "pass": true
+  },
+  "mainWork": {
+   "p99": 0.1,
+   "pass": true,
+   "outsideP99": 0,
+   "insideP99": 0.1,
+   "max": 10.7
+  },
+  "late": {
+   "frames": 0,
+   "frac": 0,
+   "oracleFrames": 0,
+   "pass": true,
+   "episodes": 0,
+   "longestMs": 0
+  },
+  "pop": {
+   "swaps": 51,
+   "maxPct": 0.6345,
+   "oracleMaxPct": 0.6351,
+   "fadeMs": 0,
+   "pass": false,
+   "hardMaxPct": 0.6345,
+   "perFrame": false,
+   "over05": 1
+  },
+  "flags": {
+   "stall": false,
+   "late": false
+  },
+  "r1": {
+   "ring": 2,
+   "sms": 0,
+   "fadeMs": 0,
+   "wantIssued": 13,
+   "ringIssued": 20,
+   "wantBytes": 2079704,
+   "ringBytes": 2626867,
+   "ringCancels": 0,
+   "ringEvictedUnshown": 0,
+   "teleports": 0,
+   "boostFrames": 0,
+   "c3Issued": 0,
+   "c3Bytes": 0,
+   "texWaitMs": 0,
+   "warmRate": 262144,
+   "fades": 0,
+   "fadeSnaps": 0,
+   "fadeShaderMiss": 0,
+   "texWaits": 0,
+   "units": {
+    "tex": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    },
+    "build": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    },
+    "warm": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    }
+   }
+  },
+  "gated": true,
+  "pass": true,
+  "pass84": false,
+  "id": "rhead_street13.9_stream_base",
+  "oracle": "rhead_street13.9_oracle_base",
+  "errors": [],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 2251,
+   "warmBytes": 80507314,
+   "texUploads": 206,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "hz": 60,
+  "calls": {
+   "n": 4060,
+   "p50": 326,
+   "p90": 800,
+   "p99": 1046,
+   "max": 1068,
+   "mean": 385.43
+  }
+ },
+ {
+  "path": "street",
+  "speed": 13.9,
+  "fixes": [
+   1,
+   2
+  ],
+  "frames": 4060,
+  "dt": {
+   "oracle": {
+    "n": 4060,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   },
+   "stream": {
+    "n": 4060,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   }
+  },
+  "work": {
+   "oracle": {
+    "n": 4060,
+    "p50": 2,
+    "p90": 3.7,
+    "p99": 4.9,
+    "max": 12.3,
+    "mean": 2.16
+   },
+   "stream": {
+    "n": 4060,
+    "p50": 2,
+    "p90": 4.2,
+    "p99": 6,
+    "max": 13.5,
+    "mean": 2.33
+   }
+  },
+  "streamWork": {
+   "n": 4060,
+   "p50": 0,
+   "p90": 0.1,
+   "p99": 1.7,
+   "max": 4.5,
+   "mean": 0.06
+  },
+  "p99": {
+   "delta": 0,
+   "pass": true
+  },
+  "worst": {
+   "limit": 32.8,
+   "framesOver": 0,
+   "pass": true
+  },
+  "mainWork": {
+   "p99": 1.7,
+   "pass": true,
+   "outsideP99": 0,
+   "insideP99": 1.7,
+   "max": 4.5
+  },
+  "late": {
+   "frames": 0,
+   "frac": 0,
+   "oracleFrames": 0,
+   "pass": true,
+   "episodes": 0,
+   "longestMs": 0
+  },
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": 0.6351,
+   "fadeMs": 0,
+   "pass": null,
+   "hardMaxPct": null,
+   "perFrame": false,
+   "over05": null
+  },
+  "flags": {
+   "stall": false,
+   "late": false
+  },
+  "r1": {
+   "ring": 2,
+   "sms": 1.5,
+   "fadeMs": 0,
+   "wantIssued": 12,
+   "ringIssued": 21,
+   "wantBytes": 1883291,
+   "ringBytes": 2823280,
+   "ringCancels": 0,
+   "ringEvictedUnshown": 0,
+   "teleports": 0,
+   "boostFrames": 57,
+   "c3Issued": 0,
+   "c3Bytes": 0,
+   "texWaitMs": 82,
+   "warmRate": 1037886,
+   "fades": 0,
+   "fadeSnaps": 0,
+   "fadeShaderMiss": 0,
+   "texWaits": 2,
+   "units": {
+    "tex": {
+     "n": 206,
+     "max": 9.3,
+     "over": 15,
+     "mean": 0.727
+    },
+    "build": {
+     "n": 2284,
+     "max": 3.3,
+     "over": 3,
+     "mean": 0.026
+    },
+    "warm": {
+     "n": 95,
+     "max": 14.8,
+     "over": 22,
+     "mean": 1.369
+    }
+   }
+  },
+  "gated": true,
+  "pass": true,
+  "pass84": null,
+  "id": "rhead_street13.9_stream_sms",
+  "oracle": "rhead_street13.9_oracle_base",
+  "errors": [],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 2251,
+   "warmBytes": 80507314,
+   "texUploads": 206,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "hz": 60,
+  "calls": {
+   "n": 4060,
+   "p50": 326,
+   "p90": 800,
+   "p99": 1046,
+   "max": 1068,
+   "mean": 385.43
+  }
+ },
+ {
+  "path": "street",
+  "speed": 30,
+  "fixes": [
+   1,
+   2
+  ],
+  "frames": 1881,
+  "dt": {
+   "oracle": {
+    "n": 1881,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   },
+   "stream": {
+    "n": 1881,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   }
+  },
+  "work": {
+   "oracle": {
+    "n": 1881,
+    "p50": 2,
+    "p90": 3.8,
+    "p99": 5.1,
+    "max": 12.4,
+    "mean": 2.24
+   },
+   "stream": {
+    "n": 1881,
+    "p50": 2,
+    "p90": 3.8,
+    "p99": 7.5,
+    "max": 15.2,
+    "mean": 2.29
+   }
+  },
+  "streamWork": {
+   "n": 1881,
+   "p50": 0,
+   "p90": 0.1,
+   "p99": 3.6,
+   "max": 12.1,
+   "mean": 0.1
+  },
+  "p99": {
+   "delta": 0,
+   "pass": true
+  },
+  "worst": {
+   "limit": 32.8,
+   "framesOver": 0,
+   "pass": true
+  },
+  "mainWork": {
+   "p99": 3.6,
+   "pass": false,
+   "outsideP99": 0,
+   "insideP99": 3.5,
+   "max": 12.1
+  },
+  "late": {
+   "frames": 0,
+   "frac": 0,
+   "oracleFrames": 0,
+   "pass": true,
+   "episodes": 0,
+   "longestMs": 0
+  },
+  "pop": {
+   "swaps": 47,
+   "maxPct": 0.6422,
+   "oracleMaxPct": 0.6422,
+   "fadeMs": 0,
+   "pass": false,
+   "hardMaxPct": 0.6422,
+   "perFrame": false,
+   "over05": 1
+  },
+  "flags": {
+   "stall": false,
+   "late": false
+  },
+  "r1": {
+   "ring": 2,
+   "sms": 0,
+   "fadeMs": 0,
+   "wantIssued": 13,
+   "ringIssued": 20,
+   "wantBytes": 2079704,
+   "ringBytes": 2626867,
+   "ringCancels": 0,
+   "ringEvictedUnshown": 0,
+   "teleports": 0,
+   "boostFrames": 0,
+   "c3Issued": 0,
+   "c3Bytes": 0,
+   "texWaitMs": 0,
+   "warmRate": 262144,
+   "fades": 0,
+   "fadeSnaps": 0,
+   "fadeShaderMiss": 0,
+   "texWaits": 0,
+   "units": {
+    "tex": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    },
+    "build": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    },
+    "warm": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    }
+   }
+  },
+  "gated": true,
+  "pass": false,
+  "pass84": false,
+  "id": "rhead_street30_stream_base",
+  "oracle": "rhead_street30_oracle_base",
+  "errors": [],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 2251,
+   "warmBytes": 80507314,
+   "texUploads": 206,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "hz": 60,
+  "calls": {
+   "n": 1881,
+   "p50": 326,
+   "p90": 800,
+   "p99": 1046,
+   "max": 1068,
+   "mean": 385.67
+  }
+ },
+ {
+  "path": "street",
+  "speed": 30,
+  "fixes": [
+   1,
+   2
+  ],
+  "frames": 1881,
+  "dt": {
+   "oracle": {
+    "n": 1881,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   },
+   "stream": {
+    "n": 1881,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   }
+  },
+  "work": {
+   "oracle": {
+    "n": 1881,
+    "p50": 2,
+    "p90": 3.8,
+    "p99": 5.1,
+    "max": 12.4,
+    "mean": 2.24
+   },
+   "stream": {
+    "n": 1881,
+    "p50": 2,
+    "p90": 4,
+    "p99": 6.5,
+    "max": 12.7,
+    "mean": 2.36
+   }
+  },
+  "streamWork": {
+   "n": 1881,
+   "p50": 0,
+   "p90": 0.1,
+   "p99": 2.2,
+   "max": 4.8,
+   "mean": 0.1
+  },
+  "p99": {
+   "delta": 0,
+   "pass": true
+  },
+  "worst": {
+   "limit": 32.8,
+   "framesOver": 0,
+   "pass": true
+  },
+  "mainWork": {
+   "p99": 2.2,
+   "pass": false,
+   "outsideP99": 0,
+   "insideP99": 2.2,
+   "max": 4.8
+  },
+  "late": {
+   "frames": 0,
+   "frac": 0,
+   "oracleFrames": 0,
+   "pass": true,
+   "episodes": 0,
+   "longestMs": 0
+  },
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": 0.6422,
+   "fadeMs": 0,
+   "pass": null,
+   "hardMaxPct": null,
+   "perFrame": false,
+   "over05": null
+  },
+  "flags": {
+   "stall": false,
+   "late": false
+  },
+  "r1": {
+   "ring": 2,
+   "sms": 1.5,
+   "fadeMs": 0,
+   "wantIssued": 12,
+   "ringIssued": 21,
+   "wantBytes": 1883291,
+   "ringBytes": 2823280,
+   "ringCancels": 0,
+   "ringEvictedUnshown": 0,
+   "teleports": 0,
+   "boostFrames": 56,
+   "c3Issued": 0,
+   "c3Bytes": 0,
+   "texWaitMs": 99,
+   "warmRate": 1042025,
+   "fades": 0,
+   "fadeSnaps": 0,
+   "fadeShaderMiss": 0,
+   "texWaits": 2,
+   "units": {
+    "tex": {
+     "n": 206,
+     "max": 3.8,
+     "over": 14,
+     "mean": 0.71
+    },
+    "build": {
+     "n": 2284,
+     "max": 4.5,
+     "over": 1,
+     "mean": 0.025
+    },
+    "warm": {
+     "n": 96,
+     "max": 14.6,
+     "over": 16,
+     "mean": 1.377
+    }
+   }
+  },
+  "gated": true,
+  "pass": false,
+  "pass84": null,
+  "id": "rhead_street30_stream_sms",
+  "oracle": "rhead_street30_oracle_base",
+  "errors": [],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 2251,
+   "warmBytes": 80507314,
+   "texUploads": 206,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "hz": 60,
+  "calls": {
+   "n": 1881,
+   "p50": 326,
+   "p90": 800,
+   "p99": 1046,
+   "max": 1068,
+   "mean": 385.67
+  }
+ },
+ {
+  "path": "street",
+  "speed": 82,
+  "fixes": [
+   1,
+   2
+  ],
+  "frames": 689,
+  "dt": {
+   "oracle": {
+    "n": 689,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   },
+   "stream": {
+    "n": 689,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   }
+  },
+  "work": {
+   "oracle": {
+    "n": 689,
+    "p50": 2,
+    "p90": 3.8,
+    "p99": 6.2,
+    "max": 12.6,
+    "mean": 2.2
+   },
+   "stream": {
+    "n": 689,
+    "p50": 2.2,
+    "p90": 4.6,
+    "p99": 9.8,
+    "max": 15.8,
+    "mean": 2.66
+   }
+  },
+  "streamWork": {
+   "n": 689,
+   "p50": 0,
+   "p90": 0.1,
+   "p99": 7.8,
+   "max": 14,
+   "mean": 0.23
+  },
+  "p99": {
+   "delta": 0,
+   "pass": true
+  },
+  "worst": {
+   "limit": 32.8,
+   "framesOver": 0,
+   "pass": true
+  },
+  "mainWork": {
+   "p99": 7.8,
+   "pass": false,
+   "outsideP99": 1.5,
+   "insideP99": 6.4,
+   "max": 14
+  },
+  "late": {
+   "frames": 0,
+   "frac": 0,
+   "oracleFrames": 0,
+   "pass": true,
+   "episodes": 0,
+   "longestMs": 0
+  },
+  "pop": {
+   "swaps": 46,
+   "maxPct": 0.6373,
+   "oracleMaxPct": 0.6356,
+   "fadeMs": 0,
+   "pass": false,
+   "hardMaxPct": 0.6373,
+   "perFrame": false,
+   "over05": 1
+  },
+  "flags": {
+   "stall": false,
+   "late": false
+  },
+  "r1": {
+   "ring": 2,
+   "sms": 0,
+   "fadeMs": 0,
+   "wantIssued": 13,
+   "ringIssued": 20,
+   "wantBytes": 2079704,
+   "ringBytes": 2626867,
+   "ringCancels": 0,
+   "ringEvictedUnshown": 0,
+   "teleports": 0,
+   "boostFrames": 0,
+   "c3Issued": 3,
+   "c3Bytes": 443544,
+   "texWaitMs": 0,
+   "warmRate": 262144,
+   "fades": 0,
+   "fadeSnaps": 0,
+   "fadeShaderMiss": 0,
+   "texWaits": 0,
+   "units": {
+    "tex": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    },
+    "build": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    },
+    "warm": {
+     "n": 0,
+     "max": 0,
+     "over": 0,
+     "mean": 0
+    }
+   }
+  },
+  "gated": false,
+  "pass": false,
+  "pass84": false,
+  "id": "rhead_street82_stream_base",
+  "oracle": "rhead_street82_oracle_base",
+  "errors": [],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 2251,
+   "warmBytes": 80507314,
+   "texUploads": 206,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "hz": 60,
+  "calls": {
+   "n": 689,
+   "p50": 326,
+   "p90": 804,
+   "p99": 1046,
+   "max": 1067,
+   "mean": 385.68
+  }
+ },
+ {
+  "path": "street",
+  "speed": 82,
+  "fixes": [
+   1,
+   2
+  ],
+  "frames": 689,
+  "dt": {
+   "oracle": {
+    "n": 689,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   },
+   "stream": {
+    "n": 689,
+    "p50": 16.7,
+    "p90": 16.7,
+    "p99": 16.8,
+    "max": 16.8,
+    "mean": 16.67
+   }
+  },
+  "work": {
+   "oracle": {
+    "n": 689,
+    "p50": 2,
+    "p90": 3.8,
+    "p99": 6.2,
+    "max": 12.6,
+    "mean": 2.2
+   },
+   "stream": {
+    "n": 689,
+    "p50": 2.3,
+    "p90": 5.4,
+    "p99": 8.2,
+    "max": 13.5,
+    "mean": 2.78
+   }
+  },
+  "streamWork": {
+   "n": 689,
+   "p50": 0,
+   "p90": 1.3,
+   "p99": 2.7,
+   "max": 4.7,
+   "mean": 0.25
+  },
+  "p99": {
+   "delta": 0,
+   "pass": true
+  },
+  "worst": {
+   "limit": 32.8,
+   "framesOver": 0,
+   "pass": true
+  },
+  "mainWork": {
+   "p99": 2.7,
+   "pass": false,
+   "outsideP99": 0.1,
+   "insideP99": 2.7,
+   "max": 4.7
+  },
+  "late": {
+   "frames": 13,
+   "frac": 0.01887,
+   "oracleFrames": 0,
+   "pass": false,
+   "episodes": 1,
+   "longestMs": 216.7
+  },
+  "pop": {
+   "swaps": 0,
+   "maxPct": null,
+   "oracleMaxPct": 0.6356,
+   "fadeMs": 0,
+   "pass": null,
+   "hardMaxPct": null,
+   "perFrame": false,
+   "over05": null
+  },
+  "flags": {
+   "stall": false,
+   "late": true
+  },
+  "r1": {
+   "ring": 2,
+   "sms": 1.5,
+   "fadeMs": 0,
+   "wantIssued": 12,
+   "ringIssued": 21,
+   "wantBytes": 1883291,
+   "ringBytes": 2823280,
+   "ringCancels": 0,
+   "ringEvictedUnshown": 0,
+   "teleports": 0,
+   "boostFrames": 70,
+   "c3Issued": 3,
+   "c3Bytes": 443544,
+   "texWaitMs": 34,
+   "warmRate": 1034167,
+   "fades": 0,
+   "fadeSnaps": 0,
+   "fadeShaderMiss": 0,
+   "texWaits": 2,
+   "units": {
+    "tex": {
+     "n": 206,
+     "max": 3.4,
+     "over": 13,
+     "mean": 0.679
+    },
+    "build": {
+     "n": 2284,
+     "max": 3.7,
+     "over": 1,
+     "mean": 0.025
+    },
+    "warm": {
+     "n": 96,
+     "max": 14.6,
+     "over": 24,
+     "mean": 1.397
+    }
+   }
+  },
+  "gated": false,
+  "pass": false,
+  "pass84": null,
+  "id": "rhead_street82_stream_sms",
+  "oracle": "rhead_street82_oracle_base",
+  "errors": [],
+  "r0": {
+   "evictions": 0,
+   "refetches": 0,
+   "cancels": 0,
+   "warmMeshes": 2251,
+   "warmBytes": 80507314,
+   "texUploads": 206,
+   "shaderWarmMs": null,
+   "programsAfterWarm": null,
+   "khrParallel": null,
+   "lazyFac": true
+  },
+  "hz": 60,
+  "calls": {
+   "n": 689,
+   "p50": 314,
+   "p90": 735,
+   "p99": 1020,
+   "max": 1025,
+   "mean": 370.17
+  }
+ }
+]

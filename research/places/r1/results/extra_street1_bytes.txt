@@ -1,0 +1,3 @@
+shot_street1_default.json {'viewCompleteMs': 1012, 'requests': 17, 'netBytes': 7716120, 'errors': [], 'calls': None, 'gpu_total': None}
+shotx_street1_ring0.json {'viewCompleteMs': 1114, 'requests': 15, 'netBytes': 8241163, 'errors': [], 'calls': None, 'gpu_total': None}
+shotx_street1_r0ctl.json {'viewCompleteMs': 1028, 'requests': 15, 'netBytes': 8218194, 'errors': [], 'calls': None, 'gpu_total': None}

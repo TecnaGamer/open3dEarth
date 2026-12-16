@@ -1,0 +1,4 @@
+rctl_street30_stream_all | dt p99/max 16.8/16.8 (oracle 16.8/16.8) p99 ok worst ok | work p99 3.4 max 10.8 FAIL | late 61 (3.24 %, 2 ep, longest 616.5 ms) FAIL | pop 0.9167 hard 0.9167 fade 0 FAIL | 8.4 FAIL GATED
+rctl_street30_stream_base | dt p99/max 16.8/150 (oracle 16.8/16.8) p99 ok worst FAIL | work p99 0 max 3.3 ok | late 54 (2.89 %, 2 ep, longest 550 ms) FAIL | pop 0.8721 hard 0.8721 fade 0 FAIL | 8.4 FAIL GATED
+rctl_street82_stream_all | dt p99/max 16.8/16.8 (oracle 16.8/16.8) p99 ok worst ok | work p99 8.3 max 12.8 FAIL | late 64 (9.29 %, 2 ep, longest 666.6 ms) FAIL | pop 1.92 hard 1.92 fade 0 FAIL | 8.4 FAIL
+rctl_street82_stream_base | dt p99/max 16.8/149.9 (oracle 16.8/16.8) p99 ok worst FAIL | work p99 1.5 max 2.9 ok | late 55 (8.15 %, 2 ep, longest 699.9 ms) FAIL | pop 1.4702 hard 1.4702 fade 0 FAIL | 8.4 FAIL

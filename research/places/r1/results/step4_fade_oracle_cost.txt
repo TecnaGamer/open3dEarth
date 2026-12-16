@@ -1,0 +1,9 @@
+oracle cost of fade=250 (LOCAL-MEASURED): run | dt p99/max | work p99/max | calls max
+rhead_street13.9_oracle_base.json 16.8 16.8 | 4.9 12.3 | 1068
+rfade_street13.9_oracle_fade.json 16.8 16.8 | 5.2 19.8 | 1088
+rhead_street30_oracle_base.json 16.8 16.8 | 5.1 12.4 | 1068
+rfade_street30_oracle_fade.json 16.8 16.8 | 5.4 21.6 | 1088
+rhead_street82_oracle_base.json 16.8 16.8 | 6.2 12.6 | 1067
+rfade_street82_oracle_fade.json 16.8 16.8 | 6.3 19.7 | 1087
+rhead_flight250_oracle_base.json 16.8 16.8 | 0.4 1.5 | 37
+rfade_flight250_oracle_fade.json 16.8 16.8 | 0.5 4.7 | 52

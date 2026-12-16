@@ -1,0 +1,207 @@
+{
+ "pendry": {
+  "default_vs_instr5b": {
+   "over24_pct": 0.0,
+   "over24_px": 0,
+   "any_px": 282,
+   "max": 1,
+   "psnr": 93.6
+  },
+  "default_stats": {
+   "viewCompleteMs": 771,
+   "firstFrameMs": 118,
+   "requests": 13,
+   "netBytes": 7215064,
+   "errors": [],
+   "gpu_total": 13869562,
+   "calls": 99
+  },
+  "all_vs_instr5b": {
+   "over24_pct": 0.0,
+   "over24_px": 0,
+   "any_px": 282,
+   "max": 1,
+   "psnr": 93.6
+  },
+  "all_stats": {
+   "viewCompleteMs": 588,
+   "firstFrameMs": 60,
+   "requests": 13,
+   "netBytes": 7215064,
+   "errors": [],
+   "gpu_total": 13869562,
+   "calls": 99
+  },
+  "all_vs_default": {
+   "over24_pct": 0.0,
+   "over24_px": 0,
+   "any_px": 0,
+   "max": 0,
+   "psnr": null
+  }
+ },
+ "overview": {
+  "default_vs_instr5b": {
+   "over24_pct": 0.0,
+   "over24_px": 0,
+   "any_px": 284,
+   "max": 14,
+   "psnr": 82.8
+  },
+  "default_stats": {
+   "viewCompleteMs": 164,
+   "firstFrameMs": 61,
+   "requests": 11,
+   "netBytes": 1483035,
+   "errors": [],
+   "gpu_total": 5053442,
+   "calls": 37
+  },
+  "all_vs_instr5b": {
+   "over24_pct": 0.0,
+   "over24_px": 0,
+   "any_px": 284,
+   "max": 14,
+   "psnr": 82.8
+  },
+  "all_stats": {
+   "viewCompleteMs": 184,
+   "firstFrameMs": 66,
+   "requests": 11,
+   "netBytes": 1483035,
+   "errors": [],
+   "gpu_total": 5053442,
+   "calls": 37
+  },
+  "all_vs_default": {
+   "over24_pct": 0.0,
+   "over24_px": 0,
+   "any_px": 0,
+   "max": 0,
+   "psnr": null
+  }
+ },
+ "street1": {
+  "default_vs_instr5b": {
+   "over24_pct": 0.0,
+   "over24_px": 0,
+   "any_px": 308,
+   "max": 1,
+   "psnr": 93.2
+  },
+  "default_stats": {
+   "viewCompleteMs": 1012,
+   "firstFrameMs": 54,
+   "requests": 17,
+   "netBytes": 7716120,
+   "errors": [],
+   "gpu_total": 29933562,
+   "calls": 433
+  },
+  "all_vs_instr5b": {
+   "over24_pct": 0.0,
+   "over24_px": 0,
+   "any_px": 308,
+   "max": 1,
+   "psnr": 93.2
+  },
+  "all_stats": {
+   "viewCompleteMs": 941,
+   "firstFrameMs": 68,
+   "requests": 17,
+   "netBytes": 7716120,
+   "errors": [],
+   "gpu_total": 29933562,
+   "calls": 433
+  },
+  "all_vs_default": {
+   "over24_pct": 0.0,
+   "over24_px": 0,
+   "any_px": 0,
+   "max": 0,
+   "psnr": null
+  }
+ },
+ "terrain": {
+  "default_vs_instr5b": {
+   "over24_pct": 0.0,
+   "over24_px": 0,
+   "any_px": 294,
+   "max": 14,
+   "psnr": 79.9
+  },
+  "default_stats": {
+   "viewCompleteMs": 166,
+   "firstFrameMs": 63,
+   "requests": 11,
+   "netBytes": 1483035,
+   "errors": [],
+   "gpu_total": 5053442,
+   "calls": 37
+  },
+  "all_vs_instr5b": {
+   "over24_pct": 0.0,
+   "over24_px": 0,
+   "any_px": 294,
+   "max": 14,
+   "psnr": 79.9
+  },
+  "all_stats": {
+   "viewCompleteMs": 164,
+   "firstFrameMs": 61,
+   "requests": 11,
+   "netBytes": 1483035,
+   "errors": [],
+   "gpu_total": 5053442,
+   "calls": 37
+  },
+  "all_vs_default": {
+   "over24_pct": 0.0,
+   "over24_px": 0,
+   "any_px": 0,
+   "max": 0,
+   "psnr": null
+  }
+ },
+ "road": {
+  "default_vs_instr5b": {
+   "over24_pct": 0.0002,
+   "over24_px": 5,
+   "any_px": 299,
+   "max": 45,
+   "psnr": 73.8
+  },
+  "default_stats": {
+   "viewCompleteMs": 799,
+   "firstFrameMs": 59,
+   "requests": 17,
+   "netBytes": 7334812,
+   "errors": [],
+   "gpu_total": 24982914,
+   "calls": 174
+  },
+  "all_vs_instr5b": {
+   "over24_pct": 0.0,
+   "over24_px": 0,
+   "any_px": 253,
+   "max": 5,
+   "psnr": 93.5
+  },
+  "all_stats": {
+   "viewCompleteMs": 814,
+   "firstFrameMs": 68,
+   "requests": 17,
+   "netBytes": 7334812,
+   "errors": [],
+   "gpu_total": 24982914,
+   "calls": 174
+  },
+  "all_vs_default": {
+   "over24_pct": 0.0002,
+   "over24_px": 5,
+   "any_px": 46,
+   "max": 45,
+   "psnr": 73.8
+  }
+ }
+}
