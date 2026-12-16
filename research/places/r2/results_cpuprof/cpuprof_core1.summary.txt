@@ -1,0 +1,289 @@
+# cpuprof_core1  query fly=street&speed=30&flymode=stream&core=1
+renderer: ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002503) Direct3D11 vs_5_0 ps_5_0, D3D11)
+profile 36.3 s, 69994 samples, mean interval 518.0 us (requested 100 us); run window 31.4 s; tiles 33 (levels {"0":{"ready":4},"1":{"ready":4},"2":{"ready":25}}), warm meshes 2251, warm MB 76.8, programs 10, core {"on":true,"chunks":190,"draws":2251}
+fly stats work p50/p99/max 3.1/6.7/11.3 ms, dt p99/max 16.8/50.1, late 0; r1 units {"tex":{"n":0,"ms":0,"max":0,"over":0},"build":{"n":0,"ms":0,"max":0,"over":0},"warm":{"n":0,"ms":0,"max":0,"over":0}}
+
+## FULL profile (boot+settle+run)
+busy 27512.5 ms (idle 8739.1, (program) 19860.7, gc 90.7); per tile 833.71 ms; per warm mesh 12222.3 us
+phases: (program) 19860.7, frame-render 6053.4, warm 1131.6, tex 121.1, (gc) 90.7, harness 62.6, build 38.9, ring 37.0, other 36.9, select 28.2, load 24.6, boot 19.6, motion 3.9, shadow 2.2, cancel 0.6, evict 0.5
+files: (program) 19860.7, three.min.js 5203.3, native 2112.5, reader.js 226.7, (garbage collector) 90.7, fly.js 7.6, core_glue.mjs 7.2, view.js 3.8
+top self (ms, % of busy, ms/tile, us/mesh):
+  19860.7   72.2%  601.84  8823.1  (program)
+    960.3    3.5%   29.10   426.6  getProgramInfoLog
+    766.7    2.8%   23.23   340.6  three:WebGLBindingStates.needsUpdate
+    729.8    2.7%   22.12   324.2  three:Matrix4.multiplyMatrices [multiplyMatrices]
+    402.8    1.5%   12.21   178.9  bindVertexArray
+    377.3    1.4%   11.43   167.6  three:WebGLUniforms.copyArray [pr]
+    358.4    1.3%   10.86   159.2  three:WebGLBindingStates.setup [setup]
+    211.7    0.8%    6.41    94.0  three:WebGLRenderer.renderBufferDirect [Ks.renderBufferDirect]
+    209.1    0.8%    6.34    92.9  uniformMatrix4fv
+    195.7    0.7%    5.93    86.9  three:Object3D.updateMatrixWorld [updateMatrixWorld]
+    161.8    0.6%    4.90    71.9  three:WebGLRenderer.setProgram
+    160.3    0.6%    4.86    71.2  three:WebGLRenderer.projectObject [It]
+    158.3    0.6%    4.80    70.3  three:WebGLBindingStates.getBindingState
+    157.7    0.6%    4.78    70.1  drawElements
+    117.4    0.4%    3.56    52.1  three:WebGLUniforms.setValueM4 [Mr]
+    112.9    0.4%    3.42    50.1  texSubImage2D
+    100.2    0.4%    3.04    44.5  three:WebGLAttributes.update [update]
+     98.4    0.4%    2.98    43.7  three:Vector3.copy [copy]
+     92.0    0.3%    2.79    40.9  frame reader.js:924:15
+     90.7    0.3%    2.75    40.3  (garbage collector)
+     88.7    0.3%    2.69    39.4  three:WebGLUniforms.upload [upload]
+     81.4    0.3%    2.47    36.1  three:WebGLMaterials.refreshUniformsCommon [i]
+     79.7    0.3%    2.41    35.4  three:WebGLUniforms.setValue [setValue]
+     75.2    0.3%    2.28    33.4  three:WebGLUniforms.flatten [ur]
+     74.7    0.3%    2.27    33.2  three:WebGLRenderList.sort [sort]
+
+## RUN window
+busy 24113.9 ms (idle 7236.4, (program) 17965.5, gc 74.6); per tile 730.72 ms; per warm mesh 10712.5 us
+phases: (program) 17965.5, frame-render 5775.3, warm 122.7, (gc) 74.6, harness 53.7, tex 39.4, other 17.4, build 16.9, ring 15.8, select 13.5, load 13.2, motion 3.2, shadow 1.7, cancel 0.6, evict 0.5
+files: (program) 17965.5, three.min.js 4921.9, native 986.3, reader.js 160.8, (garbage collector) 74.6, core_glue.mjs 2.6, fly.js 1.7, view.js 0.6
+top self (ms, % of busy, ms/tile, us/mesh):
+  17965.5   74.5%  544.41  7981.1  (program)
+    740.6    3.1%   22.44   329.0  three:WebGLBindingStates.needsUpdate
+    709.3    2.9%   21.49   315.1  three:Matrix4.multiplyMatrices [multiplyMatrices]
+    389.3    1.6%   11.80   173.0  bindVertexArray
+    363.7    1.5%   11.02   161.6  three:WebGLUniforms.copyArray [pr]
+    340.8    1.4%   10.33   151.4  three:WebGLBindingStates.setup [setup]
+    203.1    0.8%    6.16    90.2  three:WebGLRenderer.renderBufferDirect [Ks.renderBufferDirect]
+    198.7    0.8%    6.02    88.3  uniformMatrix4fv
+    190.0    0.8%    5.76    84.4  three:Object3D.updateMatrixWorld [updateMatrixWorld]
+    155.9    0.6%    4.72    69.3  three:WebGLRenderer.projectObject [It]
+    151.6    0.6%    4.59    67.4  three:WebGLRenderer.setProgram
+    151.3    0.6%    4.59    67.2  three:WebGLBindingStates.getBindingState
+    149.7    0.6%    4.54    66.5  drawElements
+    108.2    0.4%    3.28    48.1  three:WebGLUniforms.setValueM4 [Mr]
+     96.1    0.4%    2.91    42.7  three:WebGLAttributes.update [update]
+
+## WARM subtree (warmRun, whole profile)
+busy 1129.9 ms (idle 0.0, (program) 0.0, gc 0.0); per tile 34.24 ms; per warm mesh 501.9 us
+phases: warm 1129.9
+files: native 980.3, three.min.js 141.8, reader.js 7.9
+top self (ms, % of busy, ms/tile, us/mesh):
+    940.3   83.2%   28.49   417.7  getProgramInfoLog
+     49.6    4.4%    1.50    22.0  three:Matrix4.multiplyMatrices [multiplyMatrices]
+     20.6    1.8%    0.63     9.2  bufferData
+     14.1    1.2%    0.43     6.3  three:Object3D.updateMatrixWorld [updateMatrixWorld]
+      6.7    0.6%    0.20     3.0  three:UniformsUtils.cloneUniforms [tn]
+      4.5    0.4%    0.14     2.0  three:WebGLRenderer.setProgram
+      4.4    0.4%    0.13     2.0  scissorRender reader.js:126:23
+      3.5    0.3%    0.11     1.6  three:WebGLUniforms.upload [upload]
+      3.4    0.3%    0.10     1.5  three:WebGLMaterials.refreshUniformsCommon [i]
+      2.8    0.2%    0.08     1.2  uniformMatrix4fv
+      2.8    0.2%    0.08     1.2  three:WebGLBindingStates.setup [setup]
+      2.8    0.2%    0.08     1.2  three:WebGLProgram.replaceLightNums [ds]
+      2.4    0.2%    0.07     1.1  three:WebGLBindingStates.getBindingState
+      2.3    0.2%    0.07     1.0  three:WebGLUniforms.flatten [ur]
+      2.3    0.2%    0.07     1.0  bindBuffer
+      2.3    0.2%    0.07     1.0  warmRun reader.js:456:17
+      2.2    0.2%    0.07     1.0  three:WebGLUniforms.setValue [setValue]
+      2.1    0.2%    0.06     0.9  three:WebGLUniforms.copyArray [pr]
+      1.8    0.2%    0.06     0.8  three:WebGLUniforms.arraysEqual [dr]
+      1.8    0.2%    0.05     0.8  three:WebGLRenderer.projectObject [It]
+      1.8    0.2%    0.05     0.8  three:WebGLState.bindTexture [bindTexture]
+      1.7    0.2%    0.05     0.8  three:WebGLMaterials.refreshMaterialUniforms [refreshMaterialUniforms]
+      1.7    0.2%    0.05     0.8  three:WebGLProperties.get [get]
+      1.7    0.2%    0.05     0.8  createVertexArray
+      1.7    0.1%    0.05     0.7  three:WebGLRenderer.getProgram [Ut]
+top total (inclusive):
+   1129.9  100.0%   34.24   501.9  warmRun reader.js:456:17
+   1129.9  100.0%   34.24   501.9  warmStep reader.js:448:18
+   1129.9  100.0%   34.24   501.9  frame reader.js:924:15
+   1129.9  100.0%   34.24   501.9  (root)
+   1125.6   99.6%   34.11   500.1  scissorRender reader.js:126:23
+   1120.6   99.2%   33.96   497.8  three:WebGLRenderer.render [Ks.render]
+   1030.7   91.2%   31.23   457.9  three:WebGLRenderer.renderScene [Dt]
+   1030.1   91.2%   31.22   457.6  three:WebGLRenderer.renderObjects [Nt]
+   1030.0   91.2%   31.21   457.6  three:WebGLRenderer.renderObject [zt]
+   1026.1   90.8%   31.09   455.8  three:WebGLRenderer.renderBufferDirect [Ks.renderBufferDirect]
+   1006.7   89.1%   30.51   447.2  three:WebGLRenderer.setProgram
+    961.7   85.1%   29.14   427.2  three:WebGLRenderer.getProgram [Ut]
+    950.5   84.1%   28.80   422.3  three:WebGLProgram.constructor [Ms]
+    950.5   84.1%   28.80   422.3  three:WebGLPrograms.acquireProgram [acquireProgram]
+    940.3   83.2%   28.49   417.7  getProgramInfoLog
+     69.1    6.1%    2.09    30.7  three:PMREMGenerator._fromTexture [_fromTexture]
+     69.1    6.1%    2.09    30.7  three:PMREMGenerator.fromCubemap [fromCubemap]
+     69.1    6.1%    2.09    30.7  three:WebGLCubeUVMaps.get [get]
+     63.1    5.6%    1.91    28.0  three:Object3D.updateMatrixWorld [updateMatrixWorld]
+     58.6    5.2%    1.78    26.1  three:PMREMGenerator._halfBlur [_halfBlur]
+     58.6    5.2%    1.78    26.1  three:PMREMGenerator._blur [_blur]
+     58.6    5.2%    1.78    26.1  three:PMREMGenerator._applyPMREM [_applyPMREM]
+     49.6    4.4%    1.50    22.0  three:Matrix4.multiplyMatrices [multiplyMatrices]
+     23.1    2.0%    0.70    10.3  three:WebGLRenderer.projectObject [It]
+     22.5    2.0%    0.68    10.0  three:WebGLAttributes.update [update]
+     21.7    1.9%    0.66     9.6  three:WebGLAttributes.createBuffer
+     20.6    1.8%    0.63     9.2  bufferData
+     20.2    1.8%    0.61     9.0  three:WebGLObjects.update [update]
+     19.4    1.7%    0.59     8.6  three:WebGLBindingStates.setup [setup]
+     18.5    1.6%    0.56     8.2  three:WebGLGeometries.update [update]
+
+## BUILD subtree (buildOne/chunkBuild/facMesh/geoMesh/addFacades/addGeoms, whole profile)
+busy 37.8 ms (idle 0.0, (program) 0.0, gc 0.0); per tile 1.14 ms; per warm mesh 16.8 us
+phases: build 37.8
+files: native 15.6, three.min.js 14.9, reader.js 6.8, view.js 0.6
+top self (ms, % of busy, ms/tile, us/mesh):
+     15.0   39.7%    0.45     6.7  fetch
+      4.6   12.2%    0.14     2.0  three:Object3D.constructor [si]
+      4.5   11.9%    0.14     2.0  three:? _t @6:2744
+      3.4    9.1%    0.10     1.5  chunkBuild reader.js:236:20
+      3.3    8.8%    0.10     1.5  tex reader.js:83:13
+      1.7    4.4%    0.05     0.7  three:? Di @6:95357
+      0.8    2.1%    0.02     0.4  three:Material.setValues [setValues]
+      0.6    1.5%    0.02     0.3  getParameter
+      0.6    1.5%    0.02     0.3  three:Matrix4.compose [compose]
+      0.6    1.5%    0.02     0.2  three:Object3D.add [add]
+      0.6    1.5%    0.02     0.2  three:? updateMatrix @6:73324
+      0.6    1.5%    0.02     0.2  V.material view.js:51:20
+      0.6    1.5%    0.02     0.2  three:Color.constructor [qt]
+      0.6    1.5%    0.02     0.2  three:Matrix4.constructor [Ne]
+      0.5    1.5%    0.02     0.2  three:Mesh.constructor [Ki]
+top total (inclusive):
+     37.8  100.0%    1.14    16.8  chunkBuild reader.js:236:20
+     37.8  100.0%    1.14    16.8  load reader.js:383:20
+     37.8  100.0%    1.14    16.8  (root)
+     22.0   58.1%    0.67     9.8  V.material view.js:51:20
+     22.0   58.1%    0.67     9.8  material reader.js:99:18
+     20.1   53.1%    0.61     8.9  tex reader.js:83:13
+     15.0   39.7%    0.45     6.7  fetch
+      7.9   21.0%    0.24     3.5  three:Mesh.constructor [Ki]
+      7.4   19.5%    0.22     3.3  three:Object3D.constructor [si]
+      4.5   11.9%    0.14     2.0  three:? _t @6:2744
+      2.8    7.3%    0.08     1.2  three:? Di @6:95357
+      1.3    3.6%    0.04     0.6  three:MeshStandardMaterial.constructor [Dl]
+      1.1    3.0%    0.03     0.5  three:Texture.constructor [$t]
+      1.1    3.0%    0.03     0.5  three:? updateMatrix @6:73324
+      0.8    2.1%    0.02     0.4  three:Material.setValues [setValues]
+      0.6    1.6%    0.02     0.3  three:? Zt @6:22132
+      0.6    1.5%    0.02     0.3  getParameter
+      0.6    1.5%    0.02     0.3  three:? getMaxAnisotropy @6:260515
+      0.6    1.5%    0.02     0.3  three:Matrix4.compose [compose]
+      0.6    1.5%    0.02     0.2  three:Object3D.add [add]
+      0.6    1.5%    0.02     0.2  three:Color.constructor [qt]
+      0.6    1.5%    0.02     0.2  three:Matrix4.constructor [Ne]
+
+## MAIN RENDER (frame -> renderer.render, outside warm/tex/build)
+busy 6053.4 ms (idle 0.0, (program) 0.0, gc 0.0); per tile 183.44 ms; per warm mesh 2689.2 us
+phases: frame-render 6053.4
+files: three.min.js 4994.7, native 966.7, reader.js 92.0
+top self (ms, % of busy, ms/tile, us/mesh):
+    766.7   12.7%   23.23   340.6  three:WebGLBindingStates.needsUpdate
+    679.6   11.2%   20.60   301.9  three:Matrix4.multiplyMatrices [multiplyMatrices]
+    402.8    6.7%   12.21   178.9  bindVertexArray
+    375.2    6.2%   11.37   166.7  three:WebGLUniforms.copyArray [pr]
+    355.6    5.9%   10.78   158.0  three:WebGLBindingStates.setup [setup]
+    211.1    3.5%    6.40    93.8  three:WebGLRenderer.renderBufferDirect [Ks.renderBufferDirect]
+    206.3    3.4%    6.25    91.6  uniformMatrix4fv
+    179.2    3.0%    5.43    79.6  three:Object3D.updateMatrixWorld [updateMatrixWorld]
+    158.5    2.6%    4.80    70.4  three:WebGLRenderer.projectObject [It]
+    157.4    2.6%    4.77    69.9  three:WebGLRenderer.setProgram
+    157.2    2.6%    4.76    69.8  drawElements
+    155.9    2.6%    4.72    69.2  three:WebGLBindingStates.getBindingState
+    115.7    1.9%    3.51    51.4  three:WebGLUniforms.setValueM4 [Mr]
+     99.4    1.6%    3.01    44.2  three:WebGLAttributes.update [update]
+     98.4    1.6%    2.98    43.7  three:Vector3.copy [copy]
+
+## three.min.js positions (top 40 by self in FULL, plus top 40 inclusive in WARM): snippet
+
+## STAGE SPLIT: WARM subtree, whole profile (busy 1129.9 ms; columns: JS ms, GL-native ms, total ms/tile, us/mesh; top GL calls)
+  program                                              js    13.4  gl  945.0   29.04 ms/tile   425.7 us/mesh  getProgramInfoLog 940.3, shaderSource 1.7, getShaderInfoLog 1.5, getProgramParameter 1.1
+  traversal/list(projectObject,updateMatrixWorld,sort) js    67.5  gl    0.0    2.05 ms/tile    30.0 us/mesh  
+  uniforms/material(setProgram)                        js    33.7  gl    5.6    1.19 ms/tile    17.4 us/mesh  uniformMatrix4fv 2.8, uniformMatrix3fv 1.6, useProgram 0.6, uniform3f 0.6
+  buffers(attr/geom upload+bookkeeping)                js     3.0  gl   21.7    0.75 ms/tile    11.0 us/mesh  bufferData 20.6, createBuffer 1.1
+  vao(bindingStates)                                   js     8.6  gl    6.2    0.45 ms/tile     6.6 us/mesh  bindBuffer 2.3, createVertexArray 1.7, vertexAttribPointer 1.7, enableVertexAttribArray 0.6
+  reader.js                                            js     8.4  gl    0.0    0.25 ms/tile     3.7 us/mesh  
+  texture                                              js     4.6  gl    0.6    0.16 ms/tile     2.3 us/mesh  bindTexture 0.6
+  render other(lights,shadow,scene setup)              js     4.4  gl    0.6    0.15 ms/tile     2.2 us/mesh  clear 0.6
+  per-object matrices(renderObject)                    js     3.9  gl    0.0    0.12 ms/tile     1.7 us/mesh  
+  pmrem                                                js     1.7  gl    0.0    0.05 ms/tile     0.8 us/mesh  
+  draw(renderBufferDirect)                             js     0.5  gl    0.6    0.03 ms/tile     0.5 us/mesh  drawElements 0.6
+
+## STAGE SPLIT: WARM subtree, whole profile, EXCLUDING first-use program compile and PMREM (busy 169.8 ms; columns: JS ms, GL-native ms, total ms/tile, us/mesh; top GL calls)
+  traversal/list(projectObject,updateMatrixWorld,sort) js    67.5  gl    0.0    2.05 ms/tile    30.0 us/mesh  
+  uniforms/material(setProgram)                        js    33.7  gl    5.6    1.19 ms/tile    17.4 us/mesh  uniformMatrix4fv 2.8, uniformMatrix3fv 1.6, useProgram 0.6, uniform3f 0.6
+  buffers(attr/geom upload+bookkeeping)                js     3.0  gl   21.7    0.75 ms/tile    11.0 us/mesh  bufferData 20.6, createBuffer 1.1
+  vao(bindingStates)                                   js     8.6  gl    6.2    0.45 ms/tile     6.6 us/mesh  bindBuffer 2.3, createVertexArray 1.7, vertexAttribPointer 1.7, enableVertexAttribArray 0.6
+  reader.js                                            js     8.4  gl    0.0    0.25 ms/tile     3.7 us/mesh  
+  texture                                              js     4.6  gl    0.6    0.16 ms/tile     2.3 us/mesh  bindTexture 0.6
+  render other(lights,shadow,scene setup)              js     4.4  gl    0.6    0.15 ms/tile     2.2 us/mesh  clear 0.6
+  per-object matrices(renderObject)                    js     3.9  gl    0.0    0.12 ms/tile     1.7 us/mesh  
+  draw(renderBufferDirect)                             js     0.5  gl    0.6    0.03 ms/tile     0.5 us/mesh  drawElements 0.6
+
+## STAGE SPLIT: WARM subtree, RUN window only (busy 122.2 ms; columns: JS ms, GL-native ms, total ms/tile, us/mesh; top GL calls)
+  traversal/list(projectObject,updateMatrixWorld,sort) js    58.5  gl    0.0    1.77 ms/tile    26.0 us/mesh  
+  uniforms/material(setProgram)                        js    20.5  gl    3.9    0.74 ms/tile    10.8 us/mesh  uniformMatrix4fv 2.2, useProgram 0.6, uniform3f 0.6, uniformMatrix3fv 0.5
+  buffers(attr/geom upload+bookkeeping)                js     1.7  gl   15.1    0.51 ms/tile     7.4 us/mesh  bufferData 15.1
+  vao(bindingStates)                                   js     5.0  gl    1.8    0.21 ms/tile     3.0 us/mesh  bindBuffer 1.2, createVertexArray 0.6
+  reader.js                                            js     5.1  gl    0.0    0.16 ms/tile     2.3 us/mesh  
+  texture                                              js     2.8  gl    0.6    0.10 ms/tile     1.5 us/mesh  bindTexture 0.6
+  program                                              js     2.8  gl    0.0    0.08 ms/tile     1.2 us/mesh  
+  render other(lights,shadow,scene setup)              js     1.6  gl    0.6    0.07 ms/tile     1.0 us/mesh  clear 0.6
+  per-object matrices(renderObject)                    js     1.6  gl    0.0    0.05 ms/tile     0.7 us/mesh  
+  draw(renderBufferDirect)                             js     0.0  gl    0.6    0.02 ms/tile     0.3 us/mesh  drawElements 0.6
+
+## STAGE SPLIT: MAIN RENDER (frame -> render, outside warm/tex/build), RUN window; per frame below (busy 5775.3 ms; columns: JS ms, GL-native ms, total ms/tile, us/mesh; top GL calls)
+  vao(bindingStates)                                   js  1249.9  gl  399.4   49.98 ms/tile   732.7 us/mesh  bindVertexArray 389.3, createVertexArray 6.5, bindBuffer 2.5, vertexAttribPointer 1.1
+  uniforms/material(setProgram)                        js  1287.2  gl  273.5   47.29 ms/tile   693.3 us/mesh  uniformMatrix4fv 196.5, uniformMatrix3fv 50.9, useProgram 9.9, uniform3fv 6.9
+  traversal/list(projectObject,updateMatrixWorld,sort) js  1368.3  gl    0.0   41.47 ms/tile   607.9 us/mesh  
+  draw(renderBufferDirect)                             js   283.2  gl  149.2   13.10 ms/tile   192.1 us/mesh  drawElements 149.2
+  render other(lights,shadow,scene setup)              js   261.4  gl   39.5    9.12 ms/tile   133.7 us/mesh  bindFramebuffer 14.8, clear 13.7, clearColor 6.5, viewport 2.8
+  buffers(attr/geom upload+bookkeeping)                js   137.6  gl    0.0    4.17 ms/tile    61.1 us/mesh  
+  texture                                              js    65.4  gl   41.6    3.24 ms/tile    47.5 us/mesh  bindTexture 32.9, activeTexture 8.7
+  per-object matrices(renderObject)                    js    94.8  gl    0.0    2.87 ms/tile    42.1 us/mesh  
+  reader.js                                            js    84.5  gl    2.7    2.64 ms/tile    38.7 us/mesh  requestAnimationFrame 2.7
+  program                                              js    26.1  gl    0.0    0.79 ms/tile    11.6 us/mesh  
+  pmrem                                                js    11.0  gl    0.0    0.33 ms/tile     4.9 us/mesh  
+  (run frames 1861; draw calls per frame p50 333, mean 389.46)
+
+## WARM EPISODES (consecutive warmRun samples; 143 episodes; sampling ~0.5 ms so short units merge or vanish)
+  t=1033.3 ms (boot/settle) dur 483.1 ms: program 480.1, pmrem 0.0, rest 3.0
+  t=224.6 ms (boot/settle) dur 207.3 ms: program 197.8, pmrem 1.7, rest 7.8
+  t=1579.9 ms (boot/settle) dur 143.5 ms: program 141.3, pmrem 0.0, rest 2.2
+  t=1780.3 ms (boot/settle) dur 134.0 ms: program 133.0, pmrem 0.0, rest 1.1
+  t=14214.6 ms (run) dur 4.6 ms: program 0.0, pmrem 0.0, rest 4.6
+  t=1556.9 ms (boot/settle) dur 3.4 ms: program 2.2, pmrem 0.0, rest 1.1
+  t=6597.9 ms (run) dur 2.3 ms: program 0.0, pmrem 0.0, rest 2.3
+  t=458.6 ms (boot/settle) dur 2.2 ms: program 0.0, pmrem 0.0, rest 2.2
+  t=13959.5 ms (run) dur 1.9 ms: program 0.0, pmrem 0.0, rest 1.9
+  t=14088.3 ms (run) dur 1.9 ms: program 0.6, pmrem 0.0, rest 1.3
+  t=6677.5 ms (run) dur 1.9 ms: program 0.0, pmrem 0.0, rest 1.9
+  t=6524.6 ms (run) dur 1.8 ms: program 0.0, pmrem 0.0, rest 1.8
+  t=524.8 ms (boot/settle) dur 1.8 ms: program 0.0, pmrem 0.0, rest 1.8
+  t=13987.7 ms (run) dur 1.8 ms: program 0.0, pmrem 0.0, rest 1.8
+  episodes with program compile: 12 (sum 958.3 ms; per episode 197.8, 480.1, 2.2, 141.3, 0.6, 133.0, 0.5, 0.6, 0.5, 0.6, 0.6, 0.6); episodes > 20 ms: 4, of which with program compile 4, with pmrem 1
+  episode time without program/pmrem: p50 1.1 p90 1.7 max 7.8 ms
+
+## TOP 15 SELF, WARM subtree without first-use program compile and PMREM (busy 169.8 ms = 5.15 ms/tile over 33 tiles, 75.4 us/mesh; x1.44 for a 98-mesh L2 tile)
+      ms   %warm  ms/tile  us/mesh  function
+    49.6   29.2%    1.50    22.0  three:Matrix4.multiplyMatrices [multiplyMatrices]
+    20.6   12.2%    0.63     9.2  bufferData
+    14.1    8.3%    0.43     6.3  three:Object3D.updateMatrixWorld [updateMatrixWorld]
+     4.5    2.6%    0.14     2.0  three:WebGLRenderer.setProgram
+     4.4    2.6%    0.13     2.0  scissorRender reader.js:126:23
+     3.5    2.1%    0.11     1.6  three:WebGLUniforms.upload [upload]
+     3.4    2.0%    0.10     1.5  three:WebGLMaterials.refreshUniformsCommon [i]
+     2.8    1.7%    0.08     1.2  uniformMatrix4fv
+     2.8    1.6%    0.08     1.2  three:WebGLBindingStates.setup [setup]
+     2.4    1.4%    0.07     1.1  three:WebGLBindingStates.getBindingState
+     2.3    1.4%    0.07     1.0  three:WebGLUniforms.flatten [ur]
+     2.3    1.3%    0.07     1.0  bindBuffer
+     2.3    1.3%    0.07     1.0  warmRun reader.js:456:17
+     2.2    1.3%    0.07     1.0  three:WebGLUniforms.setValue [setValue]
+     2.1    1.2%    0.06     0.9  three:WebGLUniforms.copyArray [pr]
+
+## TOP 15 SELF, whole main thread, RUN window (wall 31350.0 ms; JS+GL busy 6148.4 ms = 19.6% of wall; (program) 17965.5 ms = 57.3% of wall: the per-frame canvas readback, see notes; per frame = /1861)
+      ms  %JS-busy  %wall  ms/frame  function
+   740.6    12.0%    2.4%   0.398  three:WebGLBindingStates.needsUpdate
+   709.3    11.5%    2.3%   0.381  three:Matrix4.multiplyMatrices [multiplyMatrices]
+   389.3     6.3%    1.2%   0.209  bindVertexArray
+   363.7     5.9%    1.2%   0.195  three:WebGLUniforms.copyArray [pr]
+   340.8     5.5%    1.1%   0.183  three:WebGLBindingStates.setup [setup]
+   203.1     3.3%    0.6%   0.109  three:WebGLRenderer.renderBufferDirect [Ks.renderBufferDirect]
+   198.7     3.2%    0.6%   0.107  uniformMatrix4fv
+   190.0     3.1%    0.6%   0.102  three:Object3D.updateMatrixWorld [updateMatrixWorld]
+   155.9     2.5%    0.5%   0.084  three:WebGLRenderer.projectObject [It]
+   151.6     2.5%    0.5%   0.081  three:WebGLRenderer.setProgram
+   151.3     2.5%    0.5%   0.081  three:WebGLBindingStates.getBindingState
+   149.7     2.4%    0.5%   0.080  drawElements
+   108.2     1.8%    0.3%   0.058  three:WebGLUniforms.setValueM4 [Mr]
+    96.1     1.6%    0.3%   0.052  three:WebGLAttributes.update [update]
+    93.9     1.5%    0.3%   0.050  three:Vector3.copy [copy]

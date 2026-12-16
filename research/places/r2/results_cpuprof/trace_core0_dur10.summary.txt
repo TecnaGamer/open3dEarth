@@ -1,0 +1,57 @@
+main thread 416:4024 (CrRendererMain), window 9.5 s before the end of the last rendering rAF callback; top-level slices cover 7716.7 ms (81.2 % of wall)
+top-level slices by name (ms):
+    7716.7  RunTask
+       0.0  Commit
+self time by name (ms), top 40:
+    3570.9  CommandBufferProxyImpl::WaitForGetOffset
+    1988.7  FunctionCall
+    1318.6  LayerTreeHost::DoUpdateLayers
+     466.0  GLES2::ReadPixels
+      43.2  ThreadControllerImpl::RunTask
+      32.5  Commit
+      28.9  CommandBufferProxyImpl::Flush
+      23.4  Blink.PrePaint.UpdateTime
+      19.9  V8.HandleInterrupts
+      14.7  RunMicrotasks
+      13.2  RunTask
+      12.9  AsyncTask Run
+      11.6  Document::UpdateStyleAndLayout
+      10.3  LocalFrameView::UpdateStyleAndLayout
+      10.1  LocalFrameView::ScheduleAnimation
+       9.6  Blink.ForcedStyleAndLayout.UpdateTime
+       8.3  WebFrameWidgetImpl::UpdateLifecycle
+       8.3  ProxyMain::BeginMainFrame
+       7.8  Blink.Paint.UpdateTime
+       6.8  PageAnimator::serviceScriptedAnimations
+       6.5  CommandBufferHelper::Flush
+       6.0  CommandBuffer::OrderingBarrier
+       5.9  SimpleWatcher::OnHandleReady
+       4.8  BlinkScheduler_OnTaskCompleted
+       3.7  BlinkScheduler_PerformMicrotaskCheckpoint
+       3.5  ProxyMain::BeginMainFrame::commit
+       3.3  LocalFrameView::RunPaintLifecyclePhase
+       3.1  LocalFrameView::RunStyleAndLayoutLifecyclePhases
+       3.1  ResourceFetcher::requestResource
+       2.9  V8.GC_SCAVENGER_SCAVENGE_PARALLEL_PHASE
+       2.9  UpdateLayer
+       2.8  SerializedScriptValueFactory::deserialize
+       2.6  LayerTreeHost::WaitForCommitCompletion
+       2.5  WebFrameWidgetImpl::BeginMainFrame
+       2.2  Blink.Animate.UpdateTime
+       2.1  V8.GC_SCAVENGER_SCAVENGE_PARALLEL
+       2.0  FireAnimationFrame
+       2.0  V8.GC_HEAP_EPILOGUE_SAFEPOINT
+       1.9  PrePaint
+       1.8  CommandBufferHelper::Finish
+ancestry of the big ones (ms):
+    5370.4  RunTask > ThreadControllerImpl::RunTask > ProxyMain::BeginMainFrame > Commit > LayerTreeHost::DoUpdateLayers
+    4045.2  ThreadControllerImpl::RunTask > ProxyMain::BeginMainFrame > Commit > LayerTreeHost::DoUpdateLayers > GLES2::ReadPixels
+    3570.9  LayerTreeHost::DoUpdateLayers > GLES2::ReadPixels > ImplementationBase::WaitForCmd > CommandBufferHelper::Finish > CommandBufferProxyImpl::WaitForGetOffset
+    2086.2  PageAnimator::serviceScriptedAnimations > FrameRequestCallbackCollection::ExecuteFrameCallbacks > FireAnimationFrame > AsyncTask Run > FunctionCall
+       3.2  RunTask > ThreadControllerImpl::RunTask > HandlePostMessage > FunctionCall
+       0.0  PendingScript::ExecuteScriptBlock > AsyncTask Run > AsyncTask Run > EventDispatch > FunctionCall
+       0.0  GLES2::GetString > ImplementationBase::GetBucketContents > ImplementationBase::WaitForCmd > CommandBufferHelper::Finish > CommandBufferProxyImpl::WaitForGetOffset
+       0.0  GLES2Implementation::GetRequestableExtensionsCHROMIUM() > ImplementationBase::GetBucketContents > ImplementationBase::WaitForCmd > CommandBufferHelper::Finish > CommandBufferProxyImpl::WaitForGetOffset
+       0.0  RunMicrotasks > GLES2::GetGLError > ImplementationBase::WaitForCmd > CommandBufferHelper::Finish > CommandBufferProxyImpl::WaitForGetOffset
+       0.0  RunMicrotasks > GLES2Implementation::CheckFramebufferStatus > ImplementationBase::WaitForCmd > CommandBufferHelper::Finish > CommandBufferProxyImpl::WaitForGetOffset
+FireAnimationFrame slices in window: 560
