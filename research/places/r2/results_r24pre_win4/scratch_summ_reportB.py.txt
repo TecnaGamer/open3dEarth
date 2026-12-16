@@ -1,0 +1,25 @@
+# scratch summary of report-B.json (TASK R2-4pre-win-B); reads the reducer output only, computes nothing new
+import json,sys
+r=json.load(open(sys.argv[1],encoding='utf-8-sig'))
+f=lambda x:('%.3f'%x) if isinstance(x,(int,float)) else str(x)
+st=lambda s:'%s (%s..%s)'%(f(s['p50']),f(s['min']),f(s['max']))
+print('decision',r['decision'],'bounds',r['bounds'],'saving',f(r['saving']),'flags',json.dumps(r['flags']))
+for stg in 'AB':
+  S=r[stg]; print('== stage',stg,'placebo',json.dumps(S['placebo'])[:400])
+  for arm,s in S['summary'].items():
+    t,c,d=s['treatment'],s['control'],s['delta']
+    print(f"{stg} {arm}: charged {st(t['charged'])} low/high p50 {f(t['low']['p50'])}/{f(t['high']['p50'])} raw {f(t['raw']['p50'])} build/warm {f(t['build']['p50'])}/{f(t['warm']['p50'])} showFrame {st(t['showFrame'])} | P0 charged {st(c['charged'])}")
+    print(f"   delta charged {st(d['charged'])} perRep {[f(p['charged']) for p in s['paired']]} sameRule low/high {f(s['low'])}/{f(s['high'])} cross {f(s['crossLow'])}/{f(s['crossHigh'])} showFrameIncrease {f(s['showFrameIncrease'])} showFrames {st(s['showFrames'])} noisy {s['noisy']} spread {f(s['spread'])}")
+    sd=s['steadyDelta']; print(f"   steady outside {f(sd['outside'])} render {f(sd['render'])} perRep "+json.dumps([{k:(v if not isinstance(v,float) else round(v,3)) for k,v in p.items() if k in('outside','render','underDraw','matched','frames')} for p in sd['perRep']]))
+    if arm in('P1a',): print('   ratios',json.dumps([{k:{kk:round(vv,3) for kk,vv in p[k].items()} for k in ('callRatio','triangleRatio')} for p in sd['perRep']]))
+  if stg=='B':
+    for k in('bind','upload'): print(k,json.dumps({kk:(round(vv,3) if isinstance(vv,float) else vv) for kk,vv in S[k].items()}))
+    print('u1',S['u1'])
+    for arm,lst in S['fastRuns'].items():
+      for x in lst:
+        cmp=x['comparison']; print(f"82 {arm} {x['id']}: late {x['flags'].get('lateFrames')} popEqual {cmp['popEqual']} u1 {x['u1']} flags {json.dumps(x['flags'])[:300]} cmp {json.dumps({k:v for k,v in cmp.items() if not isinstance(v,(list,dict))})[:300]}")
+  for rid,run in S['runs'].items():
+    if stg=='A': continue
+    m=run['maxima']; g=lambda u:(None if not u else [u['row'][0],u['row'][2],round(u['row'][4],2),u['bytes'],u['row'][5]])
+    print(f"run {rid}: u1 {run['u1']} rate {f(run['rate'])} over2 {run['over2']} regB {g(m['build']['regular'])} regW {g(m['warm']['regular'])} ovB {g(m['build']['oversize'])} ovW {g(m['warm']['oversize'])} noncompile {g(run['noncompile'])} compiles {len(run['compile'])}")
+  print('over2',len(S['over2']),'of',len(S['runs']))

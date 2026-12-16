@@ -1,0 +1,12 @@
+r24B_P0_1_82_stream_P0 pop 0.717 oracle 0.717 late 0 episodes 0 longestMs 0 p99 33.4 worstOver 20 mainP99 6.2
+r24B_P0_2_82_stream_P0 pop 0.717 oracle 0.717 late 0 episodes 0 longestMs 0 p99 33.4 worstOver 2 mainP99 6.2
+r24B_P0_3_82_stream_P0 pop 0.717 oracle 0.7164 late 0 episodes 0 longestMs 0 p99 33.3 worstOver 13 mainP99 4.2
+r24B_P4_1_82_stream_P4 pop 0.717 oracle 0.7164 late 0 episodes 0 longestMs 0 p99 33.4 worstOver 14 mainP99 5
+r24B_P4_2_82_stream_P4 pop 0.717 oracle 0.717 late 0 episodes 0 longestMs 0 p99 33.3 worstOver 15 mainP99 4.6
+r24B_P4_3_82_stream_P4 pop 0.717 oracle 0.717 late 0 episodes 0 longestMs 0 p99 33.4 worstOver 0 mainP99 4
+r24B_P1b_1_82_stream_P1b pop 0.7182 oracle 0.7182 late 7 episodes 1 longestMs 116.6 p99 33.3 worstOver 2 mainP99 7.5
+r24B_P1b_2_82_stream_P1b pop 0.7182 oracle 0.7206 late 9 episodes 1 longestMs 149.9 p99 33.4 worstOver 2 mainP99 7.2
+r24B_P1b_3_82_stream_P1b pop 0.7182 oracle 0.7182 late 10 episodes 1 longestMs 166.6 p99 33.3 worstOver 15 mainP99 6.1
+r24B_P3_1_82_stream_P3 pop 0.7182 oracle 0.7206 late 0 episodes 0 longestMs 0 p99 33.4 worstOver 19 mainP99 7.2
+r24B_P3_2_82_stream_P3 pop 0.7182 oracle 0.7206 late 0 episodes 0 longestMs 0 p99 33.3 worstOver 2 mainP99 6.5
+r24B_P3_3_82_stream_P3 pop 0.7206 oracle 0.7182 late 0 episodes 0 longestMs 0 p99 33.3 worstOver 14 mainP99 7.5

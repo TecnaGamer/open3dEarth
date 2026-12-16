@@ -1,0 +1,29 @@
+# TASK R2-4pre-win-B scratch isolation poll (not a stage tool). Logs foreign CPU and foreign processes;
+# with -Arm writes STOP on: foreign CPU > 25 % for two consecutive polls, or any BeamNG/earthd/luajit/cargo/rustc or foreign python.
+param([switch]$Arm)
+Set-Location <project folder>\r24w2
+$t = Get-Date -Format 'h:mm:ss tt'
+$procs = Get-CimInstance Win32_Process
+$own = @{}
+if (Test-Path pids.txt) { Get-Content pids.txt | % { $p = [int]($_ -split ' ')[1]; $own[$p] = 1 } }
+$changed = $true
+while ($changed) { $changed = $false; foreach ($p in $procs) { if ($own.ContainsKey([int]$p.ParentProcessId) -and -not $own.ContainsKey([int]$p.ProcessId)) { $own[[int]$p.ProcessId] = 1; $changed = $true } } }
+# rate counters need two samples: use the last of two and key instances by counter path (duplicate names); fixed 12:24-12:27 PM, the 12:22 poll read ~0 per process
+$c = Get-Counter '\Process(*)\% Processor Time','\Process(*)\ID Process' -SampleInterval 2 -MaxSamples 2
+$idmap = @{}; $cpu = @{}
+foreach ($s in $c[-1].CounterSamples) { $inst = ($s.Path -split "[()]")[1]; if ($s.Path -like '*\id process') { $idmap[$inst] = [int]$s.CookedValue } else { $cpu[$inst] = $s.CookedValue } }
+$foreign = 0.0; $ownc = 0.0; $top = @()
+foreach ($k in $cpu.Keys) { if ($k -eq '_total' -or $k -eq 'idle') { continue }; $id = $idmap[$k]; $v = $cpu[$k] / 12
+  if ($own.ContainsKey($id)) { $ownc += $v } else { $foreign += $v; if ($v -ge 1) { $top += ('{0}:{1:N0}' -f $k, $v) } } }
+$bad = @($procs | ? { $_.Name -match '^(BeamNG|earthd|luajit|cargo|rustc)' -or ($_.Name -match '^python' -and -not $own.ContainsKey([int]$_.ProcessId)) } | % { "$($_.Name)#$($_.ProcessId)" })
+$load = (Get-CimInstance Win32_Processor).LoadPercentage
+$gpu = (nvidia-smi --query-compute-apps=process_name --format=csv,noheader) -join ';'
+$done = @(Get-ChildItem results_r23i -Filter 'r24B_*' -EA 0).Count
+$cnt = 0; if (Test-Path poll_state.txt) { $cnt = [int](Get-Content poll_state.txt) }
+if ($foreign -gt 25) { $cnt++ } else { $cnt = 0 }; Set-Content poll_state.txt $cnt
+$line = '{0} total={1} foreign={2:N1} own={3:N1} hi={4} bad=[{5}] gpuapps=[{6}] Bfiles={7} top=[{8}]' -f $t, $load, $foreign, $ownc, $cnt, ($bad -join ','), $gpu, $done, ($top -join ',')
+$reason = $null
+if ($bad.Count -gt 0) { $reason = "foreign process $($bad -join ',')" } elseif ($cnt -ge 2) { $reason = 'foreign CPU > 25 % two consecutive polls' }
+if ($Arm -and $reason) { Set-Content STOP "operator poll STOP $t : $reason"; $line += " STOP-WRITTEN: $reason" }
+Add-Content isolation_polls_B4.txt $line
+$line
