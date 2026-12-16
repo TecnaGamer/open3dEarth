@@ -28,6 +28,7 @@ pub enum Code {
     Legacy = 204,
     Empty = 205,
     MissingFacade = 206,
+    RawInput = 209,
     ShortStream = 300,
     NonCanonical = 301,
     Range = 302,

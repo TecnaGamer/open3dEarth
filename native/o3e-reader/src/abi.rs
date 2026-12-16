@@ -23,7 +23,7 @@ fn guard<T>(failure: T, f: impl FnOnce() -> Result<T> + std::panic::UnwindSafe) 
 }
 #[no_mangle]
 pub extern "C" fn o3e_abi_version() -> u32 {
-    2
+    3
 }
 
 fn layout(len: u32) -> Result<Layout> {
@@ -228,7 +228,7 @@ pub unsafe extern "C" fn o3e_tile_begin(
             return Err(Argument.at(0));
         }
         let mut r = crate::bytes::Reader::new(unsafe { slice::from_raw_parts(opts, 32) });
-        if r.u16()? != 2 || r.u8()? != 0 {
+        if u32::from(r.u16()?) != o3e_abi_version() || r.u8()? != 0 {
             return Err(Argument.at(0));
         }
         let level = r.u8()?;
@@ -277,7 +277,7 @@ pub struct PackedDesc {
     pub uv: *const u8,
     pub idx: *const u8,
 }
-impl PackedDesc {
+trait Inputs {
     // All arrays must be independent live allocations with exact extents. The
     // descriptor has no byte lengths, so a linear-memory range check is insufficient.
     fn input(&self, p: *const u8, n: usize) -> Result<&[u8]> {
@@ -293,6 +293,9 @@ impl PackedDesc {
         // SAFETY: allocation is live, thread-local, and cannot be freed during add.
         Ok(unsafe { slice::from_raw_parts(p, n) })
     }
+}
+impl Inputs for PackedDesc {}
+impl PackedDesc {
     fn read(&self) -> Result<Facade<'_>> {
         let (v, i) = (self.nv as usize, self.ni as usize);
         if v > 1 << 20 || i > 3 << 20 {
@@ -324,6 +327,78 @@ impl PackedDesc {
 /// d points to a readable PackedDesc or is null. Its arrays use o3e_alloc.
 #[no_mangle]
 pub unsafe extern "C" fn o3e_tile_add_packed(handle: u32, d: *const PackedDesc) -> i32 {
+    add(handle, |t| {
+        if d.is_null() {
+            return Err(Argument.at(0));
+        }
+        t.add(unsafe { d.read_unaligned() }.read()?)
+    })
+}
+
+/// ABI 3. Counts are vertices and individual indices. Runs reserved for 4e.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct RawDesc {
+    pub name: *const u8,
+    pub name_len: u32,
+    pub nv: u32,
+    pub ni: u32,
+    pub pos: *const u8,
+    pub nrm: *const u8,
+    pub uv: *const u8,
+    pub idx: *const u8,
+    pub run_lengths: *const u8,
+    pub n_runs: u32,
+}
+impl Inputs for RawDesc {}
+impl RawDesc {
+    fn read(&self) -> Result<crate::pack::Raw<'_>> {
+        let (v, i) = (self.nv as usize, self.ni as usize);
+        if v == 0
+            || v > 1 << 20
+            || i == 0
+            || i > 3 << 20
+            || i % 3 != 0
+            || self.name_len > 255
+            || !self.run_lengths.is_null()
+            || self.n_runs != 0
+        {
+            return Err(Code::RawInput.at(0));
+        }
+        // SAFETY: input verifies exact live, 8-aligned o3e_alloc extents.
+        // All bit patterns are valid for f32 and u32. No borrow escapes add.
+        use crate::streams::product;
+        let p = self.input(self.pos, product(v, 12)?)?;
+        let n = self.input(self.nrm, product(v, 12)?)?;
+        let u = self.input(self.uv, product(v, 8)?)?;
+        let t = self.input(self.idx, product(i, 4)?)?;
+        Ok(crate::pack::Raw {
+            name: self.input(self.name, self.name_len as usize)?,
+            pos: unsafe { slice::from_raw_parts(p.as_ptr().cast(), v) },
+            nrm: unsafe { slice::from_raw_parts(n.as_ptr().cast(), v) },
+            uv: unsafe { slice::from_raw_parts(u.as_ptr().cast(), v) },
+            idx: unsafe { slice::from_raw_parts(t.as_ptr().cast(), i / 3) },
+        })
+    }
+}
+/// # Safety
+/// d is readable for one RawDesc. On wasm it must be its own live o3e_alloc.
+/// Input arrays are separate exact o3e_alloc buffers, immutable for this call.
+#[no_mangle]
+pub unsafe extern "C" fn o3e_tile_add_raw(handle: u32, d: *const RawDesc) -> i32 {
+    add(handle, |t| {
+        if d.is_null() {
+            return Err(Argument.at(0));
+        }
+        #[cfg(target_arch = "wasm32")]
+        if !LIVE.with_borrow(|a| a.contains(&(d as usize, std::mem::size_of::<RawDesc>() as u32))) {
+            return Err(Argument.at(0));
+        }
+        t.add_raw(unsafe { d.read_unaligned() }.read()?)
+    })
+}
+
+fn add(handle: u32, f: impl FnOnce(&mut Tile) -> Result<()> + std::panic::UnwindSafe) -> i32 {
     status(|| {
         with_handle(handle, |s| {
             if !matches!(s, State::Open(_)) {
@@ -332,10 +407,7 @@ pub unsafe extern "C" fn o3e_tile_add_packed(handle: u32, d: *const PackedDesc) 
             let State::Open(mut t) = std::mem::replace(s, State::Failed) else {
                 return Err(Argument.at(0));
             };
-            if d.is_null() {
-                return Err(Argument.at(0));
-            }
-            t.add(unsafe { d.read_unaligned() }.read()?)?;
+            f(&mut t)?;
             *s = State::Open(t);
             Ok(())
         })

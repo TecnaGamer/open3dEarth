@@ -42,7 +42,7 @@ function add(e, alloc, fail, d, mesh) {
 export function instantiate(module) {
   function fresh(){
     const e=new WebAssembly.Instance(module).exports;
-    if(e.o3e_abi_version?.()!==2) throw new CoreError(601,"abi");
+    if(e.o3e_abi_version?.()!==3) throw new CoreError(601,"abi");
     return e;
   }
   let instance=fresh();
@@ -71,7 +71,7 @@ export function instantiate(module) {
       const pin=scratch+16, op=pin+32, info=op+32, desc=info+40;
       new Uint8Array(e.memory.buffer,pin,32).set(root.match(/../g).map(x=>parseInt(x,16)));
       const v=new DataView(e.memory.buffer,op,32);
-      v.setUint16(0,2,true); v.setUint8(3,level); v.setUint16(4,opts.noFacades?2:0,true);
+      v.setUint16(0,3,true); v.setUint8(3,level); v.setUint16(4,opts.noFacades?2:0,true);
       v.setUint32(8,limit,true);
       copy+=performance.now()-start;
       h=e.o3e_tile_begin(p,obj.length,pin,op,info);

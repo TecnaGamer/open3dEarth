@@ -12,7 +12,7 @@ const known = new Set(["FACD", "BSHL", "FMAT", "GEO2", "GMAT", "HGRD"]);
 const sha = b => createHash("sha256").update(b).digest();
 const { instance: { exports: e } } = await WebAssembly.instantiate(readFileSync(wasm));
 function bind(version) {
-  assert.equal(version, 2, "reader ABI mismatch");
+  assert.equal(version, 3, "reader ABI mismatch");
 }
 assert.throws(() => bind(1), /ABI mismatch/);
 bind(e.o3e_abi_version());

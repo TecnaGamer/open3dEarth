@@ -12,7 +12,7 @@ function rejects(fn,code,stage){
   refused++;
 }
 // Tiny valid modules exporting only () -> i32 with the wrong ABI constant.
-for(const version of [1,3]){
+for(const version of [1,2]){
   const mod=new WebAssembly.Module(Uint8Array.of(0,97,115,109,1,0,0,0,1,5,1,96,0,1,127,
     3,2,1,0,7,19,1,15,...Buffer.from("o3e_abi_version"),0,0,10,6,1,4,0,65,version,11));
   rejects(()=>instantiate(mod),601,"abi");
@@ -117,7 +117,7 @@ const e=new WebAssembly.Instance(module).exports;
 const alloc=n=>{const p=e.o3e_alloc(n);assert.ok(p);return p;};
 const mem=(p,n)=>Buffer.from(e.memory.buffer,p,n);
 const op=alloc(32),info=alloc(40),pin=alloc(32),d=alloc(72),input=alloc(4096);
-mem(op,32)[0]=2;mem(op,32).writeUInt32LE(524288,8);
+mem(op,32)[0]=3;mem(op,32).writeUInt32LE(524288,8);
 function begin(obj=fac){
   mem(input,4096).set(new Uint8Array(obj.buf));
   mem(pin,32).set(Buffer.from(obj.root,"hex"));

@@ -209,6 +209,37 @@ impl Tile {
         self.indices = indices;
         Ok(())
     }
+    pub fn add_raw(&mut self, m: pack::Raw<'_>) -> Result<()> {
+        if !self.require_fac {
+            return Err(Argument.at(0));
+        }
+        let vertices = self
+            .vertices
+            .checked_add(m.pos.len())
+            .ok_or(RawInput.at(0))?;
+        let indices = self
+            .indices
+            .checked_add(product(m.idx.len(), 3)?)
+            .ok_or(RawInput.at(0))?;
+        if vertices > 1 << 20 || indices > 3 << 20 {
+            return Err(RawInput.at(0));
+        }
+        let draws = pack::facade(&m)?;
+        if sum(self.fac_count, draws.len())? > 65536 {
+            return Err(RawInput.at(0));
+        }
+        self.draws
+            .try_reserve(draws.len())
+            .map_err(|_| Allocation.at(0))?;
+        for mut draw in draws {
+            draw.src = self.fac_count;
+            self.fac_count = sum(self.fac_count, 1)?;
+            self.draws.push(draw);
+        }
+        self.vertices = vertices;
+        self.indices = indices;
+        Ok(())
+    }
     pub fn finish(self) -> Result<Vec<u8>> {
         if self.require_fac && self.fac_count == 0 {
             return Err(MissingFacade.at(0));
