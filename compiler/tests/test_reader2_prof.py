@@ -224,7 +224,7 @@ def test_r23f_replay(opts, revision):
 
 
 def test_r23f_fly():
-    q = "fly=street&speed=82&dur=15&sms=1.5&prof=1&fix=10,11,12,13&budget=30"
+    q = "fly=street&speed=82&dur=15&sms=1.5&prof=1&fix=10,12,13&budget=30"
     # Snapshot before freeze, outside the transient warm traversal.
     snapshot = """
     const frozen = new WeakMap();
@@ -291,7 +291,7 @@ def test_r23f_fly():
     refresh = "if(FX[10])root.updateWorldMatrix(true,false);"
     assert src.count(refresh) == 2
     assert simulate(q.replace("dur=15", "dur=2"), src.replace(refresh, "", 1))["result"]["prof"]["staleAttach"]
-    assert p["fixes"] == [1, 2, 10, 11, 12, 13]
+    assert p["fixes"] == [1, 2, 10, 12, 13]
     assert sorted(p["fixesEffective"]) == [10, 12, 13]
     assert max(n for _, n in p["matrixAutoUpdateOff"]) > 100
     warm = [u for u in p["units"] if u[0] == "warm"]

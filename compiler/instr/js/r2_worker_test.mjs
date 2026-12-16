@@ -220,6 +220,8 @@ if(parentPort){
       assert.deepEqual(baked.blob,instantiate(module).decode(b,obj.root,{layout:2},()=>raw));
       send({test:{finishCode:208}});send({...big,layout:2});
       const retry=await next();
+      assert.equal(retry.layout,0);
+      assert.equal(retry.stats.gpu_bytes,m.stats.gpu_bytes);
       assert.deepEqual(retry.stats.bake,{asked:2,got:0,code:208});
       assert.equal(retry.expansions-baked.expansions,1);
       assert.equal(retry.begins-baked.begins,2);

@@ -56,3 +56,11 @@ export function checkFrame(cls,level,input,options={}) {
 export function tileFrames(frames) {
   return {frames, frameFits:frames.length>0 && frames.every(f=>f.verdict.fits)};
 }
+
+// Absent classes contribute no evidence. Present but empty classes veto baking.
+export function geometryFrames(level,geo2,grid) {
+  const frames=[];
+  if(geo2)frames.push(checkFrame(0,level,geo2.meshes,{qUm:geo2.qUm,uvUnits:geo2.uvUnits}).report);
+  if(grid)frames.push(checkFrame(1,level,grid).report);
+  return frames;
+}

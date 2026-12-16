@@ -51,7 +51,9 @@ def test_build_index(tmp_path):
                               instr_format=2, log=lambda *a: None)
     old = i5._site_base(i5.SITE)
     assert report["build"] == old.name
-    check_index(load(site / AREA / old.name / "index.json"), load(old / "index.json"))
+    fresh = load(site / AREA / old.name / "index.json")
+    assert fresh == load(old / "index.json")
+    check_index(fresh, load(data / "instr5/site_r24b" / AREA / old.name / "index.json"))
 
 
 @pytest.mark.skipif(not i5.HAVE_SITE, reason="requires Fells reference")
@@ -157,3 +159,19 @@ def test_empty_facade_gate(tmp_path, merged):
     report = run_gate("quant_check", tmp_path / "m.json")
     assert report["frameFits"] is False
     assert report["frames"][-1]["reason"] == "empty class"
+
+
+def test_empty_geometry_gates(tmp_path):
+    from compiler.tests.test_r24b_frame import run_gate
+    from compiler.instr import geom_l0
+    manifest = i5.write_case(tmp_path, [("x", np.eye(3), None, None, np.array([[0, 1, 2]]))], lvl=0)
+    obj = tmp_path / "o.o3i"
+    parts = i5.K.read(obj.read_bytes(), i5.ALL_TYPES)["chunks"]
+    grid = geom_l0.encode(0, 0, 1000, np.zeros((2, 2), int), np.ones((2, 2), bool),
+                          np.array([[-1]]), [])
+    obj.write_bytes(i5.K.write([dict(type=c["type"], level=0, x=0, y=0, payload=bytes(c["payload"]))
+                                for c in parts] + [dict(type=b"HGRD", level=0, x=0, y=0, payload=grid)]))
+    geom, quant = [run_gate(g, manifest) for g in ("geom_check", "quant_check")]
+    assert geom["frames"] == quant["frames"]
+    assert geom["frames"][-1]["reason"] == "empty class"
+    assert not geom["frameFits"] and not quant["frameFits"]

@@ -16,7 +16,7 @@
 const V=window.O3E_VIEW,$=function(id){return document.getElementById(id);};
 const Q=new URLSearchParams(location.search),AREA=Q.get('area')||'fellspoint',CORE_REQUESTED=Q.get('core')==='1';
 // Keep historical all stable. Core defaults survive fallback. Prefix numeric additions with + (decoded as space) or %2B.
-const FIXES=[1,2,3,4,5,6,7,8,9],FX={},KNOWN_FIXES=FIXES.concat([10,11,12,13,14]),FIX_ON=[1,2],OLD=(Q.get('fix')||'').split(',').indexOf('off')>=0;
+const FIXES=[1,2,3,4,5,6,7,8,9],FX={},KNOWN_FIXES=FIXES.concat([10,12,13,14]),FIX_ON=[1,2],OLD=(Q.get('fix')||'').split(',').indexOf('off')>=0;
 (function(){const f=Q.get('fix')||'';if(!OLD)FIX_ON.forEach(function(k){FX[k]=true;});
   if(CORE_REQUESTED&&!OLD&&(!Q.has('fix')||/^[+ ]\d/.test(f)))FX[10]=true;
   (f==='all'?FIXES:f.split(',').map(v=>CORE_REQUESTED&&/^[+ ]{2}/.test(v)?NaN:Number(v))).forEach(function(k){if(KNOWN_FIXES.indexOf(k)>=0)FX[k]=true;});})();
@@ -45,6 +45,8 @@ S.core={on:false,why:CORE_REQUESTED?'unavailable':'off',tiles:0,chunks:0,draws:0
 const CORE=CORE_REQUESTED&&!OLD,CHUNK_LIMIT=524288,WARM_N=Math.max(1,Math.floor(qn('warmn',96))),
   WARM_AUTO=CORE&&SMS>0&&qn('warmn',null)===null,WARM_FIXED_MS=0.15,
   WARM_ISO=Q.has('warmiso')?Q.get('warmiso')==='1':WARM_N===24;
+const BAKE=CORE&&Q.get('bake')==='1',WARMUP=CORE&&Q.get('warmup')==='1';
+const bake={on:BAKE,ok:false,tiles2:0,tiles0:0,refused:[],noVerdict:0,demoted:0,transparent:0,groups:0};
 if(CORE){S.core.warmN=WARM_N;S.core.warmIso=WARM_ISO;}
 if(CORE&&!FX[10])S.core.notes=['Explicit fix list disables default 10. Use fix=+14 to add 14 or include 10 in the list.'];
 if(CORE)S.core.warmAuto=WARM_AUTO;
@@ -166,6 +168,10 @@ function bootCompile(){
         WS.add(faded);
       }
     }
+  }
+  if(WARMUP){
+    const triangle=new THREE.Mesh(geometry,cheap);
+    triangle.frustumCulled=false;WS.add(triangle);
   }
   if(Lk.sky.material){
     const sky=new THREE.Mesh(geometry,Lk.sky.material);
@@ -323,7 +329,10 @@ function addGeoms(o,n,m){const og=L(n.geo.origin);let bytes=0;
 // One set of attributes per chunk. All views live through picking until whole-tile eviction.
 function chunkBuild(j){
   const {m,n,o}=j,{chunks,draws,names}=m.core,c=chunks[j.ci++];
-  const fac=draws[c.firstDraw].class===2;
+  const baked=m.core.header.layout===2,fac=draws[c.firstDraw].class===2;
+  if(baked&&j.ci===1&&names.some(name=>material(name).transparent||lib[name].transparent===true)){
+    bake.transparent++;throw Error('transparent-in-chunk '+n.id);
+  }
   if(fac&&!j.fo)j.fo=facGroup(o,n);
   const parent=fac?j.fo:o,og=L((fac?n.fac:n.geo).origin);
   const attr=(Type,off,count,size,norm=false)=>new THREE.BufferAttribute(new Type(m.blob,off,count*size),size,norm);
@@ -331,40 +340,42 @@ function chunkBuild(j){
   const normal=c.fmt&1?attr(Int8Array,c.nrmOff,c.nv,4,true):null;
   const uv=c.fmt&2?attr(c.fmt&4?Uint16Array:Float32Array,c.uvOff,c.nv,2):null;
   if(c.fmt&4)uv.isFloat16BufferAttribute=true; // r147 Float16BufferAttribute would copy
-  j.built=0;
-  for(let i=0;i<c.nDraws;i++){
-    const d=draws[c.firstDraw+i],g=new THREE.BufferGeometry(),mat=material(names[d.material]);
+  let ds,materials,grouped=false;
+  if(baked){
+    ds=draws.slice(c.firstDraw,c.firstDraw+c.nDraws);
+    materials=ds.map(d=>material(names[d.material]));
+    grouped=materials.every(mat=>(mat.alphaTest>0)===(materials[0].alphaTest>0));
+    if(!grouped)bake.demoted++;
+  }
+  j.groups=c.nDraws;j.built=0;
+  for(let i=0;i<(grouped?1:c.nDraws);i++){
+    const d=draws[c.firstDraw+i],g=new THREE.BufferGeometry();
+    const mat=grouped?materials:material(names[d.material]);
+    const bounds=grouped?c:d,frame=grouped?m.core.frames[c.frame]:d;
     g.setAttribute('position',pos);if(normal)g.setAttribute('normal',normal);
-    if(uv){g.setAttribute('uv',uv);if(mat.aoMap)g.setAttribute('uv2',uv);}
-    g.setIndex(idx);g.setDrawRange(d.idxStart,d.idxCount);
-    g.boundingBox=new THREE.Box3(new THREE.Vector3(...d.qmin),new THREE.Vector3(...d.qmax));
-    g.boundingSphere=new THREE.Sphere(g.boundingBox.getCenter(new THREE.Vector3()),Math.sqrt(d.rad2x4)/2);
+    if(uv){g.setAttribute('uv',uv);if(grouped?materials.some(m=>m.aoMap):mat.aoMap)g.setAttribute('uv2',uv);}
+    g.setIndex(idx);
+    if(grouped)ds.forEach((draw,k)=>g.addGroup(draw.idxStart,draw.idxCount,k));
+    else g.setDrawRange(d.idxStart,d.idxCount);
+    g.boundingBox=new THREE.Box3(new THREE.Vector3(...bounds.qmin),new THREE.Vector3(...bounds.qmax));
+    g.boundingSphere=new THREE.Sphere(g.boundingBox.getCenter(new THREE.Vector3()),Math.sqrt(bounds.rad2x4)/2);
     const x=new THREE.Mesh(g,mat);
-    x.position.set(og.x+d.lo[0],og.y+d.lo[1],og.z+d.lo[2]);x.scale.setScalar(d.step);
+    x.position.set(og.x+frame.lo[0],og.y+frame.lo[1],og.z+frame.lo[2]);x.scale.setScalar(frame.step);
     x.userData[fac?'fac':'geo']=true;x.userData.chunk=true;x.userData.wb=i?0:c.bytes;
-    // r147 raycast respects drawRange and reports chunk-relative faceIndex.
-    // Preserve source intervals for mapping a merged hit (3 * faceIndex).
-    if(FX[11])while(i+1<c.nDraws){
-      const next=draws[c.firstDraw+i+1];
-      if(next.material!==d.material||next.step!==d.step||next.lo.some((v,k)=>v!==d.lo[k])||
-         next.idxStart!==d.idxStart+g.drawRange.count)break;
-      const ranges=x.userData.ranges||(x.userData.ranges=[d]);
-      effectiveFix(11);
-      ranges.push(next);g.drawRange.count+=next.idxCount;
-      g.boundingBox.expandByPoint(new THREE.Vector3(...next.qmin));
-      g.boundingBox.expandByPoint(new THREE.Vector3(...next.qmax));
-      g.boundingBox.getBoundingSphere(g.boundingSphere);
-      i++;
-    }
+    if(grouped){x.userData.draws=ds;x.userData.ng=ds.length;}
+    else x.userData.draw=d;
     x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();parent.add(x);
     j.built++;
   }
+  j.objects=(j.objects||0)+j.built;
   if(fac)j.fb+=c.bytes;else j.gb+=c.bytes;
 
 }
 function blobDone(j){
   const {m,n}=j,h=m.core.header;
   if(n.fac)facDone(n,m,j.fb);if(n.geo)geoDone(n,m,j.gb);
+  S.core.objects+=j.objects;
+  if(h.layout===2)bake.groups+=h.nDraws;
   S.core.tiles++;S.core.chunks+=h.nChunks;S.core.draws+=h.nDraws;S.core.oversize+=h.nOversize;
 }
 // R1 build queue (sms > 0): a worker result is turned into meshes by streamStep, one mesh per unit, inside the budget
@@ -425,9 +436,12 @@ function objInit(){if(objReady)return objReady;
     ws.forEach(w=>w.terminate());objW=[];objReady=null;coreConfig=null;coreFallback('worker-init');return objInit();
   });
   return objReady;}
-function postJob(w,n,b){w.busy++;const id=++objSeq;n.job={id:id,w:w};
+function layoutFor(n){
+  return BAKE&&FQ&&coreConfig?.webgl2&&bake.ok&&n.ob.bake?.fits===true&&n.ob.bake.layout===2?2:0;
+}
+function postJob(w,n,b){w.busy++;const id=++objSeq,layout=layoutFor(n);n.job={id,w,layout};
   const res=new Promise(function(ok,no){objWait[id]=[ok,no,w];});
-  w.postMessage({type:'tile',id:id,buf:b,root:n.ob.root,facOrigin:n.fac?n.fac.origin:null,quant:FQ,half:renderer.capabilities.isWebGL2},[b]);
+  w.postMessage({type:'tile',id:id,layout,buf:b,root:n.ob.root,facOrigin:n.fac?n.fac.origin:null,quant:FQ,half:renderer.capabilities.isWebGL2},[b]);
   return res;}
 // #9: fetched objects wait here; a free worker takes the coarsest, then nearest one (one job per worker at a time)
 const expQ=[];let netInflight=0;
@@ -450,10 +464,15 @@ async function loadObject(n){const t0=performance.now();await objInit();
     else{
       const t=performance.now();
       try{
-        m.core=readBlob(m.blob);m.t0=t0;
-        const h=m.core.header;
+        m.core=readBlob(m.blob,{maxGroups:coreConfig.maxGroups});m.t0=t0;
+        const h=m.core.header,asked=n.job.layout,retry=m.stats.bake;
+        const downgraded=asked===2&&h.layout===0&&retry?.code===208&&retry.asked===2&&retry.got===0;
+        if(h.layout!==m.layout||(asked!==h.layout?!downgraded:!!retry))
+          throw Error('tile object '+n.id+' unexpected layout');
         if(!h.nChunks||h.level!==n.lvl||h.chunkLimit!==CHUNK_LIMIT||!!(h.flags&4)!==!!n.fac||!!(h.flags&3)!==!!n.geo)
           throw new Error('tile object '+n.id+' blob disagrees with index or options');
+        if(downgraded)bake.refused.push({tile:n.id,code:retry.code});
+        if(h.layout===2)bake.tiles2++;else bake.tiles0++;
         return m;
       }catch(e){S.core.badBlob++;throw e;}finally{SW+=performance.now()-t;}
     }
@@ -468,6 +487,20 @@ S.gpu=function(){const seen=new Set(),out={facade:0,tiles:0,geo:0,meshes_facade:
   out.total=out.facade+out.tiles+out.geo;out.info={geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,
     programs:renderer.info.programs?renderer.info.programs.length:null,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles};
   return out;};
+// Test diagnostics only. Group ordinals are local to the hit mesh.
+S.pick=function(hit){
+  if(!hit)return null;
+  const x=hit.object,u=x.userData,k=hit.face?.materialIndex;
+  let o=x;while(o&&o.userData.tile===undefined)o=o.parent;
+  if(!o)return null;
+  const d=u.draws?u.draws[k]:u.draw,mat=Array.isArray(x.material)?x.material[k]:x.material;
+  return {tile:o.userData.tile,class:d?.class??null,src:d?.src??null,material:mat.name,feature:null};
+};
+function rayHit(x,y){
+  const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(x,y),cam);
+  return ray.intersectObjects(root.children.filter(o=>o.visible),true)[0];
+}
+S.pickAt=(x,y)=>S.pick(rayHit(x,y));
 S.shot=function(type,q){renderer.render(Lk.scene,cam);return renderer.domElement.toDataURL(type||'image/png',q);};
 
 // #7: requests in flight; one that no frame has wanted for CANCEL_F frames is aborted (fetch) or dropped (worker job)
@@ -517,7 +550,7 @@ async function load(n){n.state='loading';inflight++;n.loads=(n.loads||0)+1;if(n.
     if(fp)addFacades(o,n,await fp);
     if(gp)addGeoms(o,n,await gp);
     const t3=performance.now();
-    o.visible=false;root.add(o);
+    o.userData.tile=n.id;o.visible=false;root.add(o);
     if(FX[10])root.updateWorldMatrix(true,false);
     o.updateMatrixWorld(true);
     if(FX[10])freezeTile(o);
@@ -555,7 +588,8 @@ function showMesh(x){if(x.isMesh)x.visible=true;}
 // least one); a warmed tile becomes 'ready' through warmFinish: at once, or (B2) after its textures when it replaces
 // something that is on screen (waitT, at most TEX_WAIT_MS)
 const warmSel=[],warmTiles=[],waitT=[],TEXK=['map','normalMap','roughnessMap','aoMap'];
-function texNeed(n){let a=null;for(let i=0;i<n.warmM.length;i++){const m=n.warmM[i].material;
+function texNeed(n){let a=null;for(let i=0;i<n.warmM.length;i++){const base=n.warmM[i].material;
+    for(const m of Array.isArray(base)?base:[base])
     for(let k=0;k<4;k++){const t=m[TEXK[k]];if(t&&t.userData.o3===0&&(!a||a.indexOf(t)<0))(a||(a=[])).push(t);}}
   n.warmT=a;}
 function texDone(n){const a=n.warmT;if(!a)return true;for(let i=0;i<a.length;i++)if(a[i].userData.o3===0)return false;return true;}
@@ -577,6 +611,25 @@ function urgent(q,job){if(!q.length)return 9e9;let bi=0,bk=Infinity;
   if(bi>0){const x=q[bi];q[bi]=q[0];q[0]=x;}return bk;}
 // Only flat static tiles. Narrow the synchronous traversal without
 // reparenting or changing scene lights, environment, fog or material state.
+const cheap=WARMUP&&new THREE.ShaderMaterial({
+  vertexShader:'varying vec3 v; void main(){v=normal+vec3(uv,0.);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'varying vec3 v; void main(){gl_FragColor=vec4(v,1.);}'});
+function warmRender(sel){
+  if(!WARMUP)return scissorRender(Lk.scene);
+  const scene=Lk.scene,old=scene.overrideMaterial,saved=[];
+  try{
+    scene.overrideMaterial=cheap;
+    for(const x of sel){
+      const g=x.geometry,r=g.drawRange;
+      saved.push([x,x.material,r.start,r.count]);
+      x.material=cheap;g.setDrawRange(r.start,3);
+    }
+    scissorRender(scene);
+  }finally{
+    scene.overrideMaterial=old;
+    for(const [x,m,start,count] of saved){x.material=m;x.geometry.setDrawRange(start,count);}
+  }
+}
 function warmOnly(sel){
   const lists=new Map(),children=root.children,sky=Lk.sky.visible,sd=renderer.shadowMap.needsUpdate;
   try{
@@ -591,7 +644,7 @@ function warmOnly(sel){
       }
       o.children.push(x);x.frustumCulled=false;
     }
-    scissorRender(Lk.scene);
+    warmRender(sel);
     effectiveFix(13);
   }finally{
     for(const [o,list] of lists){o.children=list;o.visible=false;}
@@ -599,8 +652,9 @@ function warmOnly(sel){
     root.children=children;Lk.sky.visible=sky;renderer.shadowMap.needsUpdate=sd;
   }
 }
+function warmGroups(){return warmSel.reduce((sum,x)=>sum+(x.userData.ng||1),0);}
 // force: take one mesh even when it is larger than lim (so the queue always moves)
-function warmRun(lim,force,left){const sel=warmSel,tiles=warmTiles;let bytes=0,hasChunk=false;sel.length=0;tiles.length=0;
+function warmRun(lim,force,left){const sel=warmSel,tiles=warmTiles;let bytes=0,groups=0,hasChunk=false;sel.length=0;tiles.length=0;
   // Keep stable traces at full capacity. Guard noisy uploads against recent slow samples.
   const slow=WARM_AUTO?Math.min(...uploadSamples):Infinity;
   const noisy=WARM_AUTO&&Math.max(...uploadSamples)>1.15*slow;
@@ -617,34 +671,37 @@ function warmRun(lim,force,left){const sel=warmSel,tiles=warmTiles;let bytes=0,h
           const total=bytes+x.userData.wb;
           const rate=S.core.uploadRate;
           const budget=noisy&&total>CHUNK_LIMIT?allowance*Math.min(1,slow/rate):allowance;
-          if(WARM_FIXED_MS+(sel.length+1)*S.core.drawMs+total/rate>budget){fit=false;break;}
+          if(WARM_FIXED_MS+(groups+(x.userData.ng||1))*S.core.drawMs+total/rate>budget){fit=false;break;}
         }
         const big=WARM_ISO&&x.userData.chunk&&x.userData.wb>CHUNK_LIMIT;
         if(oversizeFrame===frameNo||(big&&sel.length)||((x.userData.chunk||(WARM_AUTO&&hasChunk))&&sel.length>=WARM_N)){fit=false;break;}
         if(big)oversizeFrame=frameNo;
       }
       if(WARM_AUTO&&x.userData.chunk)S.core.warmAgeMax=Math.max(S.core.warmAgeMax,frameNo-n.warmF);
-      n.warmI++;sel.push(x);bytes+=x.userData.wb;}
+      n.warmI++;sel.push(x);groups+=x.userData.ng||1;bytes+=x.userData.wb;}
     if(fit&&n.warmI>=n.warmM.length){warmQ.shift();n.warmDone=true;}else break;}
   if(sel.length){
     if(FX[13]&&tiles.every(n=>!n.file&&!n.pack)&&sel.every(x=>x.parent.parent===root&&x.visible&&x.frustumCulled&&!x.children.length&&!x.parent.visible))
       warmOnly(sel);
     else{
-      const sh=curShowList();for(let i=0;i<sh.length;i++)if(sh[i].obj)sh[i].obj.visible=false;Lk.sky.visible=false;
+      const sky=Lk.sky.visible,sh=curShowList();for(let i=0;i<sh.length;i++)if(sh[i].obj)sh[i].obj.visible=false;Lk.sky.visible=false;
       for(let i=0;i<fadeL.length;i++){const f=fadeL[i];f.wv=!!(f.obj&&f.obj.visible);if(f.wv)f.obj.visible=false;}      // tiles still dithering out
       for(const n of tiles){n.obj.visible=true;n.obj.traverse(hideMesh);}
       for(const x of sel){x.visible=true;x.frustumCulled=false;}
-      const sd=renderer.shadowMap.needsUpdate;renderer.shadowMap.needsUpdate=false;scissorRender(Lk.scene);renderer.shadowMap.needsUpdate=sd;
-      for(const n of tiles){n.obj.traverse(showMesh);n.obj.visible=false;}
-      for(const x of sel)x.frustumCulled=true;
-      Lk.sky.visible=true;for(let i=0;i<sh.length;i++)if(sh[i].obj)sh[i].obj.visible=true;
-      for(let i=0;i<fadeL.length;i++){const f=fadeL[i];if(f.wv&&f.obj)f.obj.visible=true;}
+      const sd=renderer.shadowMap.needsUpdate;renderer.shadowMap.needsUpdate=false;
+      try{warmRender(sel);}finally{
+        renderer.shadowMap.needsUpdate=sd;
+        for(const n of tiles){n.obj.traverse(showMesh);n.obj.visible=false;}
+        for(const x of sel)x.frustumCulled=true;
+        Lk.sky.visible=sky;for(let i=0;i<sh.length;i++)if(sh[i].obj)sh[i].obj.visible=true;
+        for(let i=0;i<fadeL.length;i++){const f=fadeL[i];if(f.wv&&f.obj)f.obj.visible=true;}
+      }
     }
     S.r0.warmMeshes+=sel.length;S.r0.warmBytes+=bytes;}
   for(let i=0;i<tiles.length;i++)if(tiles[i].warmDone)warmFinish(tiles[i]);
   return bytes;}
 // Only experimental switches, in order of first use. A request may
-// fall back to another worker path or never encounter a mergeable pair.
+// fall back to another worker path or never reach a warm render.
 function effectiveFix(k){
   if(PROF&&!S.prof.fixesEffective.includes(k))S.prof.fixesEffective.push(k);
 }
@@ -657,6 +714,7 @@ function installProfile(gl){
   // Keep the M1 row ABI. These extra counters align with units by ordinal.
   if(S.fix.some(k=>k>=10)){p.fixes=S.fix.slice();p.fixesEffective=[];}
   if(FX[10])p.matrixAutoUpdateOff=[];
+  if(coreConfig)p.groups=[];
   if(CORE){p.createBuffer=[];p.bufferData=[];}
   let creates=0,uploads=0;
   function blank(){return [null,0,null,null,0,0,0,0,0,0,0,0,0,0,0,0,0,0];}
@@ -694,22 +752,24 @@ function installProfile(gl){
   const build=buildOne,measure=unit,stream=streamStep,tick=frame;
   buildOne=function(){job=buildQ[0];build();};
   unit=function(st,t){
-    const ms=measure(st,t);let n=null,multi=false;
+    const ms=measure(st,t);let n=null,multi=false,groups=0;
     row[0]=st===U.build?'build':st===U.warm?'warm':'tex';row[1]=frameNo;row[4]=ms;
     if(st===U.build){
       n=job.n;
-      if(job.m.core){row[5]=job.built;row[6]=1;}
+      if(job.m.core){groups=job.groups;row[5]=job.built;row[6]=1;}
       else row[5]=buildQ[0]===job?1:0; // final JS bookkeeping unit builds nothing
       job=null;
     }else if(st===U.warm){
       // warmTiles may include an empty tile or the next tile that didn't fit.
       n=warmTiles.find(tile=>tile.warmM.includes(warmSel[0]));
       if(CORE)for(const x of warmSel)if(x.userData.chunk&&x.userData.wb)row[6]++;
+      if(p.groups)groups=warmGroups();
       row[5]=warmSel.length;multi=!n.warmM.includes(warmSel[warmSel.length-1]);
     }
     if(n){row[2]=n.id;row[3]=n.lvl;}
     if(p.units.length<20000){
       if(CORE){p.createBuffer.push(creates);p.bufferData.push(uploads);}
+      if(p.groups)p.groups.push(groups);
       if(multi)p.multi.push(p.units.length);p.units.push(row);}else p.dropped++;
     creates=uploads=0;row=blank();return ms;
   };
@@ -768,13 +828,13 @@ function streamStep(){const t0=performance.now();let did=0;
       if(left>0||!did){const t=performance.now(),b=warmRun(WARM_AUTO?(aged?2*WARM_UNIT:WARM_UNIT):Math.min(WARM_UNIT,Math.max(0,left)*S.r1.warmRate),!did,left);
         if(b>0||(CORE&&warmSel.length)){const d=unit(U.warm,t);did++;
           const adaptive=WARM_AUTO&&warmSel.some(x=>x.userData.chunk);
-          if(adaptive&&!b)learnWarmDraw(d,warmSel.length);
+          if(adaptive&&!b)learnWarmDraw(d,warmGroups());
           if(b>S.r1.warmUnitMax)S.r1.warmUnitMax=b;
           if(b>0&&d>0.02){
             // Fallback sees the historical raw rate, even after a chunk unit.
             S.r1.warmRate=0.7*S.r1.warmRate+0.3*Math.min(8388608,Math.max(32768,b/d));
             if(adaptive){
-              const uploadMs=Math.max(0.02,d-WARM_FIXED_MS-0.002*warmSel.length);
+              const uploadMs=Math.max(0.02,d-WARM_FIXED_MS-0.002*warmGroups());
               const sample=Math.min(8388608,Math.max(32768,b/uploadMs));
               S.core.uploadRate=0.7*S.core.uploadRate+0.3*sample;
               uploadSamples.push(sample);if(uploadSamples.length>8)uploadSamples.shift();
@@ -949,9 +1009,12 @@ function makeFadeDepth(u){return fadePatch(new THREE.MeshDepthMaterial({depthPac
 function slotGet(){if(fadeFree.length)return fadeFree.pop();if(fadeN>=FADE_SLOTS)return null;fadeN++;
   const u={value:1},s={u:u,mats:{},depth:makeFadeDepth(u)};fadeSlots.push(s);return s;}
 function fadeSet(n,slot){n.fs=slot;S.r1.fades++;
-  n.obj.traverse(function(x){if(!x.isMesh)return;const b=x.material;let c=slot.mats[b.name];
+  function clone(b){let c=slot.mats[b.name];
     if(!c){c=slot.mats[b.name]=fadePatch(b.clone(),slot.u);c.name=b.name;S.r1.fadeClones++;}
-    x.userData.bm=b;x.material=c;if(!(b.alphaTest>0))x.customDepthMaterial=slot.depth;});}
+    return c;}
+  n.obj.traverse(function(x){if(!x.isMesh)return;const b=x.material,array=Array.isArray(b);
+    x.userData.bm=b;x.material=array?b.map(clone):clone(b);
+    if(!((array?b[0]:b).alphaTest>0))x.customDepthMaterial=slot.depth;});}
 function fadeClear(n){const slot=n.fs;if(!slot)return;n.fs=null;fadeFree.push(slot);
   if(n.obj)n.obj.traverse(function(x){if(!x.isMesh||!x.userData.bm)return;x.material=x.userData.bm;x.userData.bm=null;x.customDepthMaterial=undefined;});}
 function fadeAdd(n){if(!n.inFade){n.inFade=true;fadeL.push(n);}}
@@ -1179,7 +1242,11 @@ async function start(){
         if(!readBlob)coreFallback('glue');
         else{
           S.core.why=null;
-          coreConfig={module,chunkLimit:CHUNK_LIMIT,inject:qn('coreinject',0),webgl2:renderer.capabilities.isWebGL2};
+          const policy=index.objects.bake,maxGroups=policy?.max_groups;
+          bake.ok=policy?.v===1&&Number.isInteger(maxGroups)&&maxGroups>=0&&maxGroups<=65535;
+          if(BAKE)for(const n of index.nodes)if(n.ob&&(!bake.ok||!n.ob.bake))bake.noVerdict++;
+          Object.assign(S.core,{bake,objects:0,warmup:WARMUP});
+          coreConfig={module,maxGroups,chunkLimit:CHUNK_LIMIT,inject:qn('coreinject',0),webgl2:renderer.capabilities.isWebGL2};
         }
       }
     }
@@ -1200,8 +1267,7 @@ async function start(){
     addEventListener('keydown',function(e){if(e.key==='f'||e.key==='F'){const h=$('hud');h.style.display=h.style.display==='none'?'block':'none';}});
     if(!fromHash()){const v=index.views[0];setView(L(v.eye),L(v.target));}
     renderer.domElement.addEventListener('dblclick',function(e){const r=renderer.domElement.getBoundingClientRect(),
-      ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1),cam);
-      const h=ray.intersectObjects(root.children.filter(function(o){return o.visible;}),true)[0];
+      h=rayHit((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1);
       if(h){const d=cam.position.clone().sub(ctl.target);ctl.target.copy(h.point);cam.position.copy(h.point).add(d.multiplyScalar(0.5));ctl.update();}});
     if(FLY){flyInit();flyPose(0);}
     if(FX[8]){if(index.objects){objInit();               // first requests and the facade decoders before the materials arrive

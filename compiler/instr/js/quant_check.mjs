@@ -13,7 +13,7 @@ import { readO3I } from "./o3i_read.mjs";
 import { facadeMeshes } from "./reader_hook.mjs";
 import { quantise, checkBudget, BUDGET } from "./facade_quant.mjs";
 
-import {checkFrame,tileFrames} from "./frame_check.mjs";
+import {checkFrame,geometryFrames,tileFrames} from "./frame_check.mjs";
 import {decodeGeo2} from "./geo2_decode.mjs";
 import {hgrdDecode} from "./geom_l0.mjs";
 
@@ -36,15 +36,8 @@ for (const f of files) {
   const by = {};
   let x = null, y = null;
   for (const e of o.chunks) if (e.known) { by[e.type] = e.payload; x = e.x; y = e.y; }
-  const frames = [], level = o.chunks.find(e=>e.known)?.level;
-  if (by.GEO2) {
-    const g = decodeGeo2(by.GEO2);
-    frames.push(checkFrame(0,level,g.meshes,{qUm:g.qUm,uvUnits:g.uvUnits}).report);
-  }
-  if (by.HGRD) {
-    const grid = hgrdDecode(by.HGRD);
-    if (grid.length) frames.push(checkFrame(1,level,grid).report);
-  }
+  const level = o.chunks.find(e=>e.known)?.level;
+  const frames = geometryFrames(level, by.GEO2 && decodeGeo2(by.GEO2), by.HGRD && hgrdDecode(by.HGRD));
   if (!by.FACD && !by.BSHL && !by.FMAT && (by.GEO2 || by.HGRD)) {
     out.push({file:f.split("/").pop(),x,y,root:o.root,...tileFrames(frames)});
     tot.objects++;

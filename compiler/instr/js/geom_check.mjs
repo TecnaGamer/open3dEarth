@@ -13,7 +13,7 @@ import { decodeGeom, decodeNames, gpuMesh } from "./geom_decode.mjs";
 import { hgrdDecode } from "./geom_l0.mjs";
 import { decodeGeo2 } from "./geo2_decode.mjs";          // INSTR-5: GEOM v2 (GEO2) objects
 
-import {checkFrame,tileFrames} from "./frame_check.mjs";
+import {geometryFrames,tileFrames} from "./frame_check.mjs";
 
 const man = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const KNOWN = new Set(["GEOM", "GEO2", "GMAT", "HGRD"]);
@@ -34,22 +34,18 @@ for (const o of man) {
     if (by[e.type]) bad(`${o.file}: two ${e.type} chunks`);
     by[e.type] = e;
   }
+  let geo2;
   const dec = [];                         // [{material, m (decoder mesh), qUm, uvUnits}]
   if (by.GEOM && by.GEO2) bad(`${o.file}: GEOM and GEO2 in one object`);
   if (by.GEOM || by.GEO2) {
     const names = decodeNames(by.GMAT.payload), g = by.GEO2 ? decodeGeo2(by.GEO2.payload) : decodeGeom(by.GEOM.payload);
     if (names.length !== g.meshes.length) bad(`${o.file}: GMAT/GEOM counts`);
+    if (by.GEO2) geo2 = g;
     g.meshes.forEach((m, k) => dec.push({ cls: 0, material: names[k], m, qUm: g.qUm, uvUnits: g.uvUnits }));
   }
-  if (by.HGRD) for (const m of hgrdDecode(by.HGRD.payload)) dec.push({ cls: 1, material: m.material, m, qUm: 1000, uvUnits: 1 });
-  const frames = [];
-  if (by.GEO2 || by.HGRD) {
-    for (const cls of by.GEO2 ? [0,1] : [1]) {
-      const rows = dec.filter(d=>d.cls===cls);
-      if (!rows.length) continue;
-      frames.push(checkFrame(cls,o.lvl,rows.map(d=>d.m),{qUm:rows[0].qUm,uvUnits:rows[0].uvUnits}).report);
-    }
-  }
+  const grid = by.HGRD && hgrdDecode(by.HGRD.payload);
+  if (grid) for (const m of grid) dec.push({ cls: 1, material: m.material, m, qUm: 1000, uvUnits: 1 });
+  const frames = geometryFrames(o.lvl, geo2, grid);
   rep.totals.ms_decode += performance.now() - t0;
   const truth = readFileSync(o.truth);
   const T64 = new Float64Array(truth.buffer.slice(truth.byteOffset, truth.byteOffset + truth.byteLength));

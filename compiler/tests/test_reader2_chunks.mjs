@@ -33,15 +33,15 @@ async function main(){
   // Expose closure state only in the test. Keep the real asynchronous start() and module import.
   const src=readFileSync(site+'/reader.js','utf8')
     .replace("import('./instr/core_glue.mjs')","import('"+site+"/instr/core_glue.mjs')")
-    .replace('start();\n})();',`globalThis.boot=start().then(()=>({load,evict,warmQ,waitT,core:S.core,nodes:index.nodes,
+    .replace('start();\n})();',`globalThis.boot=start().then(()=>({load,evict,warmQ,waitT,root,renderer,Lk,cam,slotGet,fadeSet,fadeClear,texNeed,warmRender,warmRun,chunkBuild,material,lib,core:S.core,nodes:index.nodes,
       step(){frameNo++;this.aged=warmQ.some(n=>frameNo-n.warmF>=4);if(SMS)streamStep();else if(warmQ.length)warmStep();},
       get mem(){return mem;},get frame(){return frameNo;}}));})();`);
   Function(readFileSync(site+'/view.js','utf8'))();
   const view=globalThis.O3E_VIEW;
   view.makeEnv=()=>new T.CubeTexture();
   // Independent signature for the features produced by view.js on object tiles.
-  function signature(x){
-    const m=x.material,a=x.geometry.attributes;
+  function signature(x,m=x.material){
+    const a=x.geometry.attributes;
     assert.ok(!a.tangent&&!a.color&&!x.isSkinnedMesh);
     if(m.normalMap)assert.ok(a.normal&&a.uv);
     if(m.aoMap)assert.ok(a.uv2);
@@ -86,7 +86,7 @@ async function main(){
     };
     return keys;
   }
-  async function open(query,fault=''){
+  async function open(query,fault='',hooks={}){
     checkHold();
     navigator.hardwareConcurrency=fault==='mixed'?4:2;
     const invalid=['corrupt','level','parts'].includes(fault);
@@ -98,12 +98,13 @@ async function main(){
     let renderFrame=-1,frameMeshes=0;
     let compiled=false,api,count=0,bytes=0;
     const gl={getExtension:()=>null,createBuffer(){},bufferData(){},createVertexArray(){},drawElements(){},deleteBuffer(){},deleteVertexArray(){}};
-    const renderer={domElement:el,capabilities:{isWebGL2:true},shadowMap:{},info:{memory:{},render:{}},
+    const renderer={domElement:el,capabilities:{isWebGL2:!hooks.webgl1},shadowMap:{},info:{memory:{},render:{}},
       getContext:()=>gl,setScissorTest(){},setScissor(){},render(scene){
         if(renderFrame!==api.frame){renderFrame=api.frame;frameMeshes=0;}
         const isolatedAbove=isolate?524288:sms?(api.aged?2097152:1048576):4194304;
         scene.traverseVisible(x=>{
           if(!x.isMesh)return;
+          hooks.render?.(x,scene);
           frameMeshes++;
           const g=x.geometry;
           if(api.core.on&&x.userData.wb>isolatedAbove){
@@ -126,6 +127,7 @@ async function main(){
       }};
     globalThis.O3E_VIEW={renderer:()=>renderer,scene:()=>({scene:new T.Scene(),sky:{}}),
       material:(name,r)=>Object.assign(new T.MeshStandardMaterial(),{name,aoMap:r.maps?.aoMap?new T.Texture():null})};
+    if(hooks.material)O3E_VIEW.material=hooks.material;
     const precompile=query.includes(',14');
     let keys;
     if(precompile){
@@ -141,7 +143,9 @@ async function main(){
         if(fault==='missing')return new Response(null,{status:404});
         return new Response(readFileSync(site+'/'+url),{headers:{'Content-Type':'application/wasm'}});
       }
+      if(url.endsWith('/wide.o3i')&&hooks.wide)return new Response(hooks.wide);
       const b=readFileSync(site+'/'+url);
+      if(hooks.json&&url.endsWith('.json'))return Response.json(hooks.json(url,JSON.parse(b)));
       if(url.endsWith('index.json')&&fault==='parts'){
         const ix=JSON.parse(b),n=ix.nodes.find(n=>n.id==='2_1_1');
         assert.ok(n.fac&&n.geo);delete n.geo;return Response.json(ix); // Worker needs the facade origin to decode.
@@ -159,6 +163,7 @@ async function main(){
         this.w=new Worker(new URL(import.meta.url),{workerData:{site,url}});
         workers.push(this.w);
         this.w.on('message',data=>{
+          hooks.reply?.(data);
           if(data.blob){
             blobs.set(data.id,data.blob);
             if(fault==='level'){
@@ -172,13 +177,15 @@ async function main(){
       }
       postMessage(m,tr){
         if(fault==='mixed'&&m.type==='init'&&this.w===workers[1])m={...m,core:{...m.core,module:null}};
+        if(hooks.request)m=hooks.request(m)??m;
         this.w.postMessage(m,tr);
       }
       terminate(){this.w.terminate();}
     };
     // Stub texture transport only. Preserve the actual factory and encoding.
-    Function(precompile?src.replace('function tex(url,srgb){',`function tex(url,srgb){
-      const mock=new THREE.Texture();if(srgb)mock.encoding=THREE.sRGBEncoding;return mock;`):src)();
+    const source=hooks.source?.(src)??src;
+    Function(precompile?source.replace('function tex(url,srgb){',`function tex(url,srgb){
+      const mock=new THREE.Texture();if(srgb)mock.encoding=THREE.sRGBEncoding;return mock;`):source)();
     api=await globalThis.boot;
     WebAssembly.compileStreaming=compile;
     const S=globalThis.O3E_STATS;
@@ -205,7 +212,8 @@ async function main(){
         const n=api.nodes[i];
         await advance(n);
         if(!invalid){assert.deepEqual(S.errors,[]);assert.equal(n.state,'ready');}
-        if(precompile)for(const x of meshes(n))assert.ok(keys.get(signature(x))?.has(layout(x.geometry)),'uncompiled '+x.material.name+' '+layout(x.geometry));
+        if(precompile)for(const x of meshes(n))for(const mat of [].concat(x.material))
+          assert.ok(keys.get(signature(x,mat))?.has(layout(x.geometry)),'uncompiled '+mat.name+' '+layout(x.geometry));
         return n;
       },close:()=>Promise.all(workers.map(w=>w.terminate()))};
   }
@@ -247,10 +255,9 @@ async function main(){
     }
     return chunks.reduce((a,c)=>a+2+!!(c.fmt&1)+!!(c.fmt&2),0);
   }
-  // Synthetic positive merge (same frame), then independent material,
-  // translation, scale and index-gap barriers. Real Fells need not contain such a pair.
+  // Synthetic draw bounds, freeze and warm-state restoration.
   function experiment(reader){
-    globalThis.location={search:'?core=1&fix=10,11,12,13&prof=1'};
+    globalThis.location={search:'?core=1&fix=10,12,13&prof=1'};
     globalThis.O3E_VIEW={};
     const scene=new T.Scene(),root=new T.Group(),o=new T.Group(),other=new T.Group();
     scene.add(root);root.add(o,other);o.visible=false;
@@ -280,13 +287,9 @@ async function main(){
         idxStart,idxCount:3,qmin:[x,0,0],qmax:[x+2,2,0],rad2x4:8};
     });
     const chunks=[{firstDraw:0,nDraws:6,nv:18,ni:21,posOff:0,idxOff:144,is:2,fmt:0,bytes:186}];
-    f.chunkBuild({m:{blob,core:{draws,chunks,names:['a','b']}},n:{geo:{origin:[0,0,0]}},o,ci:0,gb:0});
-    assert.deepEqual(o.children.map(x=>x.geometry.drawRange),
-      [[0,6],[6,3],[9,3],[12,3],[18,3]].map(([start,count])=>({start,count})),'merge barriers');
-    assert.deepEqual(O3E_STATS.prof.fixesEffective,[11],'merge profile');
+    f.chunkBuild({m:{blob,core:{header:{layout:0},draws,chunks,names:['a','b']}},n:{geo:{origin:[0,0,0]}},o,ci:0,gb:0});
     const [first,last]=o.children;
-    const hit=new T.Raycaster(new T.Vector3(4.5,.5,1),new T.Vector3(0,0,-1)).intersectObject(first)[0];
-    assert.ok(hit?.faceIndex===1&&first.userData.ranges[1].idxStart===3,'second pick');
+    assert.equal(o.children.length,draws.length);
     for(const {geometry:g} of o.children){
       const {start,count}=g.drawRange,v=new T.Vector3();
       for(let i=start;i<start+count;i++){
@@ -321,27 +324,22 @@ async function main(){
     assert.equal(updates,1,'repeated cascade');
     checkFrame();
   }
+  const sms='&sms=1.5&smsnow=3';
   const reader=readFileSync(site+'/reader.js','utf8');
+  if(process.argv[4]==='bake'){
+    const {run}=await import('./test_r24c_bake.mjs');
+    return run({open,meshes,T,reader,boundaries,replay,view});
+  }
   experiment(reader);
   for(const [from,to,why] of [
-    ['if(FX[11])while','if(false)while',/merge barriers/],
-    ['next.material!==d.material||','',/merge barriers/],
-    ['next.step!==d.step||','',/merge barriers/],
-    ['next.lo.some((v,k)=>v!==d.lo[k])','false',/merge barriers/],
-    ['g.boundingBox.expandByPoint(new THREE.Vector3(...next.qmax));','',/second pick/],
     ['new THREE.Sphere(c,Math.sqrt(r2))','new THREE.Sphere(c,0)',/radius/],
     ['if(parentWorld.equals(this.parent.matrixWorld))return;','',/forced cascade/],
     ['if(FX[10])o.updateMatrixWorld(true);','',/rebase/],
     ['root.children=children;','',/restore/],
     ['o.children.push(x);x.frustumCulled=false;','o.children.push(x);',/warm selection/],
     ['root.children=[];Lk.sky.visible=false;','root.children=[];',/warm state/],
-    ['next.idxStart!==d.idxStart+g.drawRange.count','false',/merge barriers/],
-    ['g.boundingBox.getBoundingSphere(g.boundingSphere);','$&g.boundingSphere.radius/=2;',/draw enclosure/],
     ['parentWorld.copy(this.parent.matrixWorld);','',/repeated cascade/],
     ['g.matrix.fromArray(n.fac.frame);','',/explicit frame/],
-    ['effectiveFix(11);','',/merge profile/],
-    ['g.drawRange.count+=next.idxCount;','g.drawRange.count+=next.idxCount-3;',/merge barriers/],
-    ['g.boundingBox.getBoundingSphere(g.boundingSphere);','',/second pick/],
     ['const {array:a,itemSize:k}=g.attributes.position;','const a=g.attributes.position.array,k=4;',/radius/],
     ['o.children=list;o.visible=false;','o.visible=false;',/restore/],
     ['for(const x of sel)x.frustumCulled=true;\n    root.children','root.children',/restore/],
@@ -454,7 +452,7 @@ async function main(){
         const budget=f>=0?3:win.queue.some(n=>f-n.at>=4)?2:1.5;
         win.tick(f+100);
         if(frames[prior]>1&&time-before>budget+1e-9)over++;
-        if(source===reader&&options===sms&&arrivals===street82&&frames.length>prior){
+        if(process.argv[4]!=='bake'&&source===reader&&options===sms&&arrivals===street82&&frames.length>prior){
           assert.ok(time-before<=budget+1e-9||frames[prior]===1,'frame allowance');
         }
         peak=Math.max(peak,win.queue.reduce((s,n)=>s+n.warmM.length-n.warmI,0));
@@ -474,7 +472,6 @@ async function main(){
   }).map(([id,at])=>[at,api.nodes.find(n=>n.id===id).warmM.map(x=>x.userData.wb)]);
   console.log('street82 MiB',street82.flatMap(a=>a[1]).reduce((a,b)=>a+b,0)/1048576);
   const baseline=readFileSync(process.argv[4],'utf8');
-  const sms='&sms=1.5&smsnow=3';
   for(const [opts,upload] of [['',4],[sms,4],[sms,1]]){
     const old=replay(reader,opts+'&warmn=24',street82,upload),now=replay(reader,opts,street82,upload);
     for(const {peak,age,due,frames} of [old,now])console.log('street82',opts,upload,{peak,age,due,units:frames.length});
@@ -595,7 +592,7 @@ async function main(){
     ["qn('warmn',96)","qn('warmn',24)",/sharing/],
     ["qn('warmn',null)===null","true",/fixed override/],
     ['Math.min(2,SMS_NOW)','1e9',/age time ceiling/],
-    ['(sel.length+1)*S.core.drawMs','sel.length*S.core.drawMs',/exact time/],
+    ['(groups+(x.userData.ng||1))*S.core.drawMs','sel.length*S.core.drawMs',/exact time/],
     ['frameNo-n.warmF>=4','frameNo-n.warmF>=3',/age boost|aged frames/],
     ["qn('warmn',96)","qn('warmn',SMS>0?24:96)",/mesh cap/],
     ['WARM_AUTO&&warmQ.some','WARM_AUTO||warmQ.some',/age boost|aged frames/],
@@ -620,7 +617,7 @@ async function main(){
     ['Math.min(0.25,Math.max(0.002','Math.min(1,Math.max(0.002',/upper clamp/],
     ['Math.max(0.002,(ms','Math.max(0,(ms',/lower clamp/],
     ['if(adaptive&&!b)','if(false)',/learn continuations/],
-    ['WARM_FIXED_MS+(sel.length+1)*S.core.drawMs','0',/exact time/],
+    ['WARM_FIXED_MS+(groups+(x.userData.ng||1))*S.core.drawMs','0',/exact time/],
     ['WARM_ISO&&','false&&',/isolation/],
     ['WARM_N===24','WARM_N<=24',/below 24/],
     ['WARM_ISO&&','WARM_N===24&&',/force isolation/],
@@ -637,17 +634,17 @@ async function main(){
     assert.equal(reader.split(from).length,2,from);
     assert.throws(()=>boundaries(reader.replace(from,to)),why,from);
   }
-  // Compare the experimental arms to the already verified unmerged corpus.
-  const bounded=await open('core=0&fix=12,14'),merged=await open('core=1&fix=10,11,12,13,14&prof=1&sms=1');
+  // Compare the experimental arms to the already verified classic corpus.
+  const bounded=await open('core=0&fix=12,14'),frozen=await open('core=1&fix=10,12,13,14&prof=1&sms=1');
   const cameras=[];
   for(let i=0;i<12;i++){
     const cam=new T.PerspectiveCamera(45,1.6,.5,9000);
     cam.position.set(100*Math.sin(i),18,100*Math.cos(i));cam.lookAt(0,0,0);cam.updateMatrixWorld();
     cameras.push(new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse)));
   }
-  let sameMaterial=0,repeats=0,compatible=0,inside=0,outside=0;
+  let inside=0,outside=0;
   for(let i=0;i<33;i++){
-    const a=await bounded.load(i),b=await merged.load(i),ref=meshes(js.api.nodes[i]);
+    const a=await bounded.load(i),b=await frozen.load(i),ref=meshes(js.api.nodes[i]);
     for(const [k,x] of meshes(a).entries()){
       const g=x.geometry,h=ref[k].geometry;
       assert.ok(g.boundingBox?.equals(h.boundingBox)&&g.boundingSphere?.equals(h.boundingSphere),'stored bounds');
@@ -669,7 +666,7 @@ async function main(){
       while(j<r.start+r.count){
         const y=original[cursor++],h=y.geometry,d=h.drawRange;
         assert.equal(j,d.start);assert.equal(x.material.name,y.material.name);
-        assert.ok(x.matrixWorld.equals(y.matrixWorld),'merged world');
+        assert.ok(x.matrixWorld.equals(y.matrixWorld),'frozen world');
         assert.ok(g.index.array.subarray(j,j+d.count).every((v,k)=>v===h.index.array[j+k]),'index range');
         assert.ok(g.boundingBox.containsBox(h.boundingBox));
         if(!picked){
@@ -688,18 +685,14 @@ async function main(){
       assert.equal(j,r.start+r.count);
     }
     assert.ok(picked);assert.equal(cursor,original.length);
-    const {draws}=readBlob(merged.blobs.get(i+1));
-    repeats+=draws.length-new Set(draws.map(d=>[d.chunk,d.material].join())).size;
-    compatible+=draws.length-new Set(draws.map(d=>[d.chunk,d.material,...d.lo,d.step].join())).size;
-    sameMaterial+=draws.filter((d,k)=>k&&d.chunk===draws[k-1].chunk&&d.material===draws[k-1].material).length;
-    bounded.api.evict(a);merged.api.evict(b);
+    bounded.api.evict(a);frozen.api.evict(b);
   }
-  assert.ok(inside&&outside);assert.equal(merged.S.r0.warmBytes,api.mem);
-  assert.deepEqual(merged.S.core.fallbacks,[]);
-  assert.deepEqual([repeats,compatible,merged.S.r0.warmMeshes],[0,0,2251]);
-  assert.deepEqual(merged.S.prof.fixesEffective,[14,10,13]);
-  console.log({sameMaterial,repeats,compatible,mergedMeshes:merged.S.r0.warmMeshes,inside,outside});
-  await bounded.close();await merged.close();
+  assert.ok(inside&&outside);assert.equal(frozen.S.r0.warmBytes,api.mem);
+  assert.deepEqual(frozen.S.core.fallbacks,[]);
+  assert.equal(frozen.S.r0.warmMeshes,2251);
+  assert.deepEqual(frozen.S.prof.fixesEffective,[14,10,13]);
+  console.log({coreMeshes:frozen.S.r0.warmMeshes,inside,outside});
+  await bounded.close();await frozen.close();
   for(const n of api.nodes)api.evict(n);
   assert.equal(api.mem,0);assert.equal(core.buffers.size+core.vaos.size,0);
   assert.equal(p.methods.deleteBuffer.calls,expected);
