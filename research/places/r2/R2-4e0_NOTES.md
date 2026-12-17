@@ -138,3 +138,49 @@ focused crop test also failed before implementation. All 30 tests in the E
 reducer, D reducer and E flag suites passed. Offline smoke exercised the two dry
 schemas, rejected a truncated static batch and confirmed the indexed synthetic
 peak. No browser, GPU or Windows execution. F2 remains on HOLD.
+
+## Bias experiment
+
+LOCAL-MEASURED — `node tools/r24e0_bias.mjs <r24d child> > results_r24e0/bias.json`
+verified 273 pins, 25 L2 tiles, 2,189 draws, identical UV bytes and topology.
+Mean decoded minus source over 3,584,388 vertices, in mm (x east, y up, z south),
+was **(+0.000503, −0.000117, +0.000367)** for classic and **(−0.001621,
+−0.006246, +0.000353)** for bake. No axis exceeded three tile-cluster standard
+errors overall or by class. This descriptive screen allows correlated corners.
+`node tools/r24e0_bias.test.mjs` failed first with the tool missing, then flagged
+both signs of a planted 0.5 mm bake bias, cleared the control and passed occlusion checks.
+
+LOCAL-MEASURED — All codes matched nearest rounding, with zero facade ties and
+at most 0.00763 mm from final float conversion. Exact rays through front-facing
+or double-sided classic vertices left 130 / 16,114 / 1,236 / 26,266 visible in
+F1–F4. Separately, every eighth pixel in each direction was depth-tested in both
+layouts. For the same front triangle, reprojecting its classic hit at fixed
+barycentric weights gave peak lengths 0.909 / 3.516 / 0.697 / 0.710 px.
+These are geometric samples without alpha discard, polygon offset or MSAA.
+
+LOCAL-MEASURED — F1 review rectangle median (dx, dy) was (−0.543, +0.099) px.
+At its peak, classic and bake dx versus source were +0.273 and −0.399 px.
+The difference was −0.672 px, short of the reported −0.83. Two corners shared
+the same z errors (−0.637 and +1.110 mm), yet the whole draw averaged just
++0.024 mm bake minus classic on z. F3 pilaster dx reached −0.491 px and F4
+paint-region dx +0.432 px. F2 foreground dx spanned −1.616 to −2.903 px at
+0.601–0.907 m. At the right edge all three source corners were outside the
+frustum, one at 0.116 m behind the near plane. The visible interior at 0.601 m
+moved −2.903 px horizontally. Step A's reproduced 1.8785 px maximum only covers
+in-frustum vertices. Recomputing the shared grid without snapping changed dx
+at the F1 and F2 crop peaks to −0.018 and +1.616 px respectively.
+
+DEDUCED — Neither layout owns a systematic signed bias. The local shifts fit
+correlated nearest rounding on different grids. Classic facade `part()` in
+`compiler/instr/js/facade_quant.mjs` uses per-draw minima. Layout 2 uses
+`native/o3e-reader/src/pack.rs` (`finish`, `Frame::new`, `step_for`, `quantum`)
+to floor facade class minima to mm and recompute max extent / 65535. Geometry
+uses unsnapped mm minima via `geometry_frame` and `on_frame`. Both round once.
+Shared rounding preserves equal positions and axis order per tile/class (K5/K6).
+Keeping those guarantees and matching unchanged classic grids requires a frame
+redesign. A rounding tweak cannot do both. The existing gates stay on HOLD.
+
+## Coordinator reading of the bias experiment (2026-12-16, about 9:50 PM EST)
+
+DEDUCED — The Step B failure is not a bug and not a systematic bias: classic and layout 2 each round once to their own grids, each is within the 2.0 mm budget of the source (Step A: at most 1.22 mm over all 2,189 draws), and their difference is correlated rounding noise that moves whole wall panels by 0.1-0.9 px (2.7 px only in the grazing foreground, which Step A did not sample). So pixel rule 2 as written (classic vs bake) measures the difference between two valid quantisations and cannot be passed by any layout pair on a different grid; it stays FAILED as written and is not edited here.
+PROPOSAL (not applied, needs an independent reviewer before use): replace the cross-layout pixel rule with a source-referenced one: each layout rendered against the unquantised source geometry must stay within the budget-derived pixel limit (Step A with the per-vertex-depth form and sampling that includes near-plane clipped foreground), plus the unchanged rules 1, perDraw==bake, and the visual read. T1 needs a balanced-order rerun. bake=1 stays opt-in until that is decided; no frame redesign is proposed because nothing is out of budget.
