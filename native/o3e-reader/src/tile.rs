@@ -25,6 +25,7 @@ pub struct Options {
 }
 pub struct Tile {
     draws: Vec<out::Draw>,
+    ids: Vec<u8>,
     level: u8,
     groups: Option<usize>,
     limit: usize,
@@ -199,6 +200,7 @@ impl Tile {
         info.geo_draws = draws.len() as u32;
         let mut tile = Self {
             hybrid,
+            ids: Vec::new(),
             draws,
             groups,
             level,
@@ -223,11 +225,21 @@ impl Tile {
             let (meshes, buildings) =
                 crate::facade::meshes::expand(tables, [facd?, bshl?, fmat?], origin)?;
             info.buildings = buildings;
+            // The container guarantees unique (level, y, x, tag). Unrelated
+            // or malformed ancillary records never supply identity.
+            if let Some(data) = obj
+                .chunks
+                .iter()
+                .find(|c| &c.tag == b"IDS " && (c.level, c.y, c.x) == (x.level, x.y, x.x))
+                .and_then(|c| c.payload)
+            {
+                tile.ids = out::ids(data, buildings).unwrap_or_default();
+            }
             if legacy_flags & 4 != 0 {
                 tile.raw = crate::facade::meshes::serialize(&meshes)?;
             }
             for mesh in meshes {
-                tile.append(mesh.raw())?;
+                tile.append(mesh.raw(), &mesh.owners)?;
             }
         }
         Ok((tile, info))
@@ -304,6 +316,7 @@ impl Tile {
         self.draws.try_reserve(1).map_err(|_| Allocation.at(0))?;
         self.draws.push(out::Draw {
             class: 2,
+            owners: Vec::new(),
             src: self.fac_count,
             name,
             source: Vec::new(),
@@ -323,9 +336,9 @@ impl Tile {
         if !self.hybrid {
             return Err(Argument.at(0));
         }
-        self.append(m)
+        self.append(m, &[])
     }
-    fn append(&mut self, m: pack::Raw<'_>) -> Result<()> {
+    fn append(&mut self, m: pack::Raw<'_>, owners: &[u32]) -> Result<()> {
         if !self.require_fac {
             return Err(Argument.at(0));
         }
@@ -340,7 +353,7 @@ impl Tile {
         if vertices > 1 << 20 || indices > 3 << 20 {
             return Err(RawInput.at(0));
         }
-        let draws = pack::facade(&m, self.groups.is_some(), self.float_uv)?;
+        let draws = pack::facade(&m, self.groups.is_some(), self.float_uv, owners)?;
         if sum(self.fac_count, draws.len())? > 65536 {
             return Err(RawInput.at(0));
         }
@@ -363,7 +376,14 @@ impl Tile {
         if self.groups.is_some() {
             pack::finish(&mut self.draws, self.level)?;
         }
-        out::write(self.draws, self.level, self.limit, self.groups, self.hybrid)
+        out::write(
+            self.draws,
+            self.level,
+            self.limit,
+            self.groups,
+            self.hybrid,
+            &self.ids,
+        )
     }
 }
 pub struct Facade<'a> {

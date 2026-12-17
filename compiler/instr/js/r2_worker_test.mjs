@@ -7,7 +7,7 @@ import {checkHold} from "./bench_kernels.mjs";
 import {brotliDecompressSync} from "node:zlib";
 import {createHash} from "node:crypto";
 import {instantiate,readBlob} from "./core_glue.mjs";
-import {geometry} from "./r2_tile_fixture.mjs";
+import {geometry,withoutFeatures} from "./r2_tile_fixture.mjs";
 
 if(parentPort){
   globalThis.fetch=async url=>{
@@ -203,8 +203,9 @@ if(parentPort){
       send(big);
       const m=await next();
       assert.ok(m.growth>small.growth);
-      // Preserve the original pin, restoring exactly the three changed fields.
-      const legacy=Buffer.from(new Uint8Array(m.blob));
+      // Validate FEAT, then restore the historical ABI 2 pin.
+      assert(readBlob(m.blob).features.length);
+      const legacy=withoutFeatures(m.blob);
       legacy.writeUInt16LE(2,4);legacy[12]|=8;legacy.writeUInt32LE(0,16);
       assert.equal(createHash("sha256").update(legacy).digest("hex"),
         "3423e2907a636c65269150bd4edf8fc171dec1a8ee560554cff7230f5c88a38c");

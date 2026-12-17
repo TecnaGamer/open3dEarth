@@ -14,6 +14,7 @@ pub(crate) struct Mesh {
     nrm: Vec<[f32; 3]>,
     uv: Vec<[f32; 2]>,
     idx: Vec<[u32; 3]>,
+    pub owners: Vec<u32>,
 }
 impl Mesh {
     pub fn raw(&self) -> pack::Raw<'_> {
@@ -50,7 +51,13 @@ pub(crate) fn expand(
     let scales = lib.field("uv_scale")?;
     let mut acc: Vec<Mesh> = Vec::new();
     let (mut vertices, mut indices) = (0, 0);
-    for ((layout, shell), b) in layouts.iter().zip(shells).zip(fm.field("b")?.list()?) {
+    for (row, ((layout, shell), b)) in layouts
+        .iter()
+        .zip(shells)
+        .zip(fm.field("b")?.list()?)
+        .enumerate()
+    {
+        let owner = ordinal(row)?;
         let (out, _) = driver::expand_building(tables, layout, &shell, b, repeat)?;
         for part in out.materials() {
             let nv = part.vertices.len();
@@ -88,6 +95,9 @@ pub(crate) fn expand(
             mesh.idx
                 .try_reserve(part.indices.len() / 3)
                 .map_err(|_| Allocation.at(0))?;
+            mesh.owners
+                .try_reserve(part.indices.len() / 3)
+                .map_err(|_| Allocation.at(0))?;
             for v in &part.vertices {
                 let [x, y, z] = v.p;
                 let [a, b, c] = v.n;
@@ -103,6 +113,7 @@ pub(crate) fn expand(
                 let &[a, b, c] = tri else {
                     return Err(Count.at(0));
                 };
+                mesh.owners.push(owner);
                 mesh.idx.push([offset(a)?, offset(b)?, offset(c)?]);
             }
             if !tris.remainder().is_empty() {

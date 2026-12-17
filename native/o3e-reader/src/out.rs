@@ -7,6 +7,7 @@ use crate::{
 };
 use std::io::Write;
 pub(crate) struct Draw {
+    pub owners: Vec<u32>,
     pub hi: [f64; 3],
     pub source: Vec<[f32; 3]>,
     pub error: f64,
@@ -35,6 +36,7 @@ impl Draw {
             Index::Long(t) => encode!(t),
         };
         Ok(Self {
+            owners: Vec::new(),
             source: Vec::new(),
             hi: [0.; 3],
             error: p.error,
@@ -51,6 +53,15 @@ impl Draw {
                 idx,
             ],
         })
+    }
+    // Every non-facade draw gets one sentinel run when FEAT is present.
+    fn runs(&self) -> impl Iterator<Item = (usize, u32)> + '_ {
+        let geo = (self.class != 2).then_some((self.ni() / 3, u32::MAX));
+        geo.into_iter().chain(
+            self.owners
+                .chunk_by(|a, b| a == b)
+                .filter_map(|r| r.first().map(|&row| (r.len(), row))),
+        )
     }
     fn fmt(&self) -> u8 {
         u8::from(!self.data[1].is_empty())
@@ -158,12 +169,45 @@ fn words(w: &mut &mut [u8], values: &[usize]) -> Result<()> {
 fn tail(b: &mut [u8], off: usize) -> Result<&mut [u8]> {
     b.get_mut(off..).ok_or(Allocation.at(off))
 }
+// Dictionary following the fixed-width runs. Bound expanded back-references
+// as well as input size. A missing external key has two empty strings.
+pub(crate) fn ids(data: &[u8], buildings: u32) -> Result<Vec<u8>> {
+    let doc = crate::facade::records::ids(data)?;
+    let rows = doc.list()?;
+    if rows.len() != buildings as usize || rows.is_empty() {
+        return Err(RecordMismatch.at(0));
+    }
+    let mut bytes = vec_for(4)?;
+    bytes.extend(buildings.to_le_bytes());
+    for row in rows {
+        let [class, source, key] = row.list()? else {
+            return Err(RecordShape.at(0));
+        };
+        if class.str()? != "building" || source.str()?.is_empty() != key.str()?.is_empty() {
+            return Err(RecordShape.at(0));
+        }
+        for value in [class, source, key] {
+            let s = value.str()?.as_bytes();
+            let n = u16::try_from(s.len()).map_err(|_| Count.at(0))?;
+            let extra = sum(2, s.len())?;
+            if sum(bytes.len(), extra)? > crate::container::MAX_OBJECT {
+                return Err(Budget.at(0));
+            }
+            bytes.try_reserve(extra).map_err(|_| Allocation.at(0))?;
+            bytes.extend(n.to_le_bytes());
+            bytes.extend(s);
+        }
+    }
+    Ok(bytes)
+}
+
 pub(crate) fn write(
     mut draws: Vec<Draw>,
     level: u8,
     limit: usize,
     groups: Option<usize>,
     hybrid: bool,
+    ids: &[u8],
 ) -> Result<Vec<u8>> {
     // Unique src within class makes this total order independent of sort stability.
     draws.sort_unstable_by_key(|d| (d.class, d.fmt(), d.src));
@@ -245,6 +289,18 @@ pub(crate) fn write(
             }
         }
     }
+    let mut feat = 0;
+    if !ids.is_empty() {
+        feat = end;
+        let mut count = 0;
+        for d in &draws {
+            if d.class == 2 && d.owners.len() != d.ni() / 3 {
+                return Err(Count.at(0));
+            }
+            count = sum(count, d.runs().count())?;
+        }
+        end = align(sum(sum(sum(end, 8)?, product(12, count)?)?, ids.len())?)?;
+    }
     if end > 256 << 20 {
         return Err(Allocation.at(0));
     }
@@ -287,7 +343,7 @@ pub(crate) fn write(
             dr,
             data,
             triangles,
-            0,
+            feat,
         ],
     )?;
     if baked {
@@ -312,6 +368,8 @@ pub(crate) fn write(
             words(&mut w, &[(error * 1e6).ceil() as usize, 0])?;
         }
     }
+    let mut run = 0;
+    let mut cursor = sum(feat, 8)?;
     let mut boxes = vec_for(chunks.iter().map(|c| c.count).max().unwrap_or(0))?;
     for (k, c) in chunks.iter().enumerate() {
         let group = draws
@@ -361,15 +419,30 @@ pub(crate) fn write(
         let mut base = 0;
         let mut start = 0;
         for (j, d) in group.iter().enumerate() {
-            let mut w = tail(&mut blob, sum(dr, product(sum(c.first, j)?, 88)?)?)?;
+            let first = run;
+            let mut count = 0;
+            if feat != 0 {
+                let mut index = start;
+                for (tris, owner) in d.runs() {
+                    let n = product(tris, 3)?;
+                    words(&mut tail(&mut blob, cursor)?, &[index, n, owner as usize])?;
+                    index = sum(index, n)?;
+                    cursor = sum(cursor, 12)?;
+                    count = sum(count, 1)?;
+                }
+                run = sum(run, count)?;
+            }
+            let offset = sum(dr, product(sum(c.first, j)?, 88)?)?;
+            let mut w = tail(&mut blob, offset)?;
             put(&mut w, &(k as u16).to_le_bytes())?;
             put(&mut w, &[d.class, 0])?;
             let mat = *materials.get(&d.name).ok_or(Material.at(0))?;
-            words(&mut w, &[mat, d.src, base, d.nv(), start, d.ni(), 0])?;
+            words(&mut w, &[mat, d.src, base, d.nv(), start, d.ni(), first])?;
             for v in d.lo.into_iter().chain([d.step]) {
                 put(&mut w, &v.to_le_bytes())?
             }
             boxes.get(j).ok_or(Range.at(j))?.write(0, &mut w)?;
+            words(&mut tail(&mut blob, sum(offset, 76)?)?, &[count])?;
             let mut w = tail(&mut blob, sum(c.offsets[3], product(start, d.width())?)?)?;
             if base == 0 {
                 put(&mut w, &d.data[3])?
@@ -384,6 +457,10 @@ pub(crate) fn write(
             base = sum(base, d.nv())?;
             start = sum(start, d.ni())?;
         }
+    }
+    if feat != 0 {
+        words(&mut tail(&mut blob, feat)?, &[run, 0])?;
+        put(&mut tail(&mut blob, cursor)?, ids)?;
     }
     Ok(blob)
 }

@@ -359,6 +359,7 @@ fn components(m: &Raw<'_>, v: &mut [Vertex], remap: &[u32]) -> Result<()> {
 }
 
 struct Part {
+    owners: Vec<u32>,
     vertices: Vec<usize>,
     indices: Vec<u32>,
     lo: [f64; 3],
@@ -367,6 +368,7 @@ struct Part {
 impl Part {
     fn new(nv: usize, ni: usize) -> Result<Self> {
         Ok(Self {
+            owners: Vec::new(),
             vertices: vec_for(nv)?,
             indices: vec_for(ni)?,
             lo: [f64::INFINITY; 3],
@@ -453,6 +455,7 @@ impl Part {
         name.push_str(std::str::from_utf8(m.name).map_err(|_| Material.at(0))?);
         Ok(Draw {
             class: 2,
+            owners: self.owners,
             src: 0,
             name,
             source,
@@ -466,13 +469,19 @@ impl Part {
     }
 }
 
-pub(crate) fn facade(m: &Raw<'_>, shared: bool, float_uv: bool) -> Result<Vec<Draw>> {
+pub(crate) fn facade(
+    m: &Raw<'_>,
+    shared: bool,
+    float_uv: bool,
+    owners: &[u32],
+) -> Result<Vec<Draw>> {
     let nv = m.pos.len();
     if nv == 0 || nv != m.nrm.len() || nv != m.uv.len() || m.idx.is_empty() || m.name.len() > 255 {
         return Err(RawInput.at(0));
     }
     let (mut v, remap) = weld(m)?;
     components(m, &mut v, &remap)?;
+    let mut rows = owners.iter();
     let ni = product(m.idx.len(), 3)?;
     let mut halves = Part::new(v.len(), ni)?;
     let mut floats = Part::new(v.len(), ni)?;
@@ -491,6 +500,10 @@ pub(crate) fn facade(m: &Raw<'_>, shared: bool, float_uv: bool) -> Result<Vec<Dr
         } else {
             &mut halves
         };
+        if let Some(&owner) = rows.next() {
+            part.owners.try_reserve(1).map_err(|_| Allocation.at(0))?;
+            part.owners.push(owner);
+        }
         for j in [a, id(b)?, id(c)?] {
             part.corner(m, &mut v, j, shared)?;
         }
@@ -570,7 +583,7 @@ mod tests {
             uv: &[[0.; 2]; 3],
             idx: &[[0, 1, 2]],
         };
-        let mut draws = facade(&m, true, false)?;
+        let mut draws = facade(&m, true, false, &[0])?;
         finish(&mut draws, 2)?;
         let d = draws.first().expect("tie");
         assert_eq!(d.data[0].get(8..10), Some([1, 0].as_slice()));
@@ -639,11 +652,18 @@ mod tests {
             ],
             idx: &[[3, 4, 3], [1, 2, 0], [5, 3, 5], [2, 1, 1]],
         };
-        let draws = facade(&m, false, false).expect("valid fixture");
+        let draws = facade(&m, false, false, &[0, 1, 2, 3]).expect("valid fixture");
         let [h, f] = draws.as_slice() else {
             panic!("expected both parts")
         };
         assert!(h.half && !f.half);
+        assert_eq!(h.owners, [1, 3]);
+        assert_eq!(f.owners, [0, 2]);
+        let forced = facade(&m, false, true, &[0, 1, 2, 3]).expect("force float");
+        let [one] = forced.as_slice() else {
+            panic!("expected one part")
+        };
+        assert_eq!(one.owners, [0, 1, 2, 3]);
         assert_eq!(h.lo[0].to_bits(), (-0_f64).to_bits());
         assert_eq!(h.step, 0.001 / 65535.);
         assert_eq!(h.data[1], [0, 127, 0, 0, 0, 127, 0, 0]);
@@ -683,7 +703,7 @@ mod tests {
             idx: &[[0; 3]],
         };
         assert_eq!(
-            facade(&m, false, false)
+            facade(&m, false, false, &[])
                 .err()
                 .expect("invalid fixture")
                 .code,
@@ -691,7 +711,7 @@ mod tests {
         );
         m.uv = &[[0.; 2]];
         assert_eq!(
-            facade(&m, false, false)
+            facade(&m, false, false, &[])
                 .err()
                 .expect("invalid fixture")
                 .code,
@@ -700,7 +720,7 @@ mod tests {
         m.uv = &[[0.; 2]; 2];
         m.idx = &[[0, 1, 2]];
         assert_eq!(
-            facade(&m, false, false)
+            facade(&m, false, false, &[])
                 .err()
                 .expect("invalid fixture")
                 .code,

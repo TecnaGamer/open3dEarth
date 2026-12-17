@@ -494,7 +494,19 @@ S.pick=function(hit){
   let o=x;while(o&&o.userData.tile===undefined)o=o.parent;
   if(!o)return null;
   const d=u.draws?u.draws[k]:u.draw,mat=Array.isArray(x.material)?x.material[k]:x.material;
-  return {tile:o.userData.tile,class:d?.class??null,src:d?.src??null,material:mat.name,feature:null};
+  let feature=null;
+  const j=3*hit.faceIndex;
+  if(d?.features&&Number.isInteger(hit.faceIndex)&&j>=d.idxStart&&j<d.idxStart+d.idxCount){
+    // faceIndex is relative to the chunk, including for drawRange meshes.
+    let lo=0,hi=d.runs.length/3;
+    while(lo+1<hi){
+      const mid=(lo+hi)>>>1;
+      if(d.runs[3*mid]<=j)lo=mid;else hi=mid;
+    }
+    const triple=d.features[d.runs[3*lo+2]];
+    if(triple[2])feature=triple;
+  }
+  return {tile:o.userData.tile,class:d?.class??null,src:d?.src??null,material:mat.name,feature};
 };
 function rayHit(x,y){
   const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(x,y),cam);

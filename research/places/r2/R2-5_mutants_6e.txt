@@ -1,0 +1,6 @@
+M6e-1 KILLED T-6e-1 owners 0f0960192b9ca870 DIFF owners D0 draw=0 triangle=0 expected=0 got=1 failingBuildings=2
+M6e-1 KILLED T-6e-1 F 0f0960192b9ca870 DIFF F/9 D0 draw=20 triangle=135 expected=0 got=3 failingBuildings=1167
+M6e-1 KILLED T-6e-1 V 0f0960192b9ca870 DIFF valid D0 draw=0 triangle=0 expected=0 got=120 failingBuildings=278
+M6e-shift KILLED T-6e-1 owners 839bd7b4ef4d944e DIFF owners D0 draw=0 triangle=0 expected=0 got=2 failingBuildings=2
+M6e-swap KILLED T-6e-1 owners 467da9d335ca785f DIFF owners D0 draw=0 triangle=0 expected=0 got=2 failingBuildings=2
+clean PASS 50a294097b977c15 oracle 091f3ed7bcfcf67c8f9b2b14798cd3418a38473813b1ebb6e2e64f4d721d372c

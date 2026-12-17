@@ -142,10 +142,18 @@ export function readBlob(buf,expect={}){
   const hdr=baked?72:64, stride=baked?64:40;
   check((h.layout===0 || baked) && (expect.layout===undefined || expect.layout===h.layout),"lay");
   check(h.abi===4,"abi");
-  check(!u(60),"feat");
   check(u(0)===0x4f54334f && h.level<=2 && h.totalLen===buf.byteLength && h.totalLen>=hdr &&
     h.rulesVersion===1 && h.chunkLimit && h.namesOff===hdr && (!baked || !u(68)) &&
     h.drawsOff===h.chunksOff+stride*h.nChunks && h.dataOff===h.drawsOff+88*h.nDraws && h.dataOff<=h.totalLen,"header");
+  // Optional FEAT follows the last aligned GPU array. Verify the claimed
+  // extent before creating any per-draw run views into the transferred blob.
+  const feat=u(60), features=[];
+  let nRuns=0,run=0;
+  if(feat){
+    check(!(feat%8) && feat>=h.dataOff && feat+8<=h.totalLen && (h.flags&4),"feat");
+    nRuns=u(feat);
+    check(nRuns>=h.nDraws && nRuns<=h.triangles && !u(feat+4) && feat+12+12*nRuns<=h.totalLen,"feat");
+  }
   let p=hdr;
   function pad(){
     check(p<=h.totalLen);
@@ -212,7 +220,19 @@ export function readBlob(buf,expect={}){
       const d={chunk:s(a),class:b(a+2),material:u(a+4),src:u(a+8),vtxBase:u(a+12),vtxCount:u(a+16),
         idxStart:u(a+20),idxCount:u(a+24),lo:[f(a+32),f(a+40),f(a+48)],step:f(a+56),
         qmin:[s(a+64),s(a+66),s(a+68)],qmax:[s(a+70),s(a+72),s(a+74)],rad2x4:u(a+80)+4294967296*u(a+84)};
-      check(!u(a+28) && !u(a+76),"runs");
+      const first=u(a+28),count=u(a+76);
+      check(first===run && (feat?count>0 && run+count<=nRuns:!count),"runs");
+      if(feat){
+        d.runs=new Uint32Array(buf,feat+8+12*run,3*count);
+        let next=d.idxStart;
+        for(let r=0;r<d.runs.length;r+=3){
+          const n=d.runs[r+1];
+          check(d.runs[r]===next && n && n%3===0,"runs");
+          next+=n;
+        }
+        check(next===d.idxStart+d.idxCount,"runs");
+        run+=count;
+      }
       if(baked){
         check(d.class===frames[c.frame].class,"dcls");
         for(let i=0;i<32;i+=4)check(u(a+32+i)===u(frameOff+8+i),"dfrm");
@@ -235,9 +255,33 @@ export function readBlob(buf,expect={}){
     if(baked)for(let i=0;i<3;i++)check(c.qmin[i]===low[i] && c.qmax[i]===high[i],"box");
     check(nv===c.nv && ni===c.ni);indices+=ni;
   }
+  if(feat){
+    check(p===feat && run===nRuns,"feat");
+    p+=8+12*nRuns;
+    const rows=u(p);p+=4;
+    check(rows>0 && rows<=(1<<20) && p+14*rows<=h.totalLen,"ids");
+    function text(){
+      check(p+2<=h.totalLen,"ids");
+      const n=s(p);p+=2;
+      check(p+n<=h.totalLen,"ids");
+      const data=new Uint8Array(buf,p,n);p+=n;
+      try{return utf8.decode(data);}catch{check(false,"ids");}
+    }
+    for(let i=0;i<rows;i++){
+      const triple=[text(),text(),text()];
+      check(triple[0]==="building" && !!triple[1]===!!triple[2],"ids");
+      features.push(Object.freeze(triple));
+    }
+    for(const d of draws){
+      for(let r=2;r<d.runs.length;r+=3)
+        check(d.class===2?d.runs[r]<rows:d.runs[r]===0xffffffff,"runs");
+      if(d.class===2)d.features=features;
+    }
+    pad();
+  }
   check(p===h.totalLen && flags===h.flags && used.size===names.length && draws.length===h.nDraws &&
     seen.size===draws.length && draws.every(d=>d.src<counts[d.class]) &&
     oversized===h.nOversize && indices===3*h.triangles);
   if(baked)check(frames.every(frame=>counts[frame.class]>0),"classes");
-  return {header,names,chunks,draws,frames};
+  return {header,names,chunks,draws,frames,features};
 }

@@ -7,13 +7,16 @@ import {readO3I} from '../instr/js/o3i_read.mjs';
 import {decodeGeo2} from '../instr/js/geo2_decode.mjs';
 import {hgrdDecode} from '../instr/js/geom_l0.mjs';
 import {facadeMeshes} from '../instr/js/reader_hook.mjs';
+import {oracle} from './r26e_oracle.mjs';
+import {decodeRecords} from '../instr/js/o3i_facade.mjs';
+import {setMath} from '../instr/js/facade_expand.mjs';
 import {checkFrame} from '../instr/js/frame_check.mjs';
 
 const [site,build]=process.argv.slice(2);
 const tables=JSON.parse(readFileSync(site+'/instr/facade_tables.json'));
 async function reference(n){
   const bytes=brotliDecompressSync(readFileSync(site+'/tiles/fellspoint/'+build+'/'+n.ob.file));
-  const obj=await readO3I(bytes,new Set(['GEO2','HGRD','GMAT','FACD','FMAT','BSHL']),n.ob.root);
+  const obj=await readO3I(bytes,new Set(['GEO2','HGRD','GMAT','FACD','FMAT','BSHL','IDS ']),n.ob.root);
   const by=Object.fromEntries(obj.chunks.map(c=>[c.type,c.payload])),refs=[];
   if(by.GEO2){
     const g=decodeGeo2(by.GEO2);assert.equal(g.qUm,1000);
@@ -21,6 +24,11 @@ async function reference(n){
   }
   if(by.HGRD)refs[1]=checkFrame(1,n.lvl,hgrdDecode(by.HGRD));
   if(n.fac)refs[2]=checkFrame(2,n.lvl,facadeMeshes(by.FACD,by.BSHL,by.FMAT,tables,n.fac.origin).meshes);
+  if(n.fac){
+    const args=[by.FACD,by.BSHL,by.FMAT],ids=decodeRecords(by['IDS ']);
+    const draws=oracle(args,tables,n.fac.origin);
+    refs.features=new Map(draws.map(d=>[d.src,d.rows.map(row=>ids[row])]));
+  }
   return refs;
 }
 
@@ -84,11 +92,11 @@ async function checkTile(T,plain,baked,parsed,n){
     assert.ok(Math.max(e0,e2)*1e6<=limit,'D2 '+n.id+' '+cls+' '+[e0,e2]);
     assert.ok(cross<=e0+e2,'derived difference');
   });
-  return errors.map(row=>row.map(x=>x*1000));
+  return {errors:errors.map(row=>row.map(x=>x*1000)),features:refs.features};
 }
 
 // Uniform surface-area sampling on the classic mesh. No filtering on either raycast result.
-function rays(T,a,b,n,m,parsed,old){
+function rays(T,a,b,n,m,parsed,old,features){
   const {frames}=parsed;
   let seed=0x2468ace,area=0,ambiguous=0,max=0;
   const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
@@ -111,7 +119,9 @@ function rays(T,a,b,n,m,parsed,old){
     return {byKey,identify(hit,stats){
       const j=hit.faceIndex*3;
       const d=byMesh.get(hit.object).find(r=>j>=r.idxStart&&j<r.idxStart+r.idxCount);
-      const id={tile:tile.id,class:d.class,src:d.src,material:blob.names[d.material],feature:null};
+      const feature=d.class===2?features.get(d.src)[(j-d.idxStart)/3]:null;
+      if(d.class===2)assert.ok(feature);
+      const id={tile:tile.id,class:d.class,src:d.src,material:blob.names[d.material],feature};
       assert.deepEqual(stats.pick(hit),id,'pick interval');
       return d;
     }};
@@ -175,6 +185,8 @@ function rays(T,a,b,n,m,parsed,old){
 
 export async function run(ctx){
   const {T,open,meshes,view}=ctx;
+  const {instance:{exports:e}}=await WebAssembly.instantiate(readFileSync(site+'/instr/o3e_reader.wasm'));
+  setMath({sin:e.o3e_sin,cos:e.o3e_cos,atan2:e.o3e_atan2,hypot:e.o3e_hypot,sqrt:Math.sqrt});
   const cache=new Map(),textures=new Map();
   function material(name,r){
     if(!cache.has(name))cache.set(name,view.material(name,r,url=>{
@@ -195,8 +207,8 @@ export async function run(ctx){
     const {header:h}=parsed;
     assert.equal(h.layout,2);assert.equal(h.triangles,old.header.triangles);
     triangles+=h.triangles;counts[n.lvl].push(h.nChunks);
-    const errors=await checkTile(T,meshes(n),meshes(m),parsed,n);
-    const picks=rays(T,a.S,b.S,n,m,parsed,old);
+    const {errors,features}=await checkTile(T,meshes(n),meshes(m),parsed,n);
+    const picks=rays(T,a.S,b.S,n,m,parsed,old,features);
     report.push(picks);
     console.log('tile',JSON.stringify({id:n.id,errors,picks}));
   }

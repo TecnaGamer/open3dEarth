@@ -1,0 +1,12 @@
+--- a/o3e-reader/src/pack.rs
++++ b/o3e-reader/src/pack.rs
+@@ -507,6 +507,9 @@
+         for j in [a, id(b)?, id(c)?] {
+             part.corner(m, &mut v, j, shared)?;
+         }
++    }
++    for part in [&mut halves, &mut floats] {
++        if !part.owners.is_empty() { part.owners.rotate_left(1); }
+     }
+     let mut draws = vec_for(2)?;
+     for (part, h) in [(halves, true), (floats, false)] {

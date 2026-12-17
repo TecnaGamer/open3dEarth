@@ -6,7 +6,7 @@ import {readFileSync as read,writeFileSync,rmSync} from "node:fs";
 import {brotliDecompressSync} from "node:zlib";
 import {instantiate,readBlob} from "../instr/js/core_glue.mjs";
 import * as hybrid from "./r26d_hybrid.mjs";
-import {object} from "../instr/js/r2_tile_fixture.mjs";
+import {object,withoutFeatures} from "../instr/js/r2_tile_fixture.mjs";
 import {readO3I} from "../instr/js/o3i_read.mjs";
 import {facadeMeshes} from "../instr/js/reader_hook.mjs";
 import {quantise} from "../instr/js/facade_quant.mjs";
@@ -23,7 +23,7 @@ function masked(blob,old,layout,fac){
   const parser=old?hybrid.readBlob:readBlob, h=parser(blob,{layout}).header;
   assert.deepEqual([h.abi,h.rulesVersion,h.flags&8,h.flags&4],
     [old?(layout===2?3:2):4,old?0:1,old&&fac?8:0,fac?4:0]);
-  const b=Buffer.from(new Uint8Array(blob));
+  const b=withoutFeatures(blob);
   b.fill(0,4,6);b[12]&=~8;b.fill(0,16,20);
   return b;
 }

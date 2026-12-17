@@ -122,7 +122,7 @@ pub fn read<'a>(bytes: &'a [u8], expected: &[u8; 32]) -> Result<Object<'a>> {
             if flags == 1 {
                 return Err(err(Critical));
             }
-            None
+            (&tag == b"IDS ").then_some(data)
         };
         chunks.push(Chunk {
             tag,
@@ -150,7 +150,19 @@ pub fn read<'a>(bytes: &'a [u8], expected: &[u8; 32]) -> Result<Object<'a>> {
         return Err(Index.at(32));
     }
     // Validate bodies only after the table and index agree, in JS reader order.
-    for chunk in &chunks {
+    for chunk in &mut chunks {
+        // IDS is ancillary. Never expose unchecked bytes, and never let
+        // damage to this body discard an otherwise usable tile.
+        if &chunk.tag == b"IDS " {
+            chunk.payload = chunk.payload.filter(|data| {
+                chunk.codec == 0
+                    && chunk.dictionary == 0
+                    && chunk.raw == data.len() as u64
+                    && crc32(&[data]) == chunk.stored_crc
+                    && sha256(data).starts_with(&chunk.digest)
+            });
+            continue;
+        }
         let Some(data) = chunk.payload else { continue };
         let err = |code: Code| crate::error::Error {
             chunk: chunk.tag,
