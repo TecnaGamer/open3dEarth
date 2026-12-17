@@ -117,6 +117,8 @@ def _main(argv):
     t.add_argument("--area", default="fellspoint_chunked")
     pl = sub.add_parser("plan", help="CITY-1: city chunk table, estimates and source list (no network)")
     pl.add_argument("--config", default=None)
+    pl.add_argument("--region", help="show the registered CITY-3 coverage plan")
+    pl.add_argument("--data-root", default=str(DATA))
     pl.add_argument("--density", default=None, help="JSON {cell_m, counts: [[[cx, cy], buildings], ...]} (region-local)")
     pl.add_argument("--table", action="store_true", help="print every chunk row")
     cb = sub.add_parser("city-build", help="CITY-1: the chunked city build with the configured flags (resumable)")
@@ -139,14 +141,23 @@ def _main(argv):
     a = ap.parse_args(argv)
     if a.cmd in ("plan", "city-build", "city-stitch"):
         from . import city as CT
+        from .city import coverage
         cfg_path = a.config or CT.DEFAULT
         if a.cmd == "plan":
-            r = CT.plan(cfg_path, a.density)
+            if a.region:
+                cfg = CT.load_config(cfg_path)
+                plan = coverage.registered(cfg, a.region, a.data_root)
+                if plan is None or a.density:
+                    raise CT.CityError("registered plan requires a CITY-3 region and fixed density")
+                r = {"city": cfg["name"], "table": plan["active"], "void": plan["void"],
+                     "estimate": CT.estimate(cfg, [dict(c) for c in plan["active"]])}
+            else:
+                r = CT.plan(cfg_path, a.density)
             if not a.table:
                 r["table"] = r["table"][:5] + ([{"...": f"{len(r['table']) - 5} more rows (--table)"}]
                                                if len(r["table"]) > 5 else [])
         elif a.cmd == "city-build":
-            r = CT.city_build(cfg_path, a.region, a.work, a.data_root, a.python)
+            r = coverage.build(cfg_path, a.region, a.work, a.data_root, a.python)
         else:
             from . import stream as ST
             cfg = CT.load_config(cfg_path)
@@ -170,7 +181,10 @@ def _main(argv):
             budget = DiskBudget(a.work)
             with budget.stitch_batch(out.parent, cfg["disk_min_job_bytes"]):
                 try:
+                    plan = coverage.registered(cfg, a.region, a.data_root)
+                    names = coverage.stitch_names(work, plan)
                     r = ST.stitch_streamed(a.work, a.region, a.out, a.denylist, a.three, a.data_root,
+                                           chunk_names=names,
                                            area=cfg["area"], area_title=cfg["area_title"], instr_format=2, budget=budget)
                 except ST.StitchError as e:
                     raise CT.CityError(str(e)) from e
