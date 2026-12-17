@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/emit.rs
++++ b/o3e-reader/src/facade/emit.rs
+@@ -94,5 +94,5 @@
+                 _ => [x, y],
+             };
+-            [u / ru, v / rv]
++            [v / ru, u / rv]
+         })
+         .collect()

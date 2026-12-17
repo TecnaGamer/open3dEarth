@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/geom2d.rs
++++ b/o3e-reader/src/facade/geom2d.rs
+@@ -14,5 +14,5 @@
+ pub fn clip(poly: &[Point], vertical: bool, val: f64, ge: bool) -> Vec<Point> {
+     let coord = |p: &Point| if vertical { p[1] } else { p[0] };
+-    let inside = |x: f64| if ge { x >= val } else { x <= val };
++    let inside = |x: f64| if ge { x > val } else { x <= val };
+     let mut out = Vec::new();
+     for (a, b) in edges(poly) {

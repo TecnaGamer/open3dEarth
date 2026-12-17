@@ -1,4 +1,4 @@
-"""Offline, sequential R2-5b mutation replay. Production files stay untouched."""
+"""Offline, sequential R2-5b/5c mutation replay. Production files stay untouched."""
 import argparse
 import hashlib
 import os
@@ -43,10 +43,91 @@ def check(exe, mode):
                           capture_output=True, text=True, timeout=180)
 
 
+def walls(directory):
+    """Use the untouched wasm as the fixed reference even for the native sin edit."""
+    float_diff = r"record=\d+ tag=\d+\.\d+ float=\d+ js=[0-9a-f]{16} rust=[0-9a-f]{16}"
+    header = r"record=\d+ tag=\d+\.\d+ header=\d+ js=\d+ rust=\d+"
+    cases = {
+        "1": ("F", "A", float_diff),
+        "2": ("V F", "A", float_diff),
+        "3": ("F", "B", r"material=\d+ index=\d+ js=\d+ rust=\d+"),
+        "4": ("F", "B", r"material=\d+ nameByte=\d+ js=\d+ rust=\d+"),
+        "5": ("V", "B", r"materials js=5 rust=4"),
+        "6": ("F V", "A", float_diff),
+        "7": ("V", "A", float_diff),
+        "8": ("V", "A", header),
+        "planar": ("probe", "A", float_diff),
+        "tie": ("probe", "A", float_diff),
+        "stone": ("probe", "A", header),
+        "faces": ("probe", "A", float_diff),
+        "normal": ("probe", "A", float_diff),
+        "clip": ("F", "A", header+"|"+float_diff),
+        "pivot": ("F", "A", float_diff),
+        "arc": ("F", "A", header),
+        "own": ("V", "A", header+"|"+float_diff),
+        "foreign": ("V", "A", header+"|"+float_diff),
+        "pick": ("hostile", "A", header+"|"+float_diff),
+        "merge": ("hostile", "A", header+"|"+float_diff),
+        "steps": ("V", "A", header),
+        "group": ("F", "A", float_diff),
+    }
+    import runpy
+    runpy.run_path(str(ROOT / "compiler/tests/r25_lint.py"))["preflight"](directory)
+    pin = TARGET / "wasm32-unknown-unknown/release/o3e_reader.wasm"
+    reference = hashlib.sha256(pin.read_bytes()).digest()
+    broken = False
+    for key, (modes, level, expected) in cases.items():
+        label = "M5c-" + key
+        patch = PATCHES / (label + ".patch")
+        path = directory / patch.read_text().splitlines()[0].removeprefix("--- a/")
+        original = path.read_bytes()
+        try:
+            subprocess.run(["patch", "--batch", "--fuzz=0", "--silent", "-p1", "-i", str(patch)],
+                           cwd=directory, check=True)
+            exe, digest = build(directory)
+            killed = False
+            for mode in modes.split():
+                test = "T-5c-1b" if level == "B" else "T-5c-1"
+                p = check(exe, mode)
+                pattern = (r"DIFF " + (r"F/\d+" if mode == "F" else mode) + r" building=\d+" +
+                           (r" fixture=[A-Za-z0-9-]+" if mode == "V" else "") +
+                           " " + level + " (" + expected + r") failingBuildings=[1-9]\d*")
+                if p.returncode == 0:
+                    print(label, "SURVIVED", test, mode, digest, flush=True)
+                elif p.returncode == 1 and re.fullmatch(pattern, p.stderr.strip()):
+                    print(label, "KILLED", test, mode, digest, p.stderr.strip(), flush=True)
+                    killed = True
+                else:
+                    print(label, "BROKEN", mode, p.stderr[:400], flush=True)
+                    broken = True
+            if not killed:
+                broken = True
+        except (subprocess.SubprocessError, OSError) as e:
+            print(label, "BROKEN", e, flush=True)
+            broken = True
+        finally:
+            path.write_bytes(original)
+    exe, digest = build(directory)
+    for mode in ("V", "F", "probe", "hostile"):
+        p = check(exe, mode)
+        if p.returncode or "clean PASS "+mode not in p.stdout:
+            raise RuntimeError("clean control failed " + mode + " " + p.stderr[:400])
+    assert hashlib.sha256(pin.read_bytes()).digest() == reference
+    print("clean PASS", digest, "oracle", reference.hex(), flush=True)
+    if broken:
+        raise SystemExit(1)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--slice", choices=["5b"], required=True)
-    parser.parse_args()
+    parser.add_argument("--slice", choices=["5b", "5c"], required=True)
+    global WORK, TARGET, PATCHES, TEST
+    args = parser.parse_args()
+    if args.slice == "5c":
+        WORK = Path("/tmp/claude-1000/r25c")
+        TARGET = Path("/tmp/claude-1000/r25c-target")
+        PATCHES = PATCHES.with_name("5c")
+        TEST = TEST.with_name("test_r25c_walls.mjs")
     broken = False
     with tempfile.TemporaryDirectory(dir=WORK) as tmp:
         directory = Path(tmp)
@@ -54,6 +135,8 @@ def main():
             shutil.copyfile(ROOT / "native" / item, directory / item)
         for item in ["o3e-reader", "o3e-core"]:
             shutil.copytree(ROOT / "native" / item, directory / item)
+        if args.slice == "5c":
+            return walls(directory)
         for key, (mode, test, expected) in CASES.items():
             label = "M5b-" + key
             patch = PATCHES / (label + ".patch")

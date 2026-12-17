@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/emit.rs
++++ b/o3e-reader/src/facade/emit.rs
+@@ -119,5 +119,5 @@
+     }
+     pub fn materials(&self) -> impl Iterator<Item = &Mesh> {
+-        self.meshes.iter()
++        self.trace.iter().filter(|r| r.start==0).filter_map(|r| self.meshes.get(r.slot))
+     }
+     #[cfg(feature = "r25-harness")]

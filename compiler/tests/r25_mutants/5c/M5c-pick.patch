@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/driver.rs
++++ b/o3e-reader/src/facade/driver.rs
+@@ -78,5 +78,5 @@
+                 }
+                 let ki = (s.d - d).abs();
+-                if best.map_or(true, |(j, kb)| ki < kb || (ki == kb && i < j)) {
++                if best.map_or(true, |(j, kb)| ki <= kb || (ki == kb && i < j)) {
+                     best = Some((i, ki));
+                 }

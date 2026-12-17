@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/walls.rs
++++ b/o3e-reader/src/facade/walls.rs
+@@ -22,5 +22,5 @@
+     let nh = js_max(2., ((0.5 * PI - ta) / (PI / 12.) - 1e-9).ceil().trunc());
+     let mut arc = Vec::new();
+-    for i in 0..count(2. * nh + 1.)? {
++    for i in 0..count(2. * nh)? {
+         let t = PI - ta - (PI - 2. * ta) * f64::from(i) / (2. * nh);
+         arc.push([uc + radius * fmath::cos(t), cy + radius * fmath::sin(t)]);

@@ -1,0 +1,25 @@
+M5c-1 KILLED T-5c-1 F 7afc0bc0d479fb7f DIFF F/2 building=11 A record=84 tag=4.0 float=198 js=8000000000000000 rust=c065a4fdf3b645a2 failingBuildings=3
+M5c-2 KILLED T-5c-1 V 2e4d2133d66f2d7f DIFF V building=38 fixture=ring-0 A record=3 tag=1.0 float=6 js=c016666666666666 rust=4016666666666666 failingBuildings=3
+M5c-2 KILLED T-5c-1 F 2e4d2133d66f2d7f DIFF F/1 building=1 A record=45 tag=2.0 float=6 js=c04ab8474129cf26 rust=c061423e0b87e96b failingBuildings=1139
+M5c-3 KILLED T-5c-1b F 386b19b5c1eadedb DIFF F/1 building=1 B material=1 index=185 js=185 rust=186 failingBuildings=1177
+M5c-4 KILLED T-5c-1b F a1349eae415f198d DIFF F/1 building=3 B material=1 nameByte=4 js=47 rust=20 failingBuildings=101
+M5c-5 KILLED T-5c-1b V 012083698a06b6f6 DIFF V building=36 fixture=zones-0 B materials js=5 rust=4 failingBuildings=12
+M5c-6 KILLED T-5c-1 F 70c734616de5781e DIFF F/15 building=1 A record=234 tag=3.0 float=34 js=4029d7c0d533e878 rust=4029d7c0d533e877 failingBuildings=2
+M5c-6 KILLED T-5c-1 V 70c734616de5781e DIFF V building=161 fixture=sine-200 A record=6 tag=3.0 float=18 js=3fff3131248ac654 rust=3fff3131248ac652 failingBuildings=1
+M5c-7 KILLED T-5c-1 V ec25ab07d61419fa DIFF V building=1 fixture=painted-0 A record=1 tag=1.0 float=23 js=0000000000000000 rust=8000000000000000 failingBuildings=75
+M5c-8 KILLED T-5c-1 V c995419d8a291c19 DIFF V building=154 fixture=fill-0 A record=7 tag=3.0 header=1875 js=103 rust=100 failingBuildings=3
+M5c-planar KILLED T-5c-1 probe e2d1f4640cc735ee DIFF probe building=2 A record=1 tag=39.0 float=6 js=3fe999999999999a rust=3ff999999999999a failingBuildings=1
+M5c-tie KILLED T-5c-1 probe 9386dbc114f4d2bb DIFF probe building=2 A record=8 tag=39.0 float=6 js=3ff999999999999a rust=4003333333333333 failingBuildings=1
+M5c-stone KILLED T-5c-1 probe 40815a38943aae46 DIFF probe building=2 A record=10 tag=39.0 header=2761 js=16 rust=27 failingBuildings=1
+M5c-faces KILLED T-5c-1 probe 6123dbf9597f00d2 DIFF probe building=1 A record=1 tag=39.0 float=0 js=3ff0000000000000 rust=4008000000000000 failingBuildings=2
+M5c-normal KILLED T-5c-1 probe a4a28d3a6b51c3fb DIFF probe building=1 A record=11 tag=39.0 float=3 js=8000000000000000 rust=0000000000000000 failingBuildings=2
+M5c-clip KILLED T-5c-1 F 115c2a60b339999c DIFF F/1 building=1 A record=1 tag=2.0 float=0 js=c0626f27279b0754 rust=c0624a4b0d6703b6 failingBuildings=1073
+M5c-pivot KILLED T-5c-1 F 81b71a5e589e1f25 DIFF F/1 building=1 A record=1 tag=2.0 float=17 js=c058800dc3ec87b4 rust=c058800dc3ec87af failingBuildings=1177
+M5c-arc KILLED T-5c-1 F c5c6e31ba266d1f6 DIFF F/4 building=1 A record=83 tag=3.0 header=24984 js=9 rust=8 failingBuildings=9
+M5c-own KILLED T-5c-1 V 93367bcc2aa5f4ac DIFF V building=41 fixture=foreign-0 A record=1 tag=1.0 float=18 js=3ff0000000000000 rust=0000000000000000 failingBuildings=3
+M5c-foreign KILLED T-5c-1 V b43159525d1fe13d DIFF V building=41 fixture=foreign-0 A record=2 tag=1.0 float=18 js=0000000000000000 rust=4010000000000000 failingBuildings=3
+M5c-pick KILLED T-5c-1 hostile 3777aff46ee976ed DIFF hostile building=1 A record=1 tag=1.0 float=18 js=3ff0000000000000 rust=0000000000000000 failingBuildings=1
+M5c-merge KILLED T-5c-1 hostile 03362c9bd38f2caa DIFF hostile building=3 A record=1 tag=1.0 header=2 js=1 rust=2 failingBuildings=1
+M5c-steps KILLED T-5c-1 V 2f527caa0ce693b8 DIFF V building=169 fixture=archSteps-316 A record=5 tag=3.0 header=1240 js=8 rust=9 failingBuildings=3
+M5c-group KILLED T-5c-1 F 2eeea8f0a8f6bdbd DIFF F/4 building=1 A record=83 tag=3.0 float=42 js=401cfabb8b1a789a rust=401cfabb8b1a789b failingBuildings=4
+clean PASS 5ea2042b958f1885 oracle 715cc73c8610fdc57a76eda002169283ce8ad5bf32ecd653701063372d57f234

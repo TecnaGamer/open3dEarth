@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/emit.rs
++++ b/o3e-reader/src/facade/emit.rs
+@@ -342,5 +342,5 @@
+                 [1., 0., 0.],
+             ),
+-        ] {
++        ].into_iter().rev() {
+             if faces.contains(face) {
+                 self.quad(tag, mat, seg, p.to_vec(), n, uv.to_vec(), false)?;

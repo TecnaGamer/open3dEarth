@@ -49,3 +49,52 @@ pub fn smoke() -> [u8; 32] {
     }
     hash.finalize().into()
 }
+
+pub fn js_sign(x: f64) -> f64 {
+    if x > 0. {
+        1.
+    } else if x < 0. {
+        -1.
+    } else {
+        x
+    }
+}
+
+pub fn py_round(x: f64) -> f64 {
+    let f = x.floor();
+    let d = x - f;
+    if d > 0.5 {
+        f + 1.
+    } else if d < 0.5 || f % 2. == 0. {
+        f
+    } else {
+        f + 1.
+    }
+}
+
+/// The exact products differ from 1 by 2^-54, 2^-56 and 2^-58.
+/// Rounding the product before subtracting 1 must erase those differences.
+pub fn no_fma() -> bool {
+    use std::hint::black_box;
+    [134217728., 268435456., 536870912.]
+        .into_iter()
+        .all(|scale| {
+            let (a, b, c) = black_box((1. + 1. / scale, 1. - 1. / scale, -1.));
+            a * b + c == 0.
+        })
+}
+
+#[cfg(test)]
+mod facade_tests {
+    use super::*;
+    #[test]
+    fn arithmetic() {
+        assert!(no_fma());
+        assert_eq!(std::f64::consts::PI.to_bits(), 0x400921fb54442d18);
+        for x in [-0., 0., -1., 1.] {
+            assert_eq!(js_sign(x).to_bits(), x.to_bits());
+        }
+        assert!(js_sign(f64::NAN).is_nan());
+        assert_eq!([-2.5, -1.5, 0.5, 2.5].map(py_round), [-2., -2., 0., 2.]);
+    }
+}

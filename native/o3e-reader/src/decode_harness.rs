@@ -148,6 +148,7 @@ pub fn run(frame: &[u8]) -> Result<Vec<u8>> {
     let mut out = Writer::default();
     let mode = r.u8()?;
     match mode {
+        b'W' | b'Q' => return walls::run(r, mode == b'Q'),
         b'H' => out.helpers()?,
         b'A' => out.value(&records::facd(field(&mut r)?)?)?,
         b'I' => out.value(&records::ids(field(&mut r)?)?)?,
@@ -185,3 +186,4 @@ pub fn run(frame: &[u8]) -> Result<Vec<u8>> {
     crate::streams::end(&r)?;
     Ok(out.0)
 }
+mod walls;

@@ -25,6 +25,8 @@ export function setTables(t) {
 // Oracle only. Resolve functions at call time so already-imported rules see the
 // selected implementation. Validate the entire replacement before installing it.
 let M = Math;
+let stubElements = false;
+export function setStub(enabled) { stubElements = enabled === true; }
 export function setMath(fns) {
   if (fns === null) { M = Math; return; }
   for (const key of ["sin", "cos", "atan2", "hypot", "sqrt"])
@@ -525,6 +527,7 @@ class Builder {
   }
 
   emit(seg, e, wtype) {
+    if (stubElements) return;
     const o = this.out, t = e.type, [a, c] = e.u, [v0, v1] = e.v;
     const ar = truthy(e.arch) ? e.arch : null;
     if (t === "window" || t === "balcony_door") {

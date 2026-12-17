@@ -9,6 +9,8 @@ import sys
 import numpy as np
 import pytest
 
+from compiler.tests.r25_lint import preflight
+
 from compiler.tests import test_instr5 as i5
 from compiler.web import facades, objects5, scan
 
@@ -135,6 +137,7 @@ def test_worker_wide(wide):
     lib = subprocess.check_output(["rustc", "--print", "target-libdir", "--target", wasm], text=True)
     if not list(Path(lib.strip()).glob("libstd-*.rlib")):
         pytest.skip("requires installed wasm32 target")
+    preflight(i5.REPO / "native")
     subprocess.run(["cargo", "build", "--offline", "--locked", "--release", "-j1", "-p", "o3e-reader",
                     "--features", "harness", "--target-dir", target, "--lib", "--target", wasm],
                    cwd=i5.REPO / "native", check=True)

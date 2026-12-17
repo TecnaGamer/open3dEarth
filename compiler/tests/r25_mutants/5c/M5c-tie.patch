@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/emit.rs
++++ b/o3e-reader/src/facade/emit.rs
+@@ -72,5 +72,5 @@
+ pub fn dominant([x, y, z]: Vec3) -> u8 {
+     let [x, y, z] = [x.abs(), y.abs(), z.abs()];
+-    if y > x {
++    if y >= x {
+         if z > y {
+             2

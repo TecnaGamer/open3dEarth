@@ -113,3 +113,16 @@ impl Value {
         }
     }
 }
+
+/// Convert only at the point of iteration. Record counts require a separate
+/// integer check before applying this rule to a computed bound.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn count(n: f64) -> Result<u32> {
+    if n.is_nan() || n <= 0. {
+        return Ok(0);
+    }
+    if n > 4096. {
+        return Err(crate::error::Code::RuleLimit.at(0));
+    }
+    Ok(n.ceil() as u32)
+}

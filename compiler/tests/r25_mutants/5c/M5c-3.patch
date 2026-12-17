@@ -1,0 +1,8 @@
+--- a/o3e-reader/src/facade/emit.rs
++++ b/o3e-reader/src/facade/emit.rs
+@@ -192,4 +192,5 @@
+         if soup {
+             m.indices.extend(b..ordinal(end)?);
++        } else if n==4 { m.indices.extend([b,b+1,b+3,b+1,b+2,b+3]);
+         } else {
+             for k in sum(start, 1)?..end.saturating_sub(1) {

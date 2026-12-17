@@ -8,6 +8,8 @@ import subprocess
 
 import pytest
 
+from compiler.tests.r25_lint import preflight
+
 ROOT = Path(__file__).resolve().parents[2]
 JS = ROOT / "compiler/instr/js"
 TARGET = "wasm32-unknown-unknown"
@@ -38,6 +40,7 @@ def builds(tmp_path_factory):
         run("node", "--input-type=module", "-e",
             "import {checkHold} from './bench_kernels.mjs'; checkHold()", cwd=JS)
         lock = ["--locked"] if crate == work else []
+        preflight(crate)
         run("cargo", cmd, "--offline", *lock, "-j1", "--release", "--target-dir", target_dir,
             *args, cwd=crate)
 

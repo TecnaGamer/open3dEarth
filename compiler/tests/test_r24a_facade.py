@@ -5,6 +5,8 @@ import subprocess
 
 import pytest
 
+from compiler.tests.r25_lint import preflight
+
 
 def test_facade_raw():
     root = Path(__file__).resolve().parents[2]
@@ -18,6 +20,7 @@ def test_facade_raw():
     if not list(Path(lib.strip()).glob("libstd-*.rlib")):
         pytest.skip("requires installed wasm32 target")
     for args in (["--bin", "r2_blob"], ["--lib", "--target", wasm]):
+        preflight(root / "native")
         subprocess.run(["nice", "-n", "19", "cargo", "build", "--offline", "--locked",
                         "--release", "-j1", "-p", "o3e-reader", "--features", "harness",
                         "--target-dir", target, *args], cwd=root / "native", check=True)

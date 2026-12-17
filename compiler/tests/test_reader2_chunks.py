@@ -7,6 +7,8 @@ import subprocess
 
 import pytest
 
+from compiler.tests.r25_lint import preflight
+
 ROOT = Path(__file__).resolve().parents[2]
 DATA = Path(os.environ.get("O3E_DATA_ROOT") or Path.home() / "open3dearth-data")
 BUILD = "5b04c17b6c86582b"
@@ -25,6 +27,7 @@ def test_chunks(tmp_path):
     subprocess.run(["node", "--input-type=module", "-e",
                     "import {checkHold} from './compiler/instr/js/bench_kernels.mjs'; checkHold()"],
                    cwd=ROOT, check=True)
+    preflight(ROOT / "native")
     subprocess.run(["nice", "-n", "19", "cargo", "build", "--offline", "--locked", "-j1", "--release",
                     "-p", "o3e-reader", "--lib", "--target", TARGET, "--target-dir", target],
                    cwd=ROOT / "native", check=True)

@@ -6,6 +6,12 @@
 )]
 #[cfg(any(target_endian = "big", target_arch = "x86"))]
 compile_error!("Reader requires little endian without x87 return registers");
+#[cfg(any(
+    target_feature = "fma",
+    target_feature = "relaxed-simd",
+    target_feature = "simd128"
+))]
+compile_error!("Reader requires unfused scalar arithmetic");
 
 #[allow(unsafe_code)]
 pub mod abi;

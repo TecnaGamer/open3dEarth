@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/driver.rs
++++ b/o3e-reader/src/facade/driver.rs
+@@ -126,5 +126,5 @@
+             if opening {
+                 for &(i, _) in &cand {
+-                    if i != best {
++                    if false {
+                         rows.get_mut(i).ok_or(Count.at(0))?.foreign.push(rect);
+                     }

@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/walls.rs
++++ b/o3e-reader/src/facade/walls.rs
+@@ -299,5 +299,5 @@
+             let [u, v] = match axis {
+                 2 => [p[0], p[1]],
+-                0 => [p[1] * js_sign(n[0]), p[2]],
++                0 => [p[1] * n[0].signum(), p[2]],
+                 _ => [-p[0] * js_sign(n[1]), p[2]],
+             };

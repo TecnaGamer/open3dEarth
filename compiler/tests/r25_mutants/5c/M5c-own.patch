@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/driver.rs
++++ b/o3e-reader/src/facade/driver.rs
+@@ -170,5 +170,5 @@
+             {
+                 out.rejected = out.rejected.checked_add(1).ok_or(Count.at(0))?;
+-                continue;
++                if t.opening {holes.push(t.rect);} continue;
+             }
+             let wt = span_mat(&row.spans, 0.5 * (a + c), base);

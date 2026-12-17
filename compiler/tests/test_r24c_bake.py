@@ -10,6 +10,7 @@ import pytest
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from compiler.tests.r25_lint import preflight
 from compiler.tests import test_reader2_chunks as chunks, test_reader2_prof as prof
 from compiler.tests.test_r24c_index import STAMP, TOOLS, wide  # noqa: F401
 
@@ -27,6 +28,7 @@ def baked_site(tmp_path_factory):
         pytest.skip("requires installed wasm32 target")
     tmp = tmp_path_factory.mktemp("bake")
     target = Path(os.environ.get("CARGO_TARGET_DIR", tmp / "target")).resolve()
+    preflight(ROOT / "native")
     subprocess.run(["nice", "-n", "19", "cargo", "build", "--offline", "--locked", "-j1", "--release",
                     "-p", "o3e-reader", "--lib", "--target", TARGET, "--target-dir", target],
                    cwd=ROOT / "native", check=True)

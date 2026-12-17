@@ -10,8 +10,18 @@ use crate::{
     streams::{product, size, sum, vec_for},
 };
 
+mod driver;
+pub mod emit;
+pub mod geom2d;
 pub mod records;
+pub mod segments;
 pub mod shell;
+pub mod walls;
+pub use driver::expand_building;
+
+fn ordinal(n: usize) -> Result<u32> {
+    u32::try_from(n).map_err(|_| Count.at(0))
+}
 
 // Same count failures on native and wasm, even with overflow checks enabled.
 fn extent(n: usize, stride: usize) -> Result<usize> {

@@ -1,0 +1,10 @@
+--- a/o3e-reader/src/facade/emit.rs
++++ b/o3e-reader/src/facade/emit.rs
+@@ -119,5 +119,6 @@
+     }
+     pub fn materials(&self) -> impl Iterator<Item = &Mesh> {
+-        self.meshes.iter()
++        let mut order: Vec<_> = self.meshes.iter().collect();
++        order.sort_by_key(|m| &m.name); order.into_iter()
+     }
+     #[cfg(feature = "r25-harness")]

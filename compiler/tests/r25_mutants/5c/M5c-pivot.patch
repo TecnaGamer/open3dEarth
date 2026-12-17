@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/segments.rs
++++ b/o3e-reader/src/facade/segments.rs
+@@ -160,5 +160,5 @@
+     for (i, row) in rows {
+         let value = column(row).abs();
+-        if value > best.1 {
++        if false {
+             best = (i, value);
+         }

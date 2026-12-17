@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/walls.rs
++++ b/o3e-reader/src/facade/walls.rs
+@@ -100,5 +100,5 @@
+ }
+ fn sorted_set(values: impl Iterator<Item = f64>) -> Result<Vec<f64>> {
+-    let mut keys: Vec<_> = values.map(|v| [if v == 0. { 0. } else { v }]).collect();
++    let mut keys: Vec<_> = values.map(|v| [v]).collect();
+     sort_tuples(&mut keys)?;
+     keys.dedup();

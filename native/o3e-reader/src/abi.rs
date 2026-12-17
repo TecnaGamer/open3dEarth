@@ -522,3 +522,15 @@ mod decode_test {
 }
 #[cfg(feature = "r25-harness")]
 pub use decode_test::r25_live;
+
+#[cfg(feature = "r25-harness")]
+#[no_mangle]
+pub extern "C" fn r25_sqrt(x: f64) -> f64 {
+    x.sqrt()
+}
+
+#[cfg(feature = "r25-harness")]
+#[no_mangle]
+pub extern "C" fn r25_no_fma() -> u32 {
+    u32::from(crate::fmath::no_fma())
+}

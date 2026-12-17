@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/segments.rs
++++ b/o3e-reader/src/facade/segments.rs
+@@ -127,5 +127,5 @@
+         *mark = true;
+         let mut todo = vec![first];
+-        while let Some(i) = todo.pop() {
++        while let Some(i) = if todo.is_empty(){None}else{Some(todo.remove(0))} {
+             for (j, visited) in done.iter_mut().enumerate() {
+                 if *visited {
