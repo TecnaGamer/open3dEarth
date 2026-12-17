@@ -12,6 +12,7 @@ use crate::{
 
 pub(crate) mod driver;
 mod elements_arch;
+mod elements_proj;
 mod elements_rect;
 pub mod emit;
 pub mod geom2d;

@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_proj.rs
++++ b/o3e-reader/src/facade/elements_proj.rs
+@@ -407,5 +407,5 @@
+         let [ru, rv] = self.repeat;
+         let ins = if self.is_round {
+-            0.5 * self.reveal
++            self.reveal
+         } else {
+             self.reveal

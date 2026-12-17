@@ -5,6 +5,7 @@ case "${1-}" in
     "") export TMPDIR=/tmp/claude-1000/r25c ;;
     --rect) export TMPDIR=/tmp/claude-1000/r26a ;;
     --arch) export TMPDIR=/tmp/claude-1000/r26b ;;
+    --proj) export TMPDIR=/tmp/claude-1000/r26c ;;
     *) exit 2 ;;
 esac
 export CARGO_TARGET_DIR="${TMPDIR}-target"

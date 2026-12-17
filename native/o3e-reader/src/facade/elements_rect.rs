@@ -17,7 +17,7 @@ pub(super) type Cell = [Point; 4];
 pub(super) type Quad = [Vec3; 4];
 pub(super) const FRONT: Vec3 = [0., 0., 1.];
 pub(super) const UP: Vec3 = [0., 1., 0.];
-const DOWN: Vec3 = [0., -1., 0.];
+pub(super) const DOWN: Vec3 = [0., -1., 0.];
 const LEFT: Vec3 = [-1., 0., 0.];
 const RIGHT: Vec3 = [1., 0., 0.];
 
@@ -51,9 +51,13 @@ pub(super) fn emit(
         4 | 5 => writer.shop(e, wall),
         6 => writer.portal(e, wall),
         7 => writer.column(e),
+        8 => writer.balconette(e),
         9 => writer.console(writer.cell(e, "material")?),
+        10 => writer.balcony(e),
+        11 => writer.oriel(e),
         12 => writer.stoop(e),
         13 => writer.shutter(e),
+        14 => writer.cornice(e),
         15 => {
             let [a, c, v0, v1] = rect;
             let faces = match e.get("faces")? {

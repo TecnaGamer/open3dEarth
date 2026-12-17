@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_proj.rs
++++ b/o3e-reader/src/facade/elements_proj.rs
+@@ -112,5 +112,5 @@
+         }
+         let spacing = e.field("spacing")?.num()?;
+-        let n = js_max(2., py_round((c - a) / spacing));
++        let n = 2_f64.max(py_round((c - a) / spacing));
+         for j in 0..count(n + 1.)? {
+             let u = js_min(js_max(a + (c - a) * f64::from(j) / n, a + 0.008), c - 0.008);

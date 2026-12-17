@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_proj.rs
++++ b/o3e-reader/src/facade/elements_proj.rs
+@@ -334,5 +334,5 @@
+                 let m = ((gap1 - gap0 + 0.07) / 0.16).trunc();
+                 for j in 0..count(m)? {
+-                    let u = gap0 + 0.5 * (gap1 - gap0 - (m * 0.16 - 0.07)) + f64::from(j) * 0.16;
++                    let u = gap0 + 0.5 * (gap1 - gap0 - (m * 0.16 - 0.07)) + f64::from(j) * 0.15;
+                     self.block(
+                         35,

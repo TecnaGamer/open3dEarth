@@ -140,13 +140,7 @@ fn emit_element(out: &mut Out, seg: &Segment, target: &Target, mat: Material) ->
     if out.element_parts == Some(&[]) {
         return Ok(()); // W frames still exercise the 5c stub.
     }
-    match target.tag.etype {
-        1..=7 | 9 | 12 | 13 | 15 | 16 => {
-            super::elements_rect::emit(out, seg, target.tag, target.element, target.rect, mat)
-        }
-        // Projecting elements await 6c.
-        _ => Ok(()),
-    }
+    super::elements_rect::emit(out, seg, target.tag, target.element, target.rect, mat)
 }
 
 pub fn expand_building<'a>(

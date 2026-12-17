@@ -1,0 +1,12 @@
+M6c-1 KILLED T-6x-2 V 3e3cb19e92ece130 DIFF V building=21 fixture=tie-0 A record=25 tag=30.0 float=0 js=3ff9df3b645a1cac rust=3ff689e60f04c757 failingBuildings=3
+M6c-2 KILLED T-6x-2 V 0e3266cc7f1c9baf DIFF V building=44 fixture=box2-0 A record=2 tag=32.0 float=18 js=3fe999999999999a rust=3ff8000000000000 failingBuildings=21
+M6c-sill KILLED T-6x-2 V 8b6e25f130742daa DIFF V building=233 fixture=equalSill-0 A record=3 tag=32.0 float=18 js=3fe999999999999a rust=3ffccccccccccccd failingBuildings=3
+M6c-edge KILLED T-6x-2 V 9573e3683418d3db DIFF V building=234 fixture=edgeBox-0 A record=1 tag=32.0 float=18 js=3ff8000000000000 rust=4000000000000000 failingBuildings=3
+M6c-inset KILLED T-6x-2 V 07f6d236e60bf011 DIFF V building=50 fixture=round1-0 A record=2 tag=32.1 float=0 js=3ff092b3c0dc58f7 rust=3ff1256781b8b1ef failingBuildings=12
+M6c-rail KILLED T-6x-2 V 5724e087ac63ea12 DIFF V building=26 fixture=round-0 A record=4 tag=31.0 float=18 js=4008666666666666 rust=40088f5c28f5c28f failingBuildings=9
+M6c-repeat KILLED T-6x-2 V 42b4c43b4e1191a2 DIFF V building=287 fixture=repeat-13 A record=1 tag=32.0 float=14 js=3fd1111111111111 rust=3fc1111111111111 failingBuildings=1
+M6c-dentil KILLED T-6x-1 F e8d6b8e25ca71158 DIFF F/4 building=9 A record=73 tag=35.0 float=0 js=c0386b9dfd3a29a7 rust=c0386b79643e19cb failingBuildings=14
+M6c-bracket KILLED T-6x-1 F dfe62eb74f224e44 DIFF F/4 building=9 A record=24 tag=34.0 float=5 js=3fbe36fa2c000e62 rust=bfbe36fa2c000e62 failingBuildings=14
+M6c-max KILLED T-6x-4 hostile 723f5f4ca49f9bf5 DIFF hostile building=11 A record=24 tag=1.0 header=6809 js=0 rust=8 failingBuildings=1
+M6c-guard KILLED T-6x-4 guard 223bf00361801c02 DIFF guard building=1 A expected=success got=412,412,success,success failingBuildings=2
+clean PASS ff07156ad7654478 oracle 706498c727a8203c7145096902c02e165a0dd62703b99fba8b51e4b761dda0a6

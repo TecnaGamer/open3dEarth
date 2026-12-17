@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_proj.rs
++++ b/o3e-reader/src/facade/elements_proj.rs
+@@ -385,5 +385,5 @@
+             (s, len - s)
+         };
+-        let cuts = if self.is_round || len >= 0.7 {
++        let cuts = if self.is_round || len > 0.7 {
+             wins
+         } else {

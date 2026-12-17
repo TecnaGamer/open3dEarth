@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_proj.rs
++++ b/o3e-reader/src/facade/elements_proj.rs
+@@ -239,5 +239,5 @@
+             .collect::<Result<Vec<_>>>()?;
+         // Every cut-bearing facet reads the same sorted copy.
+-        sort_tuples(&mut wins)?;
++        // keep windows in input order
+         let plan = plan_pts(a, c, self.depth, shape);
+         for edge in edges(&plan) {

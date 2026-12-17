@@ -13,10 +13,11 @@ import {quantise} from "../instr/js/facade_quant.mjs";
 import * as fixturesModule from "./r25a_fixtures.mjs";
 import * as E from "../instr/js/facade_expand.mjs";
 
-const arch=process.argv.includes("--arch"),rect=process.argv.includes("--rect"),elements=arch||rect;
+const proj=process.argv.includes("--proj");
+const arch=process.argv.includes("--arch"),rect=process.argv.includes("--rect"),elements=proj||arch||rect;
 const coverage=elements?await import("./r26a_coverage.mjs"):null;
-const base="/tmp/claude-1000/"+(arch?"r26b":rect?"r26a":"r25c"),work=base+"/",target=base+"-target/";
-const [mode="all",exe=target+"release/r25_decode"]=process.argv.slice(2).filter(x=>x!=="--rect"&&x!=="--arch");
+const base="/tmp/claude-1000/"+(proj?"r26c":arch?"r26b":rect?"r26a":"r25c"),work=base+"/",target=base+"-target/";
+const [mode="all",exe=target+"release/r25_decode"]=process.argv.slice(2).filter(x=>x!=="--rect"&&x!=="--arch"&&x!=="--proj");
 const full=mode==="all";
 const module=new WebAssembly.Module(read(target+"wasm32-unknown-unknown/release/o3e_reader.wasm"));
 const wasm=new WebAssembly.Instance(module).exports, glue=instantiate(module);
@@ -31,7 +32,7 @@ const table=read(site+"/instr/facade_tables.json"),tables=JSON.parse(table);
 const sha=b=>createHash("sha256").update(b).digest();
 assert.equal(sha(table).toString("hex"),index.objects.tables_sha256);
 const source=read(new URL("../instr/js/facade_expand.mjs",import.meta.url),"utf8");
-const internals=await import("data:text/javascript;base64,"+Buffer.from(source+"\nexport {Out,cell,spandrels,archGeom,arc}").toString("base64"));
+const internals=await import("data:text/javascript;base64,"+Buffer.from(source+"\nexport {Out,cell,spandrels,archGeom,arc,pyRound}").toString("base64"));
 internals.setMath(math);
 if(arch){
   // Probe the pure geometry only. Never expand the malformed wire frames in JS.
@@ -256,6 +257,19 @@ function filterControl(items,names,args){
       const ref=oracle(x,names[j],false);
       assert(ref.every((v,k)=>v.equals(rows[j][k])),names[j]);
     }
+    if(proj){
+      // Also check every decoded synthetic with every element writer live,
+      // including balcony doors and the empty portal lists from earlier slices.
+      E.setElementFilter(null);
+      const input=frame(...args,false,coverage.allPairs);
+      const [all]=native([input]);
+      const live=split(all,items.length);
+      assert(all.equals(wasmRun(input,all.length)));
+      for(const [j,x] of items.entries()){
+        const ref=oracle(x,names[j],false);
+        assert(ref.every((v,k)=>v.equals(live[j][k])),names[j]);
+      }
+    }
   } finally {
     E.setElementFilter(coverage.selected);
   }
@@ -266,7 +280,7 @@ async function suite(label,[a,s,m],tile){
   E.setTables(tb);internals.setTables(tb);
   const names=label==="V"?JSON.parse(fixture("families.json")):null;
   if(names){
-    assert.equal(names.length,arch?225:rect?201:171);assert.equal(new Set(names).size,names.length);assert.equal(layouts.length,names.length);
+    assert.equal(names.length,proj?293:arch?225:rect?201:171);assert.equal(new Set(names).size,names.length);assert.equal(layouts.length,names.length);
     const {fixtures}=fixturesModule;
     const expected=[0,1,2].flatMap(i=>Object.keys(fixtures(i)).map(k=>k+"-"+i));
     assert.deepEqual(names.slice(0,153),expected);
@@ -274,6 +288,26 @@ async function suite(label,[a,s,m],tile){
   }
   const n=layouts.length;
   const items=layouts.map((layout,i)=>({layout,...shells[i],...fm.b[i]}));
+  if(proj&&names){
+    const repeats=items.filter((_,j)=>names[j].startsWith("repeat-"));
+    if(full){
+      // Isolate the table boundary on a valid synthetic clone. Never expand
+      // the malformed wire frames (some have unbounded loops) with JS.
+      const x=structuredClone(repeats[0]);
+      for(const name of Object.keys(tables.wall_repeat)){
+        if(Object.hasOwn(tables.oriel_wall_repeat,name))continue;
+        x.layout.walls[0].elements[0].material=name;
+        assert.throws(()=>internals.expandBuilding(x),{message:"facade tables: unknown oriel wall "+name});
+      }
+    }
+    assert.deepEqual(repeats.map(x=>x.layout.walls[0].elements[0].material),Object.keys(tables.oriel_wall_repeat).sort());
+  }
+  if(proj&&label==="hostile"){
+    assert.equal(n,16);
+    const e=items.slice(10).map(x=>x.layout.walls[0].elements[0]);
+    assert.deepEqual(e.slice(1,5).map(x=>x.brackets.spacing),[-1e-5,-0,0,0]);
+    assert(!Object.hasOwn(e[5],"windows"));
+  }
   if(full&&elements&&names)filterControl(items,names,[a,s,m]);
   const corpus=names?"V":label.startsWith("F/")?"F":null;
   const ref=items.map((x,j)=>oracle(x,names?.[j]??label,true,corpus));
@@ -293,7 +327,7 @@ async function suite(label,[a,s,m],tile){
         E.setMath(null);
         for(const [j,x] of items.entries()){
           const other=oracle(x,label,false);
-          if(arch)compareMath(ref[j][0],other[0],corpus);
+          if(arch||proj)compareMath(ref[j][0],other[0],corpus);
           if(names){if(!other[0].equals(ref[j][0]))syntheticEngine++;continue;}
           if(!other[0].equals(ref[j][0]))engine++;
           if(!ref[(j+1)%n][0].equals(rows[j][0]))neighbor++;
@@ -412,6 +446,40 @@ async function synthetic(k){
   const {buf,root}=object([["FACD",a],["BSHL",s],["FMAT",m]]);
   await suite(k==="valid"?"V":k,[a,s,m],{data:Buffer.from(buf),root,origin:[0,0,0]});
 }
+// Independent frames keep a late 412 from hiding the other three outcomes.
+// The oracle must actually draw the cornice but no brackets or dentils.
+if(proj&&(full||mode==="guard")){
+  const status=[];
+  for(const [j,spacing] of [-1e-5,-0,0,0].entries()){
+    const args=inputs("guard"+j),[fac,sh,fm]=args;
+    const {layouts}=decodeRecords(fac),[layout]=layouts;
+    const e=layout.walls[0].elements[0],br=e.brackets;
+    assert(Object.is(br.spacing,spacing));
+    const q=(e.u[1]-e.u[0]-br.width)/br.spacing;
+    const bound=Math.max(1,internals.pyRound(q));
+    assert(Object.is(bound,[10000,Infinity,1,NaN][j]));
+    const mat=decodeRecords(fm);
+    E.setTables({...tables,stone_repeat:mat.lib.stone_repeat});
+    const x={layout,...decodeShell(sh,layouts)[0],...mat.b[0]};
+    const partsSeen=[];
+    E.expandBuilding(x,t=>{if(t.etype)partsSeen.push(t.part);});
+    assert.deepEqual(partsSeen,Array(18).fill(33));
+    const ref=Buffer.concat(oracle(x,"guard").map(field));
+    const input=frame(...args),[out]=native([input]);
+    assert(ref.equals(wasmRun(input,ref.length)));
+    if(typeof out==="number"){
+      assert.equal(out,412);
+      status.push(out);
+    }else{
+      assert(ref.equals(out));
+      status.push("success");
+    }
+  }
+  if(status.includes(412)){
+    first="guard building=1 A expected=success got="+status.join(",");
+    failed=status.filter(x=>x===412).length;
+  }
+}
 if(full||mode==="V")await synthetic("valid");
 if(full||mode==="probe")await suite("probe",inputs("probe"));
 if(full||mode==="hostile")await suite("hostile",inputs("hostile"));
@@ -420,8 +488,19 @@ if(full){
   await suite("parents",inputs("parents"));
   const [,s,m]=inputs("parents");
   const faults=JSON.parse(fixture("faults.json"));
-  assert.equal(Object.keys(faults).length,arch?30:rect?20:12);
-  if(arch){assert.equal(faults["portal-arch"],411);assert.equal(faults["surround-ped"],411);assert.equal(faults.rise,409);}
+  assert.equal(Object.keys(faults).length,proj?56:arch?30:rect?20:12);
+  if(proj){
+    assert.equal(faults["baluster-zero"],412);
+    const excluded=Object.keys(tables.wall_repeat).filter(k=>!Object.hasOwn(tables.oriel_wall_repeat,k)).sort();
+    assert.equal(excluded.length,15);
+    for(const [j,name] of excluded.entries()){
+      const key="oriel-table-"+j;
+      assert.equal(faults[key],407);
+      const e=decodeRecords(fixture(key+".bad")).layouts[14].walls[0].elements[0];
+      assert.equal(e.material,name);
+    }
+  }
+  if(arch||proj){assert.equal(faults["portal-arch"],411);assert.equal(faults["surround-ped"],411);assert.equal(faults.rise,409);}
   if(elements){assert.equal(faults["missing-depth"],411);assert.equal(faults["fractional-steps"],411);}
   for(const [key,code] of Object.entries(faults)){
     const input=frame(fixture(key+".bad"),s,m);
@@ -449,9 +528,13 @@ if(full||mode==="F"){
   if(full){
     console.log({engine,syntheticEngine,neighbor,count,triangles,parts:[...parts]});
     assert(engine+syntheticEngine>0&&neighbor>0);
-    if(arch)for(const [corpus,tags] of Object.entries(mathDiff)){
+    if(arch||proj)for(const [corpus,tags] of Object.entries(mathDiff)){
       const changed=Object.values(tags).reduce((a,b)=>a+b,0);
       assert(changed>0);
+      if(proj){
+        assert(tags["14/34/0"]>0);
+        if(corpus==="V")assert(tags["10/31/0"]>0 && tags["11/32/0"]>0 && tags["11/32/1"]>0);
+      }
       console.log("engine vs core",corpus,changed,JSON.stringify(tags));
     }
     for(const [k,h] of hashes.entries())console.log(levels[k],h.digest("hex"));

@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_proj.rs
++++ b/o3e-reader/src/facade/elements_proj.rs
+@@ -184,5 +184,5 @@
+             for (edge, r) in edges(&plan).zip(edges(&inset)) {
+                 self.quad(31, edge.fascia(zb, z), edge.normal(), slab)?;
+-                self.rail(r.fascia(z, h), r.normal(), rail)?;
++                self.rail(r.fascia(z, h + 0.02), r.normal(), rail)?;
+             }
+             return Ok(());

@@ -1,0 +1,11 @@
+--- a/o3e-reader/src/facade/elements_proj.rs
++++ b/o3e-reader/src/facade/elements_proj.rs
+@@ -297,6 +297,7 @@
+         let mut starts = Vec::new();
+         // A non-finite unused bound is legal. Only an entered loop checks count.
++        let bound = count(n + 1.)?;
+         if c - a > bw {
+-            for i in 0..count(n + 1.)? {
++            for i in 0..bound {
+                 starts.push(a + f64::from(i) * (c - a - bw) / n);
+             }

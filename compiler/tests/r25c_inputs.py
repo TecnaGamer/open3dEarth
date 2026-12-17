@@ -10,9 +10,10 @@ import numpy as np
 from beamng import facade
 from compiler.instr import records, shell
 
-arch = sys.argv[1:] == ["--arch"]
+proj = sys.argv[1:] == ["--proj"]
+arch = proj or sys.argv[1:] == ["--arch"]
 rect = sys.argv[1:] == ["--rect"]
-work = Path("/tmp/claude-1000") / ("r26b" if arch else "r26a" if rect else "r25c")
+work = Path("/tmp/claude-1000") / ("r26c" if proj else "r26b" if arch else "r26a" if rect else "r25c")
 work.mkdir(exist_ok=True)
 source = """
 import {fixtures} from './compiler/tests/r25a_fixtures.mjs';
@@ -113,6 +114,59 @@ if arch:
         e = variant("roundPlain", "roundHood")
         e["hood"]["oculus"] = None
 
+if proj:
+    from beamng import facade_tex
+    from types import SimpleNamespace
+
+    def generated(i, material=None):
+        # Real placement and emission with a synthetic empty surroundings model.
+        b = clone(cases[f"box1-{i}"])
+        s = b["segs"][0]
+        s["src"] = [16+i if j % 3 == 2 and x > 0 else x for j, x in enumerate(s["src"])]
+        seg = facade.Segment(s["n"], s["d"], s["src"])
+        gen = facade.Facades.__new__(facade.Facades)
+        gen.ground = None
+        gen.guard = SimpleNamespace(hits=lambda x: False)
+        gen._mass_top = lambda x: np.zeros(len(x))
+        gen.report = {"skipped": {}}
+        config = dict(F=facade.FAMILIES["modern"], z0=0, rail="glass", bal_shape="round",
+                      frame="white", glass=["sky2"], wall="brick_brown", s=3)
+        if material is None:
+            e = gen._layout_balcony(seg, 2, 3+i*.1, 4, config)
+        else:
+            config["oriel"] = dict(floors=[1, 2, 3], bays="first", width_bays=1, depth=.6+i*.1,
+                                   shape="canted", material=material)
+            e, = gen._layout_oriels(seg, 1, 4, [(k, k*3, k*3+3) for k in (1, 2, 3)], config)
+            assert len(e["windows"]) == 3
+        assert e
+        b["layout"]["walls"][0]["elements"] = [e]
+        return b
+
+    for i in range(3):
+        cases[f"genGlass-{i}"] = generated(i)
+        cases[f"genOriel-{i}"] = generated(i, "brick_brown")
+        e = variant("slabDefault", "slab")
+        del e["kind"], e["shape"]
+        variant("roundFrench", "french").update(shape="round", rail_h=.93)
+        # The inset rail collapses. The slab and rail edge lists differ in length.
+        variant("flatRail", "round").update(u=[0, .06], depth=.03, v=[0, 1+i])
+        for shape in ("canted", "round"):
+            variant(shape+"3", "box3").update(shape=shape)
+        variant("equalSill", "box2").update(windows=[[.1, 1.8], [.1, .8]])
+        variant("edgeBox", "box1").update(depth=.7, u=[0, 2+i*.1])
+        variant("shortBox", "box1").update(u=[1, 1.6])
+        variant("tinyRound", "round1").update(u=[1, 1.2], depth=.1+.01*i)
+        variant("shortCanted", "canted1").update(u=[1, 2.45])
+        variant("thin", "dentils").update(u=[0, .2], brackets=dict(width=.3, spacing=1))
+        variant("equal", "dentils").update(u=[0, .3], brackets=dict(width=.3, spacing=1))
+        variant("noGap", "dentils").update(v=[2, 2.2], brackets=dict(width=.3, spacing=.25))
+        variant("brTie", "dentils").update(u=[0, 1.5], brackets=dict(width=.25, spacing=.5))
+    for j, material in enumerate(sorted(facade_tex.WALL_TYPES)):
+        b = clone(cases["box1-0"])
+        b["layout"]["walls"][0]["elements"][0]["material"] = material
+        cases[f"repeat-{j}"] = b
+    assert len(facade_tex.WALL_TYPES) == 20
+
 write("valid", list(cases.values()))
 (work / "families.json").write_text(json.dumps(list(cases)))
 write("probe", [cases["soups-0"], dict(cases["soups-0"], mats={})])
@@ -146,6 +200,19 @@ if arch:
         b = clone(cases["archLow-0"])
         b["layout"]["walls"][0]["elements"][0]["frame"][field] = 0 if field == "transom" else None
         hostile.append(b)
+if proj:
+    b = clone(cases["tie-0"])
+    b["layout"]["walls"][0]["elements"][0].update(u=[1, 1], spacing=0)
+    hostile.append(b)
+    for base, spacing in (("thin", -1e-5), ("thin", -0.), ("thin", 0.), ("equal", 0.)):
+        b = clone(cases[base+"-0"])
+        b["layout"]["walls"][0]["elements"][0]["brackets"]["spacing"] = spacing
+        hostile.append(b)
+    for j, b in enumerate(hostile[-4:]):
+        write(f"guard{j}", [b], validate=False, quantum=100)
+    b = clone(cases["box1-0"])
+    del b["layout"]["walls"][0]["elements"][0]["windows"]
+    hostile.append(b)
 write("hostile", hostile, validate=False, quantum=100)
 # Always precede a fault with a building that has already emitted successfully.
 parents = [cases[k+"-0"] for k in ("soups", "paintedArch", "noCandidate", "zones")]
@@ -153,6 +220,8 @@ if rect or arch:
     parents.extend(cases[k+"-0"] for k in ("band", "steps", "defaults", "louvred"))
 if arch:
     parents.extend(cases[k+"-0"] for k in ("portal", "pediment", "archBar", "column"))
+if proj:
+    parents.extend(cases[k+"-0"] for k in ("tie", "round", "box2", "dentils"))
 write("parents", parents)
 faults = {}
 
@@ -203,6 +272,33 @@ if arch:
     fault("ring-cell", 410, 8, el+["ring", "material"], "missing")
     fault("frame-depth", 411, 10, el+["frame", "depth"], None)
     fault("column-cap", 411, 11, el+["cap"])
+if proj:
+    fault("baluster-zero", 412, 12, el+["spacing"], 0)
+    fault("baluster-spacing", 411, 12, el+["spacing"])
+    fault("rail-height", 411, 13, el+["rail_h"], None)
+    fault("rail-cell", 410, 13, el+["rail"], "missing")
+    fault("window-pair", 411, 14, el+["windows", 1], [0])
+    fault("window-list", 411, 14, el+["windows"], None)
+    fault("oriel-glass", 410, 14, el+["glass"], "missing")
+    fault("oriel-reserved", 411, 14, el+["material"], "constructor")
+    fault("bracket-zero", 412, 15, el+["brackets", "spacing"], 0)
+    fault("bracket-width", 411, 15, el+["brackets", "width"])
+    fault("frieze-cell", 410, 15, el+["frieze"], "missing")
+    missing = sorted(set(facade_tex.ALL_WALLS) - set(facade_tex.WALL_TYPES))
+    assert len(missing) == 15
+    for j, material in enumerate(missing):
+        label = f"oriel-table-{j}"
+        fault(label, 407, 14, el+["material"], material)
+        layout = records.decode_records((work / (label+".bad")).read_bytes())["layouts"][14]
+        facade.check_layout(layout)
+        assert layout["walls"][0]["elements"][0]["material"] == material
+        try:
+            generated(0, material)
+        except KeyError as exc:
+            assert exc.args == (material,)
+        else:
+            raise AssertionError("unexpected oriel emission")
+    print("LOCAL-MEASURED oriel table difference: admission and wire pass, placement emission KeyError", len(missing))
 (work / "faults.json").write_text(json.dumps(faults))
 
 # Independently check every added input with the full Python emitter and the
@@ -230,7 +326,7 @@ for item in list(cases.values())[153:]:
         for k, nums in fields.items():
             arrays["out"+k].extend(np.asarray(nums).ravel())
     truth.append(entry)
-assert len(truth) == (72 if arch else 48 if rect else 18)
+assert len(truth) == (140 if proj else 72 if arch else 48 if rect else 18)
 for k, nums in arrays.items():
     ext, dtype = (".u32", "<u4") if k == "outT" else (".f64", "<f8")
     np.asarray(nums, dtype).tofile(work / (k + ext))

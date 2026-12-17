@@ -3,10 +3,14 @@
 import assert from "node:assert/strict";
 import {readFileSync as read} from "node:fs";
 
+const proj=process.argv.includes("--proj");
 const arch=process.argv.includes("--arch");
 const archPairs=[[10,1],[11,1],...[20,21,22,23,24,25,26,27].map(p=>[p,0]),
   [23,1],[23,2],[23,3],[23,4],[25,1],[25,2],[27,1]];
-export const pairs=arch?archPairs:[10,11,12,13,14,15,16,17,18,19,36,37,38,39,40].map(p=>[p,0]).concat([[37,1]]);
+const projecting=[[30,0],[31,0],[32,0],[32,1],[33,0],[34,0],[35,0]];
+const rectPairs=[10,11,12,13,14,15,16,17,18,19,36,37,38,39,40].map(p=>[p,0]).concat([[37,1]]);
+export const pairs=proj?projecting:arch?archPairs:rectPairs;
+export const allPairs=[...rectPairs,...archPairs,...projecting];
 export const selected=(part,sub)=>pairs.some(([p,s])=>p===part && s===sub);
 const csv=read(new URL("../../research/places/r2/tools/R2-5_targets.csv",import.meta.url),"utf8");
 const targets=csv.trim().split("\n").slice(1).map(r=>r.split(","));
@@ -15,6 +19,12 @@ const key=t=>[t.etype,t.part,t.sub].join("/");
 const counts={F:new Map(),V:new Map()};
 const variants=new Map();
 let lowArches=0;
+const projectionTargets={
+  genGlass:[31,26],slabDefault:[31,11],roundFrench:[31,26],flatRail:[31,2],
+  genOriel:[32,27,1],canted3:[32,9,1],round3:[32,72,1],equalSill:[32,6,1],
+  edgeBox:[32,9,1],shortBox:[32,0,1],tinyRound:[32,24,1],shortCanted:[32,0,1],
+  thin:[34,0],equal:[34,0],noGap:[35,0],brTie:[34,21],
+};
 export function observe(corpus,label,input,oracle,prefix){
   const seen=new Set(), hits=new Map();
   if(corpus==="V"){
@@ -25,12 +35,25 @@ export function observe(corpus,label,input,oracle,prefix){
     const family=label.split("-")[0];
     if(!variants.has(family))variants.set(family,new Set());
     variants.get(family).add(JSON.stringify(input));
+    if(proj){
+      const e=input.layout.walls[0]?.elements[0];
+      if(Object.hasOwn(projectionTargets,family)){
+        const [part,n,sub=0]=projectionTargets[family];
+        assert.equal(all.filter(t=>t.part===part&&t.sub===sub).length,n,label);
+        assert(all.some(t=>t.etype),label);
+      }
+      if(family==="tie")assert.deepEqual([e.u,e.spacing],[[1,2.25],.5]);
+      if(family==="box2")assert.deepEqual(e.windows,[[1.5,1.9],[.8,1.2]]);
+      if(family==="genGlass")assert.deepEqual([e.kind,e.shape,e.rail],["glass","round","rail_glass"]);
+      if(family==="genOriel")assert.equal(e.windows.length,3);
+      if(family==="equalSill")assert(e.windows[0][0]===e.windows[1][0]&&e.windows[0][1]>e.windows[1][1]);
+    }
     if(arch && family==="archTop"){
       const e=input.layout.walls[0].elements[0];
       assert.deepEqual([e.u,e.v,e.arch.rise],[[0,.86],[.2,3],.43]);
       assert.equal(all.filter(t=>t.part===10).length,15);
     }
-    if(arch && family==="portalEmpty"){
+    if((arch||proj) && family==="portalEmpty"){
       assert.equal(all.filter(t=>t.part===23 && t.sub).length,0);
       assert.equal(all.filter(t=>t.part===26).length,5);
     }
@@ -85,7 +108,9 @@ export function observe(corpus,label,input,oracle,prefix){
 const expected=[
   [0,1,0,9409],[0,1,1,0],[0,1,2,31],[0,2,0,8348],[0,2,1,0],[0,2,2,27],
   [0,3,0,33],[0,3,1,0],[0,3,2,1],[0,4,0,688],[0,5,0,90],
-  ...(arch?[
+  ...(proj?[
+    [8,30,0,30],[10,31,0,0],[11,32,0,0],[11,32,1,0],[14,33,0,84],[14,34,0,62],[14,35,0,62],
+  ]:arch?[
     [1,10,1,203],[1,11,1,0],[1,20,0,203],[1,21,0,2],[1,25,0,203],[1,25,1,203],
     [1,25,2,169],[1,26,0,30],[1,27,0,9],[1,27,1,9],
     [2,10,1,0],[2,11,1,0],[2,20,0,0],[2,25,0,0],[2,25,1,0],[2,25,2,0],[2,26,0,0],
@@ -113,6 +138,10 @@ export function checkCoverage(mode){
     rows.push([e,p,s,...f,...v].join(","));
   }
   assert.equal(extra.size,0);
+  if(proj && mode!=="F"){
+    for(const name of Object.keys(projectionTargets))assert.equal(variants.get(name)?.size,3,name);
+    assert.equal(variants.get("repeat")?.size,20);
+  }
   if(arch && mode!=="V")assert.equal(lowArches,11);
   if(arch && mode!=="F"){
     for(const name of ["archTop","archedPaint","archedBalcony","archedTrim","archedSurround",

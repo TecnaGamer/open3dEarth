@@ -1,4 +1,4 @@
-"""Offline, sequential R2-5b/5c/6a/6b mutation replay. Production files stay untouched."""
+"""Offline, sequential R2-5b/5c/6a/6b/6c mutation replay. Production files stay untouched."""
 import argparse
 import hashlib
 import os
@@ -39,7 +39,7 @@ def build(directory):
 
 
 def check(exe, mode):
-    extra = {"6a": ["--rect"], "6b": ["--arch"]}.get(PATCHES.name, [])
+    extra = {"6a": ["--rect"], "6b": ["--arch"], "6c": ["--proj"]}.get(PATCHES.name, [])
     return subprocess.run(NICE + ["node", str(TEST), mode, str(exe), *extra], cwd=ROOT,
                           capture_output=True, text=True, timeout=180)
 
@@ -93,10 +93,12 @@ def walls(directory):
             "transom": ("hostile", "A", r"record=13 tag=12\.0 header=\d+ js=12 rust=13"),
         }
     arch = PATCHES.name == "6b"
-    if arch:
+    proj = PATCHES.name == "6c"
+    if arch or proj:
         def tagged(pattern, tag):
             return pattern.replace(r"tag=\d+\.\d+", "tag=" + re.escape(tag))
 
+    if arch:
         cases = {
             "1": ("F V", "A", tagged(float_diff, "10.1")),
             "2": ("F", "A", tagged(float_diff, "10.1")),
@@ -106,6 +108,20 @@ def walls(directory):
             "ring": ("F", "A", tagged(float_diff, "22.0")),
             "transom": ("V", "A", tagged(header, "25.1")),
             "chord": ("V", "A", tagged(float_diff, "23.1")),
+        }
+    if proj:
+        cases = {
+            "1": ("V", "A", tagged(float_diff, "30.0")),
+            "2": ("V", "A", tagged(float_diff, "32.0")),
+            "sill": ("V", "A", tagged(float_diff, "32.0")),
+            "edge": ("V", "A", tagged(float_diff, "32.0")),
+            "inset": ("V", "A", tagged(float_diff, "32.1")),
+            "rail": ("V", "A", tagged(float_diff, "31.0")),
+            "repeat": ("V", "A", tagged(float_diff, "32.0")),
+            "dentil": ("F", "A", tagged(float_diff, "35.0")),
+            "bracket": ("F", "A", tagged(float_diff, "34.0")),
+            "max": ("hostile", "A", r"record=24 tag=1\.0 header=\d+ js=0 rust=8"),
+            "guard": ("guard", "A", "expected=success got=412,412,success,success"),
         }
     import runpy
     runpy.run_path(str(ROOT / "compiler/tests/r25_lint.py"))["preflight"](directory)
@@ -124,12 +140,20 @@ def walls(directory):
             killed = False
             for mode in modes.split():
                 test = "T-5c-1b" if level == "B" else "T-5c-1"
-                if rect or arch:
-                    test = {"F": "T-6x-1", "V": "T-6x-2", "hostile": "T-6x-4"}[mode]
+                if rect or arch or proj:
+                    test = {"F": "T-6x-1", "V": "T-6x-2", "hostile": "T-6x-4", "guard": "T-6x-4"}[mode]
                 p = check(exe, mode)
                 pattern = (r"DIFF " + (r"F/\d+" if mode == "F" else mode) + r" building=\d+" +
                            (r" fixture=[A-Za-z0-9-]+" if mode == "V" else "") +
                            " " + level + " (" + expected + r") failingBuildings=[1-9]\d*")
+                if proj and mode == "guard":
+                    pattern = r"DIFF guard building=1 A " + expected + " failingBuildings=2"
+                if proj and mode == "hostile":
+                    pattern = pattern.replace(r" building=\d+", " building=11")
+                if proj and mode == "V":
+                    witness = {"1": "tie-0", "2": "box2-0", "sill": "equalSill-0", "edge": "edgeBox-0",
+                               "inset": "round1-0", "rail": "round-0", "repeat": "repeat-13"}[key]
+                    pattern = pattern.replace(r"fixture=[A-Za-z0-9-]+", "fixture="+witness)
                 if arch and mode == "V":
                     witness = {"1": "archTop-0", "edge": "portalEdge-0", "spring": "portalEdge-0",
                                "transom": "archBar-0", "chord": "portal-0"}[key]
@@ -143,7 +167,7 @@ def walls(directory):
                     pattern = pattern.replace(r" building=\d+", f" building={ordinal}")
                 if p.returncode == 0 and "clean PASS "+mode in p.stdout:
                     print(label, "SURVIVED", test, mode, digest, flush=True)
-                    if (rect or arch) and (label, mode) not in {("M6a-3b", "F"), ("M6b-1", "F")}:
+                    if (rect or arch or proj) and (label, mode) not in {("M6a-3b", "F"), ("M6b-1", "F")}:
                         broken = True
                 elif p.returncode == 1 and re.fullmatch(pattern, p.stderr.strip()):
                     print(label, "KILLED", test, mode, digest, p.stderr.strip(), flush=True)
@@ -159,7 +183,7 @@ def walls(directory):
         finally:
             path.write_bytes(original)
     exe, digest = build(directory)
-    for mode in ("V", "F", "probe", "hostile"):
+    for mode in ("V", "F", "probe", "hostile") + (("guard",) if proj else ()):
         p = check(exe, mode)
         if p.returncode or "clean PASS "+mode not in p.stdout:
             raise RuntimeError("clean control failed " + mode + " " + p.stderr[:400])
@@ -171,10 +195,10 @@ def walls(directory):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--slice", choices=["5b", "5c", "6a", "6b"], required=True)
+    parser.add_argument("--slice", choices=["5b", "5c", "6a", "6b", "6c"], required=True)
     global WORK, TARGET, PATCHES, TEST
     args = parser.parse_args()
-    if args.slice in ("5c", "6a", "6b"):
+    if args.slice in ("5c", "6a", "6b", "6c"):
         WORK = Path("/tmp/claude-1000/r2"+args.slice)
         TARGET = WORK.with_name(WORK.name+"-target")
         PATCHES = PATCHES.with_name(args.slice)
@@ -186,7 +210,7 @@ def main():
             shutil.copyfile(ROOT / "native" / item, directory / item)
         for item in ["o3e-reader", "o3e-core"]:
             shutil.copytree(ROOT / "native" / item, directory / item)
-        if args.slice in ("5c", "6a", "6b"):
+        if args.slice in ("5c", "6a", "6b", "6c"):
             return walls(directory)
         for key, (mode, test, expected) in CASES.items():
             label = "M5b-" + key

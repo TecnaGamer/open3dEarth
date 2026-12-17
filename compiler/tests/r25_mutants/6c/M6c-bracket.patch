@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_proj.rs
++++ b/o3e-reader/src/facade/elements_proj.rs
+@@ -324,5 +324,5 @@
+                     34,
+                     [[x, va, wa], [x + bw, va, wa], [x + bw, vb, wb], [x, vb, wb]],
+-                    [0., -(wb - wa) / k, (vb - va) / k],
++                    [0., (wb - wa) / k, (vb - va) / k],
+                     uv,
+                 )?;
