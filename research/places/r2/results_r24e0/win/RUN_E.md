@@ -1,0 +1,5 @@
+# R2-4e0 steps B/C on the Windows PC (2026-12-16, 9:17 PM to 9:33 PM EST window)
+
+- First attempt dry run: browser capture and static batch ran (driver exit 0); the dry validation then failed on a reducer defect: the plan holds a `-0` target, the driver echoes it as `0`, and the entry comparison used strict equality. Fixed in `analyse_r24e0.mjs` (compare on the JSON-roundtrip footing), manifest re-pinned (new tools digest 06af4970...da90), regression test added; the real dry files then validated. That folder is void and unused for measurement.
+- Fresh folder, dry run OK, then the 40-entry measurement run: driver exit 0, no STOP, plan hash before = after = 5dc2f9bb...522cb, 41 raw files hash-verified locally, isolation polls clean (foreign CPU < 3 % while driving; no game or build processes), renderer ANGLE D3D11 on the RTX 3060, dpr 1.15.
+- Reduced with the pinned reducer: Bnumeric false, Cnumeric false, flip HOLD (see report-E.json). Raw files stay in the data root (440 MB); crop PNGs (about 48 MB) stay in the data root.

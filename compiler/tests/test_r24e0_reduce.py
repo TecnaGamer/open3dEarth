@@ -158,3 +158,25 @@ assert.equal(png.readUInt32BE(16),8);
 assert.equal(png.readUInt32BE(20),4);
 assert.throws(()=>E.focus(pair,16,16,-1,2,4));
 """)
+
+
+def test_dry_accepts_negative_zero_in_plan():
+    """LOCAL-MEASURED regression: the plan holds a -0 target; the driver echo holds 0; the dry check must
+    accept that and still reject a real change. Uses the real Windows dry evidence kept in the data root."""
+    import os
+    import pytest
+    ev = Path(os.path.expanduser('~/open3dearth-data/r2/r24e0_dry_evidence'))
+    if not (ev / 'dry_r24e0__done.json').exists():
+        pytest.skip('dry evidence not in the data root')
+    node("""
+import {readFileSync,readdirSync} from 'node:fs';
+const ev=process.env.HOME+'/open3dearth-data/r2/r24e0_dry_evidence';
+const plan=readFileSync('../results_r24e0/plan_r24e0.json');
+const entries=E.checkedPlan(plan);
+const hasNegZero=e=>JSON.stringify(e.views||[],(k,v)=>Object.is(v,-0)?'NZ':v).includes('"NZ"');
+assert(entries.some(hasNegZero));
+const read=id=>JSON.parse(readFileSync(ev+'/'+id+'.json','utf8'));
+E.dryRun(entries,read);
+const bad=id=>{const r=read(id);if(r.entry&&r.entry.views)r.entry.views[0].eye[0]+=1e-6;return r};
+assert.throws(()=>E.dryRun(entries,bad),/entry/);
+""")

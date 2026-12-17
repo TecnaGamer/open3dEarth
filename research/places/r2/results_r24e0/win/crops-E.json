@@ -1,0 +1,1342 @@
+[
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-arch-or-cornice.png",
+    "feature": "arch-or-cornice",
+    "x": 1573,
+    "y": 0,
+    "width": 512,
+    "height": 512,
+    "target": {
+      "x": 1829,
+      "y": 157,
+      "delta": 137
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-window-reveal.png",
+    "feature": "window-reveal",
+    "x": 1573,
+    "y": 245,
+    "width": 512,
+    "height": 512,
+    "target": {
+      "x": 1829,
+      "y": 501,
+      "delta": 139
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-wall-ground.png",
+    "feature": "wall-ground",
+    "x": 0,
+    "y": 476,
+    "width": 512,
+    "height": 512,
+    "target": {
+      "x": 29,
+      "y": 732,
+      "delta": 138
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-peak.png",
+    "feature": "peak",
+    "x": 1733,
+    "y": 405,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 1829,
+      "y": 501,
+      "delta": 139
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-off-edge.png",
+    "feature": "off-edge",
+    "x": 1087,
+    "y": 0,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 1183,
+      "y": 37,
+      "delta": 22
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-above-four-patch.png",
+    "feature": "above-four-patch",
+    "x": 1135,
+    "y": 863,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 1231,
+      "y": 1054,
+      "delta": 8,
+      "size": 226,
+      "mean": 6.986725663716814
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-0-0.png",
+    "feature": "grid-0-0",
+    "x": 0,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-0-1.png",
+    "feature": "grid-0-1",
+    "x": 507,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-0-2.png",
+    "feature": "grid-0-2",
+    "x": 1015,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-0-3.png",
+    "feature": "grid-0-3",
+    "x": 1522,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-0-4.png",
+    "feature": "grid-0-4",
+    "x": 2029,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-1-0.png",
+    "feature": "grid-1-0",
+    "x": 0,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-1-1.png",
+    "feature": "grid-1-1",
+    "x": 507,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-1-2.png",
+    "feature": "grid-1-2",
+    "x": 1015,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-1-3.png",
+    "feature": "grid-1-3",
+    "x": 1522,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-1-4.png",
+    "feature": "grid-1-4",
+    "x": 2029,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-2-0.png",
+    "feature": "grid-2-0",
+    "x": 0,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-2-1.png",
+    "feature": "grid-2-1",
+    "x": 507,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-2-2.png",
+    "feature": "grid-2-2",
+    "x": 1015,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-2-3.png",
+    "feature": "grid-2-3",
+    "x": 1522,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F1-r1",
+    "file": "F1-r1-grid-2-4.png",
+    "feature": "grid-2-4",
+    "x": 2029,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-arch-or-cornice.png",
+    "feature": "arch-or-cornice",
+    "x": 1476,
+    "y": 0,
+    "width": 512,
+    "height": 512,
+    "target": {
+      "x": 1732,
+      "y": 51,
+      "delta": 111
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-window-reveal.png",
+    "feature": "window-reveal",
+    "x": 2029,
+    "y": 108,
+    "width": 512,
+    "height": 512,
+    "target": {
+      "x": 2360,
+      "y": 364,
+      "delta": 134
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-wall-ground.png",
+    "feature": "wall-ground",
+    "x": 1473,
+    "y": 543,
+    "width": 512,
+    "height": 512,
+    "target": {
+      "x": 1729,
+      "y": 988,
+      "delta": 194
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-peak.png",
+    "feature": "peak",
+    "x": 1633,
+    "y": 863,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 1729,
+      "y": 988,
+      "delta": 194
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-off-edge.png",
+    "feature": "off-edge",
+    "x": 678,
+    "y": 369,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 774,
+      "y": 465,
+      "delta": 48
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-mixed-patch.png",
+    "feature": "mixed-patch",
+    "x": 0,
+    "y": 863,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 0,
+      "y": 1054,
+      "delta": 1,
+      "size": 1569964,
+      "mean": 5.276778957988846
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-above-four-patch.png",
+    "feature": "above-four-patch",
+    "x": 0,
+    "y": 863,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 47,
+      "y": 1054,
+      "delta": 5,
+      "size": 86,
+      "mean": 10.220930232558139
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-0-0.png",
+    "feature": "grid-0-0",
+    "x": 0,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-0-1.png",
+    "feature": "grid-0-1",
+    "x": 507,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-0-2.png",
+    "feature": "grid-0-2",
+    "x": 1015,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-0-3.png",
+    "feature": "grid-0-3",
+    "x": 1522,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-0-4.png",
+    "feature": "grid-0-4",
+    "x": 2029,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-1-0.png",
+    "feature": "grid-1-0",
+    "x": 0,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-1-1.png",
+    "feature": "grid-1-1",
+    "x": 507,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-1-2.png",
+    "feature": "grid-1-2",
+    "x": 1015,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-1-3.png",
+    "feature": "grid-1-3",
+    "x": 1522,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-1-4.png",
+    "feature": "grid-1-4",
+    "x": 2029,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-2-0.png",
+    "feature": "grid-2-0",
+    "x": 0,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-2-1.png",
+    "feature": "grid-2-1",
+    "x": 507,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-2-2.png",
+    "feature": "grid-2-2",
+    "x": 1015,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-2-3.png",
+    "feature": "grid-2-3",
+    "x": 1522,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F2-r1",
+    "file": "F2-r1-grid-2-4.png",
+    "feature": "grid-2-4",
+    "x": 2029,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-arch-or-cornice.png",
+    "feature": "arch-or-cornice",
+    "x": 1599,
+    "y": 68,
+    "width": 512,
+    "height": 512,
+    "target": {
+      "x": 1855,
+      "y": 324,
+      "delta": 115
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-window-reveal.png",
+    "feature": "window-reveal",
+    "x": 1599,
+    "y": 396,
+    "width": 512,
+    "height": 512,
+    "target": {
+      "x": 1855,
+      "y": 652,
+      "delta": 119
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-wall-ground.png",
+    "feature": "wall-ground",
+    "x": 1599,
+    "y": 502,
+    "width": 512,
+    "height": 512,
+    "target": {
+      "x": 1855,
+      "y": 758,
+      "delta": 121
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-peak.png",
+    "feature": "peak",
+    "x": 1759,
+    "y": 662,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 1855,
+      "y": 758,
+      "delta": 121
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-off-edge.png",
+    "feature": "off-edge",
+    "x": 0,
+    "y": 405,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 68,
+      "y": 501,
+      "delta": 31
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-mixed-patch.png",
+    "feature": "mixed-patch",
+    "x": 559,
+    "y": 713,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 655,
+      "y": 809,
+      "delta": 38,
+      "size": 526,
+      "mean": 27.954372623574145
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-above-four-patch.png",
+    "feature": "above-four-patch",
+    "x": 942,
+    "y": 863,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 1038,
+      "y": 1023,
+      "delta": 5,
+      "size": 80,
+      "mean": 6.3125
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-0-0.png",
+    "feature": "grid-0-0",
+    "x": 0,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-0-1.png",
+    "feature": "grid-0-1",
+    "x": 507,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-0-2.png",
+    "feature": "grid-0-2",
+    "x": 1015,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-0-3.png",
+    "feature": "grid-0-3",
+    "x": 1522,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-0-4.png",
+    "feature": "grid-0-4",
+    "x": 2029,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-1-0.png",
+    "feature": "grid-1-0",
+    "x": 0,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-1-1.png",
+    "feature": "grid-1-1",
+    "x": 507,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-1-2.png",
+    "feature": "grid-1-2",
+    "x": 1015,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-1-3.png",
+    "feature": "grid-1-3",
+    "x": 1522,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-1-4.png",
+    "feature": "grid-1-4",
+    "x": 2029,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-2-0.png",
+    "feature": "grid-2-0",
+    "x": 0,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-2-1.png",
+    "feature": "grid-2-1",
+    "x": 507,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-2-2.png",
+    "feature": "grid-2-2",
+    "x": 1015,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-2-3.png",
+    "feature": "grid-2-3",
+    "x": 1522,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F3-r1",
+    "file": "F3-r1-grid-2-4.png",
+    "feature": "grid-2-4",
+    "x": 2029,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-arch-or-cornice.png",
+    "feature": "arch-or-cornice",
+    "x": 836,
+    "y": 0,
+    "width": 512,
+    "height": 512,
+    "target": {
+      "x": 1092,
+      "y": 235,
+      "delta": 71
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-window-reveal.png",
+    "feature": "window-reveal",
+    "x": 1790,
+    "y": 345,
+    "width": 512,
+    "height": 512,
+    "target": {
+      "x": 2046,
+      "y": 601,
+      "delta": 65
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-wall-ground.png",
+    "feature": "wall-ground",
+    "x": 438,
+    "y": 543,
+    "width": 512,
+    "height": 512,
+    "target": {
+      "x": 694,
+      "y": 1000,
+      "delta": 60
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-peak.png",
+    "feature": "peak",
+    "x": 996,
+    "y": 139,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 1092,
+      "y": 235,
+      "delta": 71
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-off-edge.png",
+    "feature": "off-edge",
+    "x": 1466,
+    "y": 48,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 1562,
+      "y": 144,
+      "delta": 43
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-mixed-patch.png",
+    "feature": "mixed-patch",
+    "x": 1436,
+    "y": 314,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 1532,
+      "y": 410,
+      "delta": 1,
+      "size": 166,
+      "mean": 6.698795180722891
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-above-four-patch.png",
+    "feature": "above-four-patch",
+    "x": 552,
+    "y": 863,
+    "width": 192,
+    "height": 192,
+    "target": {
+      "x": 648,
+      "y": 1054,
+      "delta": 28,
+      "size": 228,
+      "mean": 25.513157894736842
+    },
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-0-0.png",
+    "feature": "grid-0-0",
+    "x": 0,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-0-1.png",
+    "feature": "grid-0-1",
+    "x": 507,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-0-2.png",
+    "feature": "grid-0-2",
+    "x": 1015,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-0-3.png",
+    "feature": "grid-0-3",
+    "x": 1522,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-0-4.png",
+    "feature": "grid-0-4",
+    "x": 2029,
+    "y": 0,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-1-0.png",
+    "feature": "grid-1-0",
+    "x": 0,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-1-1.png",
+    "feature": "grid-1-1",
+    "x": 507,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-1-2.png",
+    "feature": "grid-1-2",
+    "x": 1015,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-1-3.png",
+    "feature": "grid-1-3",
+    "x": 1522,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-1-4.png",
+    "feature": "grid-1-4",
+    "x": 2029,
+    "y": 328,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-2-0.png",
+    "feature": "grid-2-0",
+    "x": 0,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-2-1.png",
+    "feature": "grid-2-1",
+    "x": 507,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-2-2.png",
+    "feature": "grid-2-2",
+    "x": 1015,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-2-3.png",
+    "feature": "grid-2-3",
+    "x": 1522,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  },
+  {
+    "id": "F4-r1",
+    "file": "F4-r1-grid-2-4.png",
+    "feature": "grid-2-4",
+    "x": 2029,
+    "y": 655,
+    "width": 512,
+    "height": 400,
+    "target": null,
+    "order": [
+      "classic",
+      "bake"
+    ]
+  }
+]

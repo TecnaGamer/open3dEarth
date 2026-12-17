@@ -319,7 +319,8 @@ function complete(d,plan,count){
     !d.errors.length&&!d.retries&&d.hidden===false&&d.current===null,'suite incomplete');
 }
 function checkRun(r,e,gpu){
-  assert.deepEqual(r.entry,e,'entry');
+  // the driver echoes the entry through JSON, which turns -0 into 0; compare on that same footing
+  assert.deepEqual(r.entry,JSON.parse(JSON.stringify(e)),'entry');
   assert(r.id===e.id&&r.attempt===1&&!r.error&&r.hidden===false&&r.wallMs>0&&r.wallMs<=e.timeout*1000,'run');
   assert(r.gpuName===(gpu??r.gpuName)&&typeof r.gpuName==='string'&&/3060|7900.*XTX/i.test(r.gpuName)&&
     !/swiftshader|software|llvmpipe|basic render/i.test(r.gpuName),'renderer');
