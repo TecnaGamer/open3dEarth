@@ -13,6 +13,7 @@ const encoder=new TextEncoder();
 const source=read(new URL('../web/static/reader.js',import.meta.url),'utf8')
   .replaceAll("import('./instr/core_glue.mjs')", "import('"+new URL('../instr/js/core_glue.mjs',import.meta.url)+"')");
 const [site,three,wasm]=process.argv.slice(2);
+const vectors=JSON.parse(read(new URL('manifest_vectors.json',import.meta.url)));
 
 if(parentPort){
   globalThis.self={postMessage:(data,tr)=>parentPort.postMessage(data,tr)};
@@ -20,7 +21,6 @@ if(parentPort){
   await import(new URL('../instr/js/'+workerData.url.split('/').pop(),import.meta.url));
   parentPort.on('message',data=>self.onmessage({data}));
 }else if(!site){
-  const vectors=JSON.parse(read(new URL('manifest_vectors.json',import.meta.url)));
   const Dummy=class {};
   Object.assign(globalThis,{window:globalThis,location:{search:''},THREE:new Proxy({},{get:()=>Dummy})});
   Function(source.replace('start();\n})();','window.parse=parseJSON;\n})();'))();
@@ -41,6 +41,27 @@ if(parentPort){
     v.setUint8(p+8,2);v.setInt32(p+12,-7,true);v.setInt32(p+16,-3,true);
   }
   check();
+  assert.throws(()=>glue.checkPlacement({frame,root:'bad',key:[2,-7,-3],buf},frame),
+    {message:'invalid expected tile root'});
+  assert.throws(()=>glue.checkPlacement({buf},frame),{message:'tile frame mismatch'});
+  glue.checkPlacement({buf},undefined); // unpinned codec probe
+
+  // Spy on the decoder boundary. A real decoder can infer level from the
+  // first chunk, masking a worker that stops forwarding the verified key.
+  let level,reply;
+  const worker={postMessage:m=>reply(m)};
+  const instantiate=()=>({decodeAsync:async (_obj,_root,opts)=>{
+    level=opts.level;
+    return new ArrayBuffer(64);
+  }});
+  const body=read(new URL('../instr/js/core_worker.mjs',import.meta.url),'utf8').replace(/^import .*$/gm,'');
+  Function('self','instantiate','checkPlacement','CoreError',body)(
+    worker,instantiate,glue.checkPlacement,glue.CoreError);
+  const send=data=>new Promise(resolve=>{reply=resolve;worker.onmessage({data});});
+  assert.equal((await send({type:'init',frame,core:{module:true}})).core,true);
+  const result=await send({type:'tile',id:1,quant:true,key:[2,-7,-3],root:'b'.repeat(64),buf,frame});
+  assert.equal(result.type,'tile');
+  assert.equal(level,2);
   for(const offset of [8,12,16]){
     const p=128+offset,old=v.getUint8(p);
     v.setUint8(p,0);
@@ -75,18 +96,18 @@ async function main(){
   const url=o=>'objects/'+o.sha256.slice(0,2)+'/'+o.sha256+'.o3i.br';
   const workers=[];
   const close=()=>Promise.all(workers.splice(0).map(w=>w.terminate()));
-  async function start({index=original,latest=pin,query='',change,legacy=false,material,missing=false,duplicate,alter,stored,glb}={}){
+  async function start({map='test',index=original,latest=pin,query='',change,legacy=false,material,missing=false,duplicate,alter,stored,glb}={}){
     await close();
     const dir=legacy?site+'/../legacy':site;
     const requests=[];
-    globalThis.location={search:'?area=test&ring=0'+query+'&fix=0',href:'file:///'};
+    globalThis.location={search:'?area='+map+'&ring=0'+query+'&fix=0',href:'file:///'};
     globalThis.fetch=async (path,options)=>{
       requests.push(path);
-      if(path.endsWith('latest.json'))assert.equal(options.cache,'no-store');
+      if(path.endsWith('latest.json'))assert.equal(options?.cache,'no-store');
       if(path.endsWith('.wasm'))return new Response(read(wasm));
       if(legacy){const b=read(dir+'/'+path);return new Response(path.endsWith('.br')?brotliDecompressSync(b):b);}
       if(path.endsWith('latest.json'))return Response.json(latest);
-      assert.ok(path.startsWith(area+latest.build+'/')||path.endsWith('.br'),path);
+      assert.ok(path.startsWith('tiles/'+map+'/'+latest.build+'/')||path.endsWith('.br'),path);
       if(path.endsWith('index.json')){
         const text=JSON.stringify(index);
         return new Response(duplicate?'{"area":"bad",'+text.slice(1):text);
@@ -120,7 +141,7 @@ async function main(){
   }
   async function refused(opts,why){
     const {stats,requests,root}=await start(opts);
-    assert.match(stats.errors.join(),why);
+    assert.deepEqual(stats.errors,[why]);
     assert.equal(root,undefined);
     assert.ok(!requests.some(p=>p.endsWith('.br')));
   }
@@ -146,31 +167,77 @@ async function main(){
     return n;
   }
   try{
-    await refused({latest:{build:pin.build}},/manifest/);
-    await refused({latest:{...pin,manifest_sha256:pin.build+'0'.repeat(48)}},/digest/);
-    await refused({latest:{...pin,build:pin.build+'/'}},/pointer/);
-    await refused({latest:{...pin,build:'f'.repeat(16)}},/pointer/);
-    await refused({latest:{...pin,extra:1}},/pointer/);
-    await refused({index:{...original,build:'0'.repeat(16)}},/build/);
-    await refused({index:{...original,axes:'stale'}},/digest/);
+    const pointer='invalid manifest pointer',digest='manifest digest mismatch, reload needed';
+    const build='manifest area, version or build mismatch, reload needed';
+    const metadata='invalid format-2 manifest metadata',requirements='incorrect tile or facade frame requirements';
+    await refused({latest:{build:pin.build}},'missing or downgraded format-2 manifest pointer');
+    await refused({latest:{...pin,manifest_sha256:pin.build+'0'.repeat(48)}},digest);
+    await refused({latest:{...pin,build:pin.build+'/'}},pointer);
+    await refused({latest:{...pin,build:'f'.repeat(16)}},pointer);
+    await refused({latest:{...pin,extra:1}},pointer);
+    await refused({index:{...original,build:'0'.repeat(16)}},build);
+    await refused({index:{...original,axes:'stale'}},digest);
     for(const edit of [n=>n.bbox[0]++,n=>n.fac.origin[0]+=512,n=>n.fac.frame[12]++,n=>n.err++]){
       const index=structuredClone(original);
       edit(wall(index));
-      await refused({index},/digest/);
+      await refused({index},digest);
     }
-    await refused({duplicate:true},/duplicate/);
-    await refused({material:'{}',query:'&fix=8'},/material/);
+    await refused({duplicate:true},'duplicate JSON key');
+    await refused({material:'{}',query:'&fix=8'},'material digest mismatch, reload needed');
     for(const edit of [
       i=>i.requires.pop(), i=>i.requires.reverse(), i=>i.requires.push(i.requires[1]),
-      i=>delete wall(i).fac.frame, i=>wall(i).fac.frame[0]=1, i=>wall(i).fac.frame[2]=1,
-      i=>wall(i).geo.frame=wall(i).fac.frame, i=>wall(i).fac.frame=null
-    ])await refused(reseal(edit),/frame|require/);
+      i=>delete wall(i).fac.frame
+    ])await refused(reseal(edit),requirements);
     for(const edit of [
-      i=>i.roots.reverse(), i=>i.nodes[0].children=[], i=>i.nodes.push(i.nodes[0]),
-      i=>wall(i).lvl=1, i=>wall(i).id='2_01_0', i=>wall(i).obj.file='o/2_0_0.o3i.br',
-      i=>delete wall(i).obj.sha256, i=>delete i.objects, i=>delete i.manifest,
-      i=>i.area='other', i=>i.manifest.frame='bad', i=>i.manifest.cell_m[0]=1024
-    ])await refused(reseal(edit),/manifest|key|hierarchy|object|frame/);
+      i=>wall(i).lvl=1, i=>wall(i).fac.frame[0]=1, i=>wall(i).fac.frame[2]=1, i=>wall(i).fac.frame=null
+    ])await refused(reseal(edit),'invalid facade frame 2_1_0');
+    await refused(reseal(i=>wall(i).geo.frame=wall(i).fac.frame),'frame outside facade 2_1_0');
+    for(const edit of [
+      i=>delete i.objects, i=>delete i.manifest, i=>i.manifest.frame='bad', i=>i.manifest.cell_m[0]=1024,
+      i=>i.manifest_sha256=pin.manifest_sha256, i=>i.objects.worker='old.mjs', i=>i.materials='other.json'
+    ])await refused(reseal(edit),metadata);
+    await refused(reseal(i=>i.area='other'),build);
+    for(const edit of [i=>i.roots.reverse(),i=>i.nodes[0].children=[]])
+      await refused(reseal(edit),'invalid manifest hierarchy');
+
+    // Keep names, placement and links consistent except for the tested rule.
+    await refused(reseal(i=>{
+      wall(i).id='2_01_0';
+      wall(i).obj.file='o/2_01_0.o3i.br';
+      const list=i.nodes.find(n=>n.id==='1_0_0').children;
+      list[list.indexOf('2_1_0')]='2_01_0';
+    }),'invalid or duplicate tile key 2_01_0');
+    await refused(reseal(i=>i.nodes[0].lvl=1),'invalid or duplicate tile key 0_-1_0');
+    await refused(reseal(i=>{
+      i.nodes.push(i.nodes[0]);
+      i.roots.push(i.nodes[0].id);
+    }),'invalid or duplicate tile key 0_-1_0');
+    await refused(reseal(i=>{
+      i.nodes.shift();
+      i.roots.shift();
+    }),'missing manifest parent 1_-1_0');
+    for(const edit of [
+      i=>wall(i).obj.file='o/2_0_0.o3i.br',i=>delete wall(i).obj.sha256,i=>wall(i).obj.root='bad'
+    ])await refused(reseal(edit),'invalid manifest object 2_1_0');
+    for(const edit of [i=>wall(i).geo.file='old.br',i=>wall(i).fac.root=wall(i).obj.root])
+      await refused(reseal(edit),'invalid manifest part 2_1_0');
+    for(const edit of [
+      n=>Object.assign(n,{file:'t/test.glbz',sha256:'bad'}),
+      n=>{delete n.geo;delete n.obj;}
+    ])await refused(reseal(i=>edit(i.nodes[0])),'invalid manifest tile 0_-1_0');
+    // Shared with the native CLI. Edit the first facade node, leaving
+    // its object unfetched to exercise metadata limits independently.
+    for(const [path,value,why] of vectors.profile){
+      const opts=reseal(i=>{
+        const keys=path.split('.'),last=keys.pop();
+        let target=i;
+        for(const k of keys)target=k==='node'?wall(i):target[k];
+        target[last]=value;
+      });
+      opts.map=opts.index.area;
+      if(why)await refused(opts,why.replace('{id}',wall(original).id));
+      else assert.deepEqual((await start(opts)).stats.errors,[],path);
+    }
     const legacy=await start({legacy:true});
     assert.deepEqual(legacy.stats.errors,[]);
     assert.ok((await legacy.loadFacades(wall(legacy.index))).meshes.length);
@@ -188,7 +255,8 @@ async function main(){
     for(const query of ['', '&core=1','&core=1&coreinject=1']){
       await load({...swapped,query},original.nodes[0].id,/key/);
       await load({query,change:m=>m.key[2]++},undefined,/key/);
-      await load({query,change:m=>delete m.key},undefined,/key/);
+      await load({query,change:m=>delete m.key},undefined,/^tile object: invalid expected tile key$/);
+      await load({query,change:m=>{delete m.key;delete m.frame;}},undefined,/^tile object: tile frame mismatch$/);
       await load({query,change:m=>m.frame='wrong'},undefined,/frame/);
       await load({query,change:m=>m.root='0'.repeat(64)},undefined,/index|begin/);
       const n=await load({query});

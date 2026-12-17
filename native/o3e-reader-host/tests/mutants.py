@@ -8,7 +8,11 @@ from tempfile import TemporaryDirectory
 
 native = Path(__file__).resolve().parents[2]
 test = Path(__file__).with_name("faults.py")
-host = Path(os.environ["CARGO_TARGET_DIR"]) / "release/o3e-reader-host"
+# Explicit --target puts mutated artifacts under target/<triple>/, separate
+# from the checkout's release/ even after an interrupted mutant build.
+version = subprocess.check_output(["rustc", "-vV"], text=True)
+triple = next(line.split()[1] for line in version.splitlines() if line.startswith("host:"))
+host = Path(os.environ["CARGO_TARGET_DIR"]) / triple / "release/o3e-reader-host"
 site = Path(sys.argv[1]).resolve()
 main = "o3e-reader-host/src/main.rs"
 index = "o3e-reader-host/src/site.rs"
@@ -30,7 +34,7 @@ cases = [
 
 def build(cwd):
     subprocess.run(["cargo", "build", "--offline", "--locked", "--release", "-j1",
-                    "-p", "o3e-reader-host"], cwd=cwd, check=True)
+                    "--target", triple, "-p", "o3e-reader-host"], cwd=cwd, check=True)
 
 
 def run():
@@ -40,11 +44,12 @@ def run():
 with TemporaryDirectory() as scratch:
     copy = Path(scratch)
     for package in ("o3e-reader", "o3e-reader-host", "o3e-core"):
-        shutil.copytree(native / package, copy / package)
+        shutil.copytree(native / package, copy / package, copy_function=shutil.copyfile)
     for file in ("Cargo.toml", "Cargo.lock"):
         shutil.copyfile(native / file, copy / file)
     build(copy)
-    assert run().returncode == 0
+    control = run()
+    assert control.returncode == 0, control.stderr
     failed = []
     for name, relative, before, after, witness in cases:
         path = copy / relative
@@ -62,6 +67,7 @@ with TemporaryDirectory() as scratch:
             assert message.startswith(f"AssertionError: {witness} expected ") and message.rstrip().endswith("got 0"), result.stderr
             print(name, "KILLED", message.removeprefix("AssertionError: ").strip(), flush=True)
     build(copy)
-    assert run().returncode == 0
+    control = run()
+    assert control.returncode == 0, control.stderr
     print("clean PASS", len(cases)-len(failed), "killed", len(failed), "survived")
     assert not failed

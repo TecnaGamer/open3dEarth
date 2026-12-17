@@ -12,7 +12,7 @@ From the repository root on the R2-8 machine, with a writable scratch
 directory and a fresh output filename outside the site, run
 
 ```sh
-export TMPDIR=/tmp/claude-1000/r28
+export TMPDIR="$(mktemp -d)"
 export CARGO_TARGET_DIR="$TMPDIR/target"
 nice -n 19 taskset -c 15 cargo build --offline --locked --release -j1 \
     --manifest-path native/Cargo.toml -p o3e-reader-host
@@ -74,19 +74,36 @@ means ChunkKey. Existing ABI 4 opts, Info, handles and finish/free calls
 are unchanged. Older unkeyed calls still require caller placement checks.
 A shipped module without the new export cannot call it.
 
-## LOCAL-MEASURED — Replay inputs
+DEDUCED — Both format-2 readers require the declared glTF level axes,
+`br` encoding and `o` directory. For cell widths 2048, 512 and 128 m,
+each geo and fac origin must equal [x × width, y × width, 0] before
+applying any facade frame. Each bbox has six finite numbers with minima
+≤ maxima, err is finite and nonnegative, and object bytes and raw are
+integers in [1, 67108864]. All chunk keys must match, even for unknown
+ancillary chunks. Both Rust entry points skip those chunks and refuse
+unknown critical chunks. The keyed path still requires critical flags
+on recognized geometry and facade parts.
 
-See handoffs/R2-8-1.md for results. From the repository root, set TMPDIR
-and CARGO_TARGET_DIR as above, and pass C-4a Fells sites in R2-6e index
-order to the serial test driver. The fault generator and ABI probe use
-the already available Python Brotli module. No tests need JavaScript.
+## DEDUCED — Offline replay
+
+From the repository root on Linux with cached locked crates, Clippy,
+Python 3 and Node (built-in zlib), run
 
 ```sh
-bash native/o3e-reader-host/tests/check.sh "$SITE" "$STREAMED_SITE"
+bash native/o3e-reader-host/tests/check.sh
 ```
 
-DEDUCED — The driver compares each stored blob with the checked-in wasm/Node
-SHA-256 map and both ordered map hashes. It also tests forged fixtures
-against independently recomputed Python manifest pins. Mutations compile
-in an isolated source copy under TMPDIR and share the designated Cargo
-target serially. Run with exclusive use of that target.
+DEDUCED — The runner reconstructs the two host inputs from the read-only
+`$O3E_DATA_ROOT/instr5/site_r24c2` archive (default data root
+`$HOME/open3dearth-data`). Set `O3E_FELLS_ARCHIVE` to override the archive
+directory, or pass district and streamed C-4a site directories as two
+arguments. Reconstruction checks both original full pins. It omits browser
+assets. The runner uses `PYTHON` (default python3), `O3E_TEST_CPU` (default
+15) and a fresh directory under `TMPDIR`. If setting `CARGO_TARGET_DIR`,
+reserve it for this run. Mutants compile serially in a scratch source copy.
+
+DEDUCED — Coverage includes the ABI probe, typed refusals, shared
+`compiler/tests/manifest_vectors.json` cases, nine executed mutants and
+132 complete outputs checked against the frozen R2-6e map and ordered
+digests. The profile rows give the edit path, value, JS error and host
+error. Null errors mean acceptance. `node` selects the first facade tile.

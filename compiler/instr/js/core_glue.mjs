@@ -53,6 +53,7 @@ export function verifyFrames(index,format2){
   if(!same(have,want))throw Error("incorrect tile or facade frame requirements");
 }
 
+const objectSize=n=>Number.isInteger(n)&&n>0&&n<=64*1024*1024;
 const int32=x=>Number.isInteger(x)&&x>=-2147483648&&x<=2147483647;
 function validKey(k){
   return Array.isArray(k)&&k.length===3&&[0,1,2].includes(k[0])&&int32(k[1])&&int32(k[2]);
@@ -68,6 +69,8 @@ export async function verifyManifest(index,pin,materials){
      !Number.isInteger(m.crs_epsg)||m.crs_epsg<=0||!same(m.cell_m,[2048,512,128])||
      !sha(m.daylight_sha256)||!(m.store_plan_sha256===null||sha(m.store_plan_sha256))||
      index.materials!=="materials.json"||ob?.format!==2||ob.worker!=="instr/tile_worker.mjs"||
+     ob.encoding!=="br"||ob.dir!=="o"||
+     index.axes!=="glTF (x, y, z) = (east, up, -north) metres, level frame"||
      "geoms" in index||"facades" in index)throw Error("invalid format-2 manifest metadata");
   await verifyDigest(materials,m.materials_sha256,"material");
   verifyFrames(index,true);
@@ -79,15 +82,20 @@ export async function verifyManifest(index,pin,materials){
     if(!validKey(key)||key.join("_")!==n.id||key[0]!==n.lvl||children.has(n.id))
       throw Error("invalid or duplicate tile key "+n.id);
     children.set(n.id,[]);
+    const b=n.bbox;
+    if(!Array.isArray(b)||b.length!==6||!b.every(Number.isFinite)||
+       b[0]>b[3]||b[1]>b[4]||b[2]>b[5]||!Number.isFinite(n.err)||n.err<0)
+      throw Error("invalid manifest bounds "+n.id);
     const o=n.obj;
     if(("obj" in n)!==("geo" in n||"fac" in n)||
        ("obj" in n && (o?.file!=="o/"+n.id+".o3i.br"||!sha(o.sha256)||!sha(o.root)||
-        !Number.isInteger(o.raw)||o.raw<=0||!Number.isInteger(o.bytes)||o.bytes<=0)))
+        !objectSize(o.raw)||!objectSize(o.bytes))))
       throw Error("invalid manifest object "+n.id);
     if((n.file||n.pack)?!sha(n.sha256):!o)throw Error("invalid manifest tile "+n.id);
+    const cell=m.cell_m[key[0]],origin=[key[1]*cell,key[2]*cell,0];
     for(const part of ["fac","geo"])if(part in n){
       const p=n[part];
-      if(!Array.isArray(p?.origin)||p.origin.length!==3||!p.origin.every(Number.isFinite)||
+      if(!same(p?.origin,origin)||
          "file" in p||"root" in p||(part==="fac"&&n.lvl!==2))throw Error("invalid manifest part "+n.id);
     }
     n.key=key;

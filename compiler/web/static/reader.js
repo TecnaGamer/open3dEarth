@@ -103,6 +103,7 @@ async function openRelease(){
   if(!/^[\w.-]+$/.test(AREA)||AREA==='.'||AREA==='..')throw Error('invalid map area');
   const dir='tiles/'+AREA+'/',pin=parseJSON(await getBytes(dir+'latest.json',{cache:'no-store'}));
   const full=pin&&Object.hasOwn(pin,'manifest_sha256');
+  if(full&&AREA.includes('.'))throw Error('invalid map area');
   if(typeof pin?.build!=='string'||!/^[a-f0-9]{16}$/.test(pin.build)||Object.keys(pin).length!==(full?2:1)||
      (full&&(typeof pin.manifest_sha256!=='string'||!/^[a-f0-9]{64}$/.test(pin.manifest_sha256)||!pin.manifest_sha256.startsWith(pin.build))))
     throw Error('invalid manifest pointer');

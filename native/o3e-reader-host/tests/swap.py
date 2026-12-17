@@ -2,10 +2,11 @@
 import ctypes as c
 import json
 from pathlib import Path
+import runpy
 import struct
 import sys
 
-import brotli
+brotli = runpy.run_path(str(Path(__file__).with_name("codec.py")))["brotli"]
 
 lib = c.CDLL(sys.argv[1])
 site = Path(sys.argv[2])
@@ -15,7 +16,7 @@ index = json.loads((area / build / "index.json").read_bytes())
 nodes = {n["id"]: n for n in index["nodes"]}
 obj = nodes["1_-1_0"]["obj"]
 sha = obj["sha256"]
-data = brotli.decompress((site / "objects" / sha[:2] / (sha + ".o3i.br")).read_bytes())
+data = brotli((site / "objects" / sha[:2] / (sha + ".o3i.br")).read_bytes(), "decompress")
 opts = struct.pack("<HBBHHI28x", 4, 0, 1, 0, 0, 524288)
 assert lib.o3e_abi_version() == 4
 

@@ -75,39 +75,54 @@ fn keyed_transaction_checks_even_ancillary_entries_before_expansion() {
         tables::Tables,
         tile::{Options, Tile},
     };
-    // A valid directory with just one ancillary entry, incapable of
-    // producing output. Its key must still be checked before dispatch.
-    let mut bytes = [0u8; 128];
-    bytes[..8].copy_from_slice(b"\x89O3I\r\n\x1a\n");
-    bytes[16] = 1;
-    bytes[24] = 128;
-    bytes[64..68].copy_from_slice(b"IDS ");
-    bytes[72] = 2;
-    bytes[76..80].copy_from_slice(&(-1i32).to_le_bytes());
-    bytes[80..84].copy_from_slice(&3i32.to_le_bytes());
-    bytes[112..].copy_from_slice(&sha256(&[])[..16]);
-    let root = sha256(&bytes[64..]);
-    bytes[32..64].copy_from_slice(&root);
-    bytes[88] = 128;
-    let crc = crc32(&[&bytes[..20], &bytes[24..]]);
-    bytes[20..24].copy_from_slice(&crc.to_le_bytes());
+    for (tag, flags) in [(b"IDS ", 0), (b"XTRA", 0), (b"XTRA", 1)] {
+        // A valid directory with just one ancillary entry, incapable of
+        // producing output. Its key must still be checked before dispatch.
+        let mut bytes = [0u8; 128];
+        bytes[..8].copy_from_slice(b"\x89O3I\r\n\x1a\n");
+        bytes[16] = 1;
+        bytes[24] = 128;
+        bytes[64..68].copy_from_slice(tag);
+        bytes[68] = flags;
+        bytes[72] = 2;
+        bytes[76..80].copy_from_slice(&(-1i32).to_le_bytes());
+        bytes[80..84].copy_from_slice(&3i32.to_le_bytes());
+        bytes[112..].copy_from_slice(&sha256(&[])[..16]);
+        let root = sha256(&bytes[64..]);
+        bytes[32..64].copy_from_slice(&root);
+        bytes[88] = 128;
+        let crc = crc32(&[&bytes[..20], &bytes[24..]]);
+        bytes[20..24].copy_from_slice(&crc.to_le_bytes());
 
-    let code = |level, xy| {
-        let opts = Options {
-            level,
-            layout: 0,
-            limit: 524288,
-            no_fac: false,
-            max_groups: 0,
-            origin: None,
-        };
-        Tile::read_at(&bytes, &root, opts, &Tables::default(), xy)
+        let code = |level, xy: Option<(i32, i32)>| {
+            let opts = Options {
+                level,
+                layout: 0,
+                limit: 524288,
+                no_fac: false,
+                max_groups: 0,
+                origin: None,
+            };
+            let tables = Tables::default();
+            match xy {
+                Some(key) => Tile::read_at(&bytes, &root, opts, &tables, key),
+                None => Tile::read(&bytes, &root, opts, &tables),
+            }
             .err()
             .unwrap()
             .code
-    };
-    assert_eq!(code(2, (-1, 3)), Code::Empty);
-    assert_eq!(code(2, (1, 3)), Code::ChunkKey);
-    assert_eq!(code(2, (-1, -3)), Code::ChunkKey);
-    assert_eq!(code(1, (-1, 3)), Code::ChunkKey);
+        };
+        let expected = if flags == 1 {
+            Code::Critical
+        } else {
+            Code::Empty
+        };
+        assert_eq!(code(2, None), expected);
+        assert_eq!(code(2, Some((-1, 3))), expected);
+        if flags == 0 {
+            assert_eq!(code(2, Some((1, 3))), Code::ChunkKey);
+            assert_eq!(code(2, Some((-1, -3))), Code::ChunkKey);
+            assert_eq!(code(1, Some((-1, 3))), Code::ChunkKey);
+        }
+    }
 }

@@ -10,7 +10,7 @@ import sys
 import tempfile
 import zlib
 
-import brotli
+brotli = runpy.run_path(str(Path(__file__).with_name("codec.py")))["brotli"]
 
 repo = Path(__file__).resolve().parents[3]
 pointer = runpy.run_path(str(repo / "compiler/web/manifest.py"))["pointer"]
@@ -44,6 +44,8 @@ def put(file, content):
 def fixture(doc, name, data, seal=True):
     pin = pointer(doc) if seal else original_pin
     doc["build"] = pin["build"]
+    assert doc["area"] in ("fellspoint", "a.b")
+    area = site / "tiles" / doc["area"]
     current = area / pin["build"]
     put(area / "latest.json", json.dumps(pin).encode())
     put(current / "pin.json", json.dumps(pin).encode())
@@ -54,8 +56,8 @@ def fixture(doc, name, data, seal=True):
     return current
 
 
-def invoke(case, expected, name=tile, *extra):
-    run = subprocess.run([binary, site, "fellspoint", name, "0", output, *extra], capture_output=True)
+def invoke(case, expected, name=tile, *extra, map_area="fellspoint"):
+    run = subprocess.run([binary, site, map_area, name, "0", output, *extra], capture_output=True)
     detail = run.stderr.decode().strip()
     if not expected:
         assert run.returncode == 0 and not detail, (case, detail)
@@ -63,7 +65,9 @@ def invoke(case, expected, name=tile, *extra):
         assert run.stdout == (result + "\n").encode()
         output.unlink()
         return result
-    code = {"TRANSIENT": 3, "INTEGRITY": 4, "UNSUPPORTED": 5}[expected.split()[0]]
+    if expected == "USAGE":
+        expected = "USAGE o3e-reader-host SITE AREA L_X_Y 0|2 OUT [--manifest HEX] [--frame sha256:HEX]"
+    code = {"USAGE": 2, "TRANSIENT": 3, "INTEGRITY": 4, "UNSUPPORTED": 5}[expected.split()[0]]
     assert (run.returncode, detail) == (code, expected), f"{case} expected {expected}, got {run.returncode} {detail}"
     assert not run.stdout and not output.exists()
     print("PASS", case, detail)
@@ -72,7 +76,7 @@ def invoke(case, expected, name=tile, *extra):
 def changed_entry(data, change):
     # Preserve a valid sorted directory, header CRC and object root, so the
     # expected key is the only remaining witness for the swapped last entry.
-    buf = bytearray(brotli.decompress(data))
+    buf = bytearray(brotli(data, "decompress"))
     count = int.from_bytes(buf[16:20], "little")
     end = 64 + count*64
     change(buf, end-64)
@@ -84,7 +88,23 @@ def changed_entry(data, change):
         root.update(entry)
     buf[32:64] = root.digest()
     struct.pack_into("<I", buf, 20, zlib.crc32(buf[:20] + buf[24:end]))
-    return brotli.compress(bytes(buf), quality=1), root.hexdigest()
+    return brotli(bytes(buf), "compress"), root.hexdigest()
+
+
+def profile():
+    # Match the Node harness. Request another tile so the boundary controls
+    # test the manifest independently of any actual object length.
+    vectors = json.loads((repo / "compiler/tests/manifest_vectors.json").read_bytes())
+    for path, value, _, expected in vectors["profile"]:
+        d = deepcopy(original)
+        *keys, last = path.split(".")
+        target = d
+        for key in keys:
+            target = next(n for n in d["nodes"] if "fac" in n) if key == "node" else target[key]
+        target[int(last) if isinstance(target, list) else last] = value
+        fixture(d, tile, stored(tile))
+        invoke("profile-" + path, expected, map_area=d["area"])
+    print("PASS shared profile", len(vectors["profile"]))
 
 
 def cases():
@@ -140,6 +160,21 @@ def cases():
         fixture(d, name, data)
         invoke(case, "INTEGRITY "+reason, name)
 
+    # Replace only the final IDS entry. Real geometry and facades must
+    # remain decodable with an unknown ancillary chunk in the directory.
+    for flag, expected in [(0, None), (1, "UNSUPPORTED Critical 113")]:
+        def unknown(buf, pos):
+            assert buf[pos:pos+4] == b"IDS "
+            buf[pos:pos+4] = b"XTRA"
+            buf[pos+4] = flag
+
+        data, root = changed_entry(stored(fac), unknown)
+        d = deepcopy(original)
+        obj(d, fac).update(root=root, bytes=len(data), sha256=sha256(data).hexdigest())
+        fixture(d, fac, data)
+        invoke("unknown-critical" if flag else "unknown-ancillary", expected, fac)
+    print("PASS unknown ancillary alongside geometry and facades")
+
     for case, data in [("trailing", stored(tile)+b"x"), ("truncated", stored(tile)[:-1]), ("junk", b"oops")]:
         d = deepcopy(original)
         obj(d).update(bytes=len(data), sha256=sha256(data).hexdigest())
@@ -149,7 +184,7 @@ def cases():
     # Valid equivalent stream and expected decoded root. Only the stored
     # digest distinguishes this representation from the publisher's.
     d = deepcopy(original)
-    repacked = brotli.compress(brotli.decompress(stored(tile)), quality=1)
+    repacked = brotli(brotli(stored(tile), "decompress"), "compress")
     assert sha256(repacked).hexdigest() != obj(d)["sha256"]
     obj(d).update(bytes=len(repacked))
     fixture(d, tile, repacked)
@@ -222,4 +257,5 @@ with tempfile.TemporaryDirectory() as tmp:
     site = Path(tmp) / "fixture"
     area = site / "tiles/fellspoint"
     output = Path(tmp) / "result"
+    profile()
     cases()

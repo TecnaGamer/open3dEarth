@@ -138,9 +138,6 @@ impl Tile {
                         ..ChunkKey.at(c.offset)
                     });
                 }
-                if (&c.tag == b"IDS ") != (c.flags == 0) {
-                    return Err(ChunkFlags.at(c.offset));
-                }
             }
             let slot = match &c.tag {
                 b"FACD" => 0,
@@ -155,8 +152,13 @@ impl Tile {
                         ..Legacy.at(c.offset)
                     })
                 }
+                // The container already refused unknown critical chunks.
+                // Skip ancillary entries only after checking their key.
                 _ => continue,
             };
+            if xy.is_some() && c.flags == 0 {
+                return Err(ChunkFlags.at(c.offset));
+            }
             if parts
                 .get_mut(slot)
                 .ok_or(Argument.at(0))?

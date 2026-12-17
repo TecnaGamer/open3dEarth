@@ -33,5 +33,30 @@
     "{\"x\":1e400}",
     "{\"x\":-9007199254740992}",
     "{\"x\":9007199254740993}"
+  ],
+  "profile": [
+    ["node.geo.origin", [0, 0, 0], "invalid manifest part {id}", "INTEGRITY origin"],
+    ["node.fac.origin", [0, 0, 0], "invalid manifest part {id}", "INTEGRITY origin"],
+    ["node.geo.origin.1", 123, "invalid manifest part {id}", "INTEGRITY origin"],
+    ["node.fac.origin.2", 1, "invalid manifest part {id}", "INTEGRITY origin"],
+    ["node.bbox", [1, 0, 0, 0, 0, 0], "invalid manifest bounds {id}", "INTEGRITY bounds"],
+    ["node.bbox", [0, 1, 0, 0, 0, 0], "invalid manifest bounds {id}", "INTEGRITY bounds"],
+    ["node.bbox", [0, 0, 1, 0, 0, 0], "invalid manifest bounds {id}", "INTEGRITY bounds"],
+    ["node.bbox", [0, 0, 0, 0, 0], "invalid manifest bounds {id}", "INTEGRITY vector"],
+    ["node.bbox", [0, 0, 0, 0, 0, null], "invalid manifest bounds {id}", "INTEGRITY RecordShape 411"],
+    ["node.err", -0.01, "invalid manifest bounds {id}", "INTEGRITY bounds"],
+    ["node.err", "1", "invalid manifest bounds {id}", "INTEGRITY RecordShape 411"],
+    ["node.obj.raw", 67108865, "invalid manifest object {id}", "INTEGRITY size"],
+    ["node.obj.bytes", 67108865, "invalid manifest object {id}", "INTEGRITY size"],
+    ["node.obj.raw", 0, "invalid manifest object {id}", "INTEGRITY size"],
+    ["node.obj.bytes", 1.5, "invalid manifest object {id}", "INTEGRITY size"],
+    ["objects.encoding", "gzip", "invalid format-2 manifest metadata", "UNSUPPORTED format"],
+    ["objects.dir", "elsewhere", "invalid format-2 manifest metadata", "UNSUPPORTED format"],
+    ["axes", "other", "invalid format-2 manifest metadata", "INTEGRITY frame"],
+    ["area", "a.b", "invalid map area", "USAGE"],
+    ["node.bbox", [0, 0, 0, 0, 0, 0], null, null],
+    ["node.err", 0, null, null],
+    ["node.obj.raw", 67108864, null, null],
+    ["node.obj.bytes", 67108864, null, null]
   ]
 }

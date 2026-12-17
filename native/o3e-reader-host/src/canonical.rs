@@ -100,6 +100,30 @@ mod tests {
     use o3e_reader::tables::parse_manifest;
 
     #[test]
+    fn shared_manifest_vectors() {
+        let vectors = parse_manifest(include_bytes!(
+            "../../../compiler/tests/manifest_vectors.json"
+        ))
+        .unwrap();
+        for case in vectors.field("valid").unwrap().list().unwrap() {
+            let field = |name| case.field(name).unwrap().str().unwrap();
+            let index = parse_manifest(field("input").as_bytes()).unwrap();
+            let mut out = String::new();
+            encode(&index, true, &mut out).unwrap();
+            assert_eq!(out, field("canonical"));
+            let sha = crate::hex(&digest(&index).unwrap());
+            assert_eq!(sha, field("manifest_sha256"));
+            assert_eq!(&sha[..16], field("build"));
+        }
+        for case in vectors.field("invalid").unwrap().list().unwrap() {
+            let input = case.str().unwrap();
+            if let Ok(index) = parse_manifest(input.as_bytes()) {
+                assert!(digest(&index).is_err(), "accepted {input}");
+            }
+        }
+    }
+
+    #[test]
     fn canonical_profile() {
         let v = parse_manifest(br#"{"build":"x","\ue000":1e-6,"\ud800\udc00":{"build":-0.0},"a":["\u000b\b\n\/",1.25e-7,5e-324,1424953923781206.25]}"#).unwrap();
         let mut out = String::new();
