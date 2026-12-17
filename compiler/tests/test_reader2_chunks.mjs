@@ -135,7 +135,10 @@ async function main(){
       keys=checkBoot(renderer,look,false);
       globalThis.O3E_VIEW={renderer:()=>renderer,scene:()=>look,material:view.material};
     }
-    globalThis.location={href:'https://fixture/index.html',hash:'',search:'?'+query};
+    const page=new URL('https://fixture/index.html?core=0&bake=0&warmup=0&fix=1,2');
+    if(opts.get('core')==='1')page.searchParams.set('fix','10');
+    for(const [key,value] of opts)page.searchParams.set(key,value);
+    globalThis.location=page;
     globalThis.fetch=async url=>{
       if(url.endsWith('latest.json'))return Response.json({build});
       if(url.endsWith('.wasm')){
@@ -257,7 +260,7 @@ async function main(){
   }
   // Synthetic draw bounds, freeze and warm-state restoration.
   function experiment(reader){
-    globalThis.location={search:'?core=1&fix=10,12,13&prof=1'};
+    globalThis.location={search:'?core=1&bake=0&warmup=0&fix=10,12,13&prof=1'};
     globalThis.O3E_VIEW={};
     const scene=new T.Scene(),root=new T.Group(),o=new T.Group(),other=new T.Group();
     scene.add(root);root.add(o,other);o.visible=false;
@@ -348,7 +351,7 @@ async function main(){
     assert.throws(()=>experiment(reader.replace(from,to)),why);
   }
   function shaderProbe(source){
-    globalThis.location={search:'?fix=14&prof=1&fade=250'};
+    globalThis.location={search:'?core=0&bake=0&warmup=0&fix=14&prof=1&fade=250'};
     globalThis.O3E_VIEW=view;
     const Lk=view.scene({azimuth_deg:0,elevation_deg:45});
     const renderer={info:{},domElement:el,shadowMap:{needsUpdate:false},getContext:()=>({getExtension:()=>null}),
@@ -430,7 +433,7 @@ async function main(){
       window.buildFirst=fn=>{buildQ.push({n:{}});buildOne=()=>{buildQ.shift();fn();};};
       if(typeof learnWarmDraw==='function')window.learn=learnWarmDraw;`;
     Function('window','location','performance','charge',source.replace('start();\n})();',hook+'})();'))(
-      win,{search:'?core=1'+options},{now:()=>time},sel=>{
+      win,{search:'?core=1&bake=0&warmup=0&fix=10'+options},{now:()=>time},sel=>{
         const bytes=sel.reduce((s,x)=>s+x.userData.wb,0);
         time+=noise()*(0.15+0.002*sel.length+upload*bytes/1048576);
         frames.push(sel.length);

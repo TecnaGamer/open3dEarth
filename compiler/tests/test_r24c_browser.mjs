@@ -9,6 +9,9 @@ chunkBuild=function(job){
 };
 async function oracle(){
   const pause=()=>new Promise(ok=>requestAnimationFrame(ok));
+  for(const flag of ['core','bake','warmup','fix']){
+    if(Q.getAll(flag).length!==1)throw Error('missing or duplicate reader flag '+flag);
+  }
   await start();
   if(S.errors.length)throw Error(S.errors.join());
   for(const n of index.nodes){

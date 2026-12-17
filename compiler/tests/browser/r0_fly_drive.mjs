@@ -27,7 +27,7 @@ try{
   await send('Runtime.enable');
   const F=(await import(path.join(REPO,'compiler/web/static/fly.js'))).default;
   for(const [name,inj] of [['clean',''],['stall','&inject=stall@2'],['late','&inject=late@2']]){
-    await send('Page.navigate',{url:`http://127.0.0.1:${port}/index.html?fly=street&speed=30&flymode=oracle&dur=5${inj}`});
+    await send('Page.navigate',{url:`http://127.0.0.1:${port}/index.html?core=0&bake=0&warmup=0&fix=1,2&fly=street&speed=30&flymode=oracle&dur=5${inj}`});
     let r=null;for(let i=0;i<1200&&!r;i++){await sleep(250);r=await ev('window.__flyResult?JSON.stringify(window.__flyResult):null');}
     if(!r)throw new Error('no result for '+name);
     const res=JSON.parse(r),fl=F.flags(res);

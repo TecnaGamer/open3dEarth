@@ -1,0 +1,398 @@
+{
+  "label": "LOCAL-MEASURED",
+  "area": "tiles/fellspoint/11d01dc0870ed760/",
+  "pins": 273,
+  "width": 2541,
+  "height": 1055,
+  "verticalFov": 45,
+  "rule": "max bakeSource <= 1.1*4/d, max classicBake <= 2.2*4/d (target distance in metres)",
+  "totals": {
+    "tiles": 25,
+    "draws": 2189,
+    "normalBytes": 14337552,
+    "changedBytes": 0,
+    "maxAxisM": [
+      0.001220703125,
+      0.0012216567993164062
+    ]
+  },
+  "views": [
+    {
+      "id": "F1",
+      "start": "Street 7",
+      "eye": [
+        -14.796738286,
+        -80.579883571,
+        4.038208
+      ],
+      "target": [
+        -18.791243768,
+        -80.789468765,
+        4.038208
+      ],
+      "d": 4,
+      "facade": {
+        "normalBytes": 1723680,
+        "changedBytes": 0,
+        "texturedTriangles": 228030,
+        "singular": 26,
+        "paintVertices": 0,
+        "vertices": 430920,
+        "classicSource": {
+          "max": 0.6369431351531187,
+          "peakDepthM": 3.9703915222154196,
+          "p99": 0.052223966502101524,
+          "p50": 0.006220404684379053,
+          "maxTexels": 3.3451217188860713,
+          "depthMaxPxAt4m": 0.8050037036995428
+        },
+        "bakeSource": {
+          "max": 0.7001680551118196,
+          "peakDepthM": 4.140001934754593,
+          "p99": 0.05652485631100083,
+          "p50": 0.007525099230096776,
+          "maxTexels": 18.18690746171825,
+          "depthMaxPxAt4m": 0.8046365667204657,
+          "limit": 1.1,
+          "pass": true,
+          "depthPass": true
+        },
+        "classicBake": {
+          "max": 0.9474532340903171,
+          "peakDepthM": 4.000362633373915,
+          "p99": 0.07582618712238146,
+          "p50": 0.009391659554746912,
+          "maxTexels": 21.53202877978826,
+          "depthMaxPxAt4m": 1.3980092832155473,
+          "limit": 2.2,
+          "pass": true,
+          "depthPass": true
+        },
+        "pass": true
+      },
+      "geometry": {
+        "normalBytes": 193048,
+        "changedBytes": 0,
+        "texturedTriangles": 46385,
+        "singular": 4,
+        "paintVertices": 1866,
+        "vertices": 48262,
+        "classicSource": {
+          "max": 0.33319483360997376,
+          "peakDepthM": 4.00048054171007,
+          "p99": 0.0398905737339404,
+          "p50": 0.007056435738832692,
+          "maxTexels": 2.478966170333453,
+          "depthMaxPxAt4m": 0.6834436112573699
+        },
+        "bakeSource": {
+          "max": 0.5775977929805289,
+          "peakDepthM": 3.999288682079046,
+          "p99": 0.04102913946376045,
+          "p50": 0.007889320934907103,
+          "maxTexels": 2.2582256424007188,
+          "depthMaxPxAt4m": 0.7266627251083176,
+          "limit": 1.1,
+          "pass": true,
+          "depthPass": true
+        },
+        "classicBake": {
+          "max": 0.6901039168393832,
+          "peakDepthM": 3.7427409211222025,
+          "p99": 0.051745670290423824,
+          "p50": 0.009381341992536818,
+          "maxTexels": 2.3125332524244384,
+          "depthMaxPxAt4m": 1.103357461202435,
+          "limit": 2.2,
+          "pass": true,
+          "depthPass": true
+        },
+        "pass": true
+      },
+      "pass": true
+    },
+    {
+      "id": "F2",
+      "start": "Street 7",
+      "eye": [
+        -18.304006294,
+        -76.819254709,
+        4.038208
+      ],
+      "target": [
+        -18.791243768,
+        -80.789468765,
+        4.038208
+      ],
+      "d": 4,
+      "facade": {
+        "normalBytes": 2020188,
+        "changedBytes": 0,
+        "texturedTriangles": 268611,
+        "singular": 37,
+        "paintVertices": 0,
+        "vertices": 505047,
+        "classicSource": {
+          "max": 1.5813237633463617,
+          "peakDepthM": 1.3845515960338268,
+          "p99": 0.04270517287364446,
+          "p50": 0.005246893424311154,
+          "maxTexels": 3.3451217188860713,
+          "depthMaxPxAt4m": 0.7906471866409797
+        },
+        "bakeSource": {
+          "max": 1.3492966317663875,
+          "peakDepthM": 1.320539476682017,
+          "p99": 0.046508058441522525,
+          "p50": 0.006430555139846153,
+          "maxTexels": 18.18690746171825,
+          "depthMaxPxAt4m": 0.8042085498331785,
+          "limit": 1.1,
+          "pass": false,
+          "depthPass": true
+        },
+        "classicBake": {
+          "max": 1.8784991801646016,
+          "peakDepthM": 1.3949742576583173,
+          "p99": 0.05723680202424967,
+          "p50": 0.007936122205582765,
+          "maxTexels": 21.53202877978826,
+          "depthMaxPxAt4m": 1.3384303423460526,
+          "limit": 2.2,
+          "pass": true,
+          "depthPass": true
+        },
+        "pass": false
+      },
+      "geometry": {
+        "normalBytes": 435204,
+        "changedBytes": 0,
+        "texturedTriangles": 86110,
+        "singular": 412,
+        "paintVertices": 2786,
+        "vertices": 108801,
+        "classicSource": {
+          "max": 0.5668551237428348,
+          "peakDepthM": 4.351912712508273,
+          "p99": 0.038653763549857216,
+          "p50": 0.005232174403011544,
+          "maxTexels": 5.379678726784303,
+          "depthMaxPxAt4m": 0.7193075549490403
+        },
+        "bakeSource": {
+          "max": 0.572062872849187,
+          "peakDepthM": 3.894813817747558,
+          "p99": 0.04296070909211043,
+          "p50": 0.006816147798145824,
+          "maxTexels": 5.592772982849814,
+          "depthMaxPxAt4m": 0.716340067968909,
+          "limit": 1.1,
+          "pass": true,
+          "depthPass": true
+        },
+        "classicBake": {
+          "max": 0.8613610749625346,
+          "peakDepthM": 4.319835950873833,
+          "p99": 0.05600101795346574,
+          "p50": 0.008667172672717655,
+          "maxTexels": 10.92885329805596,
+          "depthMaxPxAt4m": 1.1719927538323545,
+          "limit": 2.2,
+          "pass": true,
+          "depthPass": true
+        },
+        "pass": true
+      },
+      "pass": false
+    },
+    {
+      "id": "F3",
+      "start": "Street 2",
+      "eye": [
+        180.202665558,
+        219.355276707,
+        7.378893
+      ],
+      "target": [
+        179.899917561,
+        224.346102656,
+        7.378893
+      ],
+      "d": 5,
+      "facade": {
+        "normalBytes": 1037808,
+        "changedBytes": 0,
+        "texturedTriangles": 140033,
+        "singular": 17,
+        "paintVertices": 0,
+        "vertices": 259452,
+        "classicSource": {
+          "max": 0.48142386458319814,
+          "peakDepthM": 5.110952339023384,
+          "p99": 0.06296430747231484,
+          "p50": 0.007816764916369621,
+          "maxTexels": 4.412871522108617,
+          "depthMaxPxAt4m": 0.6670185367475632
+        },
+        "bakeSource": {
+          "max": 0.4194162253444039,
+          "peakDepthM": 4.9600010552585925,
+          "p99": 0.06739270067466509,
+          "p50": 0.008896804692364958,
+          "maxTexels": 13.565466160220994,
+          "depthMaxPxAt4m": 0.7033276929972606,
+          "limit": 0.8800000000000001,
+          "pass": true,
+          "depthPass": true
+        },
+        "classicBake": {
+          "max": 0.7090039222607248,
+          "peakDepthM": 4.960002067902805,
+          "p99": 0.09834847029870798,
+          "p50": 0.012100842174819021,
+          "maxTexels": 14.061239640883977,
+          "depthMaxPxAt4m": 1.1931983404651032,
+          "limit": 1.7600000000000002,
+          "pass": true,
+          "depthPass": true
+        },
+        "pass": true
+      },
+      "geometry": {
+        "normalBytes": 125692,
+        "changedBytes": 0,
+        "texturedTriangles": 28616,
+        "singular": 7,
+        "paintVertices": 1820,
+        "vertices": 31423,
+        "classicSource": {
+          "max": 0.5521476320865295,
+          "peakDepthM": 4.501168152991928,
+          "p99": 0.05617336267079776,
+          "p50": 0.009157820360567236,
+          "maxTexels": 3.241662981259053,
+          "depthMaxPxAt4m": 0.6771199687040399
+        },
+        "bakeSource": {
+          "max": 0.5634925204080594,
+          "peakDepthM": 4.195335598524241,
+          "p99": 0.059008132558059104,
+          "p50": 0.009564013510802386,
+          "maxTexels": 3.672162181213383,
+          "depthMaxPxAt4m": 0.6402734921463662,
+          "limit": 0.8800000000000001,
+          "pass": true,
+          "depthPass": true
+        },
+        "classicBake": {
+          "max": 0.7379396654010465,
+          "peakDepthM": 4.501168152991928,
+          "p99": 0.07711758248370822,
+          "p50": 0.01254992140521554,
+          "maxTexels": 6.184520466262737,
+          "depthMaxPxAt4m": 1.09799980378291,
+          "limit": 1.7600000000000002,
+          "pass": true,
+          "depthPass": true
+        },
+        "pass": true
+      },
+      "pass": true
+    },
+    {
+      "id": "F4",
+      "start": "Street 2",
+      "eye": [
+        185.74,
+        215.45,
+        7.381209
+      ],
+      "target": [
+        175.726,
+        215.054,
+        5.736333333
+      ],
+      "d": 10.15591590945341,
+      "facade": {
+        "normalBytes": 4815500,
+        "changedBytes": 0,
+        "texturedTriangles": 636105,
+        "singular": 97,
+        "paintVertices": 0,
+        "vertices": 1203875,
+        "classicSource": {
+          "max": 0.09001032468742452,
+          "peakDepthM": 29.78881232971151,
+          "p99": 0.028148583379384744,
+          "p50": 0.0034795934059525238,
+          "maxTexels": 1.9221060259322995,
+          "depthMaxPxAt4m": 0.8586641614095354
+        },
+        "bakeSource": {
+          "max": 0.09056488961372991,
+          "peakDepthM": 28.728179830690216,
+          "p99": 0.029637680310135788,
+          "p50": 0.004099191042475645,
+          "maxTexels": 4.613380517929288,
+          "depthMaxPxAt4m": 0.8480989907013314,
+          "limit": 0.43324502085571204,
+          "pass": true,
+          "depthPass": true
+        },
+        "classicBake": {
+          "max": 0.1365966319009434,
+          "peakDepthM": 29.78881232971151,
+          "p99": 0.03861523381553687,
+          "p50": 0.0051735118760922365,
+          "maxTexels": 4.280658655679344,
+          "depthMaxPxAt4m": 1.5358406410243808,
+          "limit": 0.8664900417114241,
+          "pass": true,
+          "depthPass": true
+        },
+        "pass": true
+      },
+      "geometry": {
+        "normalBytes": 749520,
+        "changedBytes": 0,
+        "texturedTriangles": 183227,
+        "singular": 128,
+        "paintVertices": 11253,
+        "vertices": 187380,
+        "classicSource": {
+          "max": 0.5490205595153135,
+          "peakDepthM": 3.628533771919133,
+          "p99": 0.03943839439565385,
+          "p50": 0.0039293574732847895,
+          "maxTexels": 15.51233463960572,
+          "depthMaxPxAt4m": 0.7946140596351794
+        },
+        "bakeSource": {
+          "max": 0.40102434671707293,
+          "peakDepthM": 4.055414348913128,
+          "p99": 0.043667681270184895,
+          "p50": 0.004295514488099121,
+          "maxTexels": 14.049199406642929,
+          "depthMaxPxAt4m": 0.8125949950024691,
+          "limit": 0.43324502085571204,
+          "pass": true,
+          "depthPass": true
+        },
+        "classicBake": {
+          "max": 0.6812534080281745,
+          "peakDepthM": 3.069143455313645,
+          "p99": 0.05723939509161709,
+          "p50": 0.005440929762014521,
+          "maxTexels": 23.645547692074945,
+          "depthMaxPxAt4m": 1.2546297361879521,
+          "limit": 0.8664900417114241,
+          "pass": true,
+          "depthPass": true
+        },
+        "pass": true
+      },
+      "pass": true
+    }
+  ],
+  "pass": false
+}

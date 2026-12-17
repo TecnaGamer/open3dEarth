@@ -55,8 +55,13 @@ def test_default_replay(core, opts):
     assert prof.simulate(query, raw=True) == prof.simulate(query, old, raw=True)
 
 
-ARMS = {"classic": "", "baked": "&bake=1", "upload": "&bake=1&warmup=1",
-        "repeat": "", "per_draw": "&bake=1"}
+ARMS = {
+    "classic": "/index.html?core=1&bake=0&warmup=0&fix=10,14",
+    "repeat": "/index.html?core=1&bake=0&warmup=0&fix=10,14",
+    "baked": "/index.html?core=1&bake=1&warmup=0&fix=10,14",
+    "per_draw": "/index.html?core=1&bake=1&warmup=0&fix=10,14",
+    "upload": "/index.html?core=1&bake=1&warmup=1&fix=10,14",
+}
 
 
 @pytest.fixture(scope="module")
@@ -195,7 +200,8 @@ def browser_run(site, scratch):
     addEventListener('unhandledrejection',e=>browserErrors.push(String(e.reason)));
     console.error=(...args)=>browserErrors.push(args.join(' '));</script>"""
     (local / "index.html").write_text((site / "index.html").read_text().replace("<head>", "<head>"+hook))
-    for name, flags in ARMS.items():
+    for name, path in ARMS.items():
+        url = "http://127.0.0.1:8961" + path
         reader = src.replace(branch, branch.replace("if(baked)", "if(false)")) if name == "per_draw" else src
         (local / "reader.js").write_text(reader)
         out = scratch / name
@@ -205,14 +211,14 @@ def browser_run(site, scratch):
                 import urllib.request
                 for _ in range(100):
                     try:
-                        with urllib.request.urlopen("http://127.0.0.1:8961/index.html", timeout=1):
+                        with urllib.request.urlopen(url, timeout=1):
                             break
                     except OSError:
                         time.sleep(.05)
                 with subprocess.Popen(["chromium", "--headless=new", "--no-sandbox", "--use-gl=angle",
                                        "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--window-size=480,320",
                                        "--user-data-dir="+str(out / "profile"),
-                                       "http://127.0.0.1:8961/index.html?core=1&fix=10,14"+flags]) as chrome:
+                                       url]) as chrome:
                     try:
                         for _ in range(2400):
                             if (out / "result").exists():

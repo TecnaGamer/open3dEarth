@@ -50,6 +50,15 @@ function probe(sc){
 
 
 def simulate(query, reader=None, *, raw=False, compile_probe=False):
+    # CPU replays share this entry point. Preserve raw + and %2B parser fixtures.
+    from urllib.parse import parse_qs
+    params = parse_qs(query, keep_blank_values=True)
+    for key in ("core", "bake", "warmup"):
+        if key not in params:
+            query += f"&{key}=0"
+    # The precedence test specifically exercises absence versus an empty fix.
+    if "fix" not in params and not compile_probe:
+        query += "&fix=10" if params.get("core") == ["1"] else "&fix=1,2"
     enabled = "prof=1" in query
     src = SIM.read_text().replace("function makeRenderer()", GL + "function makeRenderer()")
     src = src.replace("return {getExtension:function(){return null;}};", "return gl;")
