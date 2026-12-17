@@ -14,16 +14,36 @@ const sha=b=>createHash('sha256').update(b).digest('hex');
 const tiles=parse(local('r24d-uv.json')).tiles;
 const W=2541,H=1055;
 const pins=local('r24e0-site.sha256');
-const planHash='ea9a2a2fdd1e402ca76d622ca484bc03a1626526127f397b93f0a8f9b71473f1';
+const planHash='5dc2f9bb38debcb335ee645775a9e19d7e4708d25c2a5de04af78613801522cb';
+export function validateEntries(entries){
+  const B=entries.filter(e=>e.step==='B'),street=entries.filter(e=>e.mode==='stream');
+  const fixed=entries.filter(e=>e.frames===300);
+  assert(entries.length===40&&B.length===32&&street.length===6&&fixed.length===2&&
+    new Set(entries.map(e=>e.id)).size===40,'entry inventory');
+  for(let i=0;i<6;i+=2){
+    const [a,b]=street.slice(i,i+2);
+    assert(a.arm==='classic'&&b.arm==='bake'&&a.rep===b.rep&&a.rep===1+i/2,'same rep required');
+  }
+  assert(fixed[0].arm==='classic'&&fixed[1].arm==='bake'&&fixed.every(e=>e.views.length===7),'static pair');
+  assert([...entries,...dryEntries(entries)].reduce((s,e)=>s+e.timeout,0)<=35*60,'timeout sum');
+}
+function dryEntries(entries){
+  return [entries[0],entries[38]].map(e=>({...e,id:'dry_'+e.id}));
+}
 export function checkedPlan(bytes){
   assert.equal(sha(bytes),planHash,'plan hash mismatch');
   const entries=parse(bytes);
-  assert(entries.length===40&&entries.every(e=>e.childHash===sha(pins)));
+  validateEntries(entries);
+  assert(entries.every(e=>e.childHash===sha(pins)));
   return entries;
 }
 function verify(site){
   const names=['plans/plan_r24e0.json'];
-  checkedPlan(readFileSync(join(site,names[0])));
+  const entries=checkedPlan(readFileSync(join(site,names[0])));
+  names.push('plans/dry_r24e0.json');
+  const dry=readFileSync(join(site,names[1]));
+  assert.equal(sha(dry),'116fe27277ee13358595d02ac5068e3369f7ff6c5fe41a156aa68c1c5595ef31','dry hash');
+  assert.deepEqual(parse(dry),dryEntries(entries));
   for(const line of pins.toString().trim().split('\n')){
     const [hash,name]=line.split('  r24e0/');
     names.push(name);
@@ -62,7 +82,9 @@ function nearEdge(a,w,h,i){
 export function pixels({classic:a,repeat,perDraw,bake:b},w,h){
   const n=w*h,delta=new Uint8Array(n),histogram=Array(256).fill(0);
   for(const buf of [a,b,repeat,perDraw])assert(buf.length===4*n&&n>0,'RGBA length');
-  let repeatPx=0,groupPx=0,offEdge=0,max=0,patches=0,largest=0,firstFailure=null;
+  let repeatPx=0,groupPx=0,offEdge=0,max=0,peak=null,offEdgePeak=null;
+  const bands=[null,null,null];
+  const point=(i,d)=>({x:i%w,y:h-1-Math.floor(i/w),delta:d});
   for(let i=0;i<n;i++){
     const j=4*i;
     let d=0,r=0,g=0;
@@ -72,32 +94,46 @@ export function pixels({classic:a,repeat,perDraw,bake:b},w,h){
     }
     if(r)repeatPx++;
     if(g)groupPx++;
-    delta[i]=d;histogram[d]++;max=Math.max(max,d);
-    if(d>=STRONG&&!nearEdge(a,w,h,i))offEdge++;
+    delta[i]=d;histogram[d]++;
+    if(d>max){max=d;peak=point(i,d);}
+    const band=2-Math.floor(3*Math.floor(i/w)/h);
+    if(d>(bands[band]?.delta??0))bands[band]=point(i,d);
+    if(d>=STRONG&&!nearEdge(a,w,h,i)){
+      offEdge++;
+      if(d>(offEdgePeak?.delta??0))offEdgePeak=point(i,d);
+    }
   }
-  // R2-4c connectivity: all changed pixels, including one-step neighbours.
+  // §3.3 and review 1. Preserve mixed-component failures AND independently
+  // find undiluted 8-connected patches. One-step bridges cannot hide a defect.
   const q=new Int32Array(n);
-  for(let i=0;i<n;i++)if(delta[i]){
-    let total=delta[i],size=1;
-    q[0]=i;delta[i]=0;
-    for(let head=0;head<size;head++){
-      const k=q[head],x=k%w;
-      for(let row=k-w;row<=k+w;row+=w){
-        if(row<0||row>=n)continue;
-        for(let j=row-(x>0);j<=row+(x<w-1);j++)if(delta[j]){
-          total+=delta[j];delta[j]=0;q[size++]=j;
+  function componentsAbove(limit){
+    const seen=new Uint8Array(n);
+    let components=0,patches=0,largest=0,firstFailure=null;
+    for(let i=0;i<n;i++)if(delta[i]>limit&&!seen[i]){
+      components++;
+      let total=delta[i],size=1;
+      q[0]=i;seen[i]=1;
+      for(let head=0;head<size;head++){
+        const k=q[head],x=k%w;
+        for(let row=k-w;row<=k+w;row+=w){
+          if(row<0||row>=n)continue;
+          for(let j=row-(x>0);j<=row+(x<w-1);j++)if(delta[j]>limit&&!seen[j]){
+            total+=delta[j];seen[j]=1;q[size++]=j;
+          }
         }
       }
+      largest=Math.max(largest,size);
+      if(size>=AREA&&total>MEAN*size){
+        patches++;
+        firstFailure??={...point(i,delta[i]),size,mean:total/size};
+      }
     }
-    largest=Math.max(largest,size);
-    if(size>=AREA&&total>MEAN*size){
-      patches++;
-      firstFailure??={x:i%w,yFromBottom:Math.floor(i/w),size,mean:total/size};
-    }
+    return {components,patches,largest,firstFailure};
   }
-  const rule1=!repeatPx&&!groupPx,rule2=!offEdge&&!patches;
-  return {pass:rule1&&rule2,rule1,rule2,repeatPx,groupPx,offEdge,patches,firstFailure,
-    largest,changed:n-histogram[0],share:(n-histogram[0])/n,max,histogram};
+  const changed=componentsAbove(0),aboveFour=componentsAbove(MEAN);
+  const rule1=!repeatPx&&!groupPx,rule2=!offEdge&&!changed.patches&&!aboveFour.patches;
+  return {pass:rule1&&rule2,rule1,rule2,repeatPx,groupPx,offEdge,offEdgePeak,peak,bands,
+    ...changed,aboveFour,changed:n-histogram[0],share:(n-histogram[0])/n,max,histogram};
 }
 
 const stats=a=>({p50:F.pct(a,.5),p95:F.pct(a,.95),max:F.pct(a,1)});
@@ -111,7 +147,7 @@ export function timing(a,b,street){
   const classic=submissions(a),bake=submissions(b);
   const delta=stats(b.map((x,i)=>x.render-a[i].render));
   const T1=delta.p50<=.5&&delta.p95<=1,T2=street?bake.calls.max<=1000:null;
-  return {n:b.length,classic,bake,delta,T1,T2,pass:T1&&T2!==false};
+  return {n:b.length,classic,bake,delta,T1,T2,pass:T1};
 }
 
 // Keep charge and show+five / VAO exclusions identical to D2. Do not
@@ -140,7 +176,7 @@ export function streetPair(a,b){
   const denseTiming=timing(left,right,true);
   const classic=submissions(a.run.filter(clean)),bake=submissions(b.run.filter(clean));
   const T2=bake.calls.max<=1000;
-  return {denseTiming,classic,bake,T1:denseTiming.T1,T2,pass:denseTiming.T1&&T2,
+  return {denseTiming,n:denseTiming.n,classic,bake,T1:denseTiming.T1,T2,pass:denseTiming.T1,
     chargedMs:{classic:charge(a),bake:charge(b)},matched:prior.matched,unmatched:prior.unmatched};
 }
 
@@ -149,25 +185,65 @@ function chunk(tag,data){
   const body=Buffer.concat([Buffer.from(tag),data]);
   return Buffer.concat([uint(data.length),body,uint(crc32(body))]);
 }
-// Stack classic above bake at 1:1. WebGL rows are bottom first.
-export function png(pair,w,h,y,height){
-  const stride=w*4,rows=Buffer.alloc(pair.length*height*(stride+1));
-  let offset=1;
-  for(const image of pair)for(let i=0;i<height;i++){
-    const start=(h-y-i-1)*stride;
-    assert.equal(image.copy(rows,offset,start,start+stride),stride);
-    offset+=stride+1;
+// Native pixels, top-left coordinates. Reverse WebGL rows exactly once.
+export function png(pair,w,h,y,height,x=0,width=w){
+  assert(pair.length===2&&x>=0&&y>=0&&x+width<=w&&y+height<=h&&width<=512);
+  const stride=width*4,rows=Buffer.alloc(height*(2*stride+1));
+  for(let i=0;i<height;i++)for(let arm=0;arm<2;arm++){
+    const start=((h-y-i-1)*w+x)*4,offset=i*(2*stride+1)+1+arm*stride;
+    assert.equal(pair[arm].copy(rows,offset,start,start+stride),stride);
   }
   return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),
-    chunk('IHDR',Buffer.concat([uint(w),uint(height*pair.length),Buffer.from([8,6,0,0,0])])),
+    chunk('IHDR',Buffer.concat([uint(2*width),uint(height),Buffer.from([8,6,0,0,0])])),
     chunk('IDAT',deflateSync(rows,{level:2})),chunk('IEND',Buffer.alloc(0))]);
 }
-function crops(dir,id,pair){
-  return [['window-reveal',270],['arch-or-cornice',0],['wall-ground',H-512]].map(([feature,y])=>{
-    const file=id+'-'+feature+'.png';
-    writeFileSync(join(dir,file),png(pair,W,H,y,512),{flag:'wx'});
-    return {file,feature,x:0,y,width:W,height:512,order:['classic','bake'],review:'PENDING'};
+const origin=(c,bound,size)=>Math.max(0,Math.min(bound-size,c-size/2));
+export function focus(pair,w,h,x,y,size=256){
+  assert([x,y,size].every(Number.isSafeInteger)&&x>=0&&x<w&&y>=0&&y<h&&
+    size>0&&size<=Math.min(w,h)&&size%2===0,'invalid crop');
+  return png(pair,w,h,origin(y,h,size),size,origin(x,w,size),size);
+}
+// Fable can centre a confirmed feature after inspecting the grid. Refuse
+// mismatched frames even if the same plan was used in another window.
+function recrop(planFile,raw,reportFile,view,rep,x,y,file){
+  const entries=checkedPlan(readFileSync(planFile));
+  const report=parse(readFileSync(reportFile));
+  assert.equal(report.planHash,planHash);
+  const row=report.B.find(v=>v.id===view&&v.rep===Number(rep));
+  assert(row,'unknown view or rep');
+  const pair=['classic','bake'].map((arm,i)=>{
+    const e=entries.find(v=>v.step==='B'&&v.rep===row.rep&&v.views[0].id===view&&v.arm===arm);
+    const r=parse(readFileSync(join(raw,e.id+'.json')));
+    checkRun(r,e,report.gpuName);
+    const rgba=fixture(r,e,{});
+    assert.equal(sha(rgba),row.imageHashes[i],'different capture');
+    return rgba;
   });
+  writeFileSync(file,focus(pair,W,H,Number(x),Number(y)),{flag:'wx'});
+}
+function crops(dir,id,pair,v){
+  const list=[];
+  function save(feature,x,y,width,height,target=null){
+    const file=id+'-'+feature+'.png';
+    writeFileSync(join(dir,file),png(pair,W,H,y,height,x,width),{flag:'wx'});
+    list.push({id,file,feature,x,y,width,height,target,order:['classic','bake']});
+  }
+  function center(feature,p,size){
+    save(feature,origin(p.x,W,size),origin(p.y,H,size),size,size,p);
+  }
+  // Search cues only. Fable confirms the actual feature against the complete
+  // overlapping grid. A zero-difference third falls back to its centre.
+  ['arch-or-cornice','window-reveal','wall-ground'].forEach((name,i)=>{
+    center(name,v.bands[i]??{x:Math.floor(W/2),y:Math.floor((i+.5)*H/3),delta:0},512);
+  });
+  for(const [name,p] of [['peak',v.peak],['off-edge',v.offEdgePeak],
+    ['mixed-patch',v.firstFailure],['above-four-patch',v.aboveFour.firstFailure]]){
+    if(p)center(name,p,192);
+  }
+  for(let j=0;j<3;j++)for(let i=0;i<5;i++){
+    save('grid-'+j+'-'+i,Math.round(i*(W-512)/4),Math.round(j*(H-400)/2),512,400);
+  }
+  return list;
 }
 
 const L=([x,y,z])=>[x,z,-y];
@@ -233,34 +309,72 @@ export function stream(r,e){
   });
   return reduced;
 }
+function inventory(raw,entries,plan){
+  const names=[...entries.map(e=>e.id),plan+'__done'].map(s=>s+'.json');
+  assert.deepEqual(readdirSync(raw).sort(),names.sort(),'inventory');
+  return id=>parse(readFileSync(join(raw,id+'.json')));
+}
+function complete(d,plan,count){
+  assert(d.plan===plan&&d.finished===true&&d.done===count&&d.total===count&&d.attempt===1&&
+    !d.errors.length&&!d.retries&&d.hidden===false&&d.current===null,'suite incomplete');
+}
+function checkRun(r,e,gpu){
+  assert.deepEqual(r.entry,e,'entry');
+  assert(r.id===e.id&&r.attempt===1&&!r.error&&r.hidden===false&&r.wallMs>0&&r.wallMs<=e.timeout*1000,'run');
+  assert(r.gpuName===(gpu??r.gpuName)&&typeof r.gpuName==='string'&&/3060|7900.*XTX/i.test(r.gpuName)&&
+    !/swiftshader|software|llvmpipe|basic render/i.test(r.gpuName),'renderer');
+  return r.gpuName;
+}
+export function dryRun(entries,read){
+  complete(read('dry_r24e0__done'),'dry_r24e0',2);
+  const reference={};
+  let gpu;
+  for(const e of dryEntries(entries)){
+    const r=read(e.id);
+    gpu=checkRun(r,e,gpu);
+    const samples=fixture(r,e,reference);
+    if(e.frames)samples.forEach(submissions);
+  }
+  assert(/3060/.test(gpu)&&/D3D11|Direct3D11/i.test(gpu),'dry renderer');
+}
+function dry(planFile,raw){
+  const entries=checkedPlan(readFileSync(planFile));
+  dryRun(entries,inventory(raw,dryEntries(entries),'dry_r24e0'));
+  console.log('LOCAL-MEASURED dry capture and seven-view static batch accepted');
+}
 function reduce(planFile,raw,out){
   const entries=checkedPlan(readFileSync(planFile));
-  const done='plan_r24e0__done';
-  assert.deepEqual(readdirSync(raw).sort(),[...entries.map(e=>e.id),done].map(s=>s+'.json').sort(),'inventory');
-  const read=id=>parse(readFileSync(join(raw,id+'.json')));
-  printReport(report(entries,read,out));
+  printReport(report(entries,inventory(raw,entries,'plan_r24e0'),out));
+}
+const T2Label='T2 (ESTIMATE, predicted FAIL; classic baseline also exceeds it)';
+export function verdict(B,street,fixed){
+  assert(B.length===8&&street.length===3&&fixed.length===7,'result coverage');
+  const rows=[...street,...fixed];
+  return {Bnumeric:B.every(x=>x.pass&&x.stable),Cnumeric:rows.every(x=>x.T1),
+    T1:{gate:true,pass:rows.every(x=>x.T1)},
+    T2:{label:T2Label,gate:false,limit:1000,pass:rows.every(x=>x.T2!==false),
+      reason:'DEDUCED — pre-window amendment. No integrated-device measurement and D classic also exceeds the estimate.'}};
 }
 export function report(entries,read,out){
-  const d=read('plan_r24e0__done');
-  assert(d.plan==='plan_r24e0'&&d.finished===true&&d.done===40&&d.total===40&&d.attempt===1&&
-    !d.errors.length&&!d.retries&&d.hidden===false&&d.current===null,'suite incomplete');
+  validateEntries(entries);
+  complete(read('plan_r24e0__done'),'plan_r24e0',40);
   mkdirSync(out);
   const reference={},B=[],street=[],fixed=[],cropList=[],first={};
   let gpuName,arms={},control,staticControl,env;
   for(const e of entries){
     const r=read(e.id);
-    assert.deepEqual(r.entry,e,'entry');
-    assert(r.id===e.id&&r.attempt===1&&!r.error&&r.hidden===false&&r.wallMs>0&&r.wallMs<=e.timeout*1000,'run');
-    gpuName??=r.gpuName;
-    assert(r.gpuName===gpuName&&typeof gpuName==='string'&&/3060|7900.*XTX/i.test(gpuName)&&
-      !/swiftshader|software|llvmpipe|basic render/i.test(gpuName),'renderer');
+    gpuName=checkRun(r,e,gpuName);
     if(e.mode==='stream'){
       const {w,h,dpr,ua}=r.env;
       env??={w,h,dpr,ua};
       assert.deepEqual({w,h,dpr,ua},env);
       const run=stream(r,e);
-      if(e.arm==='classic')control=run;
-      else street.push({rep:e.rep,...streetPair(control,run)});
+      if(e.arm==='classic')control={rep:e.rep,run};
+      else {
+        assert.equal(control?.rep,e.rep,'same rep required');
+        street.push({rep:e.rep,...streetPair(control.run,run)});
+        control=null;
+      }
     }else{
       const result=fixture(r,e,reference);
       if(e.step==='B'){
@@ -271,8 +385,8 @@ export function report(entries,read,out){
           const hashes=[sha(arms.classic),sha(arms.bake)];
           first[id]??=hashes;
           const stable=hashes.every((h,i)=>h===first[id][i]);
-          B.push({id,rep:e.rep,...verdict,stable});
-          if(e.rep===1||!stable)cropList.push(...crops(out,id+'-r'+e.rep,[arms.classic,arms.bake]));
+          B.push({id,rep:e.rep,...verdict,stable,imageHashes:hashes});
+          if(e.rep===1||!stable)cropList.push(...crops(out,id+'-r'+e.rep,[arms.classic,arms.bake],verdict));
           arms={};
         }
       }else if(e.arm==='classic')staticControl=result;
@@ -283,19 +397,31 @@ export function report(entries,read,out){
   const report={label:'LOCAL-MEASURED',planHash,gpuName,env,B,street,fixed,
     denseChargedMedianMs:Object.fromEntries(['classic','bake'].map(arm=>
       [arm,F.pct(street.map(s=>s.chargedMs[arm].p50),.5)])),
-    Bnumeric:B.every(x=>x.pass&&x.stable),Cnumeric:[...street,...fixed].every(x=>x.pass),
+    ...verdict(B,street,fixed),
+    cropIndex:'crops-E.json',
+    orderResidual:'DEDUCED — classic always first, ABABAB street and one static pair. Order and drift are not balanced.',
+    streetPrior:'HYPOTHESIS — street T1 p95 may be borderline. D replay used synthetic membership.',
     Cscope:windows?'Windows gate':'report only, Windows gate pending',
     F2:'HOLD — Step A fixed gate failed, 1.3493 px > 1.1000 px',
     visual:'PENDING — native-scale review required',cropList,flip:'HOLD'};
+  writeFileSync(join(out,report.cropIndex),JSON.stringify(cropList,null,2)+'\n',{flag:'wx'});
   writeFileSync(join(out,'report-E.json'),JSON.stringify(report,null,2)+'\n',{flag:'wx'});
   return report;
 }
 function printReport(report){
+  console.log(T2Label,'report only',report.T2.pass?'PASS':'FAIL');
+  for(const x of [...report.street,...report.fixed]){
+    console.log(x.id??'street rep '+x.rep,'T1',x.T1?'PASS':'FAIL','n',x.n,
+      'p50/p95 ms',(x.denseTiming??x).delta.p50,(x.denseTiming??x).delta.p95,
+      'T2',x.T2===null?'exempt':x.T2?'PASS':'FAIL','max calls classic',x.classic.calls.max,'bake',x.bake.calls.max);
+  }
   console.log('LOCAL-MEASURED B numeric',report.Bnumeric,'C numeric',report.Cnumeric,report.Cscope,'flip HOLD');
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const [action,...args]=process.argv.slice(2);
   if(action==='verify'&&args.length===1)verify(args[0]);
+  else if(action==='dry'&&args.length===2)dry(...args);
+  else if(action==='focus'&&args.length===8)recrop(...args);
   else if(action==='reduce'&&args.length===3)reduce(...args);
-  else throw Error('verify SITE | reduce PLAN RAW NEW_OUTPUT');
+  else throw Error('verify SITE | dry PLAN RAW | focus PLAN RAW REPORT VIEW REP X Y NEW.png | reduce PLAN RAW NEW_OUTPUT');
 }

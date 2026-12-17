@@ -55,7 +55,7 @@ def plan(poses, base, child):
             q += '&static=1' if step == 'C' else '&view=' + view
         entry = dict(id=f'r24e0_{step}_{rep}_{view}_{arm}', step=step, rep=rep, arm=arm,
                      page='observed.html' if street else 'pixel.html', q=q, kind='fly',
-                     timeout=120 if step == 'C' else 60, siteHash=base, childHash=child)
+                     timeout=65 if street else 90 if step == 'C' else 22, siteHash=base, childHash=child)
         if street:
             entry.update(speed=30, mode='stream')
         else:
@@ -116,7 +116,11 @@ function interrupt(){
   if(prof)fs.rmSync(prof,{recursive:true,force:true,maxRetries:5});
   process.exit(2);
 }
-setTimeout(interrupt,40*60*1000);
+// Both launches use the same reservation clock. Leave three minutes for cleanup.
+const windowStart=Number(plans.pop()),elapsed=Date.now()-windowStart;
+if(!Number.isSafeInteger(windowStart)||elapsed<0||elapsed>=32*60000||
+   plans.length!==1||!['dry_r24e0','plan_r24e0'].includes(plans[0]))throw Error('window or plan');
+setTimeout(interrupt,32*60000-elapsed);
 process.on('SIGINT'""")
     src = edit(src, "()=>{cleanup();process.exit(2);});process.on('SIGTERM',()=>{cleanup();process.exit(2);});",
                "interrupt);process.on('SIGTERM',interrupt);")
@@ -168,6 +172,13 @@ def stage(data, out):
     for name, buf in pair.items():
         put(ops / name, buf)
     put(site / 'plans/plan_r24e0.json', entries)
+    full = json.loads(entries)
+    dry = [dict(e, id='dry_' + e['id']) for e in (full[0], full[38])]
+    put(site / 'plans/dry_r24e0.json', json.dumps(dry, indent=1).encode())
+    seconds = sum(e['timeout'] for e in full + dry)
+    if seconds > 35 * 60:
+        raise ValueError('window exceeded')
+    print('DEDUCED entry timeout sum including dry run', seconds, 'seconds')
     print('LOCAL-MEASURED plan SHA256', digest(entries))
     minutes = [3, 6, 8, 3, 5]
     print('ESTIMATE R2-56 §3.6 pin/warm, B, street including charge, static, margin', minutes,

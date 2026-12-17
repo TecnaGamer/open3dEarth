@@ -102,3 +102,39 @@ steady maxima were 1,261 calls. Historical files lack per-frame L2 visibility.
 The smoke rejects those rows for E, then uses synthetic membership, static samples
 and full-size solid images for integration. No historical dense T1 verdict.
 No browser, GPU, Windows session or real feature placement was tested here.
+
+### Review disposition
+
+DEDUCED — R2-4e0-B-2 supersedes the earlier Tooling instructions for the bundle,
+visual read and timing disposition. The coordinator amended T2 on 2026-12-16
+before any E measurement. T1 alone gates Cnumeric. The absolute call estimate
+lacks supporting integrated-device measurements and the classic default already
+exceeds it. Keep the 1,000-call comparison visible for every steady street frame.
+
+LOCAL-MEASURED — Reviewed-copy anchor for `tools/r24e0-tools.sha256` is
+`17ec51b3cb785f3c1695fa9ddbac10fd22ddfe4262a8dda0a008b038fe623026`.
+The new bundle is under `/tmp/claude-1000/r24e0-b-2/bundle`. The regenerated
+273-file child manifest is byte-identical. Both plan files are separately
+checked. The full plan SHA256 is
+`5dc2f9bb38debcb335ee645775a9e19d7e4708d25c2a5de04af78613801522cb`.
+
+| Finding ID | Change |
+|---|---|
+| 1 | DEDUCED — Keep the mixed-component mean test and independently count 8-connected components above delta 4. Any such patch of 64 pixels fails. LOCAL-MEASURED — The 16 × 16 delta-16 block fails alone and surrounded by delta-1 noise. |
+| 2 | ESTIMATE — T2 (ESTIMATE, predicted FAIL; classic baseline also exceeds it) is reported without gating. LOCAL-MEASURED — D steady maxima in each of three reps were 1,066 classic and 1,261 bake. Both maxima accompany the E verdicts. |
+| 3 | DEDUCED — crops-E.json indexes native left/right pairs up to 1,024 pixels wide, extrema, failing patches, three feature candidates and an overlapping grid. Fable confirms actual features, requests focused crops as needed and writes results_r24e0/visual-E.md. Missing detail holds. |
+| 4 | ESTIMATE — About 25 minutes in a 40-minute reservation. DEDUCED — The shared watchdog stops driving at minute 32 for cleanup by minute 35. Entry timeouts including dry entries total 1,386 seconds. |
+| 5 | DEDUCED — The injected fixture remains untested in a browser. The Windows PC must pass a separate F1 classic capture and classic static batch before measurement. Quarantine dry evidence and abort on any failure. |
+| 6 | LOCAL-MEASURED — The tools manifest digest above anchors the runbook's before and after checks. Runtime binaries remain version-recorded only. |
+| 7 | DEDUCED — The report names unbalanced order and drift for the classic-first street and single static pairs. |
+| 8 | DEDUCED — Assert 32/6/2 input entries, 8/3/7 reduced rows and same-rep street controls before accepting a verdict. |
+| 9 | DEDUCED — The runbook names the stable gate. Any classic or bake change across reps fails Bnumeric. |
+| 10 | DEDUCED — Print dense matched n beside each street T1 and retain coverage of all eight dense tiles. No new sample floor. |
+| 11 | HYPOTHESIS — Street T1 p95 may be borderline. LOCAL-MEASURED — With synthetic membership only, D replay yielded n of 1,015 / 1,015 / 1,020 and p95 of 1.3 / 1.0 / 1.0 ms. These cannot establish E performance. |
+| 12 | LOCAL-MEASURED — Four off-edge strong pixels in the old small D marking view remain an offline regression control. The F-view edge gate is unchanged. |
+
+LOCAL-MEASURED — Six initial regressions failed on the reviewed tooling. The
+focused crop test also failed before implementation. All 30 tests in the E
+reducer, D reducer and E flag suites passed. Offline smoke exercised the two dry
+schemas, rejected a truncated static batch and confirmed the indexed synthetic
+peak. No browser, GPU or Windows execution. F2 remains on HOLD.

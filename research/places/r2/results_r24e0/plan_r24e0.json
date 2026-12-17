@@ -7,7 +7,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F1",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -35,7 +35,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&perDraw=1&view=F1",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -63,7 +63,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&view=F1",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -91,7 +91,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F1",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -119,7 +119,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F2",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -147,7 +147,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&perDraw=1&view=F2",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -175,7 +175,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&view=F2",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -203,7 +203,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F2",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -231,7 +231,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F3",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -259,7 +259,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&perDraw=1&view=F3",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -287,7 +287,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&view=F3",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -315,7 +315,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F3",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -343,7 +343,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F4",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -371,7 +371,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&perDraw=1&view=F4",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -399,7 +399,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&view=F4",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -427,7 +427,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F4",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -455,7 +455,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F1",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -483,7 +483,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&perDraw=1&view=F1",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -511,7 +511,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&view=F1",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -539,7 +539,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F1",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -567,7 +567,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F2",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -595,7 +595,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&perDraw=1&view=F2",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -623,7 +623,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&view=F2",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -651,7 +651,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F2",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -679,7 +679,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F3",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -707,7 +707,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&perDraw=1&view=F3",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -735,7 +735,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&view=F3",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -763,7 +763,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F3",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -791,7 +791,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F4",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -819,7 +819,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&perDraw=1&view=F4",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -847,7 +847,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&view=F4",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -875,7 +875,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&view=F4",
   "kind": "fly",
-  "timeout": 60,
+  "timeout": 22,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -903,7 +903,7 @@
   "page": "observed.html",
   "q": "core=1&bake=0&warmup=0&fix=10,14&prof=1&fly=street&speed=30&flymode=stream",
   "kind": "fly",
-  "timeout": 120,
+  "timeout": 65,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "speed": 30,
@@ -917,7 +917,7 @@
   "page": "observed.html",
   "q": "core=1&bake=1&warmup=0&fix=10,14&prof=1&fly=street&speed=30&flymode=stream",
   "kind": "fly",
-  "timeout": 120,
+  "timeout": 65,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "speed": 30,
@@ -931,7 +931,7 @@
   "page": "observed.html",
   "q": "core=1&bake=0&warmup=0&fix=10,14&prof=1&fly=street&speed=30&flymode=stream",
   "kind": "fly",
-  "timeout": 120,
+  "timeout": 65,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "speed": 30,
@@ -945,7 +945,7 @@
   "page": "observed.html",
   "q": "core=1&bake=1&warmup=0&fix=10,14&prof=1&fly=street&speed=30&flymode=stream",
   "kind": "fly",
-  "timeout": 120,
+  "timeout": 65,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "speed": 30,
@@ -959,7 +959,7 @@
   "page": "observed.html",
   "q": "core=1&bake=0&warmup=0&fix=10,14&prof=1&fly=street&speed=30&flymode=stream",
   "kind": "fly",
-  "timeout": 120,
+  "timeout": 65,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "speed": 30,
@@ -973,7 +973,7 @@
   "page": "observed.html",
   "q": "core=1&bake=1&warmup=0&fix=10,14&prof=1&fly=street&speed=30&flymode=stream",
   "kind": "fly",
-  "timeout": 120,
+  "timeout": 65,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "speed": 30,
@@ -987,7 +987,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=0&warmup=0&fix=10&static=1",
   "kind": "fly",
-  "timeout": 120,
+  "timeout": 90,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
@@ -1093,7 +1093,7 @@
   "page": "pixel.html",
   "q": "core=1&bake=1&warmup=0&fix=10&static=1",
   "kind": "fly",
-  "timeout": 120,
+  "timeout": 90,
   "siteHash": "8e11cb06b981772559c90168b0b875307ffce771905fd9864cd47856a9e184a2",
   "childHash": "535ff3e8a9c52250da028de28fb2b18b7c4c37a4f2a2b25df33f7386cd5f6a0e",
   "views": [
