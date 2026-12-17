@@ -154,19 +154,17 @@ class Plan:
         return {m for d in self.tiles.values() for m in d} | {m for _, t in self.hgrd.values() for m in t}
 
     # ---- objects ---------------------------------------------------------------------------------------------------
-    def _mesh(self, origin, parts):
-        P = np.concatenate([p for p, _, _, _ in parts])
-        base = np.cumsum([0] + [len(p) for p, _, _, _ in parts])
-        T = np.concatenate([t + b for (_, _, _, t), b in zip(parts, base)])
-        N = np.concatenate([n for _, n, _, _ in parts]) if parts[0][1] is not None else None
-        UV = np.concatenate([u for _, _, u, _ in parts]) if parts[0][2] is not None else None
-        if any((n is None) != (N is None) or (u is None) != (UV is None) for _, n, u, _ in parts):
-            raise GeomError("parts of one material differ in their attributes")
-        Pq = np.round((P - origin) * 1000).astype(np.int64)
-        UVq = None
-        if UV is not None:
-            UVq = np.round(UV * G.UV_UNITS).astype(np.int64)
-        return (Pq, N, UVq, T), (P - origin, N, UV, T)
+    def format2_tiles(self, fac_dir, fac_info):
+        """Adapt the Fells collectors to the same per-tile inputs as the chunk stores."""
+        from .tilewriter import Tile
+        fac_info = fac_info or {}
+        keys = set(self.tiles) | set(self.hgrd) | {(2, *xy) for xy in fac_info}
+        for key in sorted(keys):
+            lv, x, y = key
+            fac = fac_info.get((x, y)) if lv == 2 else None
+            if fac is not None:
+                fac = dict(fac, data=(fac_dir / fac["file"]).read_bytes())
+            yield Tile(key, self.tiles.get(key), self.hgrd.get(key), fac, self.baked_step.get(key, 0.0))
 
     def write_objects(self, out_dir: Path, deny, log=print, check=True) -> dict:
         """-> {(lvl, x, y): {"file", "root", "bytes", "raw", "origin", "bbox_gl", "sha256", "gpu_bytes"}}"""
@@ -178,51 +176,13 @@ class Plan:
         info, pairs, manifest = {}, [], []
         try:
             for tk in sorted(set(self.tiles) | set(self.hgrd)):
-                lvl, x, y = tk
-                origin = np.array([x * CELL[lvl], y * CELL[lvl], 0.0])
-                chunks, tm, lo, hi = [], [], np.full(3, np.inf), np.full(3, -np.inf)
-                mats = self.tiles.get(tk, {})
-                common = {"level": lvl, "x": x, "y": y, "codec": 0}
-                if mats:
-                    names = sorted(mats)
-                    enc, truth = [], []
-                    for m in names:
-                        e, t = self._mesh(origin, mats[m])
-                        enc.append(e)
-                        truth.append((m, t))
-                    chunks.append(dict(common, type=b"GMAT",
-                                       payload=json.dumps(names, separators=(",", ":"), ensure_ascii=False).encode()))
-                    chunks.append(dict(common, type=b"GEO2", payload=G2.encode_tile(enc)) if self.fmt == 2 else
-                                  dict(common, type=b"GEOM", payload=G.encode_tile(enc)))
-                    tm += truth
-                if tk in self.hgrd:
-                    payload, truth = self.hgrd[tk]
-                    chunks.append(dict(common, type=b"HGRD", payload=payload))
-                    for m in sorted(truth):
-                        P, N, UV, T = truth[m][0]
-                        tm.append((m, (P - origin, N, UV, T)))
-                for c in chunks:
-                    if fd is not None and fd.text_denied(bytes(c["payload"])):
-                        raise GeomError("a geometry chunk contains a denied identifier")
-                for _, (P, _, _, _) in tm:
-                    g = level_to_gl(P)
-                    lo, hi = np.minimum(lo, g.min(axis=0)), np.maximum(hi, g.max(axis=0))
-                buf = K.write(chunks)
-                t = K.read_table(buf, frozenset(ALLOWED_TYPES))
-                name = f"{lvl}_{x}_{y}"
-                raw = tmp / f"{name}.o3i"
-                raw.write_bytes(buf)
-                dst = out_dir / f"{name}{SUFFIX}"
+                raw = tmp / f"{tk[0]}_{tk[1]}_{tk[2]}.o3i"
+                v, row = prepare_geometry(raw, tk, self.tiles.get(tk), self.hgrd.get(tk),
+                                          self.baked_step.get(tk, 0.0), fd, self.fmt)
+                dst = out_dir / v["file"]
                 pairs.append((raw, dst))
-                og = level_to_gl(origin[None, :])[0]
-                info[tk] = {"file": dst.name, "root": t["root"].hex(), "raw": len(buf), "origin": [float(v) for v in origin],
-                            "bbox_gl": [round(float(v), 2) for v in list(og + lo) + list(og + hi)]}
-                # L0/L1: the baked tile's own quantum (step/2) + the 1 mm stream quantum (0.5 mm) + float32 rounding of a
-                # coordinate up to the cell size from the origin (the GPU value is a float32, as in the baked tile)
-                tol = L2_BUDGET_MM if lvl == 2 else max(L2_BUDGET_MM, self.baked_step.get(tk, 0.0) / 2 * 1000 + 0.5
-                                                        + 2 * CELL[lvl] * 2.0 ** -24 * 1000)
-                manifest.append({"file": str(dst), "truth": str(tmp / f"{name}.truth"), "lvl": lvl, "x": x, "y": y,
-                                 "gpu_budget_mm": tol, "meshes": self._truth(tmp / f"{name}.truth", tm)})
+                info[tk] = v
+                manifest.append(dict(row, file=str(dst)))
             try:
                 brotli(pairs, "compress")
             except FacadeError as e:
@@ -231,43 +191,103 @@ class Plan:
                 data = (out_dir / v["file"]).read_bytes()
                 v["bytes"], v["sha256"] = len(data), hashlib.sha256(data).hexdigest()
             if check:
-                rep = self.check(manifest, tmp)
-                for o in rep["objects"]:
-                    info[(o["lvl"], o["x"], o["y"])].update(gpu_bytes=o["gpu_bytes"],
-                                                              frame_fits=o.get("frameFits"))
-                self.check_report = rep
+                self.check_report = check_geometry(manifest, tmp, info)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         log(f"geometry objects: {len(info)}, {sum(v['bytes'] for v in info.values())} bytes (brotli-11)")
         return info
 
-    @staticmethod
-    def _truth(path: Path, tm) -> list:
-        """corner arrays per mesh, float64 little endian: positions (3 per corner, level metres from the origin), normals
-        (int8 values), uvs -> manifest entries"""
-        out = []
-        with open(path, "wb") as fh:
-            for m, (P, N, UV, T) in tm:
-                c = T.ravel()
-                fh.write(np.ascontiguousarray(P[c], "<f8").tobytes())
-                if N is not None:
-                    fh.write(np.ascontiguousarray(N[c], "<f8").tobytes())
-                if UV is not None:
-                    fh.write(np.ascontiguousarray(UV[c], "<f8").tobytes())
-                out.append({"mat": m, "nt": len(T), "nrm": N is not None, "uv": UV is not None})
-        return out
 
-    def check(self, manifest, tmp: Path) -> dict:
-        mp = tmp / "manifest.json"
-        mp.write_text(json.dumps(manifest))
-        r = node_run("geom_check.mjs", [mp])
-        try:
-            rep = json.loads(r.stdout)
-        except ValueError:
-            raise GeomError("geometry identity check failed to run: " + (r.stderr.strip().splitlines() or ["?"])[-1]) from None
-        if r.returncode != 0 or not rep.get("pass"):
-            raise GeomError("geometry objects do not decode to the generator's triangles: " + "; ".join(rep.get("problems", [])[:5]))
-        return rep
+def _mesh(origin, parts):
+    P = np.concatenate([p for p, _, _, _ in parts])
+    base = np.cumsum([0] + [len(p) for p, _, _, _ in parts])
+    T = np.concatenate([t + b for (_, _, _, t), b in zip(parts, base)])
+    N = np.concatenate([n for _, n, _, _ in parts]) if parts[0][1] is not None else None
+    UV = np.concatenate([u for _, _, u, _ in parts]) if parts[0][2] is not None else None
+    if any((n is None) != (N is None) or (u is None) != (UV is None) for _, n, u, _ in parts):
+        raise GeomError("parts of one material differ in their attributes")
+    Pq = np.round((P - origin) * 1000).astype(np.int64)
+    UVq = None
+    if UV is not None:
+        UVq = np.round(UV * G.UV_UNITS).astype(np.int64)
+    return (Pq, N, UVq, T), (P - origin, N, UV, T)
+
+
+def prepare_geometry(raw, key, mats, hgrd, baked_step, fd, fmt):
+    """Write one raw geometry reference and independent corner truth for geom_check."""
+    lvl, x, y = key
+    origin = np.array([x * CELL[lvl], y * CELL[lvl], 0.0])
+    chunks, tm, lo, hi = [], [], np.full(3, np.inf), np.full(3, -np.inf)
+    common = {"level": lvl, "x": x, "y": y, "codec": 0}
+    if mats:
+        names = sorted(mats)
+        enc = []
+        for m in names:
+            e, t = _mesh(origin, mats[m])
+            enc.append(e)
+            tm.append((m, t))
+        chunks.append(dict(common, type=b"GMAT",
+                           payload=json.dumps(names, separators=(",", ":"), ensure_ascii=False).encode()))
+        chunks.append(dict(common, type=b"GEO2", payload=G2.encode_tile(enc)) if fmt == 2 else
+                      dict(common, type=b"GEOM", payload=G.encode_tile(enc)))
+    if hgrd is not None:
+        payload, truth = hgrd
+        chunks.append(dict(common, type=b"HGRD", payload=payload))
+        for m in sorted(truth):
+            P, N, UV, T = truth[m][0]
+            tm.append((m, (P - origin, N, UV, T)))
+    for c in chunks:
+        if fd is not None and fd.text_denied(bytes(c["payload"])):
+            raise GeomError("a geometry chunk contains a denied identifier")
+    for _, (P, _, _, _) in tm:
+        g = level_to_gl(P)
+        lo, hi = np.minimum(lo, g.min(axis=0)), np.maximum(hi, g.max(axis=0))
+    buf = K.write(chunks)
+    t = K.read_table(buf, frozenset(ALLOWED_TYPES))
+    raw.write_bytes(buf)
+    og = level_to_gl(origin[None, :])[0]
+    info = {"file": f"{lvl}_{x}_{y}{SUFFIX}", "root": t["root"].hex(), "raw": len(buf), "origin": origin.tolist(),
+            "bbox_gl": [round(float(v), 2) for v in list(og + lo) + list(og + hi)]}
+    # L0/L1: half a baked step + half the stream quantum + float32 rounding within the cell.
+    tol = L2_BUDGET_MM if lvl == 2 else max(L2_BUDGET_MM, baked_step / 2 * 1000 + 0.5
+                                            + 2 * CELL[lvl] * 2.0 ** -24 * 1000)
+    truth_path = raw.with_suffix(".truth")
+    return info, {"file": str(raw), "truth": str(truth_path), "lvl": lvl, "x": x, "y": y,
+                  "gpu_budget_mm": tol, "meshes": _truth(truth_path, tm)}
+
+
+def _truth(path: Path, tm) -> list:
+    """corner arrays per mesh, float64 little endian: positions (3 per corner, level metres from the origin), normals
+    (int8 values), uvs -> manifest entries"""
+    out = []
+    with open(path, "wb") as fh:
+        for m, (P, N, UV, T) in tm:
+            c = T.ravel()
+            fh.write(np.ascontiguousarray(P[c], "<f8").tobytes())
+            if N is not None:
+                fh.write(np.ascontiguousarray(N[c], "<f8").tobytes())
+            if UV is not None:
+                fh.write(np.ascontiguousarray(UV[c], "<f8").tobytes())
+            out.append({"mat": m, "nt": len(T), "nrm": N is not None, "uv": UV is not None})
+    return out
+
+
+def check_geometry(manifest, tmp: Path, info) -> dict:
+    mp = tmp / "manifest.json"
+    mp.write_text(json.dumps(manifest))
+    r = node_run("geom_check.mjs", [mp])
+    try:
+        rep = json.loads(r.stdout)
+    except ValueError:
+        raise GeomError("geometry identity check failed to run: " + (r.stderr.strip().splitlines() or ["?"])[-1]) from None
+    if r.returncode != 0 or not rep.get("pass"):
+        raise GeomError("geometry objects do not decode to the generator's triangles: " + "; ".join(rep.get("problems", [])[:5]))
+    checked = {(o["lvl"], o["x"], o["y"]): o for o in rep["objects"]}
+    if len(rep["objects"]) != len(manifest) or checked.keys() != info.keys():
+        raise GeomError("incomplete geometry check")
+    for key, o in checked.items():
+        info[key].update(gpu_bytes=o["gpu_bytes"], frame_fits=o.get("frameFits"))
+    return rep
 
 
 def BASE(name: str) -> str:

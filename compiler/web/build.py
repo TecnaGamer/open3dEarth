@@ -1109,11 +1109,21 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                 n["bbox"] = fb if b is None else \
                     [round(min(b[i], fb[i]), 2) for i in range(3)] + [round(max(b[i], fb[i]), 2) for i in range(3, 6)]
         geo_info, geo_files = None, None
+        obj_info, obj_files = None, None
         if geoms is not None:                            # INSTR-4: objects, identity check, before the build id
-            from . import geoms as GM
+            from . import geoms as GM, objects5 as O5
             try:
-                geo_info = geoms.write_objects(stage / ".geo_objects", deny, log)
-            except GM.GeomError as e:
+                if geoms.fmt == 2:
+                    from .tilewriter import Writer
+                    writer = Writer(stage / ".obj_objects", deny, measure_geometry=True)
+                    obj_info = dict(writer.write_tiles(geoms.format2_tiles(stage / ".fac_objects", fac_info)))
+                    geo_info = {k: v["geo"] for k, v in obj_info.items() if v["geo"]}
+                    geoms.check_report = {"totals": writer.geo_totals}
+                    obj_rep = {"totals": writer.obj_totals}
+                    log(f"tile objects (format 2): {len(obj_info)}, {sum(v['bytes'] for v in obj_info.values())} bytes (brotli-11)")
+                else:
+                    geo_info = geoms.write_objects(stage / ".geo_objects", deny, log)
+            except (GM.GeomError, O5.ObjectError) as e:
                 raise BuildError(str(e)) from None
             geo_files = GM.site_files(stage) if geoms.fmt == 1 else None
             for (lv, tx, ty), v in sorted(geo_info.items()):
@@ -1127,15 +1137,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                     [round(max(b[i], fb[i]), 2) for i in range(3, 6)]
             if any(n["bbox"] is None for n in index_nodes):
                 raise BuildError("a tile has neither a GLB nor a geometry object")
-        obj_info, obj_files = None, None
-        if geoms is not None and geoms.fmt == 2:         # INSTR-5: one object per tile (facade + geometry chunks)
-            from . import objects5 as O5
-            try:
-                obj_info, obj_rep = O5.merge(stage / ".obj_objects", stage / ".fac_objects" if fac_info else None, fac_info,
-                                             stage / ".geo_objects", geo_info,
-                                             GM.JS / "facade_tables.json" if fac_info else None, log)
-            except O5.ObjectError as e:
-                raise BuildError(str(e)) from None
+        if obj_info is not None:
             obj_files = O5.site_files(stage)
             for (lv, tx, ty), v in sorted(obj_info.items()):
                 n = byid[f"{lv}_{tx}_{ty}"]
@@ -1144,9 +1146,8 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                 for part in ("fac", "geo"):
                     if part in n:
                         n[part] = {k: n[part][k] for k in ("origin", "gpu", "frame") if k in n[part]}
-            for d in (".fac_objects", ".geo_objects"):
-                if (stage / d).exists():
-                    shutil.rmtree(stage / d)
+            if fac_info is not None:
+                shutil.rmtree(stage / ".fac_objects")
         h = hashlib.sha256()
         for nid in sorted(blobs):
             h.update(nid.encode() + hashlib.sha256(blobs[nid]).digest())
