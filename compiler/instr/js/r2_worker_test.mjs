@@ -81,17 +81,12 @@ if(parentPort){
     const send=m=>w.postMessage(m);
     const next=async()=>{
       const [m]=await once(w,"message");
+      assert.deepEqual(m.warnings,[]);
+      assert.equal(m.fallback,undefined);
       if(m.type==="error"){
-        // The bad root also fails in the JS fallback, so there is no fallback field.
-        assert.equal(m.warnings.length,1);
-        assert.deepEqual(m.warnings[0].slice(0,2),["reader core fallback",m.id]);
-        assert.deepEqual(m.warnings[0][2],{code:119,stage:"begin",chunk:"",offset:32});
-      }else{
-        assert.deepEqual(m.warnings,m.fallback?[["reader core fallback",m.id,m.fallback]]:[]);
-        if(m.fallback){
-          assert.ok(Number.isInteger(m.fallback.code));
-          assert.equal(typeof m.fallback.stage,"string");
-        }
+        assert.ok(Number.isInteger(m.code));
+        assert.equal(typeof m.stage,"string");
+        assert.ok(!m.blob&&!m.geo&&!m.fac);
       }
       return m;
     };
@@ -107,23 +102,22 @@ if(parentPort){
     send(job(1));send(job(2));send(job(3));
     assert.ok((await next()).blob);
     const m=await next();
-    assert.equal(m.id,2);assert.ok(m.geo.meshes.length);
-    assert.equal(m.fallback.code,901);
+    assert.deepEqual([m.id,m.type,m.stage,m.code],[2,"error","inject",901]);
     assert.ok((await next()).blob);
     send(job(4,{quant:false}));
-    assert.equal((await next()).fallback.stage,"unsupported");
+    assert.equal((await next()).stage,"unsupported");
     send({test:{trap:true}});send(job(5));
-    assert.equal((await next()).fallback.stage,"trap");
+    assert.equal((await next()).stage,"trap");
     send(job(6));
     const fresh=await next();
     assert.ok(fresh.blob);assert.equal(fresh.instances,2);
     send(job(7,{root:"0".repeat(64)}));
     const bad=await next();
     assert.equal(bad.type,"error");
-    assert.equal(bad.error,"facade object is not the one the index names");
+    assert.deepEqual([bad.code,bad.stage,bad.chunk,bad.offset],[119,"begin","",32]);
   });
   await run({module:null},async(send,next)=>{
-    send(job(1));assert.equal((await next()).fallback.stage,"no-module");
+    send(job(1));assert.equal((await next()).stage,"no-module");
   });
   await run({module},async(send,next)=>{
     send(job(1));send(job(2));send({type:"cancel",id:2});send(job(3));
@@ -173,10 +167,10 @@ if(parentPort){
     assert.deepEqual([cancelled.type,cancelled.begins,cancelled.frees],["cancelled",3,3]);
     for(const [layout,finishCode] of [[2,209],[0,208]]){
       send({test:{finishCode}});send(job(9,{layout}));
-      assert.equal((await next()).fallback?.code,finishCode);
+      assert.equal((await next()).code,finishCode);
     }
     send({test:{trap:true}});send(job(9,{layout:2}));
-    assert.equal((await next()).fallback.stage,"trap");
+    assert.equal((await next()).stage,"trap");
     send(job(9));assert.equal((await next()).instances,2);
     if(process.argv[4] && process.argv[4]!=="bench"){
       const bytes=readFileSync(process.argv[4]),root=bytes.toString("hex",32,64);
@@ -229,8 +223,12 @@ if(parentPort){
       assert.equal(retry.begins-baked.begins,2);
       assert.deepEqual(retry.blob,m.blob);
       send({...big,quant:false});
-      const js=await next();
-      assert.equal(js.fallback.stage,"unsupported");assert.equal(js.fac.meshes.length,raw.length);
+      const rejected=await next();
+      assert.deepEqual([rejected.type,rejected.stage],["error","unsupported"]);
+      // Keep the raw parity check on the repository-only descriptor adapter.
+      const {classic}=await import("./classic.mjs");
+      const [js]=classic(direct,{...big,quant:false});
+      assert.equal(js.fac.meshes.length,raw.length);
       for(const [i,x] of raw.entries()){
         const actual=js.fac.meshes[i];
         assert.equal(actual.material,x.material);

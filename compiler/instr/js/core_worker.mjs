@@ -1,5 +1,3 @@
-// Module worker. Only this handler dispatches jobs after tile_worker has loaded.
-import {tile} from "./tile_worker.mjs";
 import {instantiate, CoreError, checkPlacement} from "./core_glue.mjs";
 
 let core, config, source, loading, unavailable, ordinal=0;
@@ -29,7 +27,10 @@ async function init(msg){
   }catch(e){
     unavailable=e instanceof CoreError?e:new CoreError(900,"instantiate");
   }
-  if(core&&(config.tables||(!msg.lazy&&source.tablesUrl)))await install();
+  if(core&&(config.tables||(!msg.lazy&&source.tablesUrl))){
+    try{await install();}
+    catch(e){core=undefined;unavailable=e;throw e;}
+  }
   const ready={type:"ready",frame:source.frame,core:!!core,why:unavailable?.stage};
   if(core&&config.tables)ready.tablesSha256=source.tablesSha256;
   self.postMessage(ready);
@@ -55,49 +56,31 @@ async function run(msg,job){
   checkPlacement(msg,source.frame);
   const asked=msg.layout===2?2:0;
   let blob,got=asked;
-  try{
-    if(!core) throw unavailable;
-    if(!msg.quant || msg.webgl2===false || config.webgl2===false) throw new CoreError(0,"unsupported");
-    if(++ordinal===Number(config.inject)) throw new CoreError(901,"inject");
-    const obj=new Uint8Array(msg.buf);
-    const attempt=async layout=>{
-      const decode=()=>core.decodeAsync(obj,msg.root,
-        {layout,level:msg.key?.[0],facOrigin:msg.facOrigin,maxGroups:config.maxGroups,chunkLimit:config.chunkLimit,stats},pause);
-      try{return await decode();}
-      catch(e){
-        if(!(e instanceof CoreError && e.code===413))throw e;
-        await install();
-        check(job);
-        return decode();
-      }
-    };
-    try{
-      blob=await attempt(asked);
-    }catch(e){
-      if(!(e instanceof CoreError && e.code===208 && asked===2))throw e;
-      await pause();
-      got=0;
-      blob=await attempt(got);
-      stats.bake={asked,got,code:e.code};
+  if(!core) throw unavailable;
+  if(!msg.quant || msg.webgl2===false || config.webgl2===false) throw new CoreError(0,"unsupported");
+  if(++ordinal===Number(config.inject)) throw new CoreError(901,"inject");
+  const obj=new Uint8Array(msg.buf);
+  const attempt=async layout=>{
+    const decode=()=>core.decodeAsync(obj,msg.root,
+      {layout,level:msg.key?.[0],facOrigin:msg.facOrigin,maxGroups:config.maxGroups,chunkLimit:config.chunkLimit,stats},pause);
+    try{return await decode();}
+    catch(e){
+      if(!(e instanceof CoreError && e.code===413))throw e;
+      await install();
+      check(job);
+      return decode();
     }
-    check(job);
+  };
+  try{
+    blob=await attempt(asked);
   }catch(e){
-    check(job);
-    const {code,chunk,offset,stage}=e instanceof CoreError?e:new CoreError(900,
-      e instanceof WebAssembly.RuntimeError?"trap":"host");
-    const fallback={code,chunk,offset,stage};
-    console.warn("reader core fallback",id,fallback);
-    // No facade fallback to a different implementation. Only the legacy
-    // descriptor transport (unsupported renderer or explicit test injection)
-    // can retry a facade tile, on this same Rust reader.
-    if(msg.facOrigin && (!core || !["unsupported","inject"].includes(stage)))throw e;
-    if(msg.facOrigin)await install();
-    check(job);
-    const [out,transfer]=await tile(msg,core,source.frame);
+    if(!(e instanceof CoreError && e.code===208 && asked===2))throw e;
     await pause();
-    self.postMessage({...out,fallback},transfer);
-    return;
+    got=0;
+    blob=await attempt(got);
+    stats.bake={asked,got,code:e.code};
   }
+  check(job);
   const v=new DataView(blob);
   stats.chunks=v.getUint16(20,true);
   stats.draws=v.getUint32(24,true);
@@ -125,7 +108,12 @@ self.onmessage=({data:msg})=>{
       if(type==="init") await init(msg);
       else await run(msg,job);
     }catch(e){
-      self.postMessage(job.cancelled?{type:"cancelled",id}:{type:"error",id,error:String(e?.message ?? e)});
+      if(job.cancelled)self.postMessage({type:"cancelled",id});
+      else{
+        const {code,chunk,offset,stage}=e instanceof CoreError?e:new CoreError(900,
+          typeof WebAssembly!=="undefined" && e instanceof WebAssembly.RuntimeError?"trap":"host");
+        self.postMessage({type:"error",id,error:String(e?.message ?? e),code,chunk,offset,stage});
+      }
     }finally{
       if(pending.get(id)===job) pending.delete(id);
     }

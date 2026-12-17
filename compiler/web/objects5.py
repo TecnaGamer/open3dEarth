@@ -13,9 +13,9 @@ from pathlib import Path
 from . import facades as FC
 
 # Build, streamed cache admission and scan share this inventory.
-# FC.READER includes the ABI 4 release wasm, glue, classic transport and tables.
-SITE_JS = ("tile_worker.mjs", "o3i_read.mjs", "core_worker.mjs", *FC.READER,
-           "geo2_decode.mjs", "geom_decode.mjs", "geom_l0.mjs")
+# Format 1's FC.READER includes the classic descriptor transport.
+# Format 2 has one entry point and only accepts Rust output blobs.
+SITE_JS = ("tile_worker.mjs", "core_worker.mjs", "core_glue.mjs", "facade_tables.json", "o3e_reader.wasm")
 SITE_DIR = "instr"
 SUFFIX = ".o3i.br"
 DIR = "o"

@@ -313,9 +313,10 @@ async function extras(ctx,b){
   }
   for(const [suffix,webgl1] of [['&fq=0',false],['',true]]){
     const arm=await open(query+suffix,'',{webgl1,request(m){if(m.type==='tile')assert.equal(m.layout,0);}});
-    const m=await arm.load(0);
-    assert.equal(arm.S.core.fallbacks[0].stage,'unsupported');
-    assert.ok(!m.warmM[0].userData.chunk);
+    await arm.advance(arm.api.nodes[0]);
+    assert.equal(arm.api.nodes[0].state,'failed');
+    assert.match(arm.S.errors.join(),/unsupported/);
+    assert.deepEqual([arm.S.core.fallbacks,arm.S.tilesLoaded,arm.api.mem],[[],0,0]);
     await arm.close();
   }
   await failures(ctx,b);
@@ -406,8 +407,8 @@ async function apiLoadOther(arm){
 
 async function mixedScene({open}){
   const wide=readFileSync(process.argv[5]);
-  const classic=[0,4,8,9],js=10;
-  const arm=await open(query+'&prof=1&coreinject='+(js+1),'',{
+  const classic=[0,4,8,9],injected=10;
+  const arm=await open(query+'&prof=1&coreinject='+(injected+1),'',{
     wide,json(url,data){
       if(data.nodes){
         for(const i of classic)data.nodes[i].obj.bake.layout=0;
@@ -424,21 +425,30 @@ async function mixedScene({open}){
   const {S,api}=arm;
   let draws=0;
   for(let i=0;i<33;i++){
+    if(i===injected){
+      const before=api.mem;
+      await arm.advance(api.nodes[i]);
+      assert.equal(api.nodes[i].state,'failed');
+      assert.match(S.errors.pop(),/inject .*901/);
+      assert.equal(api.mem,before);
+      assert.equal(api.root.children.length,i);
+    }
     const n=await arm.load(i);
     for(const x of n.warmM){
-      assert.equal(Array.isArray(x.material),i!==js&&!classic.includes(i),'mixed dispatch');
+      assert.equal(Array.isArray(x.material),!classic.includes(i),'mixed dispatch');
       draws+=x.userData.ng||1;
     }
-    if(i===js){
-      const x=n.warmM[0];
-      assert.deepEqual(S.pick({object:x}),{tile:n.id,class:null,src:null,material:x.material.name,feature:null});
+    if(i===injected){
+      const x=n.warmM[0],d=x.userData.draws[0];
+      const pick=S.pick({object:x,face:{materialIndex:0},faceIndex:d.idxStart/3});
+      assert.deepEqual([pick.tile,pick.class,pick.src,pick.material],[n.id,d.class,d.src,x.material[0].name]);
     }
   }
   assert.deepEqual([draws,S.gpu().total,api.mem],[2251,80507314,80507314]);
   await arm.load(33);
-  assert.deepEqual(S.core.fallbacks.map(f=>f.tile),[api.nodes[js].id]);
+  assert.deepEqual(S.core.fallbacks,[]);
   assert.deepEqual(S.core.bake.refused,[{tile:'1_1_1',code:208}]);
-  assert.deepEqual([S.core.bake.tiles2,S.core.bake.tiles0,S.core.bake.noVerdict,S.core.badBlob],[28,5,1,0]);
+  assert.deepEqual([S.core.bake.tiles2,S.core.bake.tiles0,S.core.bake.noVerdict,S.core.badBlob],[29,5,1,0]);
   const total=S.gpu().total;
   for(let k=0;k<100;k++){
     const i=k%2?1:0;api.evict(api.nodes[i]);await arm.load(i);

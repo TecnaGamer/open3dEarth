@@ -37,7 +37,11 @@ def test_default_replay(core, opts):
     query = f"fly=street&dur=2&core={core}&bake=0" + opts
     # R2-4g. Both core arms retain the same extra L1 child from frame 94 at
     # speed 30. Enclose the historical input so the bake comparison stays exact.
-    assert prof.simulate(query, raw=True) == prof.simulate(query, old, raw=True, historical_bounds=True)
+    assert prof.simulate(query, prof.descriptor_reference(), raw=True) == prof.simulate(
+        query, old, raw=True, historical_bounds=True)
+    active = prof.simulate(query)
+    assert active["coreOn"] and active["result"]["core"]["tiles"] > 0
+    assert not active["result"]["core"]["fallbacks"]
 
 
 ARMS = {

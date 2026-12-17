@@ -131,11 +131,11 @@ export async function verifyManifest(index,pin,materials){
 }
 
 // O3I v0.1. ABI 4 knows the level but has no x/y arguments. Check every
-// entry before either decoder, including unknown noncritical chunks.
-// The existing decoders still authenticate the table and payloads.
+// entry before decode, including unknown noncritical chunks.
+// The core still authenticates the table and payloads.
 export function checkPlacement(msg,frame){
   // Unpinned codec probes have no placement. A pinned pool requires both
-  // fields on every job, even when the renderer falls back to descriptors.
+  // fields on every job, including layout retries.
   if(frame===undefined&&msg.frame===undefined&&msg.key===undefined)return;
   if(!framePin(frame)||msg.frame!==frame)throw Error("tile frame mismatch");
   if(!sha(msg.root))throw Error("invalid expected tile root");
@@ -152,6 +152,7 @@ export function checkPlacement(msg,frame){
 }
 
 // ABI 4, classic and baked layouts. No DOM dependencies.
+export const READER_ABI=4;
 export class CoreError extends Error {
   constructor(code, stage, chunk = "", offset = 0) {
     super("reader core " + stage + " (" + code + ")");
@@ -161,7 +162,7 @@ export class CoreError extends Error {
 export function instantiate(module) {
   function fresh(){
     const e=new WebAssembly.Instance(module).exports;
-    if(e.o3e_abi_version?.()!==4) throw new CoreError(601,"abi");
+    if(e.o3e_abi_version?.()!==READER_ABI) throw new CoreError(601,"abi");
     return e;
   }
   let instance=fresh();
@@ -217,7 +218,7 @@ export function instantiate(module) {
         ![0,1,2].every(i=>Number.isFinite(origin[i]))))throw new CoreError(601,"origin");
       const v=new DataView(e.memory.buffer,op,40);
       if(origin)for(let i=0;i<3;i++)v.setFloat64(16+8*i,origin[i],true);
-      v.setUint16(0,4,true); v.setUint8(3,level); v.setUint16(4,(opts.noFacades?2:0)|(origin?1:0)|
+      v.setUint16(0,READER_ABI,true); v.setUint8(3,level); v.setUint16(4,(opts.noFacades?2:0)|(origin?1:0)|
         (opts.raw?4:0)|(opts.floatUV?8:0),true);
       v.setUint8(2,layout); v.setUint16(6,groups,true);
       v.setUint32(8,limit,true);
@@ -294,7 +295,7 @@ export function readBlob(buf,expect={}){
   const h=header, names=[],chunks=[],draws=[],frames=[];
   const hdr=baked?72:64, stride=baked?64:40;
   check((h.layout===0 || baked) && (expect.layout===undefined || expect.layout===h.layout),"lay");
-  check(h.abi===4,"abi");
+  check(h.abi===READER_ABI,"abi");
   check(u(0)===0x4f54334f && h.level<=2 && h.totalLen===buf.byteLength && h.totalLen>=hdr &&
     h.rulesVersion===1 && h.chunkLimit && h.namesOff===hdr && (!baked || !u(68)) &&
     h.drawsOff===h.chunksOff+stride*h.nChunks && h.dataOff===h.drawsOff+88*h.nDraws && h.dataOff<=h.totalLen,"header");

@@ -1,4 +1,5 @@
 """R2-3a M1. Run the existing CPU simulation with an instrumented fake GL, entirely in memory."""
+import functools
 import json
 import os
 import re
@@ -48,6 +49,12 @@ function probe(sc){
   }
 }
 """
+
+
+@functools.cache
+def descriptor_reference():
+    """The last reader with a JS transport, for archived JS-only traces."""
+    return subprocess.check_output(["git", "show", "56f6222:compiler/web/static/reader.js"], cwd=ROOT, text=True)
 
 
 def simulate(query, reader=None, *, raw=False, compile_probe=False, historical_bounds=False):
@@ -101,13 +108,14 @@ for (const [id, , , bounds] of NODES) {
     return result.stdout if raw else data
 
 
-Q = "fly=street&speed=30&dur=2&sms=1.5&core=0&bake=0"
+Q = "fly=street&speed=30&dur=2&sms=1.5&core=1&bake=0"
 
 
 def check(data):
     r = data["result"]
     p = r["prof"]
-    assert data["coreOn"] is False and r["core"]["on"] is False
+    assert data["coreOn"] and r["core"]["on"] and r["core"]["tiles"] > 0
+    assert not r["core"]["fallbacks"] and not r["core"]["badBlob"]
     methods = p["methods"]
     assert data["seen"] == {k: v["calls"] for k, v in methods.items()}, "actual calls"
     assert not p["dropped"]
@@ -121,7 +129,7 @@ def check(data):
     assert sum(u[8] for u in warm) == r["r0"]["warmBytes"]
     assert all(u[2] != "empty" for u in warm), "empty tile"
     assert all(u[5] == u[7] == u[12] and u[9] > 0 and u[13] > 0 for u in warm)
-    assert all(len(u) == 18 and u[6] == 0 for u in p["units"])
+    assert all(len(u) == 18 and u[6] == (0 if u[0] == "tex" else u[5]) for u in p["units"])
     assert all(u[2] and u[3] == int(u[2][0]) for u in p["units"] if u[0] != "tex")
     assert sum(u[5] for u in p["units"] if u[0] == "build") == r["r0"]["warmMeshes"]
     tex = [u for u in p["units"] if u[0] == "tex"]
@@ -148,8 +156,8 @@ def test_frame_limit():
 def test_disabled():
     a = simulate(Q)
     assert "prof" not in a["result"]
-    requested = simulate(Q.replace("core=0", "core=1"))
-    assert requested["result"].pop("core")["on"] is False
+    requested = simulate(Q.replace("core=1", "core=0") + "&fix=10")
+    assert requested["result"]["core"]["on"]
     assert a == simulate(Q + "&prof=0")
     assert requested == simulate(Q + "&fix=10")
 
@@ -196,7 +204,7 @@ def test_early_window(tmp_path):
     for plan, args in [("r2_smoke", ["r2smoke"]), ("r2_failfirst", ["r2ff"]), ("r2_m1_js", ["r2m1", "js"])]:
         runs = json.loads((site / "plans" / (plan + ".json")).read_text())
         for entry in runs:
-            result = simulate(entry["q"])["result"]
+            result = simulate(entry["q"], descriptor_reference())["result"]
             result.update(id=entry["id"], entry=entry)
             (tmp_path / (entry["id"] + ".json")).write_text(json.dumps(result))
         marker = tmp_path / (plan + "__done.json")
@@ -244,7 +252,10 @@ def test_site_failure(tmp_path):
 def test_r23f_replay(opts, revision):
     old = subprocess.check_output(["git", "show", f"{revision}:compiler/web/static/reader.js"], cwd=ROOT, text=True)
     q = "core=0&bake=0&fly=street&dur=2" + opts
-    current = simulate(q, raw=True)
+    current = simulate(q, descriptor_reference(), raw=True)
+    # The obsolete flag cannot affect any live request, unit or show.
+    assert simulate(q, raw=True) == simulate(q.replace("core=0", "core=1") +
+                                             ("" if "fix=" in opts else "&fix=1,2"), raw=True)
     # R2-4g. At speed 82 a wider root retains its L1 child on frames 35–45.
     # Compare the complete trace against the old algorithm on enclosed input.
     assert current == simulate(q, old, raw=True, historical_bounds=True)
@@ -253,7 +264,7 @@ def test_r23f_replay(opts, revision):
 
 
 def test_r23f_fly():
-    q = "core=0&bake=0&fly=street&speed=82&dur=15&sms=1.5&prof=1&fix=10,12,13&budget=30"
+    q = "core=1&bake=0&fly=street&speed=82&dur=15&sms=1.5&prof=1&fix=10,12,13&budget=30"
     # Snapshot before freeze, outside the transient warm traversal.
     snapshot = """
     const frozen = new WeakMap();
@@ -321,7 +332,8 @@ def test_r23f_fly():
     assert src.count(refresh) == 2
     assert simulate(q.replace("dur=15", "dur=2"), src.replace(refresh, "", 1))["result"]["prof"]["staleAttach"]
     assert p["fixes"] == [1, 2, 10, 12, 13]
-    assert sorted(p["fixesEffective"]) == [10, 12, 13]
+    # Chunks carry verified bounds. Only the descriptor oracle runs fix 12.
+    assert sorted(p["fixesEffective"]) == [10, 13]
     assert max(n for _, n in p["matrixAutoUpdateOff"]) > 100
     warm = [u for u in p["units"] if u[0] == "warm"]
     assert p["checkedWarm"] == len(warm) > 0
@@ -337,12 +349,21 @@ def test_r23f_fly():
     ("&fix=14", [1, 2, 14]), ("&fix=10,14", [1, 2, 10, 14]),
 ])
 def test_core_fix_precedence(suffix, expected):
-    data = simulate(Q.replace("core=0", "core=1") + "&prof=1" + suffix, compile_probe=True)
+    data = simulate(Q + "&prof=1" + suffix, compile_probe=True)
     r = data["result"]
     assert r["fixes"] == expected
-    if "off" not in suffix:
-        assert r["core"]["warmAuto"] is True
-        assert r["core"]["agedFrames"] == r["core"]["warmAgeMax"] == 0
+    assert r["core"]["on"] and r["core"]["warmAuto"]
+    # The old descriptor mock had no chunks to age. Reconstruct each live
+    # wait from the final build and the last warm unit of that tile.
+    built = {}
+    ages = []
+    for stage, frame, tile, *_ in r["prof"]["units"]:
+        if stage == "build":
+            built[tile] = frame
+        elif stage == "warm":
+            ages.append(frame - built[tile])
+    assert r["core"]["agedFrames"] == 0  # smsnow == sms, no extension
+    assert r["core"]["warmAgeMax"] == max(ages, default=0)
     if 14 in expected and 10 not in expected and "off" not in suffix:
         assert "10" in r["core"]["notes"][0]
     p = r["prof"]

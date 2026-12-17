@@ -4,8 +4,8 @@
 // No geocoder, no address search, no analytics, no cookies, no storage. View state lives in the URL fragment only.
 // R0-hitch (research/places/r0/HITCH_NOTES.md): the hitch fixes of research/places/reader2/REVIEW.md section 5 sit behind
 // ?fix=<n,...> or ?fix=all (REVIEW numbering 1..9); none is on by default. Always on (bug fixes): format-2 tiles can be
-// evicted and loaded again, S.netBytes counts each URL once, the tile worker loads facade decoders on first use
-// (?lazyfac=0: at worker start, as before). ?fly=<path>&speed=<m/s> runs the measurement harness (fly.js, section "fly").
+// evicted and loaded again, S.netBytes counts each URL once, and format 2 requires
+// the verified Rust reader. ?fly=<path>&speed=<m/s> runs the measurement harness (fly.js, section "fly").
 // R1-stream (research/places/r1/DESIGN.md): #1 (warm uploads) and #2 (off-thread texture decode) are on by default;
 // ?ring=<s> prefetch ring along the predicted camera path (default 2 s, 0 = off), ?sms=<ms> one main-thread streaming
 // budget per frame with ?smsnow=<ms> while a wanted tile waits (default 0 = the R0 budgets; candidates 1.5 and 4, off until
@@ -14,19 +14,19 @@
 (function(){
 'use strict';
 const V=window.O3E_VIEW,$=function(id){return document.getElementById(id);};
-const Q=new URLSearchParams(location.search),AREA=Q.get('area')||'fellspoint',CORE_REQUESTED=Q.get('core')!=='0';
-// Keep historical all stable. Core defaults survive fallback. Prefix numeric additions with + (decoded as space) or %2B.
+const Q=new URLSearchParams(location.search),AREA=Q.get('area')||'fellspoint';
+// Keep historical all stable. Prefix numeric additions with + (decoded as space) or %2B.
 const FIXES=[1,2,3,4,5,6,7,8,9],FX={},KNOWN_FIXES=FIXES.concat([10,12,13,14]),FIX_ON=[1,2],OLD=(Q.get('fix')||'').split(',').indexOf('off')>=0;
 (function(){const f=Q.get('fix')||'';if(!OLD)FIX_ON.forEach(function(k){FX[k]=true;});
-  if(CORE_REQUESTED&&!OLD&&(!Q.has('fix')||/^[+ ]\d/.test(f)))FX[10]=true;
-  (f==='all'?FIXES:f.split(',').map(v=>CORE_REQUESTED&&/^[+ ]{2}/.test(v)?NaN:Number(v))).forEach(function(k){if(KNOWN_FIXES.indexOf(k)>=0)FX[k]=true;});})();
+  if(!OLD&&(!Q.has('fix')||/^[+ ]\d/.test(f)))FX[10]=true;
+  (f==='all'?FIXES:f.split(',').map(v=>/^[+ ]{2}/.test(v)?NaN:Number(v))).forEach(function(k){if(KNOWN_FIXES.indexOf(k)>=0)FX[k]=true;});})();
 function qn(k,d){return Q.has(k)&&Q.get(k)!==''&&isFinite(+Q.get(k))?+Q.get(k):d;}
 const SSE_PX=Q.has('sse')?+Q.get('sse'):24,MAX_INFLIGHT=6;
 let BUDGET=(Q.has('budget')?+Q.get('budget'):(/Mobi|Android/.test(navigator.userAgent)?150:400))*1048576;   // ?budget=<MB>: test knob
 // R0 knobs: #1 upload MB per frame, #4 shadow refresh every k moving frames, #7 frames a request may stay unwanted,
 // #9 network and expansion limits, #2 / #3 main-thread ms per frame for texture uploads / shader warm-up
 const WARM_MB=Q.has('warmmb')?+Q.get('warmmb'):4,SHADOW_K=Q.has('shadowk')?Math.max(1,+Q.get('shadowk')):4,CANCEL_F=20,
-  NET_MAX=6,EXP_MAX=24,TEX_MS=3,SHADER_MS=8,LAZY_FAC=Q.get('lazyfac')!=='0';
+  NET_MAX=6,EXP_MAX=24,TEX_MS=3,SHADER_MS=8;
 // R1 knobs: ring look-ahead s (K samples), frustum pad (tangent factor), distance slack m, request slots kept for wanted
 // tiles, ms a request may stay unneeded, teleport speed m/s, ms the omnidirectional class stays on after the last motion,
 // streaming budget ms per frame (and while a tile the view wants NOW is still being built or uploaded), fade ms per phase, fade slots (tiles fading at once), ms a tile waits for its textures
@@ -35,46 +35,46 @@ const RING_T=Math.max(0,qn('ring',OLD?0:2)),RING_K=4,RING_PAD=qn('ringpad',1.25)
   TEX_WAIT_MS=2000;
 const S=window.O3E_STATS={debugNodes:function(){return index.nodes.map(function(n){return [n.id,n.state||'',!!(n.obj&&n.obj.visible)];});},t0:performance.now(),bytes:0,requests:0,firstFrameMs:null,viewCompleteMs:null,mode:null,
   tilesLoaded:0,tilesShown:0,fps:null,errors:[],fix:KNOWN_FIXES.filter(function(k){return FX[k];}),swaps:0};
-S.r0={evictions:0,refetches:0,cancels:0,warmMeshes:0,warmBytes:0,texUploads:0,shaderWarmMs:null,programsAfterWarm:null,khrParallel:null,lazyFac:LAZY_FAC};
+S.r0={evictions:0,refetches:0,cancels:0,warmMeshes:0,warmBytes:0,texUploads:0,shaderWarmMs:null,programsAfterWarm:null,khrParallel:null,lazyFac:false};
 function U0(){return {n:0,ms:0,max:0,over:0};}
 S.r1={ring:RING_T,sms:SMS,fade:FADE_MS,wantIssued:0,ringIssued:0,wantBytes:0,ringBytes:0,ringCancels:0,ringEvictedUnshown:0,teleports:0,
   boostFrames:0,c3Issued:0,c3Bytes:0,texWaitMs:0,warmUnitMax:0,fades:0,fadeSnaps:0,fadeClones:0,fadeShaderMiss:0,texWaits:0,warmRate:262144,units:{tex:U0(),build:U0(),warm:U0()}};
 const U=S.r1.units;
 const PROF=Q.get('prof')==='1';
-S.core={on:false,why:CORE_REQUESTED?'unavailable':'off',tiles:0,chunks:0,draws:0,oversize:0,fallbacks:[],badBlob:0,compileMs:null};
-const CORE=CORE_REQUESTED&&!OLD,CHUNK_LIMIT=524288,WARM_N=Math.max(1,Math.floor(qn('warmn',96))),
-  WARM_AUTO=CORE&&SMS>0&&qn('warmn',null)===null,WARM_FIXED_MS=0.15,
+S.core={on:false,why:'unavailable',tiles:0,chunks:0,draws:0,oversize:0,fallbacks:[],badBlob:0,compileMs:null};
+const CHUNK_LIMIT=524288,WARM_N=Math.max(1,Math.floor(qn('warmn',96))),
+  WARM_AUTO=SMS>0&&qn('warmn',null)===null,WARM_FIXED_MS=0.15,
   WARM_ISO=Q.has('warmiso')?Q.get('warmiso')==='1':WARM_N===24;
-const BAKE=CORE&&Q.get('bake')!=='0',WARMUP=CORE&&Q.get('warmup')==='1';
+const BAKE=Q.get('bake')!=='0',WARMUP=Q.get('warmup')==='1';
 const bake={on:BAKE,ok:false,tiles2:0,tiles0:0,refused:[],noVerdict:0,demoted:0,transparent:0,groups:0};
-if(CORE){S.core.warmN=WARM_N;S.core.warmIso=WARM_ISO;}
-if(CORE&&!FX[10])S.core.notes=['Explicit fix list disables default 10. Use fix=+14 to add 14 or include 10 in the list.'];
-if(CORE)S.core.warmAuto=WARM_AUTO;
+S.core.warmN=WARM_N;S.core.warmIso=WARM_ISO;
+if(!FX[10])S.core.notes=['Explicit fix list disables default 10. Use fix=+14 to add 14 or include 10 in the list.'];
+S.core.warmAuto=WARM_AUTO;
 const uploadSamples=[];
 if(WARM_AUTO){
   S.core.drawMs=0.004;S.core.uploadRate=S.r1.warmRate;
   S.core.agedFrames=0;S.core.warmAgeMax=0;
 }
 let coreConfig=null,readBlob=null,oversizeFrame=-1;
-function coreFallback(stage){
-  S.core.on=false;S.core.why=stage;S.core.fallbacks.push({stage});
-  console.warn('reader core fallback',stage);
-}
 const WASM='instr/o3e_reader.wasm',TABLES='instr/facade_tables.json';
 function unavailable(error){
-  S.core.on=false;S.core.why='unavailable';
+  S.core.on=false;
   S.core.reason=String(error?.message||error);
-  return Error('reader core unavailable: '+S.core.reason);
+  S.core.why='unavailable: '+S.core.reason;
+  return Error('reader core '+S.core.why);
 }
-async function prepareCore(){
-  let compileReader;
-  try{({readBlob,compileReader}=await import('./instr/core_glue.mjs'));}catch(e){return null;}
+async function prepareCore({readBlob:parse,compileReader},files){
+  readBlob=parse;
   const t=performance.now();
   try{
     if(!readBlob||!compileReader)throw Error('incompatible reader glue');
     if(new Uint8Array(new Uint16Array([1]).buffer)[0]!==1)throw Error('unsupported byte order');
-    const ix=index.objects;
-    return await compileReader(WASM,ix.files[WASM],ix.tables,ix.tables_sha256);
+    if(typeof WebAssembly==='undefined'||typeof WebAssembly.compile!=='function')
+      throw Error('WebAssembly is required');
+    // The common release pins tables even on geometry-only sites.
+    const assets=await compileReader(WASM,files[WASM],TABLES,files[TABLES]);
+    if(!assets?.module||!assets.tables)throw Error('missing reader assets');
+    return assets;
   }catch(e){throw unavailable(e);}finally{S.core.compileMs=performance.now()-t;}
 }
 if(performance.setResourceTimingBufferSize)performance.setResourceTimingBufferSize(10000);
@@ -123,17 +123,23 @@ async function openRelease(){
   if(!!objects!==full)throw Error('missing or downgraded format-2 manifest pointer');
   const materials=await early||await getBytes(base+'materials.json');
   if(full){
-    const glue=await import('./instr/core_glue.mjs');
+    let glue;
+    try{
+      glue=await import('./instr/core_glue.mjs');
+      if(glue.READER_ABI!==4)throw Error('reader glue ABI mismatch, reload needed');
+      if(!glue.verifyManifest||!glue.verifyDigest)throw Error('incompatible reader glue');
+    }catch(e){throw unavailable(e);}
     await glue.verifyManifest(ix,pin,materials);
     verifyDigest=glue.verifyDigest;
     const {files,tables,tables_sha256}=ix.objects;
-    for(const name of [WASM,'instr/core_glue.mjs','instr/core_worker.mjs',ix.objects.worker]){
+    for(const name of [WASM,TABLES,'instr/core_glue.mjs','instr/core_worker.mjs',ix.objects.worker]){
       if(!/^[a-f0-9]{64}$/.test(files?.[name]))throw unavailable('missing pin for '+name);
     }
-    if(tables||ix.nodes.some(n=>n.fac)){
-      if(tables!==TABLES||!/^[a-f0-9]{64}$/.test(tables_sha256)||tables_sha256!==files[TABLES])
+    if(tables!==undefined||tables_sha256!==undefined||ix.nodes.some(n=>n.fac)){
+      if(tables!==TABLES||tables_sha256!==files[TABLES])
         throw unavailable('invalid facade tables pin');
     }
+    coreConfig=await prepareCore(glue,files);
   }else if(ix.facades||ix.requires?.includes('o3e-facade-frame@1')||ix.nodes.some(n=>n.fac)){
     (await import('./instr/core_glue.mjs')).verifyFrames(ix,false);
   }
@@ -340,7 +346,7 @@ function facMesh(o,og,d){const g=new THREE.BufferGeometry();
     g.setAttribute('uv',d.uvHalf?new THREE.Float16BufferAttribute(d.uv,2):new THREE.BufferAttribute(d.uv,2));}
   else{g.setAttribute('position',new THREE.BufferAttribute(d.position,3));g.setAttribute('normal',new THREE.BufferAttribute(d.normal,3));
     g.setAttribute('uv',new THREE.BufferAttribute(d.uv,2));}
-  g.setIndex(new THREE.BufferAttribute(d.index,1));if(FX[12]&&!CORE)storedBounds(g);
+  g.setIndex(new THREE.BufferAttribute(d.index,1));if(FX[12])storedBounds(g);
   const x=new THREE.Mesh(g,material(d.material));if(x.material.aoMap)g.setAttribute('uv2',g.attributes.uv);
   if(d.pos){x.position.set(og.x+d.lo[0],og.y+d.lo[1],og.z+d.lo[2]);x.scale.setScalar(d.step);}else x.position.copy(og);
   x.userData.fac=true;x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();o.add(x);return d.bytes;}
@@ -376,7 +382,7 @@ function geoMesh(o,og,d){const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.BufferAttribute(d.pos,4));
   if(d.nrm)g.setAttribute('normal',new THREE.BufferAttribute(d.nrm,4,true));
   if(d.uv)g.setAttribute('uv',new THREE.BufferAttribute(d.uv,2));
-  g.setIndex(new THREE.BufferAttribute(d.index,1));if(FX[12]&&!CORE)storedBounds(g);
+  g.setIndex(new THREE.BufferAttribute(d.index,1));if(FX[12])storedBounds(g);
   const x=new THREE.Mesh(g,material(d.material));if(x.material.aoMap&&d.uv)g.setAttribute('uv2',g.attributes.uv);
   x.position.set(og.x+d.lo[0],og.y+d.lo[1],og.z+d.lo[2]);x.scale.setScalar(d.step);
   x.userData.geo=true;x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();o.add(x);return d.bytes;}
@@ -440,20 +446,15 @@ const buildQ=[];
 function buildOne(){const j=buildQ[0],m=j.m;
   try{
     if(j.n.cancelled)throw abortErr();
-    if(m.core){
-      chunkBuild(j);
-      if(j.ci===m.core.chunks.length){blobDone(j);buildQ.shift();j.ok();}
-      return;
-    }
-    if(m.fac&&j.fi<m.fac.meshes.length){if(j.fi===0){j.fo=facGroup(j.o,j.n);j.og=L(j.n.fac.origin);}j.fb+=facMesh(j.fo,j.og,m.fac.meshes[j.fi++]);return;}
-    if(m.geo&&j.gi<m.geo.meshes.length){if(j.gi===0)j.og2=L(j.n.geo.origin);j.gb+=geoMesh(j.o,j.og2,m.geo.meshes[j.gi++]);return;}
-    buildQ.shift();if(m.fac)facDone(j.n,m.fac,j.fb);if(m.geo)geoDone(j.n,m.geo,j.gb);j.ok();}
+    chunkBuild(j);
+    if(j.ci===m.core.chunks.length){blobDone(j);buildQ.shift();j.ok();}
+  }
   catch(e){const k=buildQ.indexOf(j);if(k>=0)buildQ.splice(k,1);j.no(e);}}
 // ---- INSTR-5 (format 2, research/places/instr5/DESIGN_NOTES.md): ONE digest-addressed object per tile (facade and
 // geometry chunks together): one fetch, one container check, one tile worker pool (<= FAC_WORKERS). The INSTR-3/4 paths
 // above serve only indexes without an "objects" block (format 1). The index's object block of a node is n.ob (n.obj is
 // the loaded three object).
-let objW=[],objReady=null,objSeq=0;const objWait={},PRE_URL='instr/tile_worker.mjs';
+let objW=[],objReady=null,objSeq=0;const objWait={};
 S.obj={tiles:0,objectBytes:0,decodedBytes:0,ms:[],worker:[]};
 function spawnTileWorkers(url){
   const ws=[];
@@ -464,37 +465,30 @@ function spawnTileWorkers(url){
 function objInit(){if(objReady)return objReady;
   const all=[],ix=index.objects;let ws;
   const config=coreConfig;
-  if(config){
-    try{ws=spawnTileWorkers('instr/core_worker.mjs');}
-    catch(e){coreConfig=null;coreFallback('worker-init');return objInit();}
-  }
-  else ws=spawnTileWorkers(ix.worker);
-  if(config)S.core.workers=[];
+  try{ws=spawnTileWorkers(ix.worker);}
+  catch(e){throw unavailable(e);}
+  S.core.workers=[];
   ws.forEach(function(w,slot){objW.push(w);
     all.push(new Promise(function(ok,no){
       w.onmessage=function(ev){const m=ev.data;
         if(m.type==='ready'){
           if(m.frame!==index.manifest.frame){no(Error('tile worker frame mismatch, reload needed'));return;}
-          if(config){
-            const why=m.core?null:m.why||'unavailable';
-            S.core.workers[slot]={on:!!m.core,why};
-            if(config.tables&&m.core&&m.tablesSha256!==ix.tables_sha256){
-              no(Error('worker tables acknowledgement mismatch'));return;}
-          }ok();return;}
+          const on=m.core===true,why=on?null:m.why||'incompatible worker';
+          S.core.workers[slot]={on,why};
+          if(on&&m.tablesSha256!==ix.files[TABLES]){
+            no(Error('worker tables acknowledgement mismatch'));return;}
+          ok();return;}
         if(m.type==='error'&&m.id===undefined){no(new Error(m.error));return;}
         const q=objWait[m.id];if(!q||q[2]!==w)return;delete objWait[m.id];w.busy--;
         if(m.type==='error')q[1](new Error('tile object: '+m.error));else q[0](m);
         if(FX[9])pump();};
       w.onerror=function(e){no(new Error('tile worker: '+(e.message||'failed')));
         Object.keys(objWait).forEach(function(k){if(objWait[k][2]===w){objWait[k][1](new Error('tile worker: '+(e.message||'failed')));delete objWait[k];}});};
-      const init={type:'init',frame:index.manifest.frame,wasmSha256:ix.files[WASM],tablesUrl:ix.tables?new URL(ix.tables,location.href).href:null,tablesSha256:ix.tables_sha256||null,lazy:LAZY_FAC};
-      if(config)init.core=config;
-      w.postMessage(init);}));});
-  objReady=Promise.all(all);
-  if(config)objReady=objReady.then(function(){
+      w.postMessage({type:'init',frame:index.manifest.frame,core:config,tablesSha256:ix.files[TABLES]});}));});
+  objReady=Promise.all(all).then(function(){
     const failed=S.core.workers.find(w=>!w.on);
     if(failed)throw Error(failed.why);
-    S.core.on=true;
+    S.core.on=true;S.core.why=null;
   }).catch(function(error){
     // A rejected module, worker handshake or table install invalidates
     // the whole pool. Keep the rejected promise for concurrent loads.
@@ -528,27 +522,27 @@ async function loadObject(n){const t0=performance.now();await objInit();
   if(b.byteLength!==n.ob.raw)throw Error('tile object size mismatch '+n.id);
   S.obj.decodedBytes+=b.byteLength;
   const m=await(FX[9]?expEnqueue(n,b):postJob(objW.reduce(function(a,x){return x.busy<a.busy?x:a;}),n,b));
-  S.obj.tiles++;S.obj.ms.push(Math.round(performance.now()-t0));S.obj.worker.push(m.stats);
-  if(coreConfig){
-    if(m.fallback)S.core.fallbacks.push({tile:n.id,...m.fallback});
-    else{
-      const t=performance.now();
-      try{
-        m.core=readBlob(m.blob,{maxGroups:coreConfig.maxGroups});m.t0=t0;
-        const h=m.core.header,asked=n.job.layout,retry=m.stats.bake;
-        const downgraded=asked===2&&h.layout===0&&retry?.code===208&&retry.asked===2&&retry.got===0;
-        if(h.layout!==m.layout||(asked!==h.layout?!downgraded:!!retry))
-          throw Error('tile object '+n.id+' unexpected layout');
-        if(!h.nChunks||h.level!==n.lvl||h.chunkLimit!==CHUNK_LIMIT||!!(h.flags&4)!==!!n.fac||!!(h.flags&3)!==!!n.geo)
-          throw new Error('tile object '+n.id+' blob disagrees with index or options');
-        if(downgraded)bake.refused.push({tile:n.id,code:retry.code});
-        if(h.layout===2)bake.tiles2++;else bake.tiles0++;
-        return m;
-      }catch(e){S.core.badBlob++;throw e;}finally{SW+=performance.now()-t;}
-    }
+  if(m.fallback||m.fac||m.geo){
+    S.core.fallbacks.push({...m.fallback,tile:n.id});
+    throw Error('tile object '+n.id+' refused worker fallback');
   }
-  if(!!m.fac!==!!n.fac||!!m.geo!==!!n.geo)throw new Error('tile object '+n.id+' does not hold the parts the index names');
-  if(m.fac)m.fac.t0=t0;if(m.geo)m.geo.t0=t0;return m;}
+  const t=performance.now();
+  try{
+    if(m.type!=='tile')throw Error('unexpected worker response');
+    m.core=readBlob(m.blob,{maxGroups:coreConfig.maxGroups});m.t0=t0;
+    const h=m.core.header,asked=n.job.layout,retry=m.stats.bake;
+    const downgraded=asked===2&&h.layout===0&&retry?.code===208&&retry.asked===2&&retry.got===0;
+    if(h.layout!==m.layout||(asked!==h.layout?!downgraded:!!retry))
+      throw Error('tile object '+n.id+' unexpected layout');
+    if(!h.nChunks||h.level!==n.lvl||h.chunkLimit!==CHUNK_LIMIT||!!(h.flags&4)!==!!n.fac||!!(h.flags&3)!==!!n.geo)
+      throw new Error('tile object '+n.id+' blob disagrees with index or options');
+    if(downgraded)bake.refused.push({tile:n.id,code:retry.code});
+    if(h.layout===2)bake.tiles2++;else bake.tiles0++;
+    S.obj.tiles++;S.obj.ms.push(Math.round(performance.now()-t0));S.obj.worker.push(m.stats);
+    return m;
+  }catch(e){S.core.badBlob++;throw e;}finally{SW+=performance.now()-t;}
+}
+
 // GPU-side estimate: bytes of every attribute array and index uploaded for loaded tiles (facade meshes and tile meshes)
 S.gpu=function(){const seen=new Set(),out={facade:0,tiles:0,geo:0,meshes_facade:0,meshes_tiles:0,meshes_geo:0};
   root.traverse(function(x){if(!x.isMesh)return;const k=x.userData.fac?'facade':x.userData.geo?'geo':'tiles';out['meshes_'+k]++;const g=x.geometry;
@@ -625,10 +619,10 @@ async function load(n){n.state='loading';inflight++;n.loads=(n.loads||0)+1;if(n.
     SW+=performance.now()-t1;
     if(op){const m=await op;
       if(n.cancelled)throw abortErr();
-      if(SMS>0)await new Promise(function(ok,no){buildQ.push({n:n,o:o,m:m,ci:0,fi:0,gi:0,fb:0,gb:0,fo:null,og:null,og2:null,ok:ok,no:no});});
+      if(SMS>0)await new Promise(function(ok,no){buildQ.push({n:n,o:o,m:m,ci:0,fb:0,gb:0,ok:ok,no:no});});
       else{const t2=performance.now();
-        if(m.core){const j={m,n,o,ci:0,fb:0,gb:0};while(j.ci<m.core.chunks.length)chunkBuild(j);blobDone(j);}
-        if(m.fac)addFacades(o,n,m.fac);if(m.geo)addGeoms(o,n,m.geo);SW+=performance.now()-t2;}}
+        const j={m,n,o,ci:0,fb:0,gb:0};while(j.ci<m.core.chunks.length)chunkBuild(j);blobDone(j);
+        SW+=performance.now()-t2;}}
     if(fp)addFacades(o,n,await fp);
     if(gp)addGeoms(o,n,await gp);
     const t3=performance.now();
@@ -650,12 +644,10 @@ async function load(n){n.state='loading';inflight++;n.loads=(n.loads||0)+1;if(n.
     if(FX[7]||RING_T>0){const k=loadingL.indexOf(n);if(k>=0)loadingL.splice(k,1);}if(FX[9])pump();}}
 function evict(n){if(!n.obj)return;if(n.fs)fadeClear(n);n.fa=1;n.ft=0;if(n.c3)c3Drop(n);
   root.remove(n.obj);n.obj.traverse(function(x){if(FX[10])frozenObjects--;if(x.isMesh)x.geometry.dispose();});
-  if(CORE){
-    // A partially warmed tile can be reissued before its stale queue entry drains.
-    const i=warmQ.indexOf(n);if(i>=0)warmQ.splice(i,1);
-    const k=waitT.indexOf(n);if(k>=0)waitT.splice(k,1);
-    n.inWait=false;n.warmM=n.warmT=null;warmSel.length=warmTiles.length=0;
-  }
+  // A partially warmed tile can be reissued before its stale queue entry drains.
+  const i=warmQ.indexOf(n);if(i>=0)warmQ.splice(i,1);
+  const k=waitT.indexOf(n);if(k>=0)waitT.splice(k,1);
+  n.inWait=false;n.warmM=n.warmT=null;warmSel.length=warmTiles.length=0;
   n.obj=null;n.state=null;mem-=n.raw+(n.facBytes||0)+(n.geoBytes||0);if(n.facBytes){S.fac.gpuBytes-=n.facBytes;n.facBytes=0;}
   if(n.geoBytes){S.geo.gpuBytes-=n.geoBytes;n.geoBytes=0;}S.r0.evictions++;if(n.viaRing&&!n.seen)S.r1.ringEvictedUnshown++;}
 
@@ -746,19 +738,17 @@ function warmRun(lim,force,left){const sel=warmSel,tiles=warmTiles;let bytes=0,g
     while(n.warmI<n.warmM.length){const x=n.warmM[n.warmI];if(x.userData.wb==null)x.userData.wb=geoBytes(x.geometry);
       if(WARM_AUTO&&!hasChunk&&!x.userData.chunk)lim=Math.min(WARM_UNIT,Math.max(0,left)*S.r1.warmRate);
       if(bytes+x.userData.wb>lim&&(sel.length||!force)){fit=false;break;}
-      if(CORE){
-        // Only the forced first draw may exceed the remaining allowance.
-        if(x.userData.chunk)hasChunk=true;
-        if(WARM_AUTO&&hasChunk&&(sel.length||!force)){
-          const total=bytes+x.userData.wb;
-          const rate=S.core.uploadRate;
-          const budget=noisy&&total>CHUNK_LIMIT?allowance*Math.min(1,slow/rate):allowance;
-          if(WARM_FIXED_MS+(groups+(x.userData.ng||1))*S.core.drawMs+total/rate>budget){fit=false;break;}
-        }
-        const big=WARM_ISO&&x.userData.chunk&&x.userData.wb>CHUNK_LIMIT;
-        if(oversizeFrame===frameNo||(big&&sel.length)||((x.userData.chunk||(WARM_AUTO&&hasChunk))&&sel.length>=WARM_N)){fit=false;break;}
-        if(big)oversizeFrame=frameNo;
+      // Only the forced first draw may exceed the remaining allowance.
+      if(x.userData.chunk)hasChunk=true;
+      if(WARM_AUTO&&hasChunk&&(sel.length||!force)){
+        const total=bytes+x.userData.wb;
+        const rate=S.core.uploadRate;
+        const budget=noisy&&total>CHUNK_LIMIT?allowance*Math.min(1,slow/rate):allowance;
+        if(WARM_FIXED_MS+(groups+(x.userData.ng||1))*S.core.drawMs+total/rate>budget){fit=false;break;}
       }
+      const big=WARM_ISO&&x.userData.chunk&&x.userData.wb>CHUNK_LIMIT;
+      if(oversizeFrame===frameNo||(big&&sel.length)||((x.userData.chunk||(WARM_AUTO&&hasChunk))&&sel.length>=WARM_N)){fit=false;break;}
+      if(big)oversizeFrame=frameNo;
       if(WARM_AUTO&&x.userData.chunk)S.core.warmAgeMax=Math.max(S.core.warmAgeMax,frameNo-n.warmF);
       n.warmI++;sel.push(x);groups+=x.userData.ng||1;bytes+=x.userData.wb;}
     if(fit&&n.warmI>=n.warmM.length){warmQ.shift();n.warmDone=true;}else break;}
@@ -782,8 +772,7 @@ function warmRun(lim,force,left){const sel=warmSel,tiles=warmTiles;let bytes=0,g
     S.r0.warmMeshes+=sel.length;S.r0.warmBytes+=bytes;}
   for(let i=0;i<tiles.length;i++)if(tiles[i].warmDone)warmFinish(tiles[i]);
   return bytes;}
-// Only experimental switches, in order of first use. A request may
-// fall back to another worker path or never reach a warm render.
+// Only experimental switches, in order of first use.
 function effectiveFix(k){
   if(PROF&&!S.prof.fixesEffective.includes(k))S.prof.fixesEffective.push(k);
 }
@@ -797,7 +786,7 @@ function installProfile(gl){
   if(S.fix.some(k=>k>=10)){p.fixes=S.fix.slice();p.fixesEffective=[];}
   if(FX[10])p.matrixAutoUpdateOff=[];
   if(coreConfig)p.groups=[];
-  if(CORE){p.createBuffer=[];p.bufferData=[];}
+  p.createBuffer=[];p.bufferData=[];
   let creates=0,uploads=0;
   function blank(){return [null,0,null,null,0,0,0,0,0,0,0,0,0,0,0,0,0,0];}
   let outside=blank(),row=outside,active=false,job=null;
@@ -810,7 +799,7 @@ function installProfile(gl){
       finally{
         const ms=performance.now()-t;total.calls++;total.ms+=ms;
         if(row===outside){active=true;row[4]+=ms;}
-        if(CORE&&row!==outside){
+        if(row!==outside){
           if(name==='createBuffer')creates++;
           if(name==='bufferData')uploads++;
         }
@@ -838,25 +827,24 @@ function installProfile(gl){
     row[0]=st===U.build?'build':st===U.warm?'warm':'tex';row[1]=frameNo;row[4]=ms;
     if(st===U.build){
       n=job.n;
-      if(job.m.core){groups=job.groups;row[5]=job.built;row[6]=1;}
-      else row[5]=buildQ[0]===job?1:0; // final JS bookkeeping unit builds nothing
+      groups=job.groups;row[5]=job.built;row[6]=1;
       job=null;
     }else if(st===U.warm){
       // warmTiles may include an empty tile or the next tile that didn't fit.
       n=warmTiles.find(tile=>tile.warmM.includes(warmSel[0]));
-      if(CORE)for(const x of warmSel)if(x.userData.chunk&&x.userData.wb)row[6]++;
+      for(const x of warmSel)if(x.userData.chunk&&x.userData.wb)row[6]++;
       if(p.groups)groups=warmGroups();
       row[5]=warmSel.length;multi=!n.warmM.includes(warmSel[warmSel.length-1]);
     }
     if(n){row[2]=n.id;row[3]=n.lvl;}
     if(p.units.length<20000){
-      if(CORE){p.createBuffer.push(creates);p.bufferData.push(uploads);}
+      p.createBuffer.push(creates);p.bufferData.push(uploads);
       if(p.groups)p.groups.push(groups);
       if(multi)p.multi.push(p.units.length);p.units.push(row);}else p.dropped++;
     creates=uploads=0;row=blank();return ms;
   };
   streamStep=function(){row=blank();try{stream();}finally{row=outside;}};
-  if(CORE&&!SMS){
+  if(!SMS){
     const warm=warmStep;
     warmStep=function(){
       row=blank();const t=performance.now();
@@ -908,12 +896,12 @@ function streamStep(){const t0=performance.now();let did=0;
       if(aged&&ceiling>B)S.core.agedFrames++;
       const left=(aged?Math.max(B,ceiling):B)-(performance.now()-t0);
       if(left>0||!did){const t=performance.now(),b=warmRun(WARM_AUTO?(aged?2*WARM_UNIT:WARM_UNIT):Math.min(WARM_UNIT,Math.max(0,left)*S.r1.warmRate),!did,left);
-        if(b>0||(CORE&&warmSel.length)){const d=unit(U.warm,t);did++;
+        if(b>0||warmSel.length){const d=unit(U.warm,t);did++;
           const adaptive=WARM_AUTO&&warmSel.some(x=>x.userData.chunk);
           if(adaptive&&!b)learnWarmDraw(d,warmGroups());
           if(b>S.r1.warmUnitMax)S.r1.warmUnitMax=b;
           if(b>0&&d>0.02){
-            // Fallback sees the historical raw rate, even after a chunk unit.
+            // Non-chunk uploads use the raw rate, even after a chunk unit.
             S.r1.warmRate=0.7*S.r1.warmRate+0.3*Math.min(8388608,Math.max(32768,b/d));
             if(adaptive){
               const uploadMs=Math.max(0.02,d-WARM_FIXED_MS-0.002*warmGroups());
@@ -1270,7 +1258,7 @@ async function flyEnd(){const f=fly,F=f.F;
     preload:f.preload||null,r0:S.r0,load:{tilesLoaded:S.tilesLoaded,requests:S.requests,memMB:r2(mem/1048576),errors:S.errors.slice(0,5)},
     programs:renderer.info.programs.length,bootToRunMs:Math.round(f.t0-f.bootT),hiddenDuringRun:f.hidden||0,
     env:{w:renderer.domElement.width,h:renderer.domElement.height,dpr:devicePixelRatio,hz:Math.round(1000/(F.pct(f.settleDt,0.5)||16.7)),ua:navigator.userAgent}};
-  if(PROF)r.prof=S.prof;if(PROF||CORE)r.core=S.core;
+  if(PROF)r.prof=S.prof;r.core=S.core;
   r.stats={dt:F.stats(f.t.dt),work:F.stats(f.t.work),sw:F.stats(f.t.sw),sin:F.stats(f.t.sin),calls:F.stats(f.t.calls)};r.flags=F.flags(r);
   f.phase='done';window.__flyResult=r;}
 
@@ -1311,22 +1299,14 @@ async function start(){
     rootsN=index.roots.map(function(i){return byId[i];});
     rootsN.forEach(subtreeBox);
     renderer=V.renderer($('view'));Lk=V.scene(index.sun);root=new THREE.Group();Lk.scene.add(root);
-    if(CORE){
-      if(!index.objects||index.objects.worker!==PRE_URL){
-        S.core.why=index.objects?'unknown-worker':'format-1';console.warn('reader core disabled',S.core.why);
-      }else{
-        const assets=await prepareCore();
-        if(!readBlob)coreFallback('glue');
-        else{
-          S.core.why=null;
-          const policy=index.objects.bake,maxGroups=policy?.max_groups;
-          bake.ok=policy?.v===1&&Number.isInteger(maxGroups)&&maxGroups>=0&&maxGroups<=65535;
-          if(BAKE)for(const n of index.nodes)if(n.ob&&(!bake.ok||!n.ob.bake))bake.noVerdict++;
-          Object.assign(S.core,{bake,objects:0,warmup:WARMUP});
-          coreConfig={...assets,maxGroups,chunkLimit:CHUNK_LIMIT,inject:qn('coreinject',0),webgl2:renderer.capabilities.isWebGL2};
-        }
-      }
-    }
+    if(index.objects){
+      const policy=index.objects.bake,maxGroups=policy?.max_groups;
+      bake.ok=policy?.v===1&&Number.isInteger(maxGroups)&&maxGroups>=0&&maxGroups<=65535;
+      if(BAKE)for(const n of index.nodes)if(n.ob&&(!bake.ok||!n.ob.bake))bake.noVerdict++;
+      Object.assign(S.core,{bake,objects:0,warmup:WARMUP});
+      Object.assign(coreConfig,{maxGroups,chunkLimit:CHUNK_LIMIT,inject:qn('coreinject',0),webgl2:renderer.capabilities.isWebGL2});
+      await objInit();
+    }else S.core.why='format-1';
     if(PROF)installProfile(renderer.getContext());
     cam=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,0.5,9000);
     ctl=new THREE.OrbitControls(cam,renderer.domElement);ctl.enableDamping=true;ctl.dampingFactor=0.12;ctl.maxPolarAngle=Math.PI*0.49;
@@ -1347,8 +1327,7 @@ async function start(){
       h=rayHit((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1);
       if(h){const d=cam.position.clone().sub(ctl.target);ctl.target.copy(h.point);cam.position.copy(h.point).add(d.multiplyScalar(0.5));ctl.update();}});
     if(FLY){flyInit();flyPose(0);}
-    if(FX[8]){if(index.objects){await objInit();         // prewarm only after release verification
-        cam.updateMatrixWorld();if(idealAt([],null).some(function(n){return !!n.fac;}))objW.forEach(function(w){w.postMessage({type:'warmfac'});});}
+    if(FX[8]){
       await detectMode();cam.updateMatrixWorld();if(FX[5])select5();else select();}
     if(FX[14]){
       try{bootCompile();}

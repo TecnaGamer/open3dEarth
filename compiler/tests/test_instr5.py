@@ -391,7 +391,7 @@ class ScanTileObjects(unittest.TestCase):
             self.check()
 
     def test_fail_first_reader_file_changed(self):
-        p = self.td / "instr" / "geo2_decode.mjs"
+        p = self.td / "instr" / "core_worker.mjs"
         p.write_bytes(p.read_bytes() + b"\n")
         with self.assertRaisesRegex(self.scan.ScanError, "pinned tile reader file"):
             self.check()
@@ -411,15 +411,36 @@ class ScanTileObjects(unittest.TestCase):
         v1.write_bytes(v1buf)
         v1root = K.read_table(v1buf, ALL_TYPES)["root"].hex()
         js = self.td / "r.mjs"
-        js.write_text(f'import {{ decodeTileObject }} from "{JS.as_posix()}/tile_worker.mjs"; import {{ readFileSync }} from "node:fs";\n'
-                      'const out = [];\n'
-                      'for (const [f, root] of JSON.parse(process.argv[2])) { try { const b = readFileSync(f); '
-                      'const r = await decodeTileObject(new Uint8Array(b.buffer, b.byteOffset, b.byteLength), root, null); '
-                      'out.push(r.geo && r.geo.meshes.length > 0 ? "ok" : "empty"); } catch (e) { out.push(e.name); } }\n'
-                      'console.log(JSON.stringify(out));')
+        js.write_text(f'''
+import {{decodeTileObject}} from "{JS.as_posix()}/legacy_tile_worker.mjs";
+import {{readFileSync}} from "node:fs";
+import assert from "node:assert/strict";
+const oracle=[],shipped=[];
+let reply;
+globalThis.self={{postMessage:m=>reply(m)}};
+await import("./instr/tile_worker.mjs");
+const send=data=>new Promise(resolve=>{{reply=resolve;self.onmessage({{data}});}});
+const module=await WebAssembly.compile(readFileSync(new URL("./instr/o3e_reader.wasm",import.meta.url)));
+const frame="sha256:"+"a".repeat(64),key={json.dumps(list(map(int, n["id"].split("_"))))};
+assert.equal((await send({{type:"init",frame,core:{{module}}}})).core,true);
+for (const [f,root] of JSON.parse(process.argv[2])) {{
+  const b=readFileSync(f);
+  try {{
+    const r=await decodeTileObject(b,root);
+    oracle.push(r.geo?.meshes.length ? "ok" : "empty");
+  }} catch(e) {{oracle.push(e.name);}}
+  const m=await send({{type:"tile",id:oracle.length,root,frame,key,quant:true,buf:Uint8Array.from(b).buffer}});
+  assert.ok(!m.fallback&&!m.geo&&!m.fac);
+  if(m.type==="error")assert.ok(!m.blob&&m.code>0&&m.code<900);
+  else assert.ok(m.blob?.byteLength);
+  shipped.push(m.type);
+}}
+console.log(JSON.stringify({{oracle,shipped}}));
+''')
         r = _node(js, json.dumps([[str(good), n["obj"]["root"]], [str(bad), n["obj"]["root"]], [str(good), "0" * 64],
                                   [str(v1), v1root]]))
-        self.assertEqual(json.loads(r.stdout), ["ok", "O3IError", "O3IError", "O3IError"], r.stderr[-400:])
+        self.assertEqual(json.loads(r.stdout), {"oracle": ["ok", "O3IError", "O3IError", "O3IError"],
+                                                "shipped": ["tile", "error", "error", "error"]}, r.stderr[-400:])
 
 
 @unittest.skipUnless(NODE and HAVE_SITE, "needs node and <data>/instr5/site")
@@ -444,6 +465,8 @@ def check_reader_build(site, build):
     old = json.loads((ref / "index.json").read_bytes())
     base = _site_base(site)
     fresh = json.loads((base / "index.json").read_bytes())
+    from compiler.tests.test_r24f_ship import check_files
+    check_files(site, fresh["objects"]["files"])
     files = [("instr/" + k, hashlib.sha256(facades.reader_bytes(k)).hexdigest()) for k in objects5.SITE_JS]
     assert len(files) == len(dict(files))
     assert set((site / "instr").iterdir()) == {site / k for k, _ in files}

@@ -172,7 +172,7 @@ class TileWorkerLazy(unittest.TestCase):
         l2 = next(n for n in ix["nodes"] if n["lvl"] == 2 and "fac" in n)
         return base, ix, l0, l2
 
-    def test_geometry_only_object_needs_no_facade_decoders_and_l2_still_decodes(self):
+    def test_oracle_geometry_only_object_needs_no_facade_decoders_and_l2_still_decodes(self):
         base, ix, l0, l2 = self._objects()
         tables = SITE / ix["objects"]["tables"]
         wasm = Path(os.environ.get("O3E_READER_WASM", JS / "o3e_reader.wasm"))
@@ -184,7 +184,7 @@ globalThis.fetch=async url=>{{
   requests.push(url==="tables"?"tables":"wasm");
   return new Response(readFileSync(url==="tables"?{json.dumps(str(tables))}:{json.dumps(str(wasm))}));
 }};
-await import("{JS.as_posix()}/tile_worker.mjs");
+await import("{JS.as_posix()}/legacy_tile_worker.mjs");
 const send=async data=>{{await self.onmessage({{data}});return last;}};
 const init=tablesUrl=>send({{type:"init",lazy:true,tablesUrl,tablesSha256:{json.dumps(ix["objects"]["tables_sha256"])}}});
 const job=(path,root,facOrigin)=>send({{type:"tile",id:1,buf:Uint8Array.from(zlib.brotliDecompressSync(readFileSync(path))).buffer,

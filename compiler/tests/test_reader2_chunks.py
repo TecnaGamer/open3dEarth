@@ -67,16 +67,18 @@ def test_chunks(tmp_path):
     baseline = tmp_path / "reader-282980f.js"
     baseline.write_bytes(subprocess.check_output(
         ["git", "show", "282980f:compiler/web/static/reader.js"], cwd=ROOT))
+    oracle = tmp_path / "reader-56f6222.js"
+    oracle.write_bytes(subprocess.check_output(["git", "show", "56f6222:compiler/web/static/reader.js"], cwd=ROOT))
     # Avoid multi-GiB virtual reservations per worker under the local address-space cap.
     subprocess.run(["nice", "-n", "19", "node", "--max-old-space-size=4096",
                     "--disable-wasm-trap-handler", "--wasm-max-mem-pages=8192",
-                    Path(__file__).with_suffix(".mjs"), site, build_id(site), baseline],
+                    Path(__file__).with_suffix(".mjs"), site, build_id(site), baseline, oracle],
                    cwd=ROOT, check=True, timeout=180)
 
 
 @pytest.mark.parametrize("options", ["", "&speed=30&sms=1.5", "&speed=30&sms=1.5&prof=1",
                                      "&speed=30&sms=0&prof=1&fix=8"])
-def test_core_default_off_replay(options):
+def test_removed_core_switch_replay(options):
     from compiler.tests import test_reader2_prof as prof
 
     if not shutil.which("node") or not prof.THREE.is_file():
@@ -85,7 +87,11 @@ def test_core_default_off_replay(options):
         ["git", "show", "126e41ff1ed7a5ad85f005db4c13bffbbca377d9:compiler/web/static/reader.js"],
         cwd=ROOT, text=True)
     query = "core=0&bake=0&fly=street&dur=2" + options
-    current = prof.simulate(query)
+    live = prof.simulate(query)
+    assert live["coreOn"] and live["result"]["core"]["tiles"] > 0
+    assert live == prof.simulate(query.replace("core=0", "core=1") +
+                                 ("" if "fix=" in options else "&fix=1,2"))
+    current = prof.simulate(query, prof.descriptor_reference())
     before = subprocess.check_output(["git", "show", "71345ca:compiler/web/static/reader.js"], cwd=ROOT, text=True)
     assert current == prof.simulate(query, before)
     if "prof=1" in options:
@@ -93,23 +99,3 @@ def test_core_default_off_replay(options):
     # R2-4g. On the speed-30 arms the old root prunes a child from frame 94.
     # Correct only the historical fixture bounds and retain exact trace equality.
     assert json.dumps(current) == json.dumps(prof.simulate(query, old, historical_bounds=True))
-
-
-@pytest.mark.parametrize("stage", ["glue", "worker-init"])
-def test_unprofiled_startup_fallback(stage):
-    from compiler.tests import test_reader2_prof as prof
-
-    if not shutil.which("node") or not prof.THREE.is_file():
-        pytest.skip("needs node and three r147")
-    reader = prof.READER.read_text()
-    if stage == "worker-init":
-        # The R1 simulator lacks module imports. Stub preparation and fail only the core constructor.
-        reader = reader.replace("async function prepareCore(){",
-                                "async function prepareCore(){readBlob=()=>{};return null;")
-        reader = reader.replace("function spawnTileWorkers(url){",
-                                "function spawnTileWorkers(url){if(url.endsWith('/core_worker.mjs'))throw Error(url);")
-    requested = prof.simulate(prof.Q.replace("core=0", "core=1"), reader)
-    core = requested["result"].pop("core")
-    assert core["on"] is False and core["why"] == stage
-    assert core["fallbacks"] == [{"stage": stage}]
-    assert requested == prof.simulate(prof.Q + "&fix=10")

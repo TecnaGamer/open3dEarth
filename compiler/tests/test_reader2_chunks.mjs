@@ -17,7 +17,7 @@ if(parentPort){
     assert.equal(url,'https://fixture/instr/facade_tables.json');
     return new Response(readFileSync(workerData.site+'/instr/facade_tables.json'));
   };
-  await import(workerData.site+'/'+workerData.url);
+  await import(workerData.oracle?'../instr/js/legacy_tile_worker.mjs':workerData.site+'/'+workerData.url);
   parentPort.on('message',data=>self.onmessage({data}));
 }else{
   try{await main();}catch(e){console.error(e);process.exit(1);}
@@ -36,7 +36,7 @@ async function main(){
   // Expose closure state only in the test. Keep the real asynchronous start() and module import.
   const instrument=source=>source
     .replaceAll("import('./instr/core_glue.mjs')","import('"+site+"/instr/core_glue.mjs')")
-    .replace('start();\n})();',`globalThis.boot=start().then(()=>({load,evict,warmQ,waitT,root,renderer,Lk,cam,slotGet,fadeSet,fadeClear,texNeed,warmRender,warmRun,chunkBuild,material,lib,core:S.core,nodes:index.nodes,
+    .replace('start();\n})();',`globalThis.boot=start().then(()=>({load,evict,warmQ,waitT,root,renderer,Lk,cam,slotGet,fadeSet,fadeClear,texNeed,warmRender,warmRun,chunkBuild,material,lib,core:S.core,nodes:index?.nodes,
       step(){frameNo++;this.aged=warmQ.some(n=>frameNo-n.warmF>=4);if(SMS)streamStep();else if(warmQ.length)warmStep();},
       show(){cam.updateMatrixWorld();select();return shownKey();},
       get mem(){return mem;},get frame(){return frameNo;}}));})();`);
@@ -166,7 +166,7 @@ async function main(){
       if(url.endsWith('index.json'))return Response.json(ix);
       if(url.endsWith('materials.json'))return new Response(materials);
       if(url.endsWith('.wasm')){
-        assert.ok(query.includes('core=1')&&!query.includes('fix=off'));
+        assert.ok(!hooks.oracle);
         if(fault==='missing')return new Response(null,{status:404});
         return new Response(readFileSync(site+'/'+url),{headers:{'Content-Type':'application/wasm'}});
       }
@@ -180,8 +180,8 @@ async function main(){
     WebAssembly.compileStreaming=async r=>{const m=await streaming(r);compiled=true;return m;};
     globalThis.Worker=class{
       constructor(url){
-        if(url.endsWith('core_worker.mjs'))assert.ok(compiled||fault==='missing','early worker spawn');
-        this.w=new Worker(new URL(import.meta.url),{workerData:{site,url}});
+        if(!hooks.oracle)assert.ok(compiled,'early worker spawn');
+        this.w=new Worker(new URL(import.meta.url),{workerData:{site,url,oracle:hooks.oracle}});
         workers.push(this.w);
         this.w.on('message',data=>{
           hooks.reply?.(data);
@@ -211,12 +211,12 @@ async function main(){
     WebAssembly.compile=compile;WebAssembly.compileStreaming=streaming;
     const S=globalThis.O3E_STATS;
     if(fault==='missing'){
-      assert.equal(api.core.why,'unavailable');
+      assert.match(api.core.why,/unavailable.*wasm 404/);
       assert.match(api.core.reason,/wasm 404/);
       assert.equal(S.tilesLoaded,0);assert.equal(workers.length,0);
       return;
     }
-    assert.deepEqual(S.errors,[]);
+    if(fault!=='mixed')assert.deepEqual(S.errors,[]);
     if(api.core.on)assert.deepEqual([S.core.warmN,S.core.warmIso],[cap,isolate]);
     if(precompile){
       assert.equal(keys.size,6,'boot variants');
@@ -387,13 +387,15 @@ async function main(){
     assert.deepEqual(await trace(2,['fix','warmup']),explicit);
     assert.deepEqual(await trace(2,['core','bake','fix','warmup']),explicit);
     assert.deepEqual(await trace(0,['core','fix','warmup']),await trace(0,['fix','warmup'],previous));
-    // A real per-job option error still reaches the JS geometry decoder.
+    // A real per-job option error must never activate geometry.
     const retry=await open('core=1&bake=1','',{request(m){if(m.type==='init')m.core.chunkLimit=-1;}});
     try{
-      const node=await retry.load(0);
-      assert.deepEqual(retry.S.core.fallbacks.map(f=>[f.tile,f.stage,f.code]),[[node.id,'opts',601]]);
-      assert.equal(retry.blobs.size,0);
-      assert.ok(node.geoBytes>0);
+      const node=retry.api.nodes[0];
+      await retry.advance(node);
+      assert.equal(node.state,'failed');
+      assert.match(retry.S.errors.join(),/opts .*601/);
+      assert.deepEqual(retry.S.core.fallbacks,[]);
+      assert.deepEqual([retry.blobs.size,retry.api.mem,retry.S.tilesLoaded],[0,0,0]);
     }finally{await retry.close();}
     return;
   }
@@ -453,14 +455,17 @@ async function main(){
     assert.throws(()=>shaderProbe(reader.replace(from,to)),why);
   }
   const mixed=await open('core=1&bake=0','mixed');
-  await mixed.advance(mixed.api.nodes[0]);
+  assert.equal(mixed.blobs.size,0);
   assert.deepEqual(mixed.S.core.workers,[{on:true,why:null},{on:false,why:'no-module'}]);
   assert.equal(mixed.S.core.on,false);
-  assert.equal(mixed.S.core.why,'unavailable');
+  assert.match(mixed.S.core.why,/unavailable.*no-module/);
   assert.equal(mixed.S.tilesLoaded,0);
   assert.match(mixed.S.errors.join(),/no-module/);
   await mixed.close();
-  const js=await open('core=0&bake=0'),core=await open('core=1&bake=0&sms=1&prof=1&warmn=24');
+  // Exercise the independent descriptor oracle only with its frozen reader.
+  const oracle={oracle:true,source:()=>instrument(readFileSync(process.argv[5],'utf8'))
+    .replace('start().then(', 'start().then(objInit).then(')};
+  const js=await open('core=0&bake=0','',oracle),core=await open('core=1&bake=0&sms=1&prof=1&warmn=24');
   const {S,api}=core;
   let expected=0;
   assert.equal(api.nodes.length,33);
@@ -708,7 +713,7 @@ async function main(){
     assert.throws(()=>boundaries(reader.replace(from,to)),why,from);
   }
   // Compare the experimental arms to the already verified classic corpus.
-  const bounded=await open('core=0&bake=0&fix=12,14'),frozen=await open('core=1&bake=0&fix=10,12,13,14&prof=1&sms=1');
+  const bounded=await open('core=0&bake=0&fix=12,14','',oracle),frozen=await open('core=1&bake=0&fix=10,12,13,14&prof=1&sms=1');
   const cameras=[];
   for(let i=0;i<12;i++){
     const cam=new T.PerspectiveCamera(45,1.6,.5,9000);
@@ -817,28 +822,35 @@ async function main(){
   };
   const first=await auto.load(i);
   auto.api.evict(first);
+  await auto.advance(first);
+  assert.equal(first.state,'failed');
+  assert.match(auto.S.errors.pop(),/inject .*901/);
+  assert.deepEqual([auto.api.mem,stamps.length,auto.S.core.fallbacks.length],[0,1,0]);
   const retry=await auto.load(i);
-  assert.equal(auto.S.core.fallbacks.length,1);
   assert.ok(first===retry&&stamps.length===2&&stamps[0][1]<stamps[1][1]);
   assert.equal(stamps[0][0],stamps[0][1],'chunk load stamp');
-  assert.equal(stamps[1][0],undefined,'fallback load stamp');
+  assert.equal(stamps[1][0],stamps[1][1],'retry load stamp');
   await auto.close();
   const single=await open('core=1&bake=0&coreinject=2&prof=1&fix=8&warmn=24');
   compare(await single.load(i),js.api.nodes[i],single.blobs.get(1));
   assert.equal(single.S.prof.bufferData.reduce((a,b)=>a+b,0),single.count);
   assert.ok(single.bigFrames.size>1);
-  const fallback=await single.load(0);
-  assert.deepEqual(single.S.core.fallbacks.map(f=>[f.stage,f.code,f.tile]),[['inject',901,fallback.id]]);
-  assert.equal(fallback.memE,js.api.nodes[0].memE);
+  const before=single.api.mem;
+  await single.advance(single.api.nodes[0]);
+  assert.equal(single.api.nodes[0].state,'failed');
+  assert.match(single.S.errors.pop(),/inject .*901/);
+  assert.deepEqual(single.S.core.fallbacks,[]);
+  assert.equal(single.api.mem,before);
   compare(await single.load(1),js.api.nodes[1],single.blobs.get(3));
   await single.close();await js.close();
   await open('core=1&bake=0','missing');
-  for(const [fault,why] of [['legacy','format-1'],['corrupt',null],['level',null],['parts',null],['','unavailable']]){
+  for(const [fault,why] of [['legacy','format-1'],['corrupt',null],['level',null],['parts',null],['',null]]){
     const r=await open('core=1&bake=0'+(fault?'':'&fix=off'),fault);
     if(fault!=='legacy')await r.load(fault==='parts'?i:0);
     assert.equal(r.S.core.why,why);
     if(fault==='level'||fault==='parts')assert.match(r.S.errors[0],/blob disagrees with index or options/);
-    if(why===null)assert.deepEqual([r.S.core.badBlob,r.api.mem,r.S.errors.length,r.S.core.fallbacks.length],[1,0,1,0]);
+    if(!fault)assert.equal(r.S.core.tiles,1);
+    else if(why===null)assert.deepEqual([r.S.core.badBlob,r.api.mem,r.S.errors.length,r.S.core.fallbacks.length],[1,0,1,0]);
     await r.close();
   }
 }

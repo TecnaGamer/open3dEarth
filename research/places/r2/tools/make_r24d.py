@@ -28,7 +28,7 @@ function observeShow(start,h,r){
 }
 const uploadSamples=[];''')
     src = edit(src, '  let creates=0,uploads=0;', '''
-  if(!CORE||!coreConfig||SMS||!FLY||FADE_MS)throw Error('invalid R2-4d flags');
+  if(!S.core.on||!coreConfig||SMS||!FLY||FADE_MS)throw Error('invalid R2-4d flags');
   Object.assign(p,{arm:WARMUP?'upload':BAKE?'bake':'classic',main:[],parts:[],programs:[],completed:[]});
   let beforeWarm;
   const texture=texStep,buildChunk=chunkBuild,complete=blobDone;

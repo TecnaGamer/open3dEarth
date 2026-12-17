@@ -82,6 +82,6 @@ for(const {q} of [...plan('A'),...plan('B'),...d(),...d2()]){
 
 def test_reader_switches():
     source = (ROOT.parent / "web/static/reader.js").read_text()
-    for setting in ("CORE_REQUESTED=Q.get('core')!=='0'", "BAKE=CORE&&Q.get('bake')!=='0'",
-                    "WARMUP=CORE&&Q.get('warmup')==='1'"):
+    assert not re.search(r"""Q\.(?:has|get)\(['"]core['"]|CORE_REQUESTED|coreFallback""", source)
+    for setting in ("BAKE=Q.get('bake')!=='0'", "WARMUP=Q.get('warmup')==='1'"):
         assert source.count(setting) == 1

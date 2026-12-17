@@ -29,19 +29,45 @@ for(const n of INDEX.nodes){
 }
 const manifest_sha256=sha(glue.canonicalManifest(INDEX));
 INDEX.build=manifest_sha256.slice(0,16);
-globalThis.simGlue=glue;
+// Model the already parsed result at the same boundary as the R1 mock
+// worker. One draw per chunk preserves its per-mesh service and byte costs.
+// Real wasm, transfer and validation are exercised in test_reader2_chunks.
+const parsed=new WeakMap();
+globalThis.simGlue={...glue,compileReader:async()=>({module:true,tables:true}),
+  readBlob:blob=>parsed.get(blob)};
+function blobMsg(id,jobId){
+  const {fac,geo}=tileMsg(id,jobId),chunks=[],draws=[],names=[];
+  let bytes=0;
+  for(const [part,cls] of [[fac,2],[geo,0]])for(const d of part?.meshes??[]){
+    const nv=d.pos.length/4,ni=d.index.length;
+    chunks.push({firstDraw:draws.length,nDraws:1,fmt:7,is:4,nv,ni,bytes:d.bytes,
+      posOff:bytes,nrmOff:bytes+8*nv,uvOff:bytes+12*nv,idxOff:bytes+16*nv});
+    draws.push({class:cls,material:names.length,lo:d.lo,step:d.step,idxStart:0,idxCount:ni,
+      qmin:[0,0,0],qmax:[0,0,0],rad2x4:0});
+    names.push(d.material);
+    bytes+=d.bytes;
+  }
+  const blob=new ArrayBuffer(bytes);
+  parsed.set(blob,{chunks,draws,names,header:{layout:0,level:byIdx[id].lvl,flags:fac?5:1,
+    chunkLimit:524288,nChunks:chunks.length,nDraws:draws.length,nOversize:0}});
+  return {type:'tile',id:jobId,stats:{},layout:0,blob};
+}
 // Real SHA, resolved on this turn so the virtual clock never outruns WebCrypto.
 globalThis.crypto.subtle.digest=async (name,b)=>Uint8Array.from(require('node:crypto').createHash(name).update(Buffer.from(b)).digest()).buffer;
 // mesh descriptors""")
     src = src.replace("json={build:'sim'}", "json={build:INDEX.build,manifest_sha256}")
     src = src.replace("const rec={url:url,t:T", """url=urls[url]||url.replace('tiles/fellspoint/'+INDEX.build+'/','');
     const rec={url,t:T""")
-    src = src.replace("data:{type:'ready'}", "data:{type:'ready',frame:m.frame}")
-    src = src.replace("byIdx[m.root]", "byIdx[hashes[m.root]]").replace("tileMsg(m.root,", "tileMsg(hashes[m.root],")
-    # R1's vm has no module loader. Supply real manifest verification while
-    # leaving the historical missing-core-import fault in prepareCore intact.
+    src = src.replace("if(m.type==='init'){at", "if(m.type==='init'){w.core=!!m.core;at")
+    src = src.replace("data:{type:'ready'}",
+                      "data:{type:'ready',frame:m.frame,core:w.core,tablesSha256:m.tablesSha256}")
+    src = src.replace("byIdx[m.root]", "byIdx[hashes[m.root]]").replace(
+        "tileMsg(m.root,", "(w.core?blobMsg:tileMsg)(hashes[m.root],")
+    # The vm has no module loader. Historical readers keep their original
+    # unavailable-import behavior. Only the live reader uses the mock core.
     src = src.replace("vm.runInThisContext(src,", """vm.runInThisContext(src.replace(
-    "const glue=await import('./instr/core_glue.mjs');","const glue=simGlue;"),""")
+    "const glue=await import('./instr/core_glue.mjs');","const glue=simGlue;").replace(
+    "glue=await import('./instr/core_glue.mjs');","glue=simGlue;"),""")
     # Node spawnSync pipes can be unavailable in a restricted local sandbox.
     # Pair drivers run from a private TemporaryDirectory, one child at a time.
     src = src.replace("const r=cp.spawnSync", """const file=path.join(__dirname,mode+'.json');
