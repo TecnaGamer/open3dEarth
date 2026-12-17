@@ -65,3 +65,19 @@ ANGLE D3D11, headless Chrome from the earlier portable install) unless labelled 
   with the straddle caveat above for bake. It is NOT yet signed off: needs the reducer amendments (finding 1 and splitting the pixel error out), a diagnosis of finding 4, and a Fable review.
 - A Windows repeat is only needed if the review asks for one because of the bake straddle.
 - Next: reducer amendment on the same raw files (new pin, old report kept), diagnose finding 4, review, then record the decision in the design (branch C).
+
+## Review corrections and decisions (Fable review, reviews/R2-4d-review.md: ACCEPT-WITH-RESIDUALS, 12 findings, none high)
+
+- Gate MET for bake under the pre-window rule; the reviewer recomputed every number from the raw files (classic 4.31/3.90/3.82, bake 2.46/2.62/2.62, upload 1.91/1.92/1.82; paired bake deltas -1.85/-1.29/-1.20; 108/108 raw hashes). The 3.1 ms "high" figure is an attribution ceiling and the three rep p50s do not span 3.0, so no Windows repeat is required.
+- CORRECTION, scope of the number: the gate counts only the 19 tiles first shown during the run (median 75 draws). Over all 25 L2 tiles the bake charged cost is 2.93 / 3.10 / 3.17 ms by rep, and on the 8 dense run tiles (>= 99 draws) it is 3.10 ms (upload 2.40 ms). So bake alone passes on this tile mix but NOT on dense tiles; upload does. Do not describe the result as "every tile under 3.0 ms".
+- CORRECTION, pixels: "edge flips" is wrong. In the marking view 15,545 of 16,150 changed pixels differ by 1/255 on textured surfaces (the large deltas are a few edge pixels). Still consistent with layout-2 position quantisation, but there is NO street-level facade view in the fixed set (cameras at 759 / 150 / 11 m, 574 x 203), so a facade close-up comparison is required before bake becomes the default.
+- CORRECTION, upload show-frame increase against bake is 0.9 ms (not 0.7 ms, which was against classic); the strict limit is < 1.0 ms.
+- dt amendment: justified (14 of 27 oracle runs also miss a vsync; the relative form and the +16.7 ms tolerance were already in the pre-window prep review and reducer), but it passes with zero margin and dt max is a weak statistic. Missed-vsync counts at 30 m/s are classic 13 / 14 / 13, bake 16 / 15 / 19, so bake is NOT smoother. Reported, not claimed as an improvement.
+- 948 triangles: explanation (a nested PMREM counter reset replacing 960 sky triangles with 12 blur triangles) is DEDUCED only; not measured on GL. Upload stays held on VISUAL until one local confirming run; fix the fixture, not the assertion.
+- Old fit formula disagreement is a model-validity warning, not a gate failure.
+
+## Coordinator decisions (2026-12-16 about 9:00 PM EST)
+
+1. R2-4d real gate: MET for bake (2.62 ms) on the measured tile mix; upload (1.91 ms) meets it more clearly but stays opt-in and on HOLD (948-triangle confirmation, first-view +63 ms).
+2. Branch C of DESIGN 4.4 stays PROVISIONAL until three things are done, then bake=1 may become the default as a separate reversible slice: (a) a street-level facade close-up comparison classic vs bake (pixels and a visual read) on the Windows PC or the 7900 XTX, (b) an over-draw tolerance for the steady frame (close-up view is 3.5x calls, +17 % triangles; coordinator proposes: steady render delta p50 <= 0.5 ms on the three fixed views, to be checked on the dense L2 tiles), (c) tests with the default inverted.
+3. No Windows repeat now. The 7900 XTX repeat (Earth main 'gpu clear 35 min') should carry the facade close-up and the dense-tile check.

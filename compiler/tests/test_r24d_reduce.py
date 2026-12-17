@@ -337,3 +337,69 @@ const t={charged:{min:2,max:2,p50:2},showFrame:{min:.2,max:.4,p50:.3},low:{p50:1
 assert.equal(D.line(t,null,0).repeat,false);
 assert.equal(D.line(t,{min:.9,max:1.1,p50:.95},0).repeat,true);
 """)
+
+
+def test_d2_relative_dt():
+    node(CAMPAIGN.replace('D.report', 'D2.report') + """
+import * as D2 from './analyse_r24d2.mjs';
+for(const speed of [13.9,30,82]){
+  const {summary}=campaign((r,e)=>{
+    if(!e.speed)return;
+    r.t.dt[0]=e.mode==='oracle'?90:e.rep===2?50:60;
+    if(e.rep===2&&e.mode==='stream'&&e.speed===speed){
+      if(e.arm==='bake')r.t.dt[0]=66.7;
+      if(e.arm==='upload')r.t.dt[0]=66.701;
+      if(e.arm==='classic')r.t.late[0]=1;
+    }
+  });
+  assert.equal(summary.bake.flyPass,true,'inclusive one-frame limit');
+  assert.equal(summary.upload.flyPass,false,'over same-rep limit');
+  assert.equal(summary.classic.flyPass,false,'late frame');
+  const row=summary.upload.timing.find(x=>x.rep===2&&x.speed===speed);
+  assert.deepEqual([row.aboveClassic,row.classicDtMax,row.oracleDtMax],[true,50,90]);
+}
+""")
+
+
+def test_d2_split_visual():
+    node(CAMPAIGN.replace('D.report', 'D2.report') + """
+import * as D2 from './analyse_r24d2.mjs';
+const {visual:v,summary}=campaign((r,e)=>{
+  if(e.id==='r24d_pixel_upload')r.checks[0]={error:0,calls:1,triangles:2};
+});
+assert.notEqual(summary.bake.disposition,'HOLD VISUAL','upload isolated');
+assert.equal(summary.upload.disposition,'HOLD VISUAL');
+assert.equal(v.bake.disposition,'VISUAL OK');
+assert.match(v.upload.reasons.join(),/upload.*triangles/);
+assert.equal(v.unculled.upload.triangles,2);
+assert.equal(Object.keys(v.pairs).length,6);
+assert.equal(v.pairs.bakeUpload.status,'equal');
+assert.deepEqual(v.pairs.bakeUpload.views[0].histogram,{0:1});
+assert.deepEqual(v.pairs.classicBake.views[0],{w:1,h:1,changed:1,max:1,fraction:1,histogram:{1:1}});
+const frames=Object.fromEntries(plan.slice(0,5).map(e=>[e.arm,fixture(e)]));
+for(const [arm,why] of [['repeat',/classicRepeat/],['perDraw',/perDrawBake/],['upload',/bakeUpload/]]){
+  const bad=structuredClone(frames);bad[arm].shots[0]='AQAA/w==';
+  const x=D2.pixels(bad);
+  assert.match(x[arm==='upload'?'upload':'bake'].reasons.join(),why);
+  assert.equal(x.upload.disposition,arm==='perDraw'?'VISUAL OK':'HOLD VISUAL');
+}
+frames.upload.shots[0]='AA==';
+frames.perDraw.core.badBlob++;
+const x=D2.pixels(frames);
+assert.match(x.pairs.bakeUpload.error,/RGBA size/);
+assert.match(x.bake.reasons.join(),/perDraw.*core/);
+assert.equal(x.pairs.classicBake.status,'different');
+assert.equal(x.pairs.perDrawBake.status,'equal');
+assert.equal(x.upload.disposition,'HOLD VISUAL');
+""")
+
+
+def test_d2_decimal_boundary():
+    node(CAMPAIGN.replace('D.report', 'D2.report') + """
+import * as D2 from './analyse_r24d2.mjs';
+const {summary}=campaign((r,e)=>{
+  if(e.mode==='stream')r.t.dt[0]=e.arm==='classic'?33.4:e.arm==='bake'?50.1:50.100001;
+});
+assert.equal(summary.bake.flyPass,true,'33.4 plus 16.7 is inclusive');
+assert.equal(summary.upload.flyPass,false,'strictly over decimal boundary');
+""")
