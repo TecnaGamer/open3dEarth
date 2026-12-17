@@ -1,0 +1,503 @@
+{
+  "tiles": {
+    "0_-1_-1": {
+      "draws": 7,
+      "bytes": 58060,
+      "chunks0": 2,
+      "chunks2": 2,
+      "facades": 0,
+      "uvDraws": 0,
+      "textured": 0,
+      "components": 0,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "0_-1_0": {
+      "draws": 6,
+      "bytes": 46900,
+      "chunks0": 2,
+      "chunks2": 2,
+      "facades": 0,
+      "uvDraws": 0,
+      "textured": 0,
+      "components": 0,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "0_0_-1": {
+      "draws": 8,
+      "bytes": 49330,
+      "chunks0": 2,
+      "chunks2": 2,
+      "facades": 0,
+      "uvDraws": 0,
+      "textured": 0,
+      "components": 0,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "0_0_0": {
+      "draws": 5,
+      "bytes": 83530,
+      "chunks0": 2,
+      "chunks2": 2,
+      "facades": 0,
+      "uvDraws": 0,
+      "textured": 0,
+      "components": 0,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "1_-1_-1": {
+      "draws": 10,
+      "bytes": 1167954,
+      "chunks0": 3,
+      "chunks2": 3,
+      "facades": 0,
+      "uvDraws": 0,
+      "textured": 0,
+      "components": 0,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "1_-1_0": {
+      "draws": 8,
+      "bytes": 1134912,
+      "chunks0": 3,
+      "chunks2": 3,
+      "facades": 0,
+      "uvDraws": 0,
+      "textured": 0,
+      "components": 0,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "1_0_-1": {
+      "draws": 10,
+      "bytes": 1164618,
+      "chunks0": 3,
+      "chunks2": 3,
+      "facades": 0,
+      "uvDraws": 0,
+      "textured": 0,
+      "components": 0,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "1_0_0": {
+      "draws": 8,
+      "bytes": 1348138,
+      "chunks0": 4,
+      "chunks2": 4,
+      "facades": 0,
+      "uvDraws": 0,
+      "textured": 0,
+      "components": 0,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_-1_-1": {
+      "draws": 112,
+      "bytes": 4098422,
+      "chunks0": 8,
+      "chunks2": 9,
+      "facades": 92,
+      "uvDraws": 112,
+      "textured": 100,
+      "components": 396182,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_-1_-2": {
+      "draws": 119,
+      "bytes": 4527922,
+      "chunks0": 9,
+      "chunks2": 10,
+      "facades": 93,
+      "uvDraws": 119,
+      "textured": 103,
+      "components": 418688,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_-1_-3": {
+      "draws": 49,
+      "bytes": 2196286,
+      "chunks0": 5,
+      "chunks2": 5,
+      "facades": 33,
+      "uvDraws": 49,
+      "textured": 43,
+      "components": 213578,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_-1_0": {
+      "draws": 71,
+      "bytes": 3480028,
+      "chunks0": 8,
+      "chunks2": 8,
+      "facades": 57,
+      "uvDraws": 71,
+      "textured": 66,
+      "components": 313236,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_-1_1": {
+      "draws": 65,
+      "bytes": 3191746,
+      "chunks0": 7,
+      "chunks2": 8,
+      "facades": 53,
+      "uvDraws": 65,
+      "textured": 59,
+      "components": 304516,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_-1_2": {
+      "draws": 75,
+      "bytes": 2560262,
+      "chunks0": 8,
+      "chunks2": 10,
+      "facades": 62,
+      "uvDraws": 75,
+      "textured": 69,
+      "components": 244968,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_-2_-1": {
+      "draws": 86,
+      "bytes": 2127458,
+      "chunks0": 6,
+      "chunks2": 8,
+      "facades": 72,
+      "uvDraws": 86,
+      "textured": 80,
+      "components": 204364,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_-2_-2": {
+      "draws": 112,
+      "bytes": 3711568,
+      "chunks0": 8,
+      "chunks2": 10,
+      "facades": 99,
+      "uvDraws": 112,
+      "textured": 107,
+      "components": 344696,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_-2_-3": {
+      "draws": 54,
+      "bytes": 1901412,
+      "chunks0": 5,
+      "chunks2": 5,
+      "facades": 39,
+      "uvDraws": 54,
+      "textured": 47,
+      "components": 183440,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_-2_0": {
+      "draws": 67,
+      "bytes": 1620780,
+      "chunks0": 5,
+      "chunks2": 6,
+      "facades": 52,
+      "uvDraws": 67,
+      "textured": 61,
+      "components": 155702,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_-2_1": {
+      "draws": 115,
+      "bytes": 3258660,
+      "chunks0": 8,
+      "chunks2": 10,
+      "facades": 102,
+      "uvDraws": 115,
+      "textured": 109,
+      "components": 316864,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_-2_2": {
+      "draws": 63,
+      "bytes": 1407246,
+      "chunks0": 4,
+      "chunks2": 4,
+      "facades": 50,
+      "uvDraws": 63,
+      "textured": 57,
+      "components": 135138,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_0_-1": {
+      "draws": 120,
+      "bytes": 3625230,
+      "chunks0": 8,
+      "chunks2": 9,
+      "facades": 99,
+      "uvDraws": 120,
+      "textured": 109,
+      "components": 347534,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_0_-2": {
+      "draws": 122,
+      "bytes": 2889216,
+      "chunks0": 8,
+      "chunks2": 10,
+      "facades": 85,
+      "uvDraws": 122,
+      "textured": 96,
+      "components": 269500,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_0_-3": {
+      "draws": 22,
+      "bytes": 1494948,
+      "chunks0": 5,
+      "chunks2": 5,
+      "facades": 7,
+      "uvDraws": 22,
+      "textured": 16,
+      "components": 143548,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_0_0": {
+      "draws": 99,
+      "bytes": 3209510,
+      "chunks0": 8,
+      "chunks2": 9,
+      "facades": 83,
+      "uvDraws": 99,
+      "textured": 91,
+      "components": 308348,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_0_1": {
+      "draws": 94,
+      "bytes": 3909120,
+      "chunks0": 8,
+      "chunks2": 9,
+      "facades": 77,
+      "uvDraws": 94,
+      "textured": 84,
+      "components": 381818,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_0_2": {
+      "draws": 117,
+      "bytes": 4312206,
+      "chunks0": 7,
+      "chunks2": 9,
+      "facades": 99,
+      "uvDraws": 117,
+      "textured": 105,
+      "components": 402194,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_1_-1": {
+      "draws": 120,
+      "bytes": 3633418,
+      "chunks0": 8,
+      "chunks2": 11,
+      "facades": 107,
+      "uvDraws": 120,
+      "textured": 114,
+      "components": 352428,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_1_-2": {
+      "draws": 106,
+      "bytes": 3421760,
+      "chunks0": 7,
+      "chunks2": 9,
+      "facades": 83,
+      "uvDraws": 106,
+      "textured": 93,
+      "components": 329548,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_1_-3": {
+      "draws": 44,
+      "bytes": 1427278,
+      "chunks0": 5,
+      "chunks2": 5,
+      "facades": 27,
+      "uvDraws": 44,
+      "textured": 36,
+      "components": 135120,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_1_0": {
+      "draws": 106,
+      "bytes": 4518288,
+      "chunks0": 7,
+      "chunks2": 8,
+      "facades": 92,
+      "uvDraws": 106,
+      "textured": 100,
+      "components": 422110,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_1_1": {
+      "draws": 135,
+      "bytes": 4766814,
+      "chunks0": 8,
+      "chunks2": 11,
+      "facades": 123,
+      "uvDraws": 135,
+      "textured": 129,
+      "components": 441818,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_1_2": {
+      "draws": 115,
+      "bytes": 4164182,
+      "chunks0": 8,
+      "chunks2": 11,
+      "facades": 104,
+      "uvDraws": 115,
+      "textured": 110,
+      "components": 403428,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    },
+    "2_2_-3": {
+      "draws": 1,
+      "bytes": 112,
+      "chunks0": 1,
+      "chunks2": 1,
+      "facades": 0,
+      "uvDraws": 1,
+      "textured": 1,
+      "components": 10,
+      "changed": 0,
+      "maxAbs": [
+        0,
+        0
+      ]
+    }
+  },
+  "uvDraws": 2189,
+  "textured": 1985,
+  "components": 7168776,
+  "changed": 0
+}

@@ -1,0 +1,4 @@
+# R2-4d-prep checkpoint 1
+
+LOCAL-MEASURED — Design note written before code. Staged 273 files in scratch r24d-prep/r24d. Numeric UV, all 1,790 facade draws and 6,192,776 components identical. Old reducer still 63544dbf. First two new tests red before implementation. Current legacy pair 16 passed, 42 setup errors requiring 093e794 reader. First scratch attempt lacked suite and manifest, second passed all 58 unchanged with that reader (historical2.log). No live benchmark. No remote work.
+DEDUCED — Continue with full synthetic reducer, screenshot extraction, checks on observation hooks, recipe and final pins. Keep scratch historical reader isolated. Verify with nice 19 CPU 15, environment Python under data/envs/py and scratch TMPDIR. Review gates, evidence ownership and operator paths before hand-back.
