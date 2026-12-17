@@ -26,6 +26,7 @@ from . import gltf
 from .zone import BASE_PREFIX
 
 REPO = Path(__file__).resolve().parents[2]
+FRAME_REQUIRES = "o3e-facade-frame@1"
 TEXT_SUFFIXES = {".html", ".js", ".json", ".css", ".txt", ".md", ".mjs"}
 # report sections that carry inputs whose terms are not open unless the section itself says licence_class OPEN
 NEEDS_OPEN_CLASS = ("waterfront", "plaza_paving")
@@ -400,6 +401,23 @@ def read_pack(data: bytes) -> dict:
     return out
 
 
+def check_facade_frame(nid, frame):
+    """Column-major glTF chunk-to-site placement, shared by both formats and the writer."""
+    try:
+        valid = isinstance(frame, list) and len(frame) == 16 and all(
+            type(v) in (int, float) and math.isfinite(v) for v in frame)
+    except OverflowError:  # JSON integers outside binary64
+        valid = False
+    if not valid:
+        raise ScanError(f"{nid}: facade frame is not 16 finite numbers")
+    m = np.asarray(frame, np.float64).reshape(4, 4).T
+    r = m[:3, :3]
+    # Bound entries before multiplying to avoid overflow on malformed input.
+    if (frame[3::4] != [0, 0, 0, 1] or np.abs(r).max() > 1 + 1e-9
+            or np.abs(r @ r.T - np.eye(3)).max() > 1e-9 or np.linalg.det(r) <= 0):
+        raise ScanError(f"{nid}: facade frame is not a rigid motion")
+
+
 def scan_facades(site: Path, base: Path, index: dict, zone, deny) -> int:
     """INSTR-3: the facade instruction objects of one build (research/places/instr3/DESIGN_NOTES.md). Every object named by
     an L2 node exists, and nothing else is in f/; brotli decodes; the O3I container validates (CRC, raw sha256, root);
@@ -414,19 +432,12 @@ def scan_facades(site: Path, base: Path, index: dict, zone, deny) -> int:
     from ..instr.codec import InstrError
     from . import facades as FC
     framed = [n for n in index["nodes"] if "fac" in n and "frame" in n["fac"]]
-    want = [FC.REQUIRES] + (["o3e-facade-frame@1"] if framed else [])   # CITY-1: chunk-frame records placed by a frame
+    want = [FC.REQUIRES] + ([FRAME_REQUIRES] if framed else [])
     have = [r for r in index.get("requires") or [] if r != "o3e-geom-o3i@1"]       # INSTR-4 geometry objects: scan_geoms
     if have != want or "facades" not in index:
         raise ScanError("index: facade objects without the facades block and requirement")
     for n in framed:
-        fr = n["fac"]["frame"]
-        if not isinstance(fr, list) or len(fr) != 16 or not all(isinstance(v, (int, float)) and math.isfinite(v)
-                                                                 for v in fr):
-            raise ScanError(f"{n['id']}: facade frame is not 16 finite numbers")
-        m4 = np.asarray(fr, np.float64).reshape(4, 4).T
-        if np.abs(m4[3] - [0, 0, 0, 1]).max() > 0 or np.abs(m4[:3, :3] @ m4[:3, :3].T - np.eye(3)).max() > 1e-9 or \
-                np.linalg.det(m4[:3, :3]) < 0:
-            raise ScanError(f"{n['id']}: facade frame is not a rigid motion")
+        check_facade_frame(n["id"], n["fac"]["frame"])
     fb = index["facades"]
     tab = site / fb["tables"]
     if not tab.is_file() or hashlib.sha256(tab.read_bytes()).hexdigest() != fb["tables_sha256"]:
@@ -549,9 +560,12 @@ def scan_geoms(site: Path, base: Path, index: dict, library: dict, deny) -> int:
     return len(named)
 
 
-def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny, *, budget=None) -> dict:
+def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny, *, budget=None,
+                 expected_frames=None) -> dict:
     """INSTR-5 (format 2): ONE instruction object per tile o/<lvl>_<x>_<y>.o3i.br (research/places/instr5/DESIGN_NOTES.md).
-    The index names exactly the format-2 requirement and the objects block; the reader files are the pinned ones; no
+    The index requires format 2 and additionally the frame token iff a facade has a rigid placement.
+    During stitch, expected_frames pins those placements by node ID to the source stores, including cache hits.
+    The reader files are the pinned ones; no
     INSTR-3/4 object folder or per-part file is left; every object named by a node exists and nothing else is in o/;
     brotli decodes; the container validates (CRC, raw sha256, root) and root, stored and raw sizes equal the index; every
     chunk is keyed to the node's (level, x, y), no type twice, only known types; the facade set (FACD, BSHL, FMAT critical,
@@ -567,9 +581,18 @@ def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny,
     from . import facades as FC
     from . import objects5 as O5
     ob = index.get("objects")
-    if (index.get("requires") or []) != [O5.REQUIRES] or not isinstance(ob, dict) or ob.get("format") != O5.FORMAT \
+    framed = [n for n in index["nodes"] if "frame" in n.get("fac", {})]
+    want = [O5.REQUIRES] + ([FRAME_REQUIRES] if framed else [])
+    if index.get("requires") != want or not isinstance(ob, dict) or ob.get("format") != O5.FORMAT \
             or "facades" in index or "geoms" in index:
         raise ScanError("index: tile objects without exactly the format-2 block and requirement")
+    # A duplicate would shadow one placement in the ID or file lookup.
+    if len({n["id"] for n in index["nodes"]}) != len(index["nodes"]):
+        raise ScanError("index: duplicate format-2 node ID")
+    for n in framed:
+        check_facade_frame(n["id"], n["fac"]["frame"])
+    if expected_frames is not None and {n["id"]: n["fac"]["frame"] for n in framed} != expected_frames:
+        raise ScanError("index: facade frames differ from the source chunks")
     if "bake" in ob:
         policy = ob["bake"]
         if (not isinstance(policy, dict) or type(policy.get("v")) is not int or policy["v"] != O5.BAKE["v"]
@@ -589,8 +612,8 @@ def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny,
     for n in index["nodes"]:
         if any("file" in n.get(k, {}) or "root" in n.get(k, {}) for k in ("fac", "geo")):
             raise ScanError(f"{n['id']}: a per-part object in a format-2 build")
-        if any(k in n.get("fac", {}) for k in ("frame",)):
-            raise ScanError(f"{n['id']}: framed facades are not supported in format 2")
+        if "frame" in n.get("geo", {}) or "frame" in n or "frame" in n.get("obj", {}):
+            raise ScanError(f"{n['id']}: frame outside the facade part")
         if "bake" in n.get("obj", {}):
             hint = n["obj"]["bake"]
             if ("bake" not in ob or not isinstance(hint, dict) or type(hint.get("fits")) is not bool
@@ -600,6 +623,8 @@ def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny,
         if ("obj" in n) != ("fac" in n or "geo" in n):
             raise ScanError(f"{n['id']}: tile object and its parts disagree")
     named = {n["obj"]["file"]: n for n in index["nodes"] if "obj" in n}
+    if len(named) != sum("obj" in n for n in index["nodes"]):
+        raise ScanError("index: duplicate format-2 object file")
     on_disk = {p.relative_to(base).as_posix() for p in (base / O5.DIR).rglob("*") if p.is_file()} \
         if (base / O5.DIR).exists() else set()
     if on_disk != set(named):
@@ -694,7 +719,8 @@ def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny,
     return out
 
 
-def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRef | None = None, *, budget=None) -> dict:
+def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRef | None = None, *,
+              budget=None, expected_frames=None) -> dict:
     site = Path(site)
     marks = {}
     stats = {"tiles": 0, "pack_tiles": 0, "text_files": 0, "triangles": 0}
@@ -751,7 +777,7 @@ def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRe
         if stats["pack_tiles"] != stats["tiles"]:
             raise ScanError("pack tiles and tile files differ in number")
         if "objects" in index or (base / "o").exists() or any("obj" in n for n in index["nodes"]):
-            r5 = scan_objects(site, base, index, library, zone, deny, budget=budget)       # INSTR-5 format 2
+            r5 = scan_objects(site, base, index, library, zone, deny, budget=budget, expected_frames=expected_frames)
             for k, v in r5.items():
                 stats["tile_" + k] = stats.get("tile_" + k, 0) + v
         elif "facades" in index or (base / "f").exists() or any("fac" in n for n in index["nodes"]):

@@ -1,4 +1,4 @@
-"""C-1b. Real stores, both stitch paths, and independent checks on the served bytes."""
+"""C-1b/c. Real stores, both stitch paths, and independent checks on the served bytes."""
 import hashlib
 import json
 import os
@@ -254,8 +254,141 @@ def test_facade_only_and_mixed(city, tmp_path):
     assert "2_2_0" in nodes["1_0_0"]["children"]
 
 
+# Chunk-local glTF (x, y, z) -> site (z + 174, y + 2, 116 - x).
+TURN = [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 174, 2, 116, 1]
+
+
+def test_rotated_chunk(city, tmp_path, monkeypatch):
+    from compiler.instr import records, shell
+    from compiler.web import diskbudget
+
+    rec, ids = facade(tmp_path, 1)
+    rec.update(frame=TURN, bbox_gl=[170, 2, -16, 170, 7, -12])
+    add_facade(tmp_path, "se", 1, rec)
+    other, _ = facade(tmp_path, 0)
+    add_facade(tmp_path, "sw", 0, other)
+    result = city(instr_format=2)
+    base, index = read_site(tmp_path / "site")
+    assert result["facades"]["frames"] is True and result["scan"]["tile_facade_parts"] == 2
+    assert index["requires"] == ["o3e-tile-o3i@2", "o3e-facade-frame@1"]
+    nodes = {n["id"]: n for n in index["nodes"]}
+    node = nodes["2_1_0"]
+    assert node["fac"] == {"origin": [128, 0, 0], "gpu": 128, "frame": TURN}
+    assert "frame" not in node["geo"] and "frame" not in nodes["2_0_0"]["fac"]
+    assert node["bbox"] == [128, 1.5, -32, 170, 7, 0]
+    assert node["obj"]["bake"] == {"fits": False, "layout": 0}
+    parts = unpack(base, node, tmp_path)
+    assert parts[b"IDS "] == ids
+    layouts = records.decode_records(parts[b"FACD"])["layouts"]
+    wall = shell.decode(parts[b"BSHL"], layouts)[0]["segs"][0]
+    gl = wall[..., [0, 2, 1]] * [1, 1, -1]
+    m = np.array(node["fac"]["frame"]).reshape(4, 4).T
+    corners = np.array([[170, 2, -12], [170, 2, -16], [170, 7, -16], [170, 7, -12]])
+    np.testing.assert_array_equal(gl @ m[:3, :3].T + m[:3, 3], corners[TRIS])
+
+    # Even a valid rotation at the wrong location must fail on a cache hit.
+    def stop(*args, **kwargs):
+        raise diskbudget.DiskFloor("before scan")
+
+    original = build.object_node
+
+    def misplaced(key, record):
+        n = original(key, record)
+        if key == (2, 1, 0):
+            n["fac"]["frame"][12] += 1
+        return n
+
+    with monkeypatch.context() as patch:
+        patch.setattr(scan, "scan_site", stop)
+        with pytest.raises(diskbudget.DiskFloor):
+            city("retry", instr_format=2)
+    with monkeypatch.context() as patch:
+        patch.setattr(build, "object_node", misplaced)
+        with pytest.raises(stream.StitchError, match="source chunks"):
+            city("retry", instr_format=2)
+        assert not (tmp_path / "retry").exists()
+    retry = city("retry", instr_format=2)
+    assert retry["objects"]["reused"] == result["objects"]["objects"]
+    assert files(tmp_path / "retry") == files(tmp_path / "site")
+    # A real placement change in the store moves the build ID alone.
+    rec.update(frame=TURN[:12] + [175, 2, 116, 1], bbox_gl=[171, 2, -16, 171, 7, -12])
+    path = tmp_path / "work/se.o3cs"
+    st = store.Store(path)
+    store.write_store(path, {k: rec if k == "fac/1_0" else st.get(k) for k in st.names()})
+    changed = city("moved", instr_format=2)
+    moved, _ = read_site(tmp_path / "moved")
+    assert changed["build"] != result["build"]
+    assert files(base / "o") == files(moved / "o")
+
+
+def test_frame_scan(city, tmp_path):
+    rec, _ = facade(tmp_path, 2)
+    rec.update(frame=TURN[:12] + [302, 2, 244, 1], bbox_gl=[298, 2, -16, 298, 7, -12])
+    add_facade(tmp_path, "se", 2, rec)
+    city(instr_format=2)
+    site = tmp_path / "site"
+    base, index = read_site(site)
+    node = next(n for n in index["nodes"] if "fac" in n)
+    assert "geo" not in node and node["bbox"] == rec["bbox_gl"]
+    assert node["fac"]["frame"] == rec["frame"]
+
+    def rescan():
+        (base / "index.json").write_text(json.dumps(index))
+        scan.scan_site(site, None, None)
+
+    tile, token = index["requires"]
+    for bad in ([tile], [token], [token, tile], [tile, token, token], [tile, token, "unknown"]):
+        index["requires"] = bad
+        with pytest.raises(scan.ScanError, match="requirement"):
+            rescan()
+    index["requires"] = [tile, token]
+    del node["fac"]["frame"]
+    with pytest.raises(scan.ScanError, match="requirement"):
+        rescan()
+    for bad in bad_frames():
+        node["fac"]["frame"] = bad
+        with pytest.raises(scan.ScanError, match="frame"):
+            rescan()
+    node["fac"]["frame"] = None
+    with pytest.raises(scan.ScanError, match="frame"):
+        rescan()
+    node["fac"]["frame"] = rec["frame"]
+    geo = next(n["geo"] for n in index["nodes"] if "geo" in n)
+    geo["frame"] = TURN
+    with pytest.raises(scan.ScanError, match="frame"):
+        rescan()
+    del geo["frame"]
+    index["nodes"].insert(0, dict(node, fac=dict(node["fac"], frame=TURN)))
+    with pytest.raises(scan.ScanError, match="duplicate"):
+        rescan()
+    index["nodes"][0]["id"] = "2_3_0"
+    with pytest.raises(scan.ScanError, match="duplicate"):
+        rescan()
+
+
+def bad_frames():
+    yield TURN[:-1]
+    for i, value in [(12, True), (12, "174"), (12, float("nan")), (12, float("inf")),
+                     (12, 10**400), (15, 0), (3, 1e-12), (2, 1), (5, 2), (0, 1.1e-9), (0, 1e308)]:
+        yield TURN[:i] + [value] + TURN[i+1:]
+
+
+def test_writer_frame_validation(tmp_path):
+    from compiler.web import tilewriter
+    rec, _ = facade(tmp_path, 1)
+    writer = tilewriter.Writer(tmp_path / "out")
+    for frame in bad_frames():
+        with pytest.raises(objects5.ObjectError, match="frame"):
+            writer.write_tile(tilewriter.Tile((2, 1, 0), facade=dict(rec, frame=frame)))
+        assert not list(writer.out_dir.iterdir())
+    # Shear at the orthogonality tolerance, no over-tightening.
+    frame = [1e-9] + TURN[1:]
+    result = writer.write_tile(tilewriter.Tile((2, 1, 0), facade=dict(rec, frame=frame)))
+    assert result["fac"]["frame"] == frame and result["root"] == rec["root"]
+
+
 @pytest.mark.parametrize("defect,reason", [("key", "another tile"), ("v1", "critical|GEOM"),
-                                           ("nonrigid", "framed"), ("duplicate", "two chunks")])
+                                           ("nonrigid", "rigid"), ("duplicate", "two chunks")])
 def test_bad_facade(city, tmp_path, defect, reason):
     rec, _ = facade(tmp_path, defect=defect)
     add_facade(tmp_path, "sw", 0, rec)

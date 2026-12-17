@@ -32,7 +32,7 @@ L0_M, L1_M, L2_M, PACK_M = WB.L0_M, WB.L1_M, WB.L2_M, WB.PACK_M
 GBLOCK_M = 512.0                 # ground-triangle blocks of the L0 sampling (bounded memory per block)
 GMARGIN_M = 1.0
 STEP_M = 16.0                    # = build.ground_grid step
-FRAME_REQUIRES = "o3e-facade-frame@1"
+FRAME_REQUIRES = scan.FRAME_REQUIRES
 
 
 class StitchError(ValueError):
@@ -261,7 +261,7 @@ def _store_hashes(work, names, stores):
     return hashes
 
 
-def _object_tiles(cells, stores, fac_src):
+def _object_tiles(cells, stores, fac_src, expected_frames):
     """One collector per cell. Never accumulate city-wide geometry or facade bytes."""
     for key, prims, grid in cells:
         lv, x, y = key
@@ -274,6 +274,10 @@ def _object_tiles(cells, stores, fac_src):
                     raise StitchError("unhandled L2 material")
             if xy in fac_src:
                 fac = stores[fac_src[xy]].get(key_name("fac", xy))
+                # Pin the source placement independently of writer/cache output.
+                if fac.get("frame") is not None:
+                    frame = fac["frame"]
+                    expected_frames[f"2_{x}_{y}"] = frame.copy() if isinstance(frame, list) else frame
         elif lv == 0 and grid is not None:
             xs, ys, z, cm, step = grid
             ground = {BASE_PREFIX + m for m in cm.ravel() if m}
@@ -530,6 +534,7 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
         scan.scan_library(library, stage)
         # Only one chunk may own the facade part of a region tile.
         fac_info, fac_files, frames = None, None, False
+        expected_frames = {} if format2 else None
         fac_src = {}
         for rank, s in enumerate(stores):
             for nm in s.names("fac/"):
@@ -592,7 +597,7 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
             if obj_files != readers:
                 raise StitchError("reader changed during stitch")
             expected.update(readers)
-            tiles = _object_tiles(cells(), stores, fac_src)
+            tiles = _object_tiles(cells(), stores, fac_src, expected_frames)
             obj_info = cache.write(tiles, deny)
             index_nodes = [WB.object_node(key, rec) for key, rec in obj_info.items()]
             index_nodes.sort(key=lambda n: (n["lvl"], n["id"]))
@@ -601,6 +606,7 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
             WB.hash_objects(h, obj_info, obj_files)
             if fac_src:
                 fac_info = {k[1:]: v["fac"] for k, v in obj_info.items() if v["fac"]}
+            frames = any(v.get("frame") is not None for v in (fac_info or {}).values())
         else:
             tdir = stage / ".tiles"
             tdir.mkdir()
@@ -658,8 +664,8 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
                 for k in sorted(fac_info):
                     h.update(("f/" + fac_info[k]["file"]).encode() + bytes.fromhex(fac_info[k]["sha256"]))
                 h.update(json.dumps(fac_files).encode())
-                if frames:
-                    h.update(json.dumps([[list(k), fac_info[k].get("frame")] for k in sorted(fac_info)]).encode())
+        if frames:
+            h.update(json.dumps([[list(k), fac_info[k].get("frame")] for k in sorted(fac_info)]).encode())
         h.update(json.dumps(library, sort_keys=True).encode())
         views = WB.start_views(work / "no-build", lo, hi, zone)
         if not views:
@@ -713,7 +719,7 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
                  if daylight else {"elevation_deg": 48.0, "azimuth_deg": 215.0},
                  "attribution": WB.short_attribution(doc), "disclaimer": WB.DISCLAIMER, "materials": "materials.json"}
         if format2:
-            index["requires"] = [objects5.REQUIRES]
+            index["requires"] = [objects5.REQUIRES] + ([FRAME_REQUIRES] if frames else [])
             index["objects"] = objects5.index_block(geoms.parse_classes("all"), obj_files, bool(fac_src))
         elif fac_info is not None:
             index["requires"] = [FC.REQUIRES] + ([FRAME_REQUIRES] if frames else [])
@@ -730,7 +736,7 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
                 budget.complete(len(data))
             write(stage / rel, data)
         phases["written"] = rss_mb()
-        stats = scan.scan_site(stage, zone, deny, budget=budget)
+        stats = scan.scan_site(stage, zone, deny, budget=budget, expected_frames=expected_frames)
         phases["scanned"] = rss_mb()
         if format2:
             budget.scratch = 0

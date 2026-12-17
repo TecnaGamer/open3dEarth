@@ -15,7 +15,7 @@ from pathlib import Path
 
 from ..instr import container as K
 from ..instr.codec import InstrError
-from . import facades as FC, geoms as GM, objects5 as O5
+from . import facades as FC, geoms as GM, objects5 as O5, scan
 
 
 @dataclass
@@ -112,6 +112,13 @@ def merge_batch(out_dir, tmp, sources, tables, *, check=True, measure_geometry=F
     dec = []
     for key, parts in sources.items():
         for part, (path, record) in parts.items():
+            # Placement stays on the facade part. The oracle and merged chunks
+            # use the original local records, including their original origin.
+            if part == "fac" and record.get("frame") is not None:
+                try:
+                    scan.check_facade_frame(_name(key), record["frame"])
+                except scan.ScanError as e:
+                    raise O5.ObjectError(str(e)) from e
             if path.suffix == ".br":
                 raw = tmp / f"{_name(key)}.{part}.o3i"
                 dec.append((path, raw))
@@ -172,8 +179,6 @@ class Writer:
         if tile.facade is not None:
             fac = tile.facade.copy()
             data = fac.pop("data")
-            if fac.get("frame") is not None:
-                raise O5.ObjectError("framed facades are not supported in format 2")
             if len(data) != fac["bytes"] or hashlib.sha256(data).hexdigest() != fac["sha256"]:
                 raise O5.ObjectError(f"{name}: facade digest or size mismatch")
             src = tmp / f"{name}.fac.o3i.br"
