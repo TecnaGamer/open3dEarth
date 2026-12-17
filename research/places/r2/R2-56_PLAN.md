@@ -470,3 +470,7 @@ The owner chose, through the question UI, that "reader ready" for starting the c
 5. Plan P4 wording corrected as the note says (box faces fixed f, t, b, l, r).
 6. Whether 6d changes the blob `abi` field: undecided; the note's masked-byte set covers both cases, so it does not block.
 Status: R2-5n revision 2 awaits the Gemini re-review; R2-5a/5b start only after ACCEPT or ACCEPT-WITH-RESIDUALS.
+
+## 10. New reader defect reported by the BeamNG-side session (O3E-BNG-01, 2026-12-16, about 9:55 PM EST)
+
+LOCAL-MEASURED by that session on r2/r24d build 11d01dc0870ed760: 4 of 4 L0 to L1 and 13 of 25 L1 to L2 child boxes escape the parent box (example: parent 1_-1_0 max z 6.05 against child 2_-2_0 max z 26.69), and reader.js prunes children by the parent box (lines about 857, 884, and the select/ideal-at path about 1061), so a view whose ray lies behind the parent's box but inside a child's can skip real geometry; confirmed by a decoded roof triangle. Their proposed fix: bottom-up conservative subtree bounds (each node box = union of its own and its descendants' boxes) plus an independent leaf-traversal regression test. Status: NOT yet in any slice of mine. Added to track G as slice R2-4g (reader fix + generator or reader-side bound union + test), before R2-4f flips any default. The reviewer text is in their reviews/O3E-BNG-01.md (not yet read by me).
