@@ -479,3 +479,12 @@ LOCAL-MEASURED by that session on r2/r24d build 11d01dc0870ed760: 4 of 4 L0 to L
 
 1. On build 11d01dc0870ed760, across 166 validated chunk keys, 173,098 of 505,991 L2 oriented triangle positions recur exactly (integer mm) inside their own L1 parent, including 137,145 of 222,395 `roads_surface` (61.67 %); two matches have repeated vertices. Candidate idea for the stored-size goal: parent-referenced runs with exact appearance residuals and a standalone fallback; measure cold dependencies before deciding. HYPOTHESIS for size benefit; goes to the R2-7-0 measurement slice, not a commitment.
 2. tile_worker rejected a wrong root but accepted swapping both the file and the root of 1_-1_0 into 1_0_0 metadata (possible 512 m placement error). Requirement added to R2-8 and the generator: manifest-bound tile key and frame checks plus a build identity, failing closed.
+
+## 12. City-build prerequisites from the BeamNG-side review (reviews/O3E-BNG-01.md, CHANGES-REQUIRED; about 10:05 PM EST; LOCAL-MEASURED by that session, I have read sections 1 and 3 only)
+
+Added to my gate list (city build stays on hold until all are done, on top of owner decision O1):
+1. R2-4g parent-box escape fix (section 10 above).
+2. City writer: `compiler/web/stream.py` city-stitch still writes GLB plus INSTR-3 and framed facade files; needs one shared bounded single-tile format-2 writer used by both the region and the city path, with a multi-chunk fixture (crossing roads, frame rotation, empty cells, repeated assets, facade-only tile), zero GLB/pack dependencies, valid roots, stable ids, streaming peak memory within the limit.
+3. Disk floor: the city scheduler admits jobs on 4,000 + 60,000 MiB and the stitch loop has no floor guard, so it does not enforce the owner's 100 GB rule. One byte budget per filesystem covering in-flight reservations, temporaries, stitch and final replacement; recheck before bounded writes; stop resumably on low space or ENOSPC; tests exactly at the floor, one byte below, concurrent workers, restart.
+4. Placement identity: a canonical manifest digest over all spatial and dependency metadata (hierarchy, bounds, frames, LOD policy), requested tile key validated against the manifest, as in section 11 item 2.
+Not mine to plan now (their domain, listed for awareness): collision/contact payload and Earth-fixed datum for BeamNG, Rust companion plus Lua mod, B-1..6 experiments; B-4 at 8192 samples x 2 m cannot cover the configured 16.5 x 21 km box.
