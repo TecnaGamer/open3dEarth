@@ -246,7 +246,10 @@ def test_cli_status_and_config(tmp_path, capsys, monkeypatch):
         raise C.DiskStop()
 
     monkeypatch.setattr(city, "city_build", refuse)
-    assert cli.main(["city-build", "--region", "dummy", "--work", str(tmp_path)]) == 3
+    # Registered dispatch reads the region before delegating a legacy job.
+    region = tmp_path / "region.json"
+    region.write_text(json.dumps(city.frame_region(cfg) | {"name": "fixture"}))
+    assert cli.main(["city-build", "--region", str(region), "--work", str(tmp_path)]) == 3
     assert json.loads(capsys.readouterr().out)["status"] == "disk_floor"
 
 

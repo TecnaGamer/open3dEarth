@@ -150,6 +150,10 @@ def _main(argv):
                 if plan is None or a.density:
                     raise CT.CityError("registered plan requires a CITY-3 region and fixed density")
                 r = {"city": cfg["name"], "table": plan["active"], "void": plan["void"],
+                     "no_terrain": plan["no_terrain"], "no_terrain_proof": plan["no_terrain_proof"],
+                     "water_only": plan["water_only"], "water_proof": plan["water_proof"],
+                     "outside_city": plan["outside_city"], "sources": plan["sources"],
+                     "active_without_dem": plan["active_without_dem"],
                      "estimate": CT.estimate(cfg, [dict(c) for c in plan["active"]])}
             else:
                 r = CT.plan(cfg_path, a.density)
@@ -185,6 +189,8 @@ def _main(argv):
                     names = coverage.stitch_names(work, plan)
                     r = ST.stitch_streamed(a.work, a.region, a.out, a.denylist, a.three, a.data_root,
                                            chunk_names=names,
+                                           no_terrain=[c["name"] for c in plan["no_terrain"]] if plan else None,
+                                           water_only=[c["name"] for c in plan["water_only"]] if plan else None,
                                            area=cfg["area"], area_title=cfg["area_title"], instr_format=2, budget=budget)
                 except ST.StitchError as e:
                     raise CT.CityError(str(e)) from e

@@ -303,7 +303,7 @@ def _object_tiles(cells, stores, fac_src, expected_frames):
 
 def stitch_streamed(work, region_path, out_dir, denylist_path, three_dir, data_root, area="fellspoint_chunked",
                     area_title="Fells Point, Baltimore (chunked build test)", tile_files=True, log=print,
-                    chunk_names=None, *, instr_format=1, budget=None) -> dict:
+                    chunk_names=None, *, instr_format=1, budget=None, water_only=None, no_terrain=None) -> dict:
     """City uses format 2. The legacy chunk comparison still defaults to packed GLBs."""
     if instr_format not in (1, 2):
         raise StitchError("unknown stitch format")
@@ -328,7 +328,7 @@ def stitch_streamed(work, region_path, out_dir, denylist_path, three_dir, data_r
             with publisher(out):
                 # Recover the last publication even if this run's stores no
                 # longer pass validation or its new reservation cannot fit.
-                return _stitch(*args, budget, DigestCache(out, work))
+                return _stitch(*args, budget, DigestCache(out, work), water_only, no_terrain)
     except (StoreError, WB.BuildError, geoms.GeomError, objects5.ObjectError, scan.ScanError,
             OSError, json.JSONDecodeError) as e:
         if instr_format == 2:
@@ -344,7 +344,7 @@ def stitch_streamed(work, region_path, out_dir, denylist_path, three_dir, data_r
 
 
 def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, area, area_title,
-            tile_files, log, chunk_names, budget, cache=None):
+            tile_files, log, chunk_names, budget, cache=None, water_only=None, no_terrain=None):
     from .chunks import region_frame
     format2 = budget is not None
     t0 = time.time()
@@ -353,6 +353,11 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
     names = [c["name"] for c in meta_run["chunks"]]
     if not names or any(not n or n.startswith(".") or "/" in n for n in names):
         raise StitchError("invalid chunk names in the run")
+    if water_only is not None and (set(water_only).intersection(names) or len(set(water_only)) != len(water_only)):
+        raise StitchError("overlapping or duplicate water-only chunks")
+    if no_terrain is not None and (set(no_terrain).intersection(names) or set(no_terrain).intersection(water_only or ())
+                                   or len(set(no_terrain)) != len(no_terrain)):
+        raise StitchError("overlapping or duplicate no_terrain chunks")
     if chunk_names is not None and sorted(chunk_names) != sorted(names):
         raise StitchError("duplicate or missing chunks in stitch selection")
     if format2:
@@ -692,7 +697,7 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
             index["requires"] = [FC.REQUIRES] + ([FRAME_REQUIRES] if frames else [])
             index["facades"] = FC.index_block(fac_files)
         if format2:
-            latest = WB.seal_objects(index, materials, fr.digest, region["crs_epsg"], daylight, store_plan)
+            latest = WB.seal_objects(index, materials, fr.digest, region["crs_epsg"], daylight, store_plan, water_only, no_terrain)
             build_id = latest["build"]
         else:
             if frames:

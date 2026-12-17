@@ -868,9 +868,9 @@ def object_node(key, record, node=None):
     return node
 
 
-def seal_objects(index, materials, frame, crs_epsg, daylight, store_plan_sha256=None):
+def seal_objects(index, materials, frame, crs_epsg, daylight, store_plan_sha256=None, water_only=None, no_terrain=None):
     try:
-        return manifest.seal(index, materials, frame, crs_epsg, CELL_M, daylight, store_plan_sha256)
+        return manifest.seal(index, materials, frame, crs_epsg, CELL_M, daylight, store_plan_sha256, water_only, no_terrain)
     except ValueError as e:
         raise BuildError("invalid format-2 manifest") from e
 

@@ -67,13 +67,17 @@ def pointer(index):
     return {"build": sha[:16], "manifest_sha256": sha}
 
 
-def seal(index, materials, frame, crs_epsg, cell_m, daylight, store_plan_sha256=None):
+def seal(index, materials, frame, crs_epsg, cell_m, daylight, store_plan_sha256=None, water_only=None, no_terrain=None):
     """Finish the index after all tile locations, dependencies and hints are final."""
     index["manifest"] = {
         "version": 1, "frame": frame, "crs_epsg": crs_epsg, "cell_m": cell_m,
         "materials_sha256": hashlib.sha256(materials).hexdigest(),
         "daylight_sha256": digest(daylight), "store_plan_sha256": store_plan_sha256,
     }
+    if water_only is not None:
+        index["manifest"]["water_only"] = sorted(water_only)
+    if no_terrain is not None:
+        index["manifest"]["no_terrain"] = sorted(no_terrain)
     pin = pointer(index)
     index["build"] = pin["build"]
     return pin

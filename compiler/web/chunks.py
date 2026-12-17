@@ -184,13 +184,18 @@ def in_core(core, xy) -> np.ndarray:
     return (xy[:, 0] >= core[0]) & (xy[:, 0] < core[2]) & (xy[:, 1] >= core[1]) & (xy[:, 1] < core[3])
 
 
-def owner_of(chunks, xy) -> np.ndarray:
+def owner_of(chunks, xy, *, outside_city=()) -> np.ndarray:
+    """Active index, or -1 only inside a pinned outside core. Void / unknown owners are errors."""
     xy = np.asarray(xy, np.float64).reshape(-1, 2)
     out = np.full(len(xy), -1)
     for k, c in enumerate(chunks):
         out[in_core(c["core"], xy)] = k
-    if (out < 0).any():
-        raise ChunkError("a point is in no core")
+    missing = out < 0
+    if missing.any():
+        for c in outside_city:
+            missing &= ~in_core(c["core"], xy)
+        if missing.any():
+            raise ChunkError("a point is in no core")
     return out
 
 
@@ -257,13 +262,22 @@ def chunk_region(region: dict, chunk: dict, data_root: Path, rel_dir: str, osm_d
                                    basis="WEB-2 window crop of the region's declared raster to the chunk box; values "
                                          "unchanged. " + spec["declaration"].get("basis", ""))
         products.append((spec["source_id"], sha, parent))
-    if "shore_obs" in r["inputs"]:
-        products.append(chunk_shore_obs(r, chunk, data_root, rel_dir))
-    chunk_osm(region, r, chunk, data_root, rel_dir, osm_doc)
+    # Both path-based readers see the same whole elements, before building removal.
+    cut = None if osm_doc is None else data_root / rel_dir / chunk["name"] / ".osm_src.json"
+    try:
+        if cut is not None:
+            cut.parent.mkdir(parents=True, exist_ok=True)
+            cut.write_text(json.dumps(osm_doc))
+        if "shore_obs" in r["inputs"]:
+            products.append(chunk_shore_obs(r, chunk, data_root, rel_dir, cut))
+        chunk_osm(region, r, chunk, data_root, rel_dir, cut)
+    finally:
+        if cut is not None:
+            cut.unlink(missing_ok=True)
     return r, products
 
 
-def chunk_osm(region: dict, r: dict, chunk: dict, data_root: Path, rel_dir: str, osm_doc=None) -> int:
+def chunk_osm(region: dict, r: dict, chunk: dict, data_root: Path, rel_dir: str, cut=None) -> int:
     """the OSM input without the buildings that cross an INNER edge of the chunk box. Those buildings lie in the halo (never
     owned by this chunk); clipped at an arbitrary box edge they made compile-region refuse chunks with DOUBLE_OWNERSHIP
     (LOCAL-MEASURED, Fells 2x2: building/building steep and building/terrain flat). Region edges are left as they are (the
@@ -276,26 +290,20 @@ def chunk_osm(region: dict, r: dict, chunk: dict, data_root: Path, rel_dir: str,
     edges = [shapely.LineString(e) for e, inner in zip(
         [[(b[0], b[1]), (b[2], b[1])], [(b[2], b[1]), (b[2], b[3])], [(b[2], b[3]), (b[0], b[3])], [(b[0], b[3]), (b[0], b[1])]],
         [b[1] > bb[1], b[2] < bb[2], b[3] < bb[3], b[0] > bb[0]]) if inner]
-    if not edges and osm_doc is None:
+    if not edges and cut is None:
         return 0
     if not edges:                                         # CITY-1: still write the chunk's cut document
         edges = [shapely.LineString([(b[0] - 1e6, b[1] - 1e6), (b[0] - 1e6 + 1, b[1] - 1e6)])]
     edge = shapely.MultiLineString(edges)
     src = data_root / region["inputs"]["osm"]["path"]
-    if osm_doc is None:
+    if cut is None:
         inp = sources.open_input("osm", region["inputs"]["osm"], str(data_root))
         osm, _ = load_osm(inp, bb, region["crs_epsg"])
         doc = json.loads(src.read_bytes())
     else:                                                 # CITY-1: the chunk's pre-cut document (osm_precrop)
         import types
-        tmpf = data_root / rel_dir / chunk["name"] / ".osm_src.json"
-        tmpf.parent.mkdir(parents=True, exist_ok=True)
-        tmpf.write_text(json.dumps(osm_doc))
-        try:
-            osm, _ = load_osm(types.SimpleNamespace(path=tmpf), bb, region["crs_epsg"])
-        finally:
-            tmpf.unlink(missing_ok=True)
-        doc = json.loads(json.dumps(osm_doc))
+        osm, _ = load_osm(types.SimpleNamespace(path=cut), bb, region["crs_epsg"])
+        doc = json.loads(cut.read_bytes())
     drop = {rec.key for rec in osm["building"] if rec.geom.intersects(edge)}
     doc["elements"] = [e for e in doc["elements"] if f"{e['type']}/{e['id']}" not in drop or "building" not in (e.get("tags") or {})]
     dst_rel = f"{rel_dir}/{chunk['name']}/overpass.json"
@@ -314,7 +322,7 @@ def chunk_osm(region: dict, r: dict, chunk: dict, data_root: Path, rel_dir: str,
     return len(drop)
 
 
-def chunk_shore_obs(r: dict, chunk: dict, data_root: Path, rel_dir: str) -> tuple:
+def chunk_shore_obs(r: dict, chunk: dict, data_root: Path, rel_dir: str, cut=None) -> tuple:
     """shore_obs is measured ON the region DEM grid (shore_surface.corrected_dtm refuses another grid) and names accepted
     piers that must have an OSM polygon in the box. Per chunk: the same cells re-indexed to the chunk DEM grid (cells
     outside dropped), accepted piers with no polygon in the chunk box marked not accepted (reason outside_chunk)."""
@@ -339,7 +347,7 @@ def chunk_shore_obs(r: dict, chunk: dict, data_root: Path, rel_dir: str) -> tupl
 
     doc["grid"] = {"cols": cols, "res_mm": g["res_mm"], "rows": rows, "x0_mm": bx[0], "y1_mm": bx[3]}
     doc["band"]["cells"] = reindex(doc["band"]["cells"])
-    osm = data_root / r["inputs"]["osm"]["path"]
+    osm = cut if cut is not None else data_root / r["inputs"]["osm"]["path"]
     have = {k for k, geom, _, _ in SS.osm_piers(osm, [v / 1000.0 for v in bx], r["crs_epsg"]) if geom is not None}
     for p in doc["piers"]:
         if "cells" in p:
@@ -450,7 +458,7 @@ def _bkey(cls, ext):
 
 
 def convert(chunks, k, region, creg, rel_dir: Path, build_dir: Path, texdir: Path, facades=None, extra_mats=(),
-            photo_sections=WB.PHOTO_SECTIONS, photo_fact_sources=WB.PHOTO_FACT_SOURCES) -> dict:
+            photo_sections=WB.PHOTO_SECTIONS, photo_fact_sources=WB.PHOTO_FACT_SOURCES, *, outside_city=()) -> dict:
     """-> owned geometry of chunk k in the region frame (see module docstring).
     facades (CITY-1, compiler/web/facades.Plan of this chunk level): every facade-material triangle of the WHOLE chunk level
     (owned or not) is counted against the emitter's output (Plan.drop / check_dropped) before ownership; the owned ones stay
@@ -487,7 +495,7 @@ def convert(chunks, k, region, creg, rel_dir: Path, build_dir: Path, texdir: Pat
             if fp is None:
                 continue
             rp = fp.representative_point()
-            o = int(owner_of(chunks, [[rp.x, rp.y]])[0])
+            o = int(owner_of(chunks, [[rp.x, rp.y]], outside_city=outside_city)[0])
             fps.append(fp)
             fp_owner.append(o)
             if o == k:
@@ -572,7 +580,7 @@ def convert(chunks, k, region, creg, rel_dir: Path, build_dir: Path, texdir: Pat
             if fp is None:
                 continue
             rp = fp.representative_point()
-            if owner_of(chunks, [[rp.x, rp.y]])[0] == k:
+            if owner_of(chunks, [[rp.x, rp.y]], outside_city=outside_city)[0] == k:
                 recs["building"].setdefault(ext, []).append(geo)
         elif f["class"] == "tree":
             c = loc.mean(axis=0)[:2]
@@ -1278,7 +1286,7 @@ def crop_terms_status() -> dict:
     return {"rule": "window_crop", "status": "LOCAL-PROOF (crop rule held: owner question)", "publishable": False}
 
 
-def owned_buildings(chunks, k, region, rel_dir) -> dict:
+def owned_buildings(chunks, k, region, rel_dir, *, outside_city=()) -> dict:
     """CITY-1: {feature id: region L2 tile} of the release buildings chunk k owns, by the WEB-2 record rule (the
     representative point of the footprint of the ECEF-quantum geometry in the region frame; the same floats in every chunk
     whose release holds the same quanta). Facade objects follow this rule."""
@@ -1296,7 +1304,7 @@ def owned_buildings(chunks, k, region, rel_dir) -> dict:
         if fp is None:
             continue
         rp = fp.representative_point()
-        if owner_of(chunks, [[rp.x, rp.y]])[0] == k:
+        if owner_of(chunks, [[rp.x, rp.y]], outside_city=outside_city)[0] == k:
             out[f["feature_id"]] = (int(math.floor(rp.x / GRID_M)), int(math.floor(rp.y / GRID_M)))
     return out
 
@@ -1454,6 +1462,7 @@ def _build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep, lo
     sha256 is checked). workers > 1 runs that many chunks at once (each heavy step under its own slot lock).
     city (CITY-1, research/places/city1/DESIGN_NOTES.md; None = the WEB-3 run unchanged): dict with
       chunks        explicit chunk list (city plan) instead of the nx x ny grid (snapped here when snap is true)
+      outside_city  excluded cores for halo ownership only, covered by the registered region pin
       store         True: chunk stores (<chunk>.o3cs) instead of pickles
       lazy          True: crops / OSM extract / shore cells made inside the job (checked against the plan) and deleted
       osm_margin_m  OSM cut to the chunk box + margin by element bounds (osm_precrop), e.g. 500
@@ -1476,7 +1485,8 @@ def _build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep, lo
             chunks = snap_edges(region, chunks, Path(data_root))
     else:
         chunks = snap_edges(region, plan_grid(region, nx, ny, halo_m), Path(data_root))
-    check_unique(chunks)
+    outside_city = city.get("outside_city", ())
+    check_unique([*chunks, *outside_city])
     rel_inputs = Path(work).resolve().relative_to(Path(data_root).resolve()).as_posix() + "/inputs"
     lazy = bool(city.get("lazy"))
     osm_docs = osm_precrop(region, chunks, Path(data_root), work / "osm", city["osm_margin_m"], budget=budget) \
@@ -1591,14 +1601,14 @@ def _build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep, lo
                     fplan = FC.Plan(cd / "truth", cd / "build", rels[0], log)
                 except FC.FacadeError as e:
                     raise ChunkError(str(e)) from None
-                owned = owned_buildings(chunks, k, region, rels[0])
+                owned = owned_buildings(chunks, k, region, rels[0], outside_city=outside_city)
                 owned = facade_owners(owned, WB._json(cd / "build/build_report.json"), fplan.fps, chunks, region)
                 used = facade_used_mats(cd / "truth", set(owned))
             if stop.is_set():
                 raise JobStopped()
             table.check_disk(0, token)
             conv = convert(chunks, k, region, cr, rels[0], cd / "build", work / "texcache", facades=fplan,
-                           extra_mats=sorted(used))
+                           extra_mats=sorted(used), outside_city=outside_city)
             conv["attribution"] = attribution(repo, py, rels[0], cd / "region.json", data_root, cd / "build", cd, env,
                                               chunk_flags(flags, cr, data_root))
             objects = {}

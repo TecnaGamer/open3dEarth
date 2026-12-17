@@ -1,6 +1,7 @@
-"""CITY-3 offline run preparation. Run with python -I. See handoffs/CITY-3-design.md."""
+"""Offline run preparation. Run with python -I. See handoffs/CITY-4-design.md."""
 import argparse
 from collections import Counter
+from datetime import date
 import fcntl
 import hashlib
 import json
@@ -32,6 +33,9 @@ PROOF_PRODUCTS = {
     "01feeaa2caedbb827626aa3eefdd01a9925b29999bd3b175151191b86c281ab5",
     "0001e7d4b8695025868e8d04c7a5e0ddcdbb407e6fc80c53901c981a599fdec7",
 }
+# LOCAL-MEASURED. manifest.digest(plan.json["code"]) from the completed CITY-2 run.
+PRODUCER_CODE = "32ac779f614e852ce6100288e495ec04ccdf096a0d095c8cef3e54e1ef1cfb6a"
+SIGNOFF = city.REPO / "reviews/CITY-4-terms.json"
 FRAME = [352000000, 4339000000, 368500000, 4360000000]
 COUNTS = {"dem1m": 5, "lidar": 277}
 PARENTS = {"dtm": "us.usgs.3dep@3", "lidar_surface": "us.usgs.3dep@3", "shore_obs": "us.usgs.3dep-shore@1"}
@@ -104,7 +108,11 @@ def inspect(receipt):
             or expected["name"] != "baltimore_city"):
         raise ValueError("wrong CITY-2 path or frame")
     pdal = root / "envs/pdal/.pixi/envs/default/bin/pdal"
-    plan = m.encode(m.identity(expected, pdal, cfg))
+    recorded = read(folder / "plan.json")
+    if manifest.digest(recorded["code"]) != PRODUCER_CODE:
+        raise ValueError("wrong CITY-2 producer code")
+    # The receipt binds historical code. Reconstruct every other identity field.
+    plan = m.encode(dict(m.identity(expected, pdal, cfg), code=recorded["code"]))
     if (folder / "plan.json").read_bytes() != plan or record["plan"] != digest(plan):
         raise ValueError("wrong or stale production plan")
     m.check_file(folder / "region.json", record["region"])
@@ -189,10 +197,28 @@ def clone(src, dst, sha, budget):
     m.check_file(dst, sha)
 
 
+def signoff(reviewed):
+    """Require an independent, recorded human decision. Never create it here."""
+    if SIGNOFF.is_symlink() or not SIGNOFF.is_file():
+        raise ValueError("missing review sign-off under reviews/")
+    note = read(SIGNOFF)
+    if (not isinstance(note, dict) or note.get("review_sha256") != reviewed
+            or note.get("decision") != "ACCEPT" or not isinstance(note.get("reader"), str)
+            or not note["reader"].strip()):
+        raise ValueError("invalid or stale review sign-off")
+    try:
+        if date.fromisoformat(note["date"]).isoformat() != note["date"]:
+            raise ValueError
+    except (KeyError, ValueError, TypeError) as exc:
+        raise ValueError("invalid review sign-off date") from exc
+    return note
+
+
 def prepare(bundle, reviewed):
     root, region, obs, groups, review = bundle
     if reviewed != digest(m.encode(review)) or review["registry"] != m.sha(terms.REGISTRY_PATH):
         raise ValueError("missing or stale terms review digest")
+    approval = signoff(reviewed)
     dest = root / coverage.VIEW
     if dest.exists():
         raise ValueError("city view already exists, keep the registered view immutable")
@@ -204,9 +230,11 @@ def prepare(bundle, reviewed):
     sides = manifest.loads(raw_receipt)["sidecars"]
     budget = diskbudget.DiskBudget(dest, guard_bytes=256 << 20)
     budget.check(1 << 20)
-    grid = city.plan_cores(cfg, region)
+    grid, polygon, sources = coverage.planning_inputs(cfg, region, root)
     snapped = chunks.snap_edges(region, grid, root)
-    plan = coverage.partition(region, root, snapped, obs)
+    plan = coverage.partition(region, root, snapped, obs, polygon, margin=cfg["osm_margin_m"])
+    plan["sources"] = sources
+    coverage.check_budget(cfg, plan["active"])
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".city3-") as tmp:
         stage = Path(tmp)
         files = {}
@@ -217,6 +245,7 @@ def prepare(bundle, reviewed):
             files[rel] = digest(raw)
 
         write("review.json", review)
+        write("signoff.json", approval)
         write("coverage.json", plan)
         raw = stage / "raw"
         raw.mkdir()
@@ -227,9 +256,12 @@ def prepare(bundle, reviewed):
                 name = tile.path.name
                 clone(tile.path, raw / name, tile.digest, budget)
                 write(f"raw/{name}.provenance.json", dict(sha256=tile.digest, xml_sha256=tile.xml,
+                      label="DEDUCED", review_sha256=reviewed,
+                      basis=f"DEDUCED from {rec['terms_id']}@{rec['version']} and reviewed DATA-4 constraints.",
                       licence_id=rec["licence_id"], attribution=rec["attribution"], source_version=m.SURVEY,
                       url=review["catalogue"][name], note="DATA-4 catalogue URL. Retrieval route not inferred."))
-        view = dict(region, inputs={})
+        from compiler.city_release import ABSENCE
+        view = dict(region, inputs={}, params=dict(region["params"], city_m3v_absence=ABSENCE))
         for key, fn in m.FILES.items():
             spec = region["inputs"][key]
             src = root / spec["path"]
@@ -248,10 +280,13 @@ def prepare(bundle, reviewed):
             write(fn + ".provenance.json", meta)
             view["inputs"][key] = dict(spec, path=str(coverage.VIEW / fn))
         view["city3"] = dict(files=files, grid=manifest.digest(grid), margin=cfg["osm_margin_m"])
+        coverage.check_release(view)
         raw_region = m.encode(view)
         write_registry(stage, view, digest(raw_region), reviewed, budget)
         chunks.atomic_write(stage / "region.json", raw_region, budget=budget)
-        if review["registry"] != m.sha(terms.REGISTRY_PATH) or review["receipt"] != m.sha(receipt):
+        if (review["registry"] != m.sha(terms.REGISTRY_PATH) or review["receipt"] != m.sha(receipt)
+                or approval != signoff(reviewed) or m.sha(root / coverage.DENSITY) != coverage.DENSITY_SHA
+                or m.sha(root / coverage.OSM) != coverage.OSM_SHA):
             raise ValueError("registration evidence changed during preparation")
         # Competing complete directories cannot replace one another (ENOTEMPTY).
         stage.rename(dest)
@@ -261,7 +296,8 @@ def prepare(bundle, reviewed):
         finally:
             os.close(fd)
     return dict(region=str(coverage.VIEW / "region.json"), registry=m.sha(dest / "registry.json"),
-                active=len(plan["active"]), void=len(plan["void"]))
+                active=len(plan["active"]), water_only=len(plan["water_only"]), void=len(plan["void"]), outside_city=len(plan["outside_city"]),
+                no_terrain=len(plan["no_terrain"]), active_without_dem=plan["active_without_dem"])
 
 
 def main():
