@@ -1,0 +1,6 @@
+M6d-1 KILLED T-6d-1 F 3bcf8b6d1bf14da3 DIFF F/9 C byte=60 js=cac99bc1 rust=c8c99bc1
+M6d-2-order KILLED T-6d-1 F 8467a36a143b753c DIFF F/9 C byte=4 js=2c000000 rust=10000000
+M6d-owner-order KILLED T-6d-2 owners 524b4bfe4c678dd5 DIFF owners D0 partition expected=1,0,2 got=0,2,1
+M6d-owner-swap KILLED T-6d-2 owners 75e405c6b55fce60 DIFF owners D0 triangle=0 expected=0 got=2
+M6d-2-empty KILLED T-6d-1 zones 13a6bf27838764f6 DIFF zones C byte=0 js=04000000 rust=05000000
+clean PASS 0e4c74a9dfaa11dc oracle 382982cbd808b6d21d1c80aca70ff3ca7b2687c3257a54b6bd1cf84246dd7bba

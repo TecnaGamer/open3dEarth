@@ -23,7 +23,7 @@ fn guard<T>(failure: T, f: impl FnOnce() -> Result<T> + std::panic::UnwindSafe) 
 }
 #[no_mangle]
 pub extern "C" fn o3e_abi_version() -> u32 {
-    3
+    4
 }
 
 fn layout(len: u32) -> Result<Layout> {
@@ -174,12 +174,12 @@ pub unsafe extern "C" fn o3e_geo_dump(p: *const u8, len: u32, out: *mut u8, cap:
     .unwrap_or_else(|| unsafe { o3e_last_error(ptr::null_mut()) }.saturating_neg())
 }
 
-use crate::tile::{Facade, Info, Tile};
+use crate::tile::{Info, Tile};
 use std::cell::RefCell;
 use Code::{Allocation, Argument};
 enum State {
     Open(Tile),
-    Sealed(Vec<u8>),
+    Sealed(Vec<u8>, Vec<u8>),
     Failed,
 }
 struct Slot {
@@ -209,8 +209,29 @@ fn status(f: impl FnOnce() -> Result<()> + std::panic::UnwindSafe) -> i32 {
         unsafe { o3e_last_error(ptr::null_mut()) }
     }
 }
+thread_local! {
+    static TABLES: RefCell<crate::tables::Tables> = RefCell::default();
+}
+
 /// # Safety
-/// Borrow readable object, root[32] and opts[32], and a disjoint writable Info.
+/// Borrow readable table bytes and the 32-byte SHA-256 from the index.
+#[no_mangle]
+pub unsafe extern "C" fn o3e_tables_load(p: *const u8, len: u32, pin: *const u8) -> i32 {
+    status(|| {
+        TABLES.with_borrow_mut(|tables| {
+            *tables = Default::default();
+            if p.is_null() || pin.is_null() || len as usize > container::MAX_OBJECT {
+                return Err(Argument.at(0));
+            }
+            let bytes = unsafe { slice::from_raw_parts(p, len as usize) };
+            let expected = unsafe { &*pin.cast::<[u8; 32]>() };
+            tables.load(bytes, expected).map(|_| ())
+        })
+    })
+}
+
+/// # Safety
+/// Borrow readable object, root[32] and opts[40], and a disjoint writable Info.
 /// All calls and allocations for one worker stay on the same thread.
 #[no_mangle]
 pub unsafe extern "C" fn o3e_tile_begin(
@@ -220,6 +241,32 @@ pub unsafe extern "C" fn o3e_tile_begin(
     opts: *const u8,
     info: *mut Info,
 ) -> u32 {
+    unsafe { begin(obj, len, root, opts, info, false) }
+}
+
+#[cfg(any(feature = "harness", feature = "r25-harness"))]
+/// # Safety
+/// Borrow readable object, root[32] and opts[32], and a disjoint writable Info.
+/// All calls and allocations for one worker stay on the same thread.
+#[no_mangle]
+pub unsafe extern "C" fn o3e_test_begin(
+    obj: *const u8,
+    len: u32,
+    root: *const u8,
+    opts: *const u8,
+    info: *mut Info,
+) -> u32 {
+    unsafe { begin(obj, len, root, opts, info, true) }
+}
+
+unsafe fn begin(
+    obj: *const u8,
+    len: u32,
+    root: *const u8,
+    opts: *const u8,
+    info: *mut Info,
+    hybrid: bool,
+) -> u32 {
     guard(0, || {
         if len as usize > container::MAX_OBJECT {
             return Err(Code::Length.at(24));
@@ -227,36 +274,57 @@ pub unsafe extern "C" fn o3e_tile_begin(
         if obj.is_null() || root.is_null() || opts.is_null() || info.is_null() {
             return Err(Argument.at(0));
         }
-        let mut r = crate::bytes::Reader::new(unsafe { slice::from_raw_parts(opts, 32) });
-        if u32::from(r.u16()?) != o3e_abi_version() {
+        // Check the prefix before borrowing the extended ABI 4 options.
+        let version = u16::from_le_bytes(unsafe { *opts.cast::<[u8; 2]>() });
+        if version != if hybrid { 3 } else { 4 } {
             return Err(Argument.at(0));
         }
+        let mut r = crate::bytes::Reader::new(unsafe {
+            slice::from_raw_parts(opts, if hybrid { 32 } else { 40 })
+        });
+        r.u16()?;
         let layout = r.u8()?;
         let level = r.u8()?;
         let flags = r.u16()?;
         let groups = r.u16()?;
-        if flags & !2 != 0 {
+        let limit = r.u32()?;
+        if flags & !(if hybrid { 2 } else { 15 }) != 0
+            || r.u32()? != 0
+            || (flags & 12 != 0 && (layout != 0 || flags & 3 != 1))
+        {
             return Err(Argument.at(4));
         }
-        let limit = r.u32()?;
-        if r.array::<20>()? != [0; 20] {
-            return Err(Argument.at(12));
-        }
+        let origin = if flags & 1 != 0 {
+            Some([
+                f64::from_bits(r.u64()?),
+                f64::from_bits(r.u64()?),
+                f64::from_bits(r.u64()?),
+            ])
+        } else {
+            if r.take(r.remaining())?.iter().any(|&x| x != 0) {
+                return Err(Argument.at(16));
+            }
+            None
+        };
         SLOTS.with_borrow_mut(|slots| {
             let (i, s) = slots
                 .iter_mut()
                 .enumerate()
                 .find(|(_, s)| s.state.is_none() && s.generation < u32::MAX >> 3)
                 .ok_or(Allocation.at(0))?;
-            let (t, meta) = Tile::begin_layout(
-                unsafe { slice::from_raw_parts(obj, len as usize) },
-                unsafe { &*root.cast::<[u8; 32]>() },
+            let bytes = unsafe { slice::from_raw_parts(obj, len as usize) };
+            let pin = unsafe { &*root.cast::<[u8; 32]>() };
+            let options = crate::tile::Options {
+                layout,
                 level,
                 limit,
-                flags != 0,
-                layout,
-                groups,
-            )?;
+                max_groups: groups,
+                origin,
+                no_fac: flags & 2 != 0,
+            };
+            let (t, meta) = TABLES.with_borrow(|tables| {
+                Tile::decode(bytes, pin, options, tables.get(), hybrid, flags & 12)
+            })?;
             s.generation = s.generation.checked_add(1).ok_or(Allocation.at(0))?;
             s.state = Some(State::Open(t));
             unsafe { ptr::write_unaligned(info, meta) };
@@ -264,147 +332,192 @@ pub unsafe extern "C" fn o3e_tile_begin(
         })
     })
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct PackedDesc {
-    pub name: *const u8,
-    pub name_len: u32,
-    pub lo: [f64; 3],
-    pub step: f64,
-    pub fmt: u8,
-    pub width: u8,
-    pub pad: u16,
-    pub nv: u32,
-    pub ni: u32,
-    pub pos: *const u8,
-    pub nrm: *const u8,
-    pub uv: *const u8,
-    pub idx: *const u8,
-}
-trait Inputs {
-    // All arrays must be independent live allocations with exact extents. The
-    // descriptor has no byte lengths, so a linear-memory range check is insufficient.
-    fn input(&self, p: *const u8, n: usize) -> Result<&[u8]> {
-        if n == 0 && p.is_null() {
-            return Ok(&[]);
-        }
-        if !LIVE.with_borrow(|a| {
-            a.iter()
-                .any(|&(q, len)| q == p as usize && len as usize == n)
-        }) {
-            return Err(Argument.at(0));
-        }
-        // SAFETY: allocation is live, thread-local, and cannot be freed during add.
-        Ok(unsafe { slice::from_raw_parts(p, n) })
+#[cfg(any(feature = "harness", feature = "r25-harness"))]
+mod external {
+    use super::*;
+    use crate::tile::Facade;
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct PackedDesc {
+        pub name: *const u8,
+        pub name_len: u32,
+        pub lo: [f64; 3],
+        pub step: f64,
+        pub fmt: u8,
+        pub width: u8,
+        pub pad: u16,
+        pub nv: u32,
+        pub ni: u32,
+        pub pos: *const u8,
+        pub nrm: *const u8,
+        pub uv: *const u8,
+        pub idx: *const u8,
     }
-}
-impl Inputs for PackedDesc {}
-impl PackedDesc {
-    fn read(&self) -> Result<Facade<'_>> {
-        let (v, i) = (self.nv as usize, self.ni as usize);
-        if v > 1 << 20 || i > 3 << 20 {
-            return Err(Code::Budget.at(0));
+    trait Inputs {
+        // All arrays must be independent live allocations with exact extents. The
+        // descriptor has no byte lengths, so a linear-memory range check is insufficient.
+        fn input(&self, p: *const u8, n: usize) -> Result<&[u8]> {
+            if n == 0 && p.is_null() {
+                return Ok(&[]);
+            }
+            if !LIVE.with_borrow(|a| {
+                a.iter()
+                    .any(|&(q, len)| q == p as usize && len as usize == n)
+            }) {
+                return Err(Argument.at(0));
+            }
+            // SAFETY: allocation is live, thread-local, and cannot be freed during add.
+            Ok(unsafe { slice::from_raw_parts(p, n) })
         }
-        if !matches!(self.fmt, 3 | 7)
-            || self.pad != 0
-            || self.width != if v > 65535 { 4 } else { 2 }
-            || v == 0
-            || i == 0
-        {
-            return Err(Argument.at(0));
+    }
+    impl Inputs for PackedDesc {}
+    impl PackedDesc {
+        fn read(&self) -> Result<Facade<'_>> {
+            let (v, i) = (self.nv as usize, self.ni as usize);
+            if v > 1 << 20 || i > 3 << 20 {
+                return Err(Code::Budget.at(0));
+            }
+            if !matches!(self.fmt, 3 | 7)
+                || self.pad != 0
+                || self.width != if v > 65535 { 4 } else { 2 }
+                || v == 0
+                || i == 0
+            {
+                return Err(Argument.at(0));
+            }
+            let half = self.fmt == 7;
+            use crate::streams::product;
+            Ok(Facade {
+                name: self.input(self.name, self.name_len as usize)?,
+                lo: self.lo,
+                step: self.step,
+                half,
+                pos: self.input(self.pos, product(v, 8)?)?,
+                nrm: self.input(self.nrm, product(v, 4)?)?,
+                uv: self.input(self.uv, product(v, if half { 4 } else { 8 })?)?,
+                idx: self.input(self.idx, product(i, self.width as usize)?)?,
+            })
         }
-        let half = self.fmt == 7;
-        use crate::streams::product;
-        Ok(Facade {
-            name: self.input(self.name, self.name_len as usize)?,
-            lo: self.lo,
-            step: self.step,
-            half,
-            pos: self.input(self.pos, product(v, 8)?)?,
-            nrm: self.input(self.nrm, product(v, 4)?)?,
-            uv: self.input(self.uv, product(v, if half { 4 } else { 8 })?)?,
-            idx: self.input(self.idx, product(i, self.width as usize)?)?,
+    }
+    /// # Safety
+    /// d points to a readable PackedDesc or is null. Its arrays use o3e_alloc.
+    #[no_mangle]
+    pub unsafe extern "C" fn o3e_tile_add_packed(handle: u32, d: *const PackedDesc) -> i32 {
+        add(handle, |t| {
+            t.require_packed()?;
+            if d.is_null() {
+                return Err(Argument.at(0));
+            }
+            let desc = unsafe { d.read_unaligned() };
+            t.add(desc.read()?)
+        })
+    }
+
+    /// ABI 3. Counts are vertices and individual indices. Runs reserved for 4e.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct RawDesc {
+        pub name: *const u8,
+        pub name_len: u32,
+        pub nv: u32,
+        pub ni: u32,
+        pub pos: *const u8,
+        pub nrm: *const u8,
+        pub uv: *const u8,
+        pub idx: *const u8,
+        pub run_lengths: *const u8,
+        pub n_runs: u32,
+    }
+    impl Inputs for RawDesc {}
+    impl RawDesc {
+        fn read(&self) -> Result<crate::pack::Raw<'_>> {
+            let (v, i) = (self.nv as usize, self.ni as usize);
+            if v == 0
+                || v > 1 << 20
+                || i == 0
+                || i > 3 << 20
+                || i % 3 != 0
+                || self.name_len > 255
+                || !self.run_lengths.is_null()
+                || self.n_runs != 0
+            {
+                return Err(Code::RawInput.at(0));
+            }
+            // SAFETY: input verifies exact live, 8-aligned o3e_alloc extents.
+            // All bit patterns are valid for f32 and u32. No borrow escapes add.
+            use crate::streams::product;
+            let p = self.input(self.pos, product(v, 12)?)?;
+            let n = self.input(self.nrm, product(v, 12)?)?;
+            let u = self.input(self.uv, product(v, 8)?)?;
+            let t = self.input(self.idx, product(i, 4)?)?;
+            Ok(crate::pack::Raw {
+                name: self.input(self.name, self.name_len as usize)?,
+                pos: unsafe { slice::from_raw_parts(p.as_ptr().cast(), v) },
+                nrm: unsafe { slice::from_raw_parts(n.as_ptr().cast(), v) },
+                uv: unsafe { slice::from_raw_parts(u.as_ptr().cast(), v) },
+                idx: unsafe { slice::from_raw_parts(t.as_ptr().cast(), i / 3) },
+            })
+        }
+    }
+    /// # Safety
+    /// d is readable for one RawDesc. On wasm it must be its own live o3e_alloc.
+    /// Input arrays are separate exact o3e_alloc buffers, immutable for this call.
+    #[no_mangle]
+    pub unsafe extern "C" fn o3e_tile_add_raw(handle: u32, d: *const RawDesc) -> i32 {
+        add(handle, |t| {
+            if d.is_null() {
+                return Err(Argument.at(0));
+            }
+            #[cfg(target_arch = "wasm32")]
+            if !LIVE
+                .with_borrow(|a| a.contains(&(d as usize, std::mem::size_of::<RawDesc>() as u32)))
+            {
+                return Err(Argument.at(0));
+            }
+            t.add_raw(unsafe { d.read_unaligned() }.read()?)
+        })
+    }
+
+    fn add(handle: u32, f: impl FnOnce(&mut Tile) -> Result<()> + std::panic::UnwindSafe) -> i32 {
+        status(|| {
+            with_handle(handle, |s| {
+                if !matches!(s, State::Open(_)) {
+                    return Err(Argument.at(0));
+                }
+                let State::Open(mut t) = std::mem::replace(s, State::Failed) else {
+                    return Err(Argument.at(0));
+                };
+                f(&mut t)?;
+                *s = State::Open(t);
+                Ok(())
+            })
         })
     }
 }
+/// Optional raw arrays for the unquantised worker only (opts bit 2).
+/// Borrowed from the sealed transaction until tile_free.
 /// # Safety
-/// d points to a readable PackedDesc or is null. Its arrays use o3e_alloc.
+/// len must point to a writable u32.
 #[no_mangle]
-pub unsafe extern "C" fn o3e_tile_add_packed(handle: u32, d: *const PackedDesc) -> i32 {
-    add(handle, |t| {
-        t.require_packed()?;
-        if d.is_null() {
-            return Err(Argument.at(0));
-        }
-        let desc = unsafe { d.read_unaligned() };
-        t.add(desc.read()?)
-    })
-}
-
-/// ABI 3. Counts are vertices and individual indices. Runs reserved for 4e.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct RawDesc {
-    pub name: *const u8,
-    pub name_len: u32,
-    pub nv: u32,
-    pub ni: u32,
-    pub pos: *const u8,
-    pub nrm: *const u8,
-    pub uv: *const u8,
-    pub idx: *const u8,
-    pub run_lengths: *const u8,
-    pub n_runs: u32,
-}
-impl Inputs for RawDesc {}
-impl RawDesc {
-    fn read(&self) -> Result<crate::pack::Raw<'_>> {
-        let (v, i) = (self.nv as usize, self.ni as usize);
-        if v == 0
-            || v > 1 << 20
-            || i == 0
-            || i > 3 << 20
-            || i % 3 != 0
-            || self.name_len > 255
-            || !self.run_lengths.is_null()
-            || self.n_runs != 0
-        {
-            return Err(Code::RawInput.at(0));
-        }
-        // SAFETY: input verifies exact live, 8-aligned o3e_alloc extents.
-        // All bit patterns are valid for f32 and u32. No borrow escapes add.
-        use crate::streams::product;
-        let p = self.input(self.pos, product(v, 12)?)?;
-        let n = self.input(self.nrm, product(v, 12)?)?;
-        let u = self.input(self.uv, product(v, 8)?)?;
-        let t = self.input(self.idx, product(i, 4)?)?;
-        Ok(crate::pack::Raw {
-            name: self.input(self.name, self.name_len as usize)?,
-            pos: unsafe { slice::from_raw_parts(p.as_ptr().cast(), v) },
-            nrm: unsafe { slice::from_raw_parts(n.as_ptr().cast(), v) },
-            uv: unsafe { slice::from_raw_parts(u.as_ptr().cast(), v) },
-            idx: unsafe { slice::from_raw_parts(t.as_ptr().cast(), i / 3) },
+pub unsafe extern "C" fn o3e_tile_raw(handle: u32, len: *mut u32) -> *const u8 {
+    guard(ptr::null(), || {
+        with_handle(handle, |s| {
+            let State::Sealed(_, raw) = s else {
+                return Err(Argument.at(0));
+            };
+            if raw.is_empty() || len.is_null() {
+                return Err(Argument.at(0));
+            }
+            unsafe {
+                ptr::write_unaligned(len, u32::try_from(raw.len()).map_err(|_| Allocation.at(0))?);
+            }
+            Ok(raw.as_ptr())
         })
-    }
-}
-/// # Safety
-/// d is readable for one RawDesc. On wasm it must be its own live o3e_alloc.
-/// Input arrays are separate exact o3e_alloc buffers, immutable for this call.
-#[no_mangle]
-pub unsafe extern "C" fn o3e_tile_add_raw(handle: u32, d: *const RawDesc) -> i32 {
-    add(handle, |t| {
-        if d.is_null() {
-            return Err(Argument.at(0));
-        }
-        #[cfg(target_arch = "wasm32")]
-        if !LIVE.with_borrow(|a| a.contains(&(d as usize, std::mem::size_of::<RawDesc>() as u32))) {
-            return Err(Argument.at(0));
-        }
-        t.add_raw(unsafe { d.read_unaligned() }.read()?)
     })
 }
 
-fn add(handle: u32, f: impl FnOnce(&mut Tile) -> Result<()> + std::panic::UnwindSafe) -> i32 {
+#[no_mangle]
+pub extern "C" fn o3e_tile_finish(handle: u32) -> i32 {
     status(|| {
         with_handle(handle, |s| {
             if !matches!(s, State::Open(_)) {
@@ -413,23 +526,8 @@ fn add(handle: u32, f: impl FnOnce(&mut Tile) -> Result<()> + std::panic::Unwind
             let State::Open(mut t) = std::mem::replace(s, State::Failed) else {
                 return Err(Argument.at(0));
             };
-            f(&mut t)?;
-            *s = State::Open(t);
-            Ok(())
-        })
-    })
-}
-#[no_mangle]
-pub extern "C" fn o3e_tile_finish(handle: u32) -> i32 {
-    status(|| {
-        with_handle(handle, |s| {
-            if !matches!(s, State::Open(_)) {
-                return Err(Argument.at(0));
-            }
-            let State::Open(t) = std::mem::replace(s, State::Failed) else {
-                return Err(Argument.at(0));
-            };
-            *s = State::Sealed(t.finish()?);
+            let raw = std::mem::take(&mut t.raw);
+            *s = State::Sealed(t.finish()?, raw);
             Ok(())
         })
     })
@@ -438,7 +536,7 @@ pub extern "C" fn o3e_tile_finish(handle: u32) -> i32 {
 pub extern "C" fn o3e_tile_blob(handle: u32) -> *const u8 {
     guard(ptr::null(), || {
         with_handle(handle, |s| match s {
-            State::Sealed(b) => Ok(b.as_ptr()),
+            State::Sealed(b, _) => Ok(b.as_ptr()),
             _ => Err(Argument.at(0)),
         })
     })
@@ -447,7 +545,7 @@ pub extern "C" fn o3e_tile_blob(handle: u32) -> *const u8 {
 pub extern "C" fn o3e_tile_blob_len(handle: u32) -> u32 {
     guard(0, || {
         with_handle(handle, |s| match s {
-            State::Sealed(b) => Ok(b.len() as u32),
+            State::Sealed(b, _) => Ok(b.len() as u32),
             _ => Err(Argument.at(0)),
         })
     })

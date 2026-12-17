@@ -51,29 +51,30 @@ def test_build_index(tmp_path):
                               site, data / "private/denylist.json", data / "cache/three-0.147.0", data,
                               section_specs=specs, facade_truth=i5.TRUTH, instr_classes="all",
                               instr_format=2, log=lambda *a: None)
-    old = i5._site_base(i5.SITE)
-    assert report["build"] == old.name
-    fresh = load(site / AREA / old.name / "index.json")
-    assert fresh == load(old / "index.json")
-    check_index(fresh, load(data / "instr5/site_r24b" / AREA / old.name / "index.json"))
+    fresh = i5.check_reader_build(site, report["build"])
+    reference = load(data / "instr5/site_r24b" / AREA / i5._site_base(i5.SITE).name / "index.json")
+    reference["objects"]["files"] = fresh["objects"]["files"]
+    reference["build"] = report["build"]
+    check_index(fresh, reference)
 
 
 @pytest.mark.skipif(not i5.HAVE_SITE, reason="requires Fells reference")
-def test_scan_hints():
+def test_scan_hints(tmp_path):
     base = i5._site_base(i5.SITE)
     index, lib = load(base / "index.json"), load(base / "materials.json")
+    index["objects"]["files"] = dict(objects5.site_files(tmp_path))
     block = index["objects"]["bake"] = dict(v=1, max_groups=24)
     obj = index["nodes"][0]["obj"]
     for hint in [dict(fits=False, layout=2), dict(fits=True, layout=False), dict(fits=1, layout=2),
                  dict(fits=True, layout=1), None]:
         obj["bake"] = hint
         with pytest.raises(scan.ScanError, match="bake"):
-            scan.scan_objects(i5.SITE, base, index, lib, None, None)
+            scan.scan_objects(tmp_path, base, index, lib, None, None)
     obj.pop("bake")
     for version in (True, 0, 2):
         block["v"] = version
         with pytest.raises(scan.ScanError, match="bake"):
-            scan.scan_objects(i5.SITE, base, index, lib, None, None)
+            scan.scan_objects(tmp_path, base, index, lib, None, None)
 
 
 def test_stamp_pin(tmp_path):

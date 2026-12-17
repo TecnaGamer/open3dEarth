@@ -12,7 +12,7 @@ import { facadeMeshes } from "./reader_hook.mjs";
 import { decodeGeo2 } from "./geo2_decode.mjs";
 import { decodeNames, gpuMesh } from "./geom_decode.mjs";
 import { hgrdMeshes } from "./geom_l0.mjs";
-import { loadTables, decodeTileObject } from "./tile_worker.mjs";
+import { loadTables, decodeTileObject } from "./oracle_tile.mjs";
 
 const man = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const rep = { pass: true, problems: [], totals: { objects: 0, fac_meshes: 0, geo_meshes: 0, ms_merged: 0 } };

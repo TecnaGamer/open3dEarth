@@ -11,6 +11,8 @@ import {readBlob} from '../instr/js/core_glue.mjs';
 if(parentPort){
   globalThis.self={postMessage:(m,tr)=>parentPort.postMessage(m,tr)};
   globalThis.fetch=async url=>{
+    if(url instanceof URL && url.pathname.endsWith('/o3e_reader.wasm'))
+      return new Response(readFileSync(workerData.site+'/instr/o3e_reader.wasm'));
     assert.equal(url,'https://fixture/instr/facade_tables.json');
     return new Response(readFileSync(workerData.site+'/instr/facade_tables.json'));
   };

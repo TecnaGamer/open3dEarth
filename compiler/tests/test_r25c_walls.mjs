@@ -8,23 +8,24 @@ import {decodeRecords,decodeShell} from "../instr/js/o3i_facade.mjs";
 import {readO3I} from "../instr/js/o3i_read.mjs";
 import {facadeMeshes} from "../instr/js/reader_hook.mjs";
 import {object} from "../instr/js/r2_tile_fixture.mjs";
-import {instantiate,readBlob} from "../instr/js/core_glue.mjs";
+import {instantiate,readBlob} from "./r26d_hybrid.mjs";
 import {quantise} from "../instr/js/facade_quant.mjs";
 import * as fixturesModule from "./r25a_fixtures.mjs";
 import * as E from "../instr/js/facade_expand.mjs";
 
-const proj=process.argv.includes("--proj");
+const integrated=process.argv.includes("--integrated");
+const proj=integrated||process.argv.includes("--proj");
 const arch=process.argv.includes("--arch"),rect=process.argv.includes("--rect"),elements=proj||arch||rect;
-const coverage=elements?await import("./r26a_coverage.mjs"):null;
-const base="/tmp/claude-1000/"+(proj?"r26c":arch?"r26b":rect?"r26a":"r25c"),work=base+"/",target=base+"-target/";
-const [mode="all",exe=target+"release/r25_decode"]=process.argv.slice(2).filter(x=>x!=="--rect"&&x!=="--arch"&&x!=="--proj");
+const coverage=elements&&!integrated?await import("./r26a_coverage.mjs"):null;
+const base="/tmp/claude-1000/"+(integrated?"r26d":proj?"r26c":arch?"r26b":rect?"r26a":"r25c"),work=base+"/",target=base+"-target/";
+const [mode="all",exe=target+"release/r25_decode"]=process.argv.slice(2).filter(x=>x!=="--integrated"&&x!=="--rect"&&x!=="--arch"&&x!=="--proj");
 const full=mode==="all";
 const module=new WebAssembly.Module(read(target+"wasm32-unknown-unknown/release/o3e_reader.wasm"));
 const wasm=new WebAssembly.Instance(module).exports, glue=instantiate(module);
 assert.equal(wasm.r25_no_fma(),1);
 const math={sin:wasm.o3e_sin,cos:wasm.o3e_cos,atan2:wasm.o3e_atan2,hypot:wasm.o3e_hypot,sqrt:wasm.r25_sqrt};
 E.setMath(math); E.setStub(!elements);
-if(elements)E.setElementFilter(coverage.selected);
+if(coverage)E.setElementFilter(coverage.selected);
 const site="/home/tecnagamer/open3dearth-data/instr5/site_r24c2",build="11d01dc0870ed760";
 const dir=site+"/tiles/fellspoint/"+build,index=JSON.parse(read(dir+"/index.json"));
 assert.equal(index.build,build); assert.equal(index.objects.format,2);
@@ -44,7 +45,7 @@ if(arch){
 }
 const u32=n=>{const b=Buffer.alloc(4); b.writeUInt32LE(n); return b;};
 const field=b=>Buffer.concat([u32(b.length),b]);
-const frame=(a,s,m,probe=false,pairs=coverage?.pairs)=>Buffer.concat([Buffer.from(probe?"Q":pairs?"R":"W"),
+const frame=(a,s,m,probe=false,pairs=coverage?.pairs)=>Buffer.concat([Buffer.from(probe?"Q":integrated?"U":pairs?"R":"W"),
   ...(pairs&&!probe?[field(Buffer.from(pairs.flat()))]:[]),sha(table),field(table),field(a),field(s),field(m)]);
 const fixture=k=>read(work+k);
 const inputs=k=>["fac","sh","fm"].map(ext=>fixture(k+"."+ext));
@@ -133,7 +134,7 @@ function probe(input,tap){
 }
 const parts=new Map();
 function oracle(input,label,check=true,corpus){
-  const obs=elements&&corpus?coverage.observe(corpus,label,input,internals.expandBuilding,tables.const.WALL_PREFIX):null;
+  const obs=coverage&&corpus?coverage.observe(corpus,label,input,internals.expandBuilding,tables.const.WALL_PREFIX):null;
   const a=new Writer(),b=new Writer(),c=new Writer();
   const tap=t=>{
     obs?.tap(t);
@@ -213,8 +214,8 @@ function compareMath(core,engine,corpus){
     const nv=core.readUInt32LE(p+16), start=p+24+core.readUInt32LE(p+20);
     assert(core.subarray(p,start).equals(engine.subarray(p,start)));
     const end=start+64*nv;
-    if(core[p+1]){
-      assert(coverage.selected(core[p+2],core[p+3]));
+    if(integrated||core[p+1]){
+      if(coverage)assert(coverage.selected(core[p+2],core[p+3]));
       const diff=mathDiff[corpus];
       diff[tag]??=0;
       for(let i=start;i<end;i+=8)
@@ -274,6 +275,9 @@ function filterControl(items,names,args){
     E.setElementFilter(coverage.selected);
   }
 }
+const integration=integrated?(await import("./test_r26d.mjs")).checks({
+  mode,work,module,math,site,index,dir,table,tables,sha,field,u32,inputs,fixture,native,wasmRun,feed
+}):null;
 async function suite(label,[a,s,m],tile){
   const {layouts}=decodeRecords(a),shells=decodeShell(s,layouts),fm=decodeRecords(m);
   const tb={...tables,stone_repeat:fm.lib.stone_repeat};
@@ -308,7 +312,7 @@ async function suite(label,[a,s,m],tile){
     assert.deepEqual(e.slice(1,5).map(x=>x.brackets.spacing),[-1e-5,-0,0,0]);
     assert(!Object.hasOwn(e[5],"windows"));
   }
-  if(full&&elements&&names)filterControl(items,names,[a,s,m]);
+  if(full&&coverage&&names)filterControl(items,names,[a,s,m]);
   const corpus=names?"V":label.startsWith("F/")?"F":null;
   const ref=items.map((x,j)=>oracle(x,names?.[j]??label,true,corpus));
   const input=frame(a,s,m,label==="probe"),bytes=ref.flat().reduce((n,b)=>n+b.length+4,0);
@@ -334,7 +338,8 @@ async function suite(label,[a,s,m],tile){
         }
         E.setMath(math);
       }
-      await bridge(rows,[a,s,m],tile,label);
+      if(integrated)triangles+=integration.tile(label,[a,s,m],tile,rows);
+      else await bridge(rows,[a,s,m],tile,label);
       byTile.push([label,n,...tileHashes.map(h=>h.digest("hex"))].join(","));
     }
   }
@@ -480,6 +485,10 @@ if(proj&&(full||mode==="guard")){
     failed=status.filter(x=>x===412).length;
   }
 }
+if(integrated && !full){
+  await integration.special();
+  process.exit(0);
+}
 if(full||mode==="V")await synthetic("valid");
 if(full||mode==="probe")await suite("probe",inputs("probe"));
 if(full||mode==="hostile")await suite("hostile",inputs("hostile"));
@@ -542,7 +551,8 @@ if(full||mode==="F"){
     if(!first)console.log(["corpus,buildings,"+levels.join(","),...byTile].join("\n"));
   }
 }
-if(elements&&["all","F","V"].includes(mode))coverage.checkCoverage(mode);
+if(integrated)await integration.finish();
+if(coverage&&["all","F","V"].includes(mode))coverage.checkCoverage(mode);
 E.setElementFilter(null);E.setStub(false);E.setMath(null);
 if(first){console.error("DIFF "+first+" failingBuildings="+failed);process.exitCode=1;}
 else {assert(parts.size);console.log("clean PASS",mode);}

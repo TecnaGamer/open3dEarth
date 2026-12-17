@@ -16,11 +16,6 @@ if(parentPort){
   };
   let instances=0, growth=0, begins=0, turns=0, cancel, trap=false;
   let memory, frees=0, finishCode, expansions=0;
-  if(workerData.table){
-    const modules=await (await import("./tile_worker.mjs")).facadeModules();
-    const expand=modules.facadeMeshes;
-    modules.facadeMeshes=(...args)=>{expansions++;return expand(...args);};
-  }
   const warnings=[];
   console.warn=(...args)=>warnings.push(args);
   const Instance=WebAssembly.Instance;
@@ -43,6 +38,7 @@ if(parentPort){
         if(trap){trap=false;e.o3e_test_trap();}
         const before=e.memory.buffer.byteLength;
         const handle=e.o3e_tile_begin(...args);
+        if(handle&&(new DataView(e.memory.buffer,args[4],40).getUint32(0,true)&4))expansions++;
         growth+=e.memory.buffer.byteLength-before;
         return handle;
       }};
@@ -207,28 +203,38 @@ if(parentPort){
       send(big);
       const m=await next();
       assert.ok(m.growth>small.growth);
-      assert.equal(createHash("sha256").update(new Uint8Array(m.blob)).digest("hex"),
+      // Preserve the original pin, restoring exactly the three changed fields.
+      const legacy=Buffer.from(new Uint8Array(m.blob));
+      legacy.writeUInt16LE(2,4);legacy[12]|=8;legacy.writeUInt32LE(0,16);
+      assert.equal(createHash("sha256").update(legacy).digest("hex"),
         "3423e2907a636c65269150bd4edf8fc171dec1a8ee560554cff7230f5c88a38c");
       assert.deepEqual([m.stats.chunks,m.stats.draws,m.stats.gpu_bytes,m.stats.oversize],[8,135,4766814,2]);
       // T-W1. Cross-check against direct production decode.
-      const {decodeTileObject,loadTables}=await import("./tile_worker.mjs");
+      const {decodeTileObject,loadTables}=await import("./oracle_tile.mjs");
       await loadTables(table,index.objects.tables_sha256);
       const raw=(await decodeTileObject(b,obj.root,fac.origin)).fac.meshes;
       send({...big,layout:2});
       const baked=await next();
       assert.deepEqual([m.layout,baked.layout,baked.stats.ms_quant,baked.stats.gpu_bytes],[0,2,0,m.stats.gpu_bytes]);
-      assert.deepEqual(baked.blob,instantiate(module).decode(b,obj.root,{layout:2},()=>raw));
+      const direct=instantiate(module);
+      direct.loadTables(table,index.objects.tables_sha256);
+      assert.deepEqual(baked.blob,direct.decode(b,obj.root,{layout:2,facOrigin:fac.origin}));
       send({test:{finishCode:208}});send({...big,layout:2});
       const retry=await next();
       assert.equal(retry.layout,0);
       assert.equal(retry.stats.gpu_bytes,m.stats.gpu_bytes);
       assert.deepEqual(retry.stats.bake,{asked:2,got:0,code:208});
-      assert.equal(retry.expansions-baked.expansions,1);
+      assert.equal(retry.expansions-baked.expansions,2);
       assert.equal(retry.begins-baked.begins,2);
       assert.deepEqual(retry.blob,m.blob);
       send({...big,quant:false});
       const js=await next();
-      assert.equal(js.fallback.stage,"unsupported");assert.ok(js.fac.meshes[0].position);
+      assert.equal(js.fallback.stage,"unsupported");assert.equal(js.fac.meshes.length,raw.length);
+      for(const [i,x] of raw.entries()){
+        const actual=js.fac.meshes[i];
+        assert.equal(actual.material,x.material);
+        for(const k of ["position","normal","uv","index"])assert.deepEqual(actual[k],x[k]);
+      }
     },table,index.objects.tables_sha256);
     if(process.argv[4]==="bench")await run({module},async(send,next)=>{
       const tiles=index.nodes.filter(n=>n.lvl===2).map(n=>job(n.id,{root:n.obj.root,facOrigin:n.fac?.origin,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {geometry,object} from "./r2_tile_fixture.mjs";
-import {instantiate,CoreError,readBlob} from "./core_glue.mjs";
+import {instantiate,CoreError,readBlob} from "../../tests/r26d_hybrid.mjs";
 import {checkHold} from "./bench_kernels.mjs";
 checkHold();
 const module=new WebAssembly.Module(readFileSync(process.argv[2]));
@@ -121,7 +121,7 @@ mem(op,32)[0]=3;mem(op,32).writeUInt32LE(524288,8);
 function begin(obj=fac){
   mem(input,4096).set(new Uint8Array(obj.buf));
   mem(pin,32).set(Buffer.from(obj.root,"hex"));
-  return e.o3e_tile_begin(input,obj.buf.byteLength,pin,op,info);
+  return e.o3e_test_begin(input,obj.buf.byteLength,pin,op,info);
 }
 const {o3e_tile_finish:finish,o3e_tile_free:free,o3e_tile_add_packed:add}=e;
 function refusal(actual,code=601){

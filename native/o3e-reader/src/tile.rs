@@ -12,17 +12,29 @@ pub struct Info {
     pub flags: u32,
     pub geo_draws: u32,
     pub ranges: [[u32; 2]; 3],
-    reserved: [u32; 2],
+    pub buildings: u32,
+    reserved: u32,
+}
+pub struct Options {
+    pub level: u8,
+    pub limit: u32,
+    pub no_fac: bool,
+    pub layout: u8,
+    pub max_groups: u16,
+    pub origin: Option<[f64; 3]>,
 }
 pub struct Tile {
     draws: Vec<out::Draw>,
     level: u8,
     groups: Option<usize>,
     limit: usize,
+    hybrid: bool,
     require_fac: bool,
     fac_count: usize,
     vertices: usize,
     indices: usize,
+    pub(crate) raw: Vec<u8>,
+    float_uv: bool,
 }
 fn tagged<T>(c: &Chunk, f: impl FnOnce(&[u8]) -> Result<T>) -> Result<T> {
     f(c.payload.ok_or(Argument.at(0))?).map_err(|mut e| {
@@ -31,6 +43,7 @@ fn tagged<T>(c: &Chunk, f: impl FnOnce(&[u8]) -> Result<T>) -> Result<T> {
     })
 }
 impl Tile {
+    #[cfg(any(feature = "harness", feature = "r25-harness"))]
     pub fn begin(
         bytes: &[u8],
         root: &[u8; 32],
@@ -40,6 +53,7 @@ impl Tile {
     ) -> Result<(Self, Info)> {
         Self::begin_layout(bytes, root, level, limit, no_fac, 0, 0)
     }
+    #[cfg(any(feature = "harness", feature = "r25-harness"))]
     pub fn begin_layout(
         bytes: &[u8],
         root: &[u8; 32],
@@ -49,6 +63,48 @@ impl Tile {
         layout: u8,
         max_groups: u16,
     ) -> Result<(Self, Info)> {
+        Self::decode(
+            bytes,
+            root,
+            Options {
+                level,
+                limit,
+                no_fac,
+                layout,
+                max_groups,
+                origin: None,
+            },
+            None,
+            true,
+            0,
+        )
+    }
+
+    pub fn read(
+        bytes: &[u8],
+        root: &[u8; 32],
+        opts: Options,
+        tables: &crate::tables::Tables,
+    ) -> Result<(Self, Info)> {
+        Self::decode(bytes, root, opts, tables.get(), false, 0)
+    }
+
+    pub(crate) fn decode(
+        bytes: &[u8],
+        root: &[u8; 32],
+        opts: Options,
+        tables: Option<&crate::value::Value>,
+        hybrid: bool,
+        legacy_flags: u16,
+    ) -> Result<(Self, Info)> {
+        let Options {
+            level,
+            limit,
+            no_fac,
+            layout,
+            max_groups,
+            origin,
+        } = opts;
         let groups = match layout {
             0 if max_groups == 0 => None,
             2 => Some(usize::from(max_groups)),
@@ -141,21 +197,45 @@ impl Tile {
             }
         }
         info.geo_draws = draws.len() as u32;
-        Ok((
-            Self {
-                draws,
-                groups,
-                level,
-                limit: limit as usize,
-                require_fac: a.is_some() && !no_fac,
-                fac_count: 0,
-                vertices: 0,
-                indices: 0,
-            },
-            info,
-        ))
+        let mut tile = Self {
+            hybrid,
+            draws,
+            groups,
+            level,
+            limit: limit as usize,
+            require_fac: a.is_some() && !no_fac,
+            fac_count: 0,
+            vertices: 0,
+            indices: 0,
+            raw: Vec::new(),
+            float_uv: legacy_flags & 8 != 0,
+        };
+        if tile.require_fac && !hybrid {
+            let tables = tables.ok_or(NoTables.at(0))?;
+            let origin = origin
+                .filter(|o| o.iter().all(|x| x.is_finite()))
+                .ok_or(Argument.at(16))?;
+            let (Some(x), Some(y), Some(z)) = (a, b, c) else {
+                return Err(FacadeSet.at(0));
+            };
+            let [facd, bshl, fmat] =
+                [x, y, z].map(|part| part.payload.ok_or(Argument.at(part.offset)));
+            let (meshes, buildings) =
+                crate::facade::meshes::expand(tables, [facd?, bshl?, fmat?], origin)?;
+            info.buildings = buildings;
+            if legacy_flags & 4 != 0 {
+                tile.raw = crate::facade::meshes::serialize(&meshes)?;
+            }
+            for mesh in meshes {
+                tile.append(mesh.raw())?;
+            }
+        }
+        Ok((tile, info))
     }
     pub(crate) fn require_packed(&self) -> Result<()> {
+        if !self.hybrid {
+            return Err(Argument.at(0));
+        }
         if self.groups.is_some() {
             return Err(PackedLayout.at(0));
         }
@@ -240,6 +320,12 @@ impl Tile {
         Ok(())
     }
     pub fn add_raw(&mut self, m: pack::Raw<'_>) -> Result<()> {
+        if !self.hybrid {
+            return Err(Argument.at(0));
+        }
+        self.append(m)
+    }
+    fn append(&mut self, m: pack::Raw<'_>) -> Result<()> {
         if !self.require_fac {
             return Err(Argument.at(0));
         }
@@ -254,7 +340,7 @@ impl Tile {
         if vertices > 1 << 20 || indices > 3 << 20 {
             return Err(RawInput.at(0));
         }
-        let draws = pack::facade(&m, self.groups.is_some())?;
+        let draws = pack::facade(&m, self.groups.is_some(), self.float_uv)?;
         if sum(self.fac_count, draws.len())? > 65536 {
             return Err(RawInput.at(0));
         }
@@ -277,7 +363,7 @@ impl Tile {
         if self.groups.is_some() {
             pack::finish(&mut self.draws, self.level)?;
         }
-        out::write(self.draws, self.level, self.limit, self.groups)
+        out::write(self.draws, self.level, self.limit, self.groups, self.hybrid)
     }
 }
 pub struct Facade<'a> {

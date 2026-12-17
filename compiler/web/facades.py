@@ -2,8 +2,7 @@
 (build_site(..., facade_truth=<dir>)); without it build.py is unchanged.
 
 The level's facade emitter output is replaced by one brotli-encoded O3I object per L2 tile (FACD + BSHL + FMAT critical,
-IDS stable ids ancillary, chunks raw inside, the whole file brotli-11) that the reader expands with the JS port of the
-emitter (compiler/instr/js). The L2 tiles keep every non-facade triangle.
+IDS stable ids ancillary, chunks raw inside, the whole file brotli-11) that the reader expands in the Rust reader. The L2 tiles keep every non-facade triangle.
 
 Authority and checks (all fail closed, FacadeError):
   1. the truth dump (compiler/instr/facade_dump.py run with the level's own adapter flags) belongs to THIS level: its
@@ -20,6 +19,7 @@ Authority and checks (all fail closed, FacadeError):
 from __future__ import annotations
 
 import hashlib
+import os
 import json
 import shutil
 import subprocess
@@ -34,8 +34,8 @@ from ..instr.codec import RAW
 
 REPO = Path(__file__).resolve().parents[2]
 JS = REPO / "compiler" / "instr" / "js"
-SITE_JS = ("facade_worker.mjs", "o3i_read.mjs", "o3i_facade.mjs", "facade_expand.mjs", "reader_hook.mjs", "facade_quant.mjs",
-           "facade_tables.json")
+READER = ("classic.mjs", "core_glue.mjs", "facade_tables.json", "o3e_reader.wasm")
+SITE_JS = ("facade_worker.mjs", *READER)
 SITE_DIR = "instr"                      # site-level folder of the worker code and the expander tables
 SUFFIX = ".o3i.br"                      # served with Content-Encoding: br (serve.py; R2 object metadata)
 ALLOWED_TYPES = (b"FACD", b"BSHL", b"FMAT", b"IDS ")
@@ -219,11 +219,20 @@ class Plan:
                 "budget": rep["budget"], "objects": rep["objects"]}
 
 
+def reader_bytes(name: str) -> bytes:
+    if name == "o3e_reader.wasm":
+        path = Path(os.environ.get("O3E_READER_WASM", JS / name))
+        if not path.is_file():
+            raise FacadeError("set O3E_READER_WASM to the ABI 4 release module")
+        return path.read_bytes()
+    return (JS / name).read_bytes()
+
+
 def site_files(stage: Path) -> list:
     """copy the reader's facade code + tables into <site>/instr/ -> [(site name, sha256)]"""
     out = []
     for name in SITE_JS:
-        data = (JS / name).read_bytes()
+        data = reader_bytes(name)
         p = Path(stage) / SITE_DIR / name
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(data)

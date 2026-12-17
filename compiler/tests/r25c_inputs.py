@@ -10,10 +10,12 @@ import numpy as np
 from beamng import facade
 from compiler.instr import records, shell
 
-proj = sys.argv[1:] == ["--proj"]
+proj = sys.argv[1:] in (["--proj"], ["--integrated"])
 arch = proj or sys.argv[1:] == ["--arch"]
 rect = sys.argv[1:] == ["--rect"]
 work = Path("/tmp/claude-1000") / ("r26c" if proj else "r26b" if arch else "r26a" if rect else "r25c")
+if "--integrated" in sys.argv:
+    work = Path("/tmp/claude-1000/r26d")
 work.mkdir(exist_ok=True)
 source = """
 import {fixtures} from './compiler/tests/r25a_fixtures.mjs';
@@ -176,6 +178,13 @@ for offset, end in ((80, 100.123), (0, 1), (40, 60.123)):
     layout = dict(cases["soups-0"]["layout"], walls=[])
     owners.append(dict(layout=layout, segs=[], restWall=[offset, 0, 0, end, 0, 0, end, 0, 1]))
 write("owners", owners)
+if "--integrated" in sys.argv:
+    write("zones", [cases["zones-0"]])
+    write("zero", [], validate=False)
+    write("silent", [dict(layout=owners[0]["layout"], segs=[])], validate=False)
+    bad = records.decode_records((work / "valid.fm").read_bytes())
+    bad["lib"]["uv_scale"] = None
+    (work / "scale.badfm").write_bytes(records.encode_records(bad))
 # Coincident candidates and a rejected opening on the shorter first segment.
 overlap = clone(cases["foreign-0"])
 overlap["layout"]["walls"][1]["plane"]["d"] = 0

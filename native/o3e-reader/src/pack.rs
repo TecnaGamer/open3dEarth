@@ -466,7 +466,7 @@ impl Part {
     }
 }
 
-pub(crate) fn facade(m: &Raw<'_>, shared: bool) -> Result<Vec<Draw>> {
+pub(crate) fn facade(m: &Raw<'_>, shared: bool, float_uv: bool) -> Result<Vec<Draw>> {
     let nv = m.pos.len();
     if nv == 0 || nv != m.nrm.len() || nv != m.uv.len() || m.idx.is_empty() || m.name.len() > 255 {
         return Err(RawInput.at(0));
@@ -486,7 +486,7 @@ pub(crate) fn facade(m: &Raw<'_>, shared: bool) -> Result<Vec<Draw>> {
         let [a, b, c] = *tri;
         let a = id(a)?;
         let p = v.get(a).ok_or(RawInput.at(a))?.parent;
-        let part = if v.get(p).ok_or(RawInput.at(p))?.float {
+        let part = if float_uv || v.get(p).ok_or(RawInput.at(p))?.float {
             &mut floats
         } else {
             &mut halves
@@ -570,7 +570,7 @@ mod tests {
             uv: &[[0.; 2]; 3],
             idx: &[[0, 1, 2]],
         };
-        let mut draws = facade(&m, true)?;
+        let mut draws = facade(&m, true, false)?;
         finish(&mut draws, 2)?;
         let d = draws.first().expect("tie");
         assert_eq!(d.data[0].get(8..10), Some([1, 0].as_slice()));
@@ -639,7 +639,7 @@ mod tests {
             ],
             idx: &[[3, 4, 3], [1, 2, 0], [5, 3, 5], [2, 1, 1]],
         };
-        let draws = facade(&m, false).expect("valid fixture");
+        let draws = facade(&m, false, false).expect("valid fixture");
         let [h, f] = draws.as_slice() else {
             panic!("expected both parts")
         };
@@ -683,18 +683,27 @@ mod tests {
             idx: &[[0; 3]],
         };
         assert_eq!(
-            facade(&m, false).err().expect("invalid fixture").code,
+            facade(&m, false, false)
+                .err()
+                .expect("invalid fixture")
+                .code,
             RawInput
         );
         m.uv = &[[0.; 2]];
         assert_eq!(
-            facade(&m, false).err().expect("invalid fixture").code,
+            facade(&m, false, false)
+                .err()
+                .expect("invalid fixture")
+                .code,
             RawInput
         );
         m.uv = &[[0.; 2]; 2];
         m.idx = &[[0, 1, 2]];
         assert_eq!(
-            facade(&m, false).err().expect("invalid fixture").code,
+            facade(&m, false, false)
+                .err()
+                .expect("invalid fixture")
+                .code,
             RawInput
         );
     }

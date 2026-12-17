@@ -1,0 +1,11 @@
+--- a/o3e-reader/src/facade/meshes.rs
++++ b/o3e-reader/src/facade/meshes.rs
+@@ -54,7 +54,7 @@
+         let (out, _) = driver::expand_building(tables, layout, &shell, b, repeat)?;
+         for part in out.materials() {
+             let nv = part.vertices.len();
+-            if nv == 0 {
++            if false {
+                 continue;
+             }
+             vertices = sum(vertices, nv)?;

@@ -286,8 +286,9 @@ class ScanTileObjects(unittest.TestCase):
         src = _site_base(SITE)
         self.base = self.td / "tiles/fellspoint" / src.name
         shutil.copytree(src / "o", self.base / "o")
-        shutil.copytree(SITE / "instr", self.td / "instr")
+        from compiler.web import objects5
         self.index = json.loads((src / "index.json").read_text())
+        self.index["objects"]["files"] = dict(objects5.site_files(self.td))
         self.lib = json.loads((src / "materials.json").read_text())
 
     def tearDown(self):
@@ -435,6 +436,44 @@ class Site5(unittest.TestCase):
         self.assertLessEqual(total, budget)
 
 
+def check_reader_build(site, build):
+    """Reproduce the two build hashes independently, changing only the reader manifest."""
+    import hashlib
+    from compiler.web import objects5, facades
+    ref = _site_base(SITE)
+    old = json.loads((ref / "index.json").read_bytes())
+    base = _site_base(site)
+    fresh = json.loads((base / "index.json").read_bytes())
+    files = [("instr/" + k, hashlib.sha256(facades.reader_bytes(k)).hexdigest()) for k in objects5.SITE_JS]
+    assert len(files) == len(dict(files))
+    assert set((site / "instr").iterdir()) == {site / k for k, _ in files}
+    for k, sha in files:
+        assert hashlib.sha256((site / k).read_bytes()).hexdigest() == sha
+    assert not {"facade_expand.mjs", "reader_hook.mjs", "o3i_facade.mjs", "facade_quant.mjs",
+                "oracle_tile.mjs"}.intersection(objects5.SITE_JS + facades.SITE_JS)
+    obj = hashlib.sha256()
+    for n in sorted(old["nodes"], key=lambda n: tuple(map(int, n["id"].split("_")))):
+        path = n["obj"]["file"]
+        data = (base / path).read_bytes()
+        assert data == (ref / path).read_bytes()
+        obj.update(path.encode() + hashlib.sha256(data).digest())
+    lib = (ref / "materials.json").read_bytes()
+    assert lib == (base / "materials.json").read_bytes()
+    daylight = json.loads((LEVEL / "build_report.json").read_bytes()).get("daylight")
+    def digest(manifest):
+        h = obj.copy()
+        h.update(json.dumps(manifest).encode())
+        h.update(json.dumps(json.loads(lib), sort_keys=True).encode())
+        h.update(json.dumps([old["views"], daylight, old["attribution"], old["disclaimer"]], sort_keys=True).encode())
+        return h.hexdigest()[:16]
+    assert digest(list(old["objects"]["files"].items())) == ref.name
+    assert digest(files) == build == base.name
+    old["build"] = build
+    old["objects"]["files"] = dict(files)
+    assert fresh == old
+    return fresh
+
+
 @unittest.skipUnless(NODE and HAVE_REAL and HAVE_SITE, "needs node, the real inputs and <data>/instr5/site")
 class RealBuild5(unittest.TestCase):
     def test_format2_deterministic(self):
@@ -442,11 +481,11 @@ class RealBuild5(unittest.TestCase):
         specs = {"waterfront": DATA / "derived/fells7_2026-12-09/waterfront.json",
                  "pavilions.facts": DATA / "derived/pav1_2026-12-10/pavilion_facts.json",
                  "plaza_paving": DATA / "derived/pav1_2026-12-10/paving_spec.json"}
-        with tempfile.TemporaryDirectory(prefix="o3e_t_instr5b_", dir=DATA / "instr5") as td:
+        with tempfile.TemporaryDirectory(prefix="o3e_t_instr5b_") as td:
             r = B.build_site(LEVEL, REL, REPO / "compiler/real/regions/fellspoint_place3_cv9r.json", Path(td) / "a",
                              DATA / "private/denylist.json", DATA / "cache/three-0.147.0", DATA, section_specs=specs,
                              facade_truth=TRUTH, instr_classes="all", instr_format=2, log=lambda *a: None)
-            self.assertEqual(r["build"], json.loads((SITE / "tiles/fellspoint/latest.json").read_text())["build"])
+            check_reader_build(Path(td) / "a", r["build"])
         with self.assertRaises(B.BuildError):
             B.build_site(LEVEL, REL, REPO / "compiler/real/regions/fellspoint_place3_cv9r.json", Path("/nonexistent"),
                          DATA / "private/denylist.json", DATA / "cache/three-0.147.0", DATA, instr_format=2)

@@ -4,7 +4,7 @@ import {readFileSync, writeFileSync} from "node:fs";
 import {createHash} from "node:crypto";
 import {spawn} from "node:child_process";
 import {brotliDecompressSync} from "node:zlib";
-import {decodeTileObject, loadTables} from "./tile_worker.mjs";
+import {decodeTileObject, loadTables} from "./oracle_tile.mjs";
 import {readO3I} from "./o3i_read.mjs";
 import {decodeGeo2} from "./geo2_decode.mjs";
 import {gpuMesh} from "./geom_decode.mjs";

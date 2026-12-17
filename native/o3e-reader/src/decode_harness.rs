@@ -148,7 +148,7 @@ pub fn run(frame: &[u8]) -> Result<Vec<u8>> {
     let mut out = Writer::default();
     let mode = r.u8()?;
     match mode {
-        b'W' | b'Q' | b'R' => return walls::run(r, mode),
+        b'W' | b'Q' | b'R' | b'U' => return walls::run(r, mode),
         b'H' => out.helpers()?,
         b'A' => out.value(&records::facd(field(&mut r)?)?)?,
         b'I' => out.value(&records::ids(field(&mut r)?)?)?,
@@ -175,6 +175,7 @@ pub fn run(frame: &[u8]) -> Result<Vec<u8>> {
             }
             out.value(tables.get().ok_or(Argument.at(0))?)?;
         }
+        b'C' | b'D' => return walls::integrated(r, mode),
         b'E' => {
             let layout = r.u8()?;
             let root = r.array()?;

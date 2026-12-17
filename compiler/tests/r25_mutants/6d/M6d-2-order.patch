@@ -1,0 +1,10 @@
+--- a/o3e-reader/src/facade/meshes.rs
++++ b/o3e-reader/src/facade/meshes.rs
+@@ -110,6 +110,7 @@
+             }
+         }
+     }
++    acc.sort_by(|a,b| a.name.cmp(&b.name));
+     Ok((acc, ordinal(layouts.len())?))
+ }
+ 

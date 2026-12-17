@@ -175,23 +175,33 @@ class TileWorkerLazy(unittest.TestCase):
     def test_geometry_only_object_needs_no_facade_decoders_and_l2_still_decodes(self):
         base, ix, l0, l2 = self._objects()
         tables = SITE / ix["objects"]["tables"]
+        wasm = Path(os.environ.get("O3E_READER_WASM", JS / "o3e_reader.wasm"))
         src = f"""
 import {{ readFileSync }} from "node:fs"; import zlib from "node:zlib";
-import * as W from "{JS.as_posix()}/tile_worker.mjs";
-const rd = (f) => {{ const b = zlib.brotliDecompressSync(readFileSync(f)); return new Uint8Array(b.buffer, b.byteOffset, b.byteLength); }};
-const out = {{}};
-const a = await W.decodeTileObject(rd({json.dumps(str(base / l0["obj"]["file"]))}), {json.dumps(l0["obj"]["root"])}, null);
-out.l0 = {{ geo: !!a.geo, fac: !!a.fac, facRequested: W.facadeModulesRequested() }};
-try {{ await W.decodeTileObject(rd({json.dumps(str(base / l2["obj"]["file"]))}), {json.dumps(l2["obj"]["root"])}, {json.dumps(l2["fac"]["origin"])}); out.noTables = "decoded"; }}
-catch (e) {{ out.noTables = String(e.message); }}
-await W.loadTables(new Uint8Array(readFileSync({json.dumps(str(tables))})), {json.dumps(ix["objects"]["tables_sha256"])});
-const b = await W.decodeTileObject(rd({json.dumps(str(base / l2["obj"]["file"]))}), {json.dumps(l2["obj"]["root"])}, {json.dumps(l2["fac"]["origin"])});
-out.l2 = {{ geo: !!b.geo, fac: !!b.fac, meshes: b.fac.meshes.length, facRequested: W.facadeModulesRequested() }};
+let last,requests=[];
+globalThis.self={{postMessage:m=>last=m}};
+globalThis.fetch=async url=>{{
+  requests.push(url==="tables"?"tables":"wasm");
+  return new Response(readFileSync(url==="tables"?{json.dumps(str(tables))}:{json.dumps(str(wasm))}));
+}};
+await import("{JS.as_posix()}/tile_worker.mjs");
+const send=async data=>{{await self.onmessage({{data}});return last;}};
+const init=tablesUrl=>send({{type:"init",lazy:true,tablesUrl,tablesSha256:{json.dumps(ix["objects"]["tables_sha256"])}}});
+const job=(path,root,facOrigin)=>send({{type:"tile",id:1,buf:Uint8Array.from(zlib.brotliDecompressSync(readFileSync(path))).buffer,
+  root,facOrigin,quant:true,half:true}});
+const l2=()=>job({json.dumps(str(base / l2["obj"]["file"]))},{json.dumps(l2["obj"]["root"])},{json.dumps(l2["fac"]["origin"])});
+await init(null);
+const a=await job({json.dumps(str(base / l0["obj"]["file"]))},{json.dumps(l0["obj"]["root"])},null);
+const out={{l0:{{geo:!!a.geo,fac:!!a.fac,facRequested:!!requests.length}},noTables:(await l2()).error}};
+await init("tables");
+if(requests.length)throw Error("eager request");
+const b=await l2();
+out.l2={{geo:!!b.geo,fac:!!b.fac,meshes:b.fac.meshes.length,facRequested:requests.sort().join()==="tables,wasm"}};
 console.log(JSON.stringify(out));
 """
         r = _node_mjs(src)
         self.assertEqual(r["l0"], {"geo": True, "fac": False, "facRequested": False})
-        self.assertIn("no expander tables", r["noTables"])                  # fail closed without tables
+        self.assertIn("missing tables", r["noTables"])                  # fail closed without tables
         self.assertTrue(r["l2"]["fac"] and r["l2"]["geo"] and r["l2"]["facRequested"])
         self.assertGreater(r["l2"]["meshes"], 0)
 
@@ -199,7 +209,7 @@ console.log(JSON.stringify(out));
         s = (JS / "tile_worker.mjs").read_text()
         self.assertNotRegex(s, r'^import .*reader_hook', )
         self.assertNotRegex(s, re.compile(r'^import .*(reader_hook|facade_quant)', re.M))
-        self.assertIn('import("./reader_hook.mjs")', s)
+        self.assertNotRegex(s, r"reader_hook|facade_quant|facade_expand|oracle_tile|o3i_facade")
 
 
 @unittest.skipUnless(NODE and HAVE_SITE and shutil.which("chromium") and os.environ.get("O3E_R0_BROWSER") == "1",

@@ -3,7 +3,7 @@ import {readFileSync} from "node:fs";
 import {brotliDecompressSync} from "node:zlib";
 import {readO3I} from "../instr/js/o3i_read.mjs";
 import {hgrdDecode} from "../instr/js/geom_l0.mjs";
-import {instantiate,readBlob} from "../instr/js/core_glue.mjs";
+import {instantiate,readBlob} from "./r26d_hybrid.mjs";
 
 import {module,e,bytes,sha,index,site,mode,expand,scope,begin,stage,stagePacked,pack,nativeHash,fixture} from "./test_r24a_facade.mjs";
 import {decodeGeo2} from "../instr/js/geo2_decode.mjs";

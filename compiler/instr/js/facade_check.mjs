@@ -119,6 +119,12 @@ for (let r = 0; r < rounds; r++) {
 }
 const mem1 = process.memoryUsage().heapUsed;
 
+// The offline integration gate pipes actual Rust material arrays in truth
+// order. Skip the JS candidate and its timing in that mode.
+if (args.includes("--rust-arrays")) {
+  if (mode !== "format" || FILE || limit || inject !== "none" || rounds !== 0) throw Error("Rust comparison options");
+  results = (await import("../../tests/r26d_truth.mjs")).results(readFileSync(0), items.length);
+}
 // pass 3: compare
 const tolP = mode === "exact" ? 1e-6 : 1.0e-3, tolN = mode === "exact" ? 1e-6 : 1e-3, tolUV = mode === "exact" ? 1e-6 : 1e-3;
 let nOk = 0, nTris = 0, maxP = 0, maxN = 0, maxUV = 0, hashEq = 0, nFailCount = 0, nFailGeom = 0;
@@ -196,13 +202,17 @@ const rep = {
   mode, quant_m: mode === "format" ? QS : 0, plane: mode === "format" ? PLANE : "float", inject, buildings: items.length, ok: nOk, failed: fails.length, count_failures: nFailCount, geom_failures: nFailGeom,
   hash_equal_0p1mm: hashEq, triangles_compared: nTris, max_dP_mm: maxP * 1000, max_dN: maxN, max_dUV: maxUV,
   max_dP_mm_by_material_family: Object.fromEntries(Object.entries(perMatP).map(([k, v]) => [k, +(v * 1000).toFixed(4)])),
-  time_ms: { total_best_of: rounds, total: +bestTotal.toFixed(1), median: +q(0.5).toFixed(3), p95: +q(0.95).toFixed(3), max: +sorted[sorted.length - 1].toFixed(2) },
+  time_ms: args.includes("--rust-arrays") ? null : { total_best_of: rounds, total: +bestTotal.toFixed(1), median: +q(0.5).toFixed(3), p95: +q(0.95).toFixed(3), max: +sorted[sorted.length - 1].toFixed(2) },
   t_python_build_ms_total: +truth.buildings.slice(0, items.length).reduce((s, b) => s + b.t_build_ms, 0).toFixed(1),
   heap_delta_mb: +((mem1 - mem0) / 1e6).toFixed(1), output_typed_mb_f32: +(outBytes / 1e6).toFixed(1),
   tables_sha256: createHash("sha256").update(tablesRaw.subarray(0, tablesRaw.length - 1)).digest("hex"),
   fails: fails.slice(0, 20), node: process.version, equivalence: equiv,
 };
+if (args.includes("--rust-arrays")) {
+  delete rep.fails;
+  delete rep.equivalence.first_bad;
+}
 const s = JSON.stringify(rep, null, 1);
 if (opt("--json", null)) writeFileSync(opt("--json"), s + "\n");
 console.log(s);
-process.exit(mode === "format" ? (equiv.pass ? 0 : 1) : (fails.length ? 1 : 0));
+process.exitCode = mode === "format" ? (equiv.pass ? 0 : 1) : (fails.length ? 1 : 0);

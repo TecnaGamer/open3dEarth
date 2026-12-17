@@ -5,9 +5,9 @@ import {createHash} from "node:crypto";
 import {brotliDecompressSync} from "node:zlib";
 import {spawn} from "node:child_process";
 import {loadavg} from "node:os";
-import {decodeTileObject, loadTables} from "../instr/js/tile_worker.mjs";
+import {decodeTileObject, loadTables} from "../instr/js/oracle_tile.mjs";
 import {quantise} from "../instr/js/facade_quant.mjs";
-import {instantiate, readBlob} from "../instr/js/core_glue.mjs";
+import {instantiate, readBlob} from "./r26d_hybrid.mjs";
 import {checkHold} from "../instr/js/bench_kernels.mjs";
 
 export const [wasm, native, site, mode] = process.argv.slice(2);
@@ -62,7 +62,7 @@ if (mode === "fail-first" && import.meta.url === new URL(process.argv[1],"file:"
   throw Error("wrong draw survived");
 }
 
-assert.equal(e.o3e_abi_version(),3);
+assert.equal(e.o3e_abi_version(),4);
 function scope(fn) {
   const live = [];
   function alloc(a) {
@@ -81,7 +81,7 @@ function begin(t, version=3, layout=t.layout??0) {
     opts[0] = version | layout<<16 | t.level<<24;
     opts[1] = (t.groups??(layout===2?24:0))<<16;
     opts[2] = 524288;
-    return e.o3e_tile_begin(alloc(t.obj),t.obj.length,alloc(Buffer.from(t.root,"hex")),
+    return e.o3e_test_begin(alloc(t.obj),t.obj.length,alloc(Buffer.from(t.root,"hex")),
       alloc(opts),alloc(new Uint8Array(40)));
   });
 }

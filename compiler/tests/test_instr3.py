@@ -163,7 +163,9 @@ class ScanObjects(unittest.TestCase):
         src = _site_base(SITE)
         self.base = self.td / "tiles/fellspoint" / src.name
         shutil.copytree(src / "f", self.base / "f")
-        shutil.copytree(SITE / "instr", self.td / "instr")
+        # Preserve the frozen objects and table pin, stage the current reader.
+        from compiler.web import facades
+        facades.site_files(self.td)
         self.index = json.loads((src / "index.json").read_text())
 
     def tearDown(self):
@@ -189,6 +191,38 @@ class ScanObjects(unittest.TestCase):
 
     def test_clean(self):
         self.assertEqual(self.check(), sum(1 for n in self.index["nodes"] if "fac" in n))
+
+    def test_format1_worker(self):
+        n = self.node_of()["fac"]
+        (self.td / "object").write_bytes(self.raw({"fac": n}))
+        js = self.td / "worker.mjs"
+        js.write_text("""
+import assert from "node:assert/strict";
+import {readFileSync as read} from "node:fs";
+const [root,origin,pin]=process.argv.slice(2);
+let last;
+globalThis.self={postMessage:(m,tr)=>{last=structuredClone(m,{transfer:tr});}};
+globalThis.fetch=async url=>new Response(read(url));
+await import("./instr/facade_worker.mjs");
+const send=async data=>{await self.onmessage({data});return last;};
+const tablesUrl=new URL("./instr/facade_tables.json",import.meta.url);
+assert.equal((await send({type:"init",tablesUrl,tablesSha256:pin})).type,"ready");
+const buf=Uint8Array.from(read(new URL("./object",import.meta.url))).buffer;
+let triangles;
+for(const [quant,half] of [[false,true],[true,false],[true,true]]){
+  const tile=await send({type:"tile",id:1,root,origin:JSON.parse(origin),buf,quant,half});
+  assert.equal(tile.type,"tile",tile.error);
+  assert(tile.stats.triangles>0&&tile.stats.buildings>0);
+  triangles??=tile.stats.triangles;
+  assert.equal(tile.stats.triangles,triangles);
+  for(const m of tile.meshes){
+    assert((quant?m.pos:m.position).length&&m.index.length);
+    if(!quant||!half)assert(m.uv instanceof Float32Array);
+  }
+}
+""")
+        result = _node(js, n["root"], json.dumps(n["origin"]), self.index["facades"]["tables_sha256"])
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_fail_first_tampered_brotli_stream(self):
         n = self.node_of()

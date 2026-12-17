@@ -162,7 +162,9 @@ pub(super) fn run(mut r: Reader, mode: u8) -> Result<Vec<u8>> {
             probe(&mut o, segs.first().ok_or(RecordShape.at(0))?)?;
             (o, segs)
         } else {
-            o.element_parts = Some(parts);
+            if mode != b'U' {
+                o.element_parts = Some(parts);
+            }
             driver::expand(o, layout, &shell)?
         };
         w.section(|w| w.tap(&o))?;
@@ -170,4 +172,36 @@ pub(super) fn run(mut r: Reader, mode: u8) -> Result<Vec<u8>> {
         w.section(|w| w.segments(&segs))?;
     }
     Ok(w.0)
+}
+
+// C is the raw input to pack. D exercises the production tile reader.
+pub(super) fn integrated(mut r: Reader, mode: u8) -> Result<Vec<u8>> {
+    let mut tables = Tables::default();
+    let pin = r.array()?;
+    let tb = tables.load(field(&mut r)?, &pin)?;
+    let origin = [
+        f64::from_bits(r.u64()?),
+        f64::from_bits(r.u64()?),
+        f64::from_bits(r.u64()?),
+    ];
+    if mode == b'D' {
+        let opts = crate::tile::Options {
+            layout: r.u8()?,
+            level: r.u8()?,
+            origin: Some(origin),
+            no_fac: false,
+            limit: 524288,
+            max_groups: r.u16()?,
+        };
+        let root = r.array()?;
+        let data = field(&mut r)?;
+        crate::streams::end(&r)?;
+        return crate::tile::Tile::read(data, &root, opts, &tables)?
+            .0
+            .finish();
+    }
+    let inputs = [field(&mut r)?, field(&mut r)?, field(&mut r)?];
+    crate::streams::end(&r)?;
+    let (meshes, _) = crate::facade::meshes::expand(tb, inputs, origin)?;
+    crate::facade::meshes::serialize(&meshes)
 }

@@ -1,0 +1,11 @@
+--- a/o3e-reader/src/pack.rs
++++ b/o3e-reader/src/pack.rs
+@@ -476,7 +476,7 @@
+     let ni = product(m.idx.len(), 3)?;
+     let mut halves = Part::new(v.len(), ni)?;
+     let mut floats = Part::new(v.len(), ni)?;
+-    for tri in m.idx {
++    for tri in m.idx.iter().rev() {
+         let id = |i: u32| {
+             remap
+                 .get(i as usize)

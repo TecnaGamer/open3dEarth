@@ -1,0 +1,11 @@
+--- a/o3e-reader/src/facade/meshes.rs
++++ b/o3e-reader/src/facade/meshes.rs
+@@ -93,7 +93,7 @@
+                 let [a, b, c] = v.n;
+                 let [u, w] = v.uv;
+                 mesh.pos
+-                    .push([narrow(x - east)?, narrow(z - up)?, narrow(-(y - north))?]);
++                    .push([narrow(f64::from(narrow(x)?) - east)?, narrow(z - up)?, narrow(-(y - north))?]);
+                 mesh.nrm.push([narrow(a)?, narrow(c)?, narrow(-b)?]);
+                 mesh.uv.push([narrow(u * su)?, narrow(w * sv)?]);
+             }

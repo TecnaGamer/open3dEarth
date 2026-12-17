@@ -1,5 +1,5 @@
 #!/bin/sh
-# One argument keeps the JS control site. Optional second argument enables both arms.
+# One argument stages a metadata fixture. Both facade transports require the ABI 4 module.
 set -eu
 [ "$#" -eq 1 ] || [ "$#" -eq 2 ] || { echo "usage: $0 NEW_SITE [WASM]" >&2; exit 2; }
 out=${1:?}
@@ -31,12 +31,12 @@ link() {
 }
 for f in tiles materials vendor credits credits.json LICENSE.txt reader.css index.html; do link "$src/$f" "$out/$f"; done
 for f in reader.js view.js fly.js; do link "$repo/compiler/web/static/$f" "$out/$f"; done
-for f in "$src"/instr/*; do
-    b=$(basename "$f")
-    link "$repo/compiler/instr/js/$b" "$out/instr/$b"
+# Do not inherit obsolete modules from the reference site.
+for f in tile_worker.mjs o3i_read.mjs geo2_decode.mjs geom_decode.mjs geom_l0.mjs \
+         core_worker.mjs core_glue.mjs classic.mjs facade_tables.json; do
+    link "$repo/compiler/instr/js/$f" "$out/instr/$f"
 done
 if [ "$#" -eq 2 ]; then
-    for f in core_glue.mjs core_worker.mjs; do link "$repo/compiler/instr/js/$f" "$out/instr/$f"; done
     link "$wasm" "$out/instr/o3e_reader.wasm"
 fi
 link "$repo/research/places/r0/tools/suite.html" "$out/suite.html"

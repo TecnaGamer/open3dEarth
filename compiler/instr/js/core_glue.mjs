@@ -1,80 +1,41 @@
-// ABI 3, classic and baked layouts (wire versions 2 and 3). No DOM dependencies.
+// ABI 4, classic and baked layouts. No DOM dependencies.
 export class CoreError extends Error {
   constructor(code, stage, chunk = "", offset = 0) {
     super("reader core " + stage + " (" + code + ")");
     Object.assign(this, {code, stage, chunk, offset});
   }
 }
-const invalid = () => { throw new CoreError(601,"add"); };
-const encoder = new TextEncoder();
-function addRaw(e,alloc,submit,d,mesh){
-  if(!mesh) invalid();
-  const {material,position,normal,uv,index}=mesh;
-  if(typeof material!=="string" || material.length>255 ||
-     !(position instanceof Float32Array) || !(normal instanceof Float32Array) ||
-     !(uv instanceof Float32Array) || !(index instanceof Uint32Array || index instanceof Uint16Array)) invalid();
-  const nv=position.length/3;
-  if(!nv || nv>1048576 || index.length>3145728) throw new CoreError(312,"add");
-  if(!Number.isInteger(nv) || normal.length!==3*nv || uv.length!==2*nv ||
-     !index.length || index.length%3) invalid();
-  const name=encoder.encode(material);
-  if(name.length>255 || utf8.decode(name)!==material) invalid();
-  const input=[name,position,normal,uv,index instanceof Uint32Array?index:new Uint32Array(index)];
-  stage(e,alloc,input,([mat,pos,nrm,tex,idx])=>{
-    new Uint32Array(e.memory.buffer,d,10).set([mat,name.length,nv,index.length,pos,nrm,tex,idx,0,0]);
-    submit();
-  });
-}
-
-function add(e, alloc, fail, d, mesh) {
-  if(!mesh) invalid();
-  const {material,lo,step,pos,nrm,uv,index,uvHalf} = mesh;
-  if (!(pos instanceof Uint16Array) || !(nrm instanceof Int8Array) ||
-      !(uv instanceof (uvHalf ? Uint16Array : Float32Array)) ||
-      typeof material !== "string" || material.length>255 || lo?.length!==3 || typeof step!=="number" ||
-      [0,1,2].some(i=>typeof lo[i]!=="number")) invalid();
-  const nv = pos.length/4;
-  if (!nv || nv>1048576 || index?.length>3145728) throw new CoreError(312,"add");
-  if (!Number.isInteger(nv) || nrm.length!==4*nv || uv.length!==2*nv ||
-      !(index instanceof (nv>65535 ? Uint32Array : Uint16Array)) || !index.length) invalid();
-  const name=encoder.encode(material);
-  if(name.length>255 || new TextDecoder("utf-8",{ignoreBOM:true}).decode(name)!==material) invalid();
-  stage(e,alloc,[name,pos,nrm,uv,index],pointers=>{
-    const v=new DataView(e.memory.buffer,d,72);
-    v.setUint32(0,pointers[0],true); v.setUint32(4,name.length,true);
-    for(let i=0;i<3;i++) v.setFloat64(8+i*8,lo[i],true);
-    v.setFloat64(32,step,true); v.setUint8(40,uvHalf?7:3); v.setUint8(41,index.BYTES_PER_ELEMENT);
-    v.setUint32(44,nv,true); v.setUint32(48,index.length,true);
-    for(let i=1;i<5;i++) v.setUint32(48+4*i,pointers[i],true);
-    fail();
-  });
-}
-
-function stage(e,alloc,input,submit){
-  const pointers=[];
-  try {
-    for(const a of input){
-      const p=a.byteLength ? alloc(a.byteLength) : 0;
-      pointers.push(p);
-      new Uint8Array(e.memory.buffer,p,a.byteLength).set(new Uint8Array(a.buffer,a.byteOffset,a.byteLength));
-    }
-    submit(pointers);
-  } finally {
-    pointers.forEach((p,i)=>{if(p)e.o3e_free(p,input[i].byteLength);});
-  }
-}
-
 export function instantiate(module) {
   function fresh(){
     const e=new WebAssembly.Instance(module).exports;
-    if(e.o3e_abi_version?.()!==3) throw new CoreError(601,"abi");
+    if(e.o3e_abi_version?.()!==4) throw new CoreError(601,"abi");
     return e;
   }
   let instance=fresh();
-  // One transaction, driven synchronously by decode or with worker checkpoints.
-  function* transaction(obj,root,opts,facadeFn){
+  // A failed replacement invalidates even a previously loaded pin.
+  function loadTables(bytes,sha){
     const e=instance ??= fresh();
-    let scratch=0, p=0, h=0, copy=0, rawDesc=0;
+    let p=0;
+    try {
+      if(!(bytes instanceof Uint8Array) || bytes.length>64*1024*1024 ||
+         typeof sha!=="string" || !/^[a-f\d]{64}$/i.test(sha))throw new CoreError(601,"tables");
+      p=e.o3e_alloc(bytes.length||1)>>>0;
+      if(!p)throw new CoreError(600,"tables");
+      const pin=e.o3e_alloc(32)>>>0;
+      if(!pin)throw new CoreError(600,"tables");
+      try {
+        new Uint8Array(e.memory.buffer,p,bytes.length).set(bytes);
+        new Uint8Array(e.memory.buffer,pin,32).set(sha.match(/../g).map(x=>parseInt(x,16)));
+        const code=e.o3e_tables_load(p,bytes.length,pin);
+        if(code)throw new CoreError(code,"tables");
+      } finally {e.o3e_free(pin,32);}
+    } catch(err){instance=null;throw err;}
+    finally {if(p)e.o3e_free(p,bytes.length||1);}
+  }
+  // One transaction, driven synchronously by decode or with worker checkpoints.
+  function* transaction(obj,root,opts){
+    const e=instance ??= fresh();
+    let scratch=0, p=0, h=0, copy=0;
     const fail=stage=>{
       const code=e.o3e_last_error(scratch);
       if(!scratch) throw new CoreError(code,stage);
@@ -93,57 +54,45 @@ export function instantiate(module) {
       if(!Number.isInteger(limit)||limit<1||limit>0xffffffff||!Number.isInteger(level)||level<0||level>2)
         throw new CoreError(601,"opts");
       const start=performance.now();
-      scratch=alloc(192);
+      scratch=alloc(128);
       p=alloc(obj.length||1);
       new Uint8Array(e.memory.buffer,p,obj.length).set(obj);
-      const pin=scratch+16, op=pin+32, info=op+32, desc=info+40;
+      const pin=scratch+16, op=pin+32, info=op+40;
       new Uint8Array(e.memory.buffer,pin,32).set(root.match(/../g).map(x=>parseInt(x,16)));
-      const v=new DataView(e.memory.buffer,op,32);
-      v.setUint16(0,3,true); v.setUint8(3,level); v.setUint16(4,opts.noFacades?2:0,true);
+      const origin=opts.facOrigin;
+      if(origin!=null && (!Array.isArray(origin)||origin.length!==3||
+        ![0,1,2].every(i=>Number.isFinite(origin[i]))))throw new CoreError(601,"origin");
+      const v=new DataView(e.memory.buffer,op,40);
+      if(origin)for(let i=0;i<3;i++)v.setFloat64(16+8*i,origin[i],true);
+      v.setUint16(0,4,true); v.setUint8(3,level); v.setUint16(4,(opts.noFacades?2:0)|(origin?1:0)|
+        (opts.raw?4:0)|(opts.floatUV?8:0),true);
       v.setUint8(2,layout); v.setUint16(6,groups,true);
       v.setUint32(8,limit,true);
       copy+=performance.now()-start;
       h=e.o3e_tile_begin(p,obj.length,pin,op,info);
       if(!h) fail("begin");
-      const meta=new Uint32Array(e.memory.buffer,info,10).slice();
       yield "begin";
-      if((meta[0]&4) && !opts.noFacades){
-        if(!facadeFn) throw new CoreError(206,"facades");
-        const payloads={};
-        for(const [i,key] of ["FACD","BSHL","FMAT"].entries()){
-          const off=meta[2+i*2];
-          payloads[key]=obj.subarray(off,off+meta[3+i*2]);
-        }
-        const meshes=yield facadeFn(payloads,layout);
-        // The raw ABI requires a separate live allocation of exactly 40 bytes.
-        if(layout===2) rawDesc=alloc(40);
-        const before=performance.now();
-        // Keep Rust raw processing out of the host copy timer.
-        const submitRaw=()=>{
-          const start=performance.now();
-          if(e.o3e_tile_add_raw(h,rawDesc)) fail("add");
-          copy-=performance.now()-start;
-        };
-        for(const m of meshes) {
-          if(layout===2) addRaw(e,alloc,submitRaw,rawDesc,m);
-          else add(e,alloc,()=>{
-            if(e.o3e_tile_add_packed(h,desc)) fail("add");
-          },desc,m);
-        }
-        copy+=performance.now()-before;
-      }
+      const buildings=new DataView(e.memory.buffer,info,40).getUint32(32,true);
       if(e.o3e_tile_finish(h)) fail("finish");
+      let raw;
+      if(opts.raw){
+        const ptr=e.o3e_tile_raw(h,scratch)>>>0;
+        if(!ptr)fail("raw");
+        const length=new DataView(e.memory.buffer,scratch,4).getUint32(0,true);
+        raw=new Uint8Array(e.memory.buffer,ptr,length).slice().buffer;
+      }
       const out=e.o3e_tile_blob(h)>>>0, len=e.o3e_tile_blob_len(h);
       if(!out||!len) fail("blob");
       const before=performance.now();
       const blob=new Uint8Array(e.memory.buffer,out,len).slice().buffer;
       if(opts.stats) opts.stats.ms_copy=copy+performance.now()-before;
+      if(opts.stats)opts.stats.buildings=buildings;
+      if(raw)opts.raw.buffer=raw;
       return blob;
     } finally {
-      if(rawDesc)e.o3e_free(rawDesc,40);
       if(h)e.o3e_tile_free(h);
       if(p)e.o3e_free(p,obj.length||1);
-      if(scratch)e.o3e_free(scratch,192);
+      if(scratch)e.o3e_free(scratch,128);
       if(e.memory.buffer.byteLength>256*1024*1024) instance=null;
     }
   }
@@ -152,16 +101,17 @@ export function instantiate(module) {
     throw err;
   }
   return {
-    decode(obj,root,opts={},fn){
-      const it=transaction(obj,root,opts,fn);
+    loadTables,
+    decode(obj,root,opts={}){
+      const it=transaction(obj,root,opts);
       try {
         let r=it.next();
         while(!r.done) r=it.next(r.value);
         return r.value;
       } catch(err){failed(err);}
     },
-    async decodeAsync(obj,root,opts,fn,checkpoint){
-      const it=transaction(obj,root,opts,fn);
+    async decodeAsync(obj,root,opts,checkpoint){
+      const it=transaction(obj,root,opts);
       try {
         let r=it.next();
         while(!r.done){
@@ -191,10 +141,10 @@ export function readBlob(buf,expect={}){
   const h=header, names=[],chunks=[],draws=[],frames=[];
   const hdr=baked?72:64, stride=baked?64:40;
   check((h.layout===0 || baked) && (expect.layout===undefined || expect.layout===h.layout),"lay");
-  check(h.abi===(baked?3:2),"abi");
+  check(h.abi===4,"abi");
   check(!u(60),"feat");
   check(u(0)===0x4f54334f && h.level<=2 && h.totalLen===buf.byteLength && h.totalLen>=hdr &&
-    !h.rulesVersion && h.chunkLimit && h.namesOff===hdr && (!baked || !u(68)) &&
+    h.rulesVersion===1 && h.chunkLimit && h.namesOff===hdr && (!baked || !u(68)) &&
     h.drawsOff===h.chunksOff+stride*h.nChunks && h.dataOff===h.drawsOff+88*h.nDraws && h.dataOff<=h.totalLen,"header");
   let p=hdr;
   function pad(){
@@ -279,7 +229,7 @@ export function readBlob(buf,expect={}){
         (chunks[previous.chunk].fmt<c.fmt || (chunks[previous.chunk].fmt===c.fmt && previous.src<d.src))));
       if(!used.has(d.material)){check(d.material===used.size);used.add(d.material);}
       previous=d; counts[d.class]++; seen.add(d.class+"/"+d.src);
-      flags|=[1,2,12][d.class]; nv+=d.vtxCount;ni+=d.idxCount;
+      flags|=[1,2,4][d.class]; nv+=d.vtxCount;ni+=d.idxCount;
       draws.push(d);
     }
     if(baked)for(let i=0;i<3;i++)check(c.qmin[i]===low[i] && c.qmax[i]===high[i],"box");

@@ -1,5 +1,5 @@
 // Module worker. Only this handler dispatches jobs after tile_worker has loaded.
-import {tile, tables, loadTables, facadeModules} from "./tile_worker.mjs";
+import {tile} from "./tile_worker.mjs";
 import {instantiate, CoreError} from "./core_glue.mjs";
 
 let core, config, source, loading, unavailable, ordinal=0;
@@ -7,23 +7,28 @@ let queue=Promise.resolve();
 const pending=new Map();
 const now=()=>performance.now();
 function warm(){
-  return loading ??= Promise.all([facadeModules(), (async()=>{
-    if(!source.tablesUrl) return;
+  return loading ??= (async()=>{
+    if(!source.tablesUrl)throw new CoreError(413,"tables");
     const response=await fetch(source.tablesUrl);
     if(!response.ok) throw Error("facade tables "+response.status);
-    await loadTables(new Uint8Array(await response.arrayBuffer()),source.tablesSha256);
-  })()]).then(([modules])=>modules);
+    return new Uint8Array(await response.arrayBuffer());
+  })();
+}
+async function install(){
+  const bytes=await warm();
+  core.loadTables(bytes,source.tablesSha256);
 }
 async function init(msg){
-  source=msg;
+  core=loading=unavailable=undefined;ordinal=0;source=msg;
   config=msg.core??{};
-  if(!msg.lazy) await warm();
+
   try{
     if(!config.module) throw new CoreError(0,"no-module");
     core=instantiate(config.module);
   }catch(e){
     unavailable=e instanceof CoreError?e:new CoreError(900,"instantiate");
   }
+  if(core&&!msg.lazy&&source.tablesUrl)await install();
   self.postMessage({type:"ready",core:!!core,why:unavailable?.stage});
 }
 function checkpoint(job){
@@ -51,24 +56,17 @@ async function run(msg,job){
     if(!msg.quant || msg.webgl2===false || config.webgl2===false) throw new CoreError(0,"unsupported");
     if(++ordinal===Number(config.inject)) throw new CoreError(901,"inject");
     const obj=new Uint8Array(msg.buf);
-    let raw;
-    const attempt=layout=>core.decodeAsync(obj,msg.root,
-      {layout,maxGroups:config.maxGroups,chunkLimit:config.chunkLimit,stats},async({FACD,BSHL,FMAT},wire)=>{
-        const t=now(), {facadeMeshes,quantise}=await warm();
+    const attempt=async layout=>{
+      const decode=()=>core.decodeAsync(obj,msg.root,
+        {layout,facOrigin:msg.facOrigin,maxGroups:config.maxGroups,chunkLimit:config.chunkLimit,stats},pause);
+      try{return await decode();}
+      catch(e){
+        if(!(e instanceof CoreError && e.code===413))throw e;
+        await install();
         check(job);
-        if(!tables || !msg.facOrigin) throw new CoreError(601,"facades");
-        if(!raw){
-          raw=facadeMeshes(FACD,BSHL,FMAT,tables,msg.facOrigin).meshes;
-          stats.ms_expand=now()-t;
-          await pause();
-        }
-        // Layout 2 quantises in Rust (ms_core). Compare ms_total across layouts.
-        if(wire===2)return raw;
-        const before=now();
-        const meshes=quantise(raw,{half:msg.half}).meshes;
-        stats.ms_quant=now()-before;
-        return meshes;
-      },pause);
+        return decode();
+      }
+    };
     try{
       blob=await attempt(asked);
     }catch(e){
@@ -85,9 +83,13 @@ async function run(msg,job){
       e instanceof WebAssembly.RuntimeError?"trap":"host");
     const fallback={code,chunk,offset,stage};
     console.warn("reader core fallback",id,fallback);
-    if(msg.facOrigin) await warm();
+    // No facade fallback to a different implementation. Only the legacy
+    // descriptor transport (unsupported renderer or explicit test injection)
+    // can retry a facade tile, on this same Rust reader.
+    if(msg.facOrigin && (!core || !["unsupported","inject"].includes(stage)))throw e;
+    if(msg.facOrigin)await install();
     check(job);
-    const [out,transfer]=await tile(msg);
+    const [out,transfer]=await tile(msg,core);
     await pause();
     self.postMessage({...out,fallback},transfer);
     return;

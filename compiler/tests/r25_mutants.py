@@ -1,4 +1,4 @@
-"""Offline, sequential R2-5b/5c/6a/6b/6c mutation replay. Production files stay untouched."""
+"""Offline, sequential R2-5b/5c/6a/6b/6c/6d mutation replay. Production files stay untouched."""
 import argparse
 import hashlib
 import os
@@ -39,7 +39,7 @@ def build(directory):
 
 
 def check(exe, mode):
-    extra = {"6a": ["--rect"], "6b": ["--arch"], "6c": ["--proj"]}.get(PATCHES.name, [])
+    extra = {"6a": ["--rect"], "6b": ["--arch"], "6c": ["--proj"], "6d": ["--integrated"]}.get(PATCHES.name, [])
     return subprocess.run(NICE + ["node", str(TEST), mode, str(exe), *extra], cwd=ROOT,
                           capture_output=True, text=True, timeout=180)
 
@@ -123,6 +123,15 @@ def walls(directory):
             "max": ("hostile", "A", r"record=24 tag=1\.0 header=\d+ js=0 rust=8"),
             "guard": ("guard", "A", "expected=success got=412,412,success,success"),
         }
+    integrated = PATCHES.name == "6d"
+    if integrated:
+        cases = {
+            "1": ("F", "C", r"byte=[1-9]\d* js=[0-9a-f]{8} rust=[0-9a-f]{8}"),
+            "2-order": ("F", "C", r"byte=[1-9]\d* js=[0-9a-f]{8} rust=[0-9a-f]{8}"),
+            "owner-order": ("owners", "D", "partition expected=1,0,2 got=0,2,1"),
+            "owner-swap": ("owners", "D", "triangle=0 expected=0 got=2"),
+            "2-empty": ("zones", "C", "byte=0 js=04000000 rust=05000000"),
+        }
     import runpy
     runpy.run_path(str(ROOT / "compiler/tests/r25_lint.py"))["preflight"](directory)
     pin = TARGET / "wasm32-unknown-unknown/release/o3e_reader.wasm"
@@ -146,6 +155,12 @@ def walls(directory):
                 pattern = (r"DIFF " + (r"F/\d+" if mode == "F" else mode) + r" building=\d+" +
                            (r" fixture=[A-Za-z0-9-]+" if mode == "V" else "") +
                            " " + level + " (" + expected + r") failingBuildings=[1-9]\d*")
+                if integrated:
+                    test = "T-6d-1"
+                    pattern = r"DIFF " + (r"F/\d+" if mode == "F" else mode) + " C " + expected
+                    if mode == "owners":
+                        test = "T-6d-2"
+                        pattern = "DIFF owners D0 " + expected
                 if proj and mode == "guard":
                     pattern = r"DIFF guard building=1 A " + expected + " failingBuildings=2"
                 if proj and mode == "hostile":
@@ -183,7 +198,7 @@ def walls(directory):
         finally:
             path.write_bytes(original)
     exe, digest = build(directory)
-    for mode in ("V", "F", "probe", "hostile") + (("guard",) if proj else ()):
+    for mode in ("clean",) if integrated else ("V", "F", "probe", "hostile") + (("guard",) if proj else ()):
         p = check(exe, mode)
         if p.returncode or "clean PASS "+mode not in p.stdout:
             raise RuntimeError("clean control failed " + mode + " " + p.stderr[:400])
@@ -195,10 +210,10 @@ def walls(directory):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--slice", choices=["5b", "5c", "6a", "6b", "6c"], required=True)
+    parser.add_argument("--slice", choices=["5b", "5c", "6a", "6b", "6c", "6d"], required=True)
     global WORK, TARGET, PATCHES, TEST
     args = parser.parse_args()
-    if args.slice in ("5c", "6a", "6b", "6c"):
+    if args.slice in ("5c", "6a", "6b", "6c", "6d"):
         WORK = Path("/tmp/claude-1000/r2"+args.slice)
         TARGET = WORK.with_name(WORK.name+"-target")
         PATCHES = PATCHES.with_name(args.slice)
@@ -210,7 +225,7 @@ def main():
             shutil.copyfile(ROOT / "native" / item, directory / item)
         for item in ["o3e-reader", "o3e-core"]:
             shutil.copytree(ROOT / "native" / item, directory / item)
-        if args.slice in ("5c", "6a", "6b", "6c"):
+        if args.slice in ("5c", "6a", "6b", "6c", "6d"):
             return walls(directory)
         for key, (mode, test, expected) in CASES.items():
             label = "M5b-" + key

@@ -13,6 +13,7 @@ use crate::{
 use std::rc::Rc;
 
 pub const RULES: &str = "o3e-facade@1";
+pub const RULES_ID: u32 = 1;
 #[derive(Default)]
 pub struct Tables(Option<Value>);
 

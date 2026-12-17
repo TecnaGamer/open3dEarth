@@ -163,6 +163,7 @@ pub(crate) fn write(
     level: u8,
     limit: usize,
     groups: Option<usize>,
+    hybrid: bool,
 ) -> Result<Vec<u8>> {
     // Unique src within class makes this total order independent of sort stability.
     draws.sort_unstable_by_key(|d| (d.class, d.fmt(), d.src));
@@ -187,7 +188,8 @@ pub(crate) fn write(
         flags |= match d.class {
             0 => 1,
             1 => 2,
-            _ => 12,
+            _ if hybrid => 12,
+            _ => 4,
         };
         triangles = sum(triangles, d.ni() / 3)?;
         let bytes = d.data.iter().try_fold(0, |s, v| sum(s, v.len()))?;
@@ -251,13 +253,26 @@ pub(crate) fn write(
     put(&mut w, b"O3TO")?;
     put(
         &mut w,
-        &if baked {
+        &if !hybrid {
+            [4, 0, if baked { 2 } else { 0 }, level]
+        } else if baked {
             [3, 0, 2, level]
         } else {
             [2, 0, 0, level]
         },
     )?;
-    words(&mut w, &[end, flags as usize, 0])?;
+    words(
+        &mut w,
+        &[
+            end,
+            flags as usize,
+            if hybrid {
+                0
+            } else {
+                crate::tables::RULES_ID as usize
+            },
+        ],
+    )?;
     put(&mut w, &(chunks.len() as u16).to_le_bytes())?;
     put(&mut w, &(names.len() as u16).to_le_bytes())?;
     words(

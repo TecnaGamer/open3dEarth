@@ -57,6 +57,7 @@ pub enum Code {
     Cell = 410,
     RecordShape = 411,
     RuleLimit = 412,
+    NoTables = 413,
     NonFinite = 500,
     Allocation = 600,
     Argument = 601,

@@ -300,7 +300,7 @@ if (failure) {
 // Reproduce both frozen maps through the unmodified hybrid facade callback.
 // The maps use the existing index order internally. Print aggregate hashes only.
 if (mode==="hybrid") {
-  const {instantiate}=await import("../instr/js/core_glue.mjs");
+  const {instantiate}=await import("./r26d_hybrid.mjs");
   const {quantise}=await import("../instr/js/facade_quant.mjs");
   const core=instantiate(new WebAssembly.Module(read(target+"wasm32-unknown-unknown/release/o3e_reader.wasm")));
   const maps=[{},{}], tables=JSON.parse(table);

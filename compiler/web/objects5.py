@@ -7,7 +7,7 @@ container per tile o/<lvl>_<x>_<y>.o3i.br (one fetch, one brotli frame, one root
 Checks (fail closed, ObjectError):
   1. every source chunk is keyed to the tile and appears in the merged container with the same type, key, criticality
      and byte-identical payload; nothing else is in it;
-  2. the merged objects, decoded by the reader's own tile worker code (obj_check.mjs -> tile_worker.decodeTileObject),
+  2. the merged objects, decoded by the offline oracle (obj_check.mjs -> oracle_tile.decodeTileObject),
      give byte-identical meshes to the separate objects the identity checks accepted.
 """
 from __future__ import annotations
@@ -22,8 +22,8 @@ from ..instr import container as K
 from . import facades as FC
 from . import geoms as GM
 
-SITE_JS = ("tile_worker.mjs", "o3i_read.mjs", "reader_hook.mjs", "o3i_facade.mjs", "facade_expand.mjs", "facade_quant.mjs",
-           "geo2_decode.mjs", "geom_decode.mjs", "geom_l0.mjs", "facade_tables.json")
+SITE_JS = ("tile_worker.mjs", "o3i_read.mjs", "core_worker.mjs", *FC.READER,
+           "geo2_decode.mjs", "geom_decode.mjs", "geom_l0.mjs")
 SITE_DIR = "instr"
 SUFFIX = ".o3i.br"
 DIR = "o"
@@ -132,7 +132,7 @@ def merge(out_dir: Path, fac_dir: Path | None, fac_info: dict | None, geo_dir: P
 def site_files(stage: Path) -> list:
     out = []
     for name in SITE_JS:
-        data = (GM.JS / name).read_bytes()
+        data = FC.reader_bytes(name)
         p = Path(stage) / SITE_DIR / name
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(data)

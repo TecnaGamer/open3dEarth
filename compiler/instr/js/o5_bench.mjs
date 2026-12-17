@@ -5,7 +5,7 @@
 // Prints JSON: per level the median ms per tile (best of rounds), served/decoded bytes, GPU bytes of the geometry part.
 import { readFileSync } from "node:fs";
 import zlib from "node:zlib";
-import { loadTables, decodeTileObject } from "./tile_worker.mjs";
+import { loadTables, decodeTileObject } from "./oracle_tile.mjs";
 import { decodeTile as geomTile } from "./geom_worker.mjs";
 import { facadeMeshes } from "./reader_hook.mjs";
 import { readO3I } from "./o3i_read.mjs";

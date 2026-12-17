@@ -1,0 +1,11 @@
+--- a/o3e-reader/src/pack.rs
++++ b/o3e-reader/src/pack.rs
+@@ -496,7 +496,7 @@
+         }
+     }
+     let mut draws = vec_for(2)?;
+-    for (part, h) in [(halves, true), (floats, false)] {
++    for (part, h) in [(floats, false), (halves, true)] {
+         if !part.indices.is_empty() {
+             draws.push(part.draw(m, &v, h, shared)?);
+         }
