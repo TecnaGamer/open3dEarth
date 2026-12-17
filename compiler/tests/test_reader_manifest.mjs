@@ -1,0 +1,242 @@
+// Node only. Exercise the actual reader closure, worker message boundary and Three transforms.
+import assert from 'node:assert/strict';
+import {readFileSync as read} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {createRequire} from 'node:module';
+import {Worker, parentPort, workerData} from 'node:worker_threads';
+import {setTimeout as delay} from 'node:timers/promises';
+import {brotliDecompressSync,deflateSync} from 'node:zlib';
+import * as glue from '../instr/js/core_glue.mjs';
+
+const sha=b=>createHash('sha256').update(b).digest('hex');
+const encoder=new TextEncoder();
+const source=read(new URL('../web/static/reader.js',import.meta.url),'utf8')
+  .replaceAll("import('./instr/core_glue.mjs')", "import('"+new URL('../instr/js/core_glue.mjs',import.meta.url)+"')");
+const [site,three,wasm]=process.argv.slice(2);
+
+if(parentPort){
+  globalThis.self={postMessage:(data,tr)=>parentPort.postMessage(data,tr)};
+  globalThis.fetch=async url=>new Response(read(String(url).endsWith('.wasm')?workerData.wasm:workerData.tables));
+  await import(new URL('../instr/js/'+workerData.url.split('/').pop(),import.meta.url));
+  parentPort.on('message',data=>self.onmessage({data}));
+}else if(!site){
+  const vectors=JSON.parse(read(new URL('manifest_vectors.json',import.meta.url)));
+  const Dummy=class {};
+  Object.assign(globalThis,{window:globalThis,location:{search:''},THREE:new Proxy({},{get:()=>Dummy})});
+  Function(source.replace('start();\n})();','window.parse=parseJSON;\n})();'))();
+  const canonical=s=>glue.canonicalManifest(parse(encoder.encode(s)));
+  for(const v of vectors.valid){
+    const data=canonical(v.input);
+    assert.deepEqual(data,encoder.encode(v.canonical));
+    assert.equal(sha(data),v.manifest_sha256);
+    assert.equal(sha(data).slice(0,16),v.build);
+  }
+  for(const s of vectors.invalid)assert.throws(()=>canonical(s),/duplicate|Unicode|number/);
+  assert.throws(()=>parse(Uint8Array.of(34,255,34)));
+  // The placement preflight runs independently of codec/tag recognition.
+  const frame='sha256:'+'a'.repeat(64),buf=new ArrayBuffer(192),v=new DataView(buf);
+  v.setUint32(16,2,true);
+  const check=()=>glue.checkPlacement({key:[2,-7,-3],root:'b'.repeat(64),buf,frame},frame);
+  for(const p of [64,128]){
+    v.setUint8(p+8,2);v.setInt32(p+12,-7,true);v.setInt32(p+16,-3,true);
+  }
+  check();
+  for(const offset of [8,12,16]){
+    const p=128+offset,old=v.getUint8(p);
+    v.setUint8(p,0);
+    assert.throws(check,/key/);
+    v.setUint8(p,old);
+  }
+  v.setUint32(16,3,true);
+  assert.throws(check,/table/);
+  console.log('canonical and key vectors passed');
+}else{
+  await main();
+}
+
+async function main(){
+  const T=globalThis.THREE=createRequire(import.meta.url)(three);
+  T.GLTFLoader=class {};
+  T.OrbitControls=class{target=new T.Vector3();update(){}addEventListener(){}};
+  const el={style:{},appendChild(){},addEventListener(){}};
+  Object.assign(globalThis,{window:globalThis,document:{getElementById:()=>el,createElement:()=>el},
+    innerWidth:800,innerHeight:600,addEventListener(){},requestAnimationFrame(){},
+    O3E_VIEW:{renderer:()=>({capabilities:{isWebGL2:true},domElement:el,shadowMap:{},
+      render(){},setScissorTest(){},setScissor(){}}),
+      scene:()=>({scene:new T.Scene(),sky:{}}),material:name=>new T.MeshBasicMaterial({name})}});
+  Object.defineProperty(globalThis,'navigator',{value:{hardwareConcurrency:2,userAgent:''}});
+  const boot=source.replace('start();\n})();',`window.boot=start().then(()=>({
+    load,index,loadFacades,fetchTile,warmStep,evict,root,cancel,buildQ,buildOne,stats:S
+  }));
+})();`);
+  const area='tiles/test/',pin=JSON.parse(read(site+'/'+area+'latest.json'));
+  const base=site+'/'+area+pin.build+'/',original=JSON.parse(read(base+'index.json'));
+  const wall=ix=>ix.nodes.find(n=>n.fac);
+  const url=o=>'objects/'+o.sha256.slice(0,2)+'/'+o.sha256+'.o3i.br';
+  const workers=[];
+  const close=()=>Promise.all(workers.splice(0).map(w=>w.terminate()));
+  async function start({index=original,latest=pin,query='',change,legacy=false,material,missing=false,duplicate,alter,stored,glb}={}){
+    await close();
+    const dir=legacy?site+'/../legacy':site;
+    const requests=[];
+    globalThis.location={search:'?area=test&ring=0'+query+'&fix=0',href:'file:///'};
+    globalThis.fetch=async (path,options)=>{
+      requests.push(path);
+      if(path.endsWith('latest.json'))assert.equal(options.cache,'no-store');
+      if(path.endsWith('.wasm'))return new Response(read(wasm));
+      if(legacy){const b=read(dir+'/'+path);return new Response(path.endsWith('.br')?brotliDecompressSync(b):b);}
+      if(path.endsWith('latest.json'))return Response.json(latest);
+      assert.ok(path.startsWith(area+latest.build+'/')||path.endsWith('.br'),path);
+      if(path.endsWith('index.json')){
+        const text=JSON.stringify(index);
+        return new Response(duplicate?'{"area":"bad",'+text.slice(1):text);
+      }
+      if(path.endsWith('materials.json'))return new Response(material??read(base+'materials.json'));
+      if(path.endsWith('.glbz'))return new Response(glb);
+      assert.ok(path.startsWith('objects/'),'legacy URL '+path);
+      if(missing)return new Response(null,{status:404});
+      const bytes=read(site+'/'+path);
+      return new Response(stored??brotliDecompressSync(bytes));
+    };
+    globalThis.Worker=class {
+      constructor(url){
+        this.worker=new Worker(new URL(import.meta.url),{workerData:{url,wasm,tables:site+'/instr/facade_tables.json'}});
+        workers.push(this.worker);
+        this.worker.on('message',data=>this.onmessage({data:alter?.(data)??data}));
+        this.worker.on('error',e=>this.onerror(e));
+      }
+      postMessage(m,tr){if(m.type==='tile')change?.(m);this.worker.postMessage(m,tr);}
+      terminate(){this.worker.terminate();}
+    };
+    Function(boot)();
+    return {...await window.boot,requests};
+  }
+  function reseal(edit){
+    const index=structuredClone(original);
+    edit(index);
+    const manifest_sha256=sha(glue.canonicalManifest(index));
+    index.build=manifest_sha256.slice(0,16);
+    return {index,latest:{build:index.build,manifest_sha256}};
+  }
+  async function refused(opts,why){
+    const {stats,requests,root}=await start(opts);
+    assert.match(stats.errors.join(),why);
+    assert.equal(root,undefined);
+    assert.ok(!requests.some(p=>p.endsWith('.br')));
+  }
+  async function load(opts,id='2_1_0',error){
+    const api=await start(opts);
+    assert.deepEqual(api.stats.errors,[]);
+    const n=api.index.nodes.find(n=>n.id===id);
+    await api.load(n);
+    if(error){
+      assert.match(api.stats.errors.join(),error);
+      assert.equal(n.state,'failed');
+      assert.equal(api.root.children.length,0);
+      if(opts.missing)assert.deepEqual(api.requests.filter(p=>p.endsWith('.br')),[url(n.ob)]);
+    }else{
+      assert.deepEqual(api.stats.errors,[]);
+      api.warmStep();
+      assert.equal(n.state,'ready');
+      assert.equal(api.stats.core.on,opts.query.includes('core=1'));
+      if(opts.query.includes('coreinject'))assert.equal(api.stats.core.fallbacks[0].stage,'inject');
+      else if(api.stats.core.on)assert.equal(api.stats.core.tiles,1);
+      assert.deepEqual(api.requests.filter(p=>p.endsWith('.br')),[url(n.ob)]);
+    }
+    return n;
+  }
+  try{
+    await refused({latest:{build:pin.build}},/manifest/);
+    await refused({latest:{...pin,manifest_sha256:pin.build+'0'.repeat(48)}},/digest/);
+    await refused({latest:{...pin,build:pin.build+'/'}},/pointer/);
+    await refused({latest:{...pin,build:'f'.repeat(16)}},/pointer/);
+    await refused({latest:{...pin,extra:1}},/pointer/);
+    await refused({index:{...original,build:'0'.repeat(16)}},/build/);
+    await refused({index:{...original,axes:'stale'}},/digest/);
+    for(const edit of [n=>n.bbox[0]++,n=>n.fac.origin[0]+=512,n=>n.fac.frame[12]++,n=>n.err++]){
+      const index=structuredClone(original);
+      edit(wall(index));
+      await refused({index},/digest/);
+    }
+    await refused({duplicate:true},/duplicate/);
+    await refused({material:'{}',query:'&fix=8'},/material/);
+    for(const edit of [
+      i=>i.requires.pop(), i=>i.requires.reverse(), i=>i.requires.push(i.requires[1]),
+      i=>delete wall(i).fac.frame, i=>wall(i).fac.frame[0]=1, i=>wall(i).fac.frame[2]=1,
+      i=>wall(i).geo.frame=wall(i).fac.frame, i=>wall(i).fac.frame=null
+    ])await refused(reseal(edit),/frame|require/);
+    for(const edit of [
+      i=>i.roots.reverse(), i=>i.nodes[0].children=[], i=>i.nodes.push(i.nodes[0]),
+      i=>wall(i).lvl=1, i=>wall(i).id='2_01_0', i=>wall(i).obj.file='o/2_0_0.o3i.br',
+      i=>delete wall(i).obj.sha256, i=>delete i.objects, i=>delete i.manifest,
+      i=>i.area='other', i=>i.manifest.frame='bad', i=>i.manifest.cell_m[0]=1024
+    ])await refused(reseal(edit),/manifest|key|hierarchy|object|frame/);
+    const legacy=await start({legacy:true});
+    assert.deepEqual(legacy.stats.errors,[]);
+    assert.ok((await legacy.loadFacades(wall(legacy.index))).meshes.length);
+    assert.equal(legacy.requests.at(-1),area+legacy.index.build+'/f/2_1_0.o3i.br');
+    const bytes=deflateSync('example');
+    const mixed=reseal(i=>Object.assign(i.nodes[0],{file:'t/test.glbz',sha256:sha(bytes)}));
+    const good=await start({...mixed,glb:bytes});
+    assert.equal(Buffer.from(await good.fetchTile(good.index.nodes[0])).toString(),'example');
+    const bad=await start({...mixed,glb:Buffer.concat([bytes,Buffer.of(0)])});
+    await assert.rejects(bad.fetchTile(bad.index.nodes[0]),/GLB.*digest/);
+    const swapped=reseal(i=>{
+      const [a,b]=i.nodes;
+      a.obj={...b.obj,file:a.obj.file};
+    });
+    for(const query of ['', '&core=1','&core=1&coreinject=1']){
+      await load({...swapped,query},original.nodes[0].id,/key/);
+      await load({query,change:m=>m.key[2]++},undefined,/key/);
+      await load({query,change:m=>delete m.key},undefined,/key/);
+      await load({query,change:m=>m.frame='wrong'},undefined,/frame/);
+      await load({query,change:m=>m.root='0'.repeat(64)},undefined,/index|begin/);
+      const n=await load({query});
+      const fac=[],geo=[];
+      n.obj.traverse(x=>{
+        if(!x.isMesh)return;
+        const g=x.geometry,pos=g.attributes.position;
+        for(let j=0;j<pos.count;j++){
+          const v=new T.Vector3().fromBufferAttribute(pos,j).applyMatrix4(x.matrixWorld);
+          (x.userData.fac?fac:geo).push(v);
+        }
+        if(x.userData.fac){
+          const normal=new T.Vector3().fromBufferAttribute(g.attributes.normal,0).transformDirection(x.matrixWorld);
+          assert.ok(Math.abs(normal.x)>0.9999);
+        }
+      });
+      for(const p of [[170,2,-12],[170,7,-12],[170,2,-16],[170,7,-16]])
+        assert.ok(fac.some(v=>v.distanceTo(new T.Vector3(...p))<0.002),JSON.stringify(fac));
+      assert.ok(geo.some(v=>v.distanceTo(new T.Vector3(128,1.5,-32))<0.002));
+    }
+    await load({stored:Buffer.of(1,2,3)},undefined,/stored object.*digest/);
+    await load(reseal(i=>wall(i).obj.raw++),undefined,/size/);
+    await load({missing:true},undefined,/404/);
+    await load({alter:m=>m.type==='ready'?{type:'ready'}:m},undefined,/worker/);
+    const api=await start(),n=wall(api.index);
+    const pending=api.load(n);
+    api.cancel(n);
+    await pending;
+    assert.equal(n.state,null);
+    assert.equal(api.stats.fac.gpuBytes+api.stats.geo.gpuBytes,0);
+    assert.equal(api.root.children.length,0);
+    await api.load(n);
+    api.evict(n);
+    await api.load(n);
+    assert.equal(api.root.children.length,1);
+    assert.deepEqual(api.stats.errors,[]);
+    const queued=await start({query:'&sms=1&core=1'}),tile=wall(queued.index);
+    const building=queued.load(tile);
+    for(let k=0;k<2000&&!queued.buildQ.length&&tile.state==='loading';k++)await delay(2);
+    assert.equal(queued.buildQ.length,1);
+    queued.buildOne();
+    assert.equal(queued.buildQ.length,1); // mixed tile, only one part built
+    queued.cancel(tile);
+    queued.buildOne();
+    await building;
+    assert.equal(tile.state,null);
+    assert.equal(queued.root.children.length,0);
+    assert.equal(queued.stats.geo.gpuBytes+queued.stats.fac.gpuBytes,0);
+    console.log('release, digest store, swaps and rotated placement passed');
+  }finally{await close();}
+}

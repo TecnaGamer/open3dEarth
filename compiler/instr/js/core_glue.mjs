@@ -1,3 +1,130 @@
+// Format 2. Match compiler/web/manifest.py before the reader adds runtime
+// properties to the index. Stringify keys individually (numeric property
+// names would otherwise be reordered), with default UTF-16 sort order.
+export function canonicalManifest(index) {
+  function encode(value) {
+    if(Array.isArray(value))return "["+value.map(encode).join(",")+"]";
+    if(value!==null && typeof value==="object"){
+      const keys=Object.keys(value).sort();
+      return "{"+keys.map(k=>encode(k)+":"+encode(value[k])).join(",")+"}";
+    }
+    if(typeof value==="number" && !(Math.abs(value)<2**53))throw Error("unsafe manifest number");
+    if(typeof value==="string" && /[\ud800-\udfff]/u.test(value))throw Error("invalid manifest Unicode");
+    return JSON.stringify(value);
+  }
+  const {build,...body}=index;
+  return new TextEncoder().encode(encode(body));
+}
+
+export async function verifyDigest(bytes,expected,what){
+  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+  const hex=Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("");
+  if(hex!==expected)throw Error(what+" digest mismatch, reload needed");
+}
+
+const sha=s=>typeof s==="string" && /^[a-f0-9]{64}$/.test(s);
+const framePin=s=>typeof s==="string" && /^sha256:[a-f0-9]{64}$/.test(s);
+const same=(a,b)=>Array.isArray(a)&&a.length===b.length&&a.every((v,i)=>v===b[i]);
+
+// Column-major chunk-to-site transform, same test as scan.check_facade_frame.
+function rigid(m){
+  if(!Array.isArray(m)||m.length!==16||!m.every(Number.isFinite)||
+     m[3]!==0||m[7]!==0||m[11]!==0||m[15]!==1)return false;
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++){
+    const dot=m[i]*m[j]+m[i+4]*m[j+4]+m[i+8]*m[j+8];
+    if(Math.abs(dot-Number(i===j))>1e-9)return false;
+  }
+  return m[0]*(m[5]*m[10]-m[6]*m[9])-m[4]*(m[1]*m[10]-m[2]*m[9])+m[8]*(m[1]*m[6]-m[2]*m[5])>0;
+}
+
+export function verifyFrames(index,format2){
+  let framed=false;
+  for(const n of index.nodes){
+    if("frame" in n || "frame" in (n.geo??{}) || "frame" in (n.obj??{}))
+      throw Error("frame outside facade "+n.id);
+    if("frame" in (n.fac??{})){
+      if(n.lvl!==2||!rigid(n.fac.frame))throw Error("invalid facade frame "+n.id);
+      framed=true;
+    }
+  }
+  const want=[format2?"o3e-tile-o3i@2":"o3e-facades-o3i@1"];
+  if(framed)want.push("o3e-facade-frame@1");
+  const have=format2?index.requires:index.requires?.filter(r=>r!=="o3e-geom-o3i@1");
+  if(!same(have,want))throw Error("incorrect tile or facade frame requirements");
+}
+
+const int32=x=>Number.isInteger(x)&&x>=-2147483648&&x<=2147483647;
+function validKey(k){
+  return Array.isArray(k)&&k.length===3&&[0,1,2].includes(k[0])&&int32(k[1])&&int32(k[2]);
+}
+
+// Verify before deriving any runtime fields on the freshly parsed nodes.
+export async function verifyManifest(index,pin,materials){
+  if(!sha(pin.manifest_sha256)||pin.manifest_sha256.slice(0,16)!==index.build||index.build!==pin.build)
+    throw Error("invalid format-2 manifest pointer");
+  await verifyDigest(canonicalManifest(index),pin.manifest_sha256,"manifest");
+  const m=index.manifest,ob=index.objects;
+  if("manifest_sha256" in index||m?.version!==1||!framePin(m.frame)||
+     !Number.isInteger(m.crs_epsg)||m.crs_epsg<=0||!same(m.cell_m,[2048,512,128])||
+     !sha(m.daylight_sha256)||!(m.store_plan_sha256===null||sha(m.store_plan_sha256))||
+     index.materials!=="materials.json"||ob?.format!==2||ob.worker!=="instr/tile_worker.mjs"||
+     "geoms" in index||"facades" in index)throw Error("invalid format-2 manifest metadata");
+  await verifyDigest(materials,m.materials_sha256,"material");
+  verifyFrames(index,true);
+
+  // Recreate build.link_nodes, including floor division for negative cells.
+  const children=new Map(),roots=[];
+  for(const n of index.nodes){
+    const key=n.id.split("_").map(Number);
+    if(!validKey(key)||key.join("_")!==n.id||key[0]!==n.lvl||children.has(n.id))
+      throw Error("invalid or duplicate tile key "+n.id);
+    children.set(n.id,[]);
+    const o=n.obj;
+    if(("obj" in n)!==("geo" in n||"fac" in n)||
+       ("obj" in n && (o?.file!=="o/"+n.id+".o3i.br"||!sha(o.sha256)||!sha(o.root)||
+        !Number.isInteger(o.raw)||o.raw<=0||!Number.isInteger(o.bytes)||o.bytes<=0)))
+      throw Error("invalid manifest object "+n.id);
+    if((n.file||n.pack)?!sha(n.sha256):!o)throw Error("invalid manifest tile "+n.id);
+    for(const part of ["fac","geo"])if(part in n){
+      const p=n[part];
+      if(!Array.isArray(p?.origin)||p.origin.length!==3||!p.origin.every(Number.isFinite)||
+         "file" in p||"root" in p||(part==="fac"&&n.lvl!==2))throw Error("invalid manifest part "+n.id);
+    }
+    n.key=key;
+    if(o)n.objectURL="objects/"+o.sha256.slice(0,2)+"/"+o.sha256+".o3i.br";
+  }
+  for(const n of index.nodes){
+    const [level,x,y]=n.key;
+    if(!level){roots.push(n.id);continue;}
+    const parent=children.get([level-1,Math.floor(x/4),Math.floor(y/4)].join("_"));
+    if(!parent)throw Error("missing manifest parent "+n.id);
+    parent.push(n.id);
+  }
+  if(!same(index.roots,roots)||index.nodes.some(n=>!same(n.children,children.get(n.id))))
+    throw Error("invalid manifest hierarchy");
+}
+
+// O3I v0.1. ABI 4 knows the level but has no x/y arguments. Check every
+// entry before either decoder, including unknown noncritical chunks.
+// The existing decoders still authenticate the table and payloads.
+export function checkPlacement(msg,frame){
+  // Unpinned codec probes have no placement. A pinned pool requires both
+  // fields on every job, even when the renderer falls back to descriptors.
+  if(frame===undefined&&msg.frame===undefined&&msg.key===undefined)return;
+  if(!framePin(frame)||msg.frame!==frame)throw Error("tile frame mismatch");
+  if(!sha(msg.root))throw Error("invalid expected tile root");
+  if(!validKey(msg.key))throw Error("invalid expected tile key");
+  const [level,x,y]=msg.key,v=new DataView(msg.buf);
+  if(v.byteLength<64)throw Error("truncated tile header");
+  const count=v.getUint32(16,true);
+  if(!count||64+count*64>v.byteLength)throw Error("invalid tile chunk table");
+  for(let i=0;i<count;i++){
+    const p=64+i*64;
+    if(v.getUint8(p+8)!==level||v.getInt32(p+12,true)!==x||v.getInt32(p+16,true)!==y)
+      throw Error("chunk key mismatch for "+msg.key.join("_"));
+  }
+}
+
 // ABI 4, classic and baked layouts. No DOM dependencies.
 export class CoreError extends Error {
   constructor(code, stage, chunk = "", offset = 0) {

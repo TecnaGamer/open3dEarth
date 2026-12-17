@@ -1,6 +1,6 @@
 // Module worker. Only this handler dispatches jobs after tile_worker has loaded.
 import {tile} from "./tile_worker.mjs";
-import {instantiate, CoreError} from "./core_glue.mjs";
+import {instantiate, CoreError, checkPlacement} from "./core_glue.mjs";
 
 let core, config, source, loading, unavailable, ordinal=0;
 let queue=Promise.resolve();
@@ -29,7 +29,7 @@ async function init(msg){
     unavailable=e instanceof CoreError?e:new CoreError(900,"instantiate");
   }
   if(core&&!msg.lazy&&source.tablesUrl)await install();
-  self.postMessage({type:"ready",core:!!core,why:unavailable?.stage});
+  self.postMessage({type:"ready",frame:source.frame,core:!!core,why:unavailable?.stage});
 }
 function checkpoint(job){
   return new Promise(resolve=>{
@@ -49,6 +49,7 @@ async function run(msg,job){
   const pause=()=>checkpoint(job);
   check(job);
   await pause();
+  checkPlacement(msg,source.frame);
   const asked=msg.layout===2?2:0;
   let blob,got=asked;
   try{
@@ -58,7 +59,7 @@ async function run(msg,job){
     const obj=new Uint8Array(msg.buf);
     const attempt=async layout=>{
       const decode=()=>core.decodeAsync(obj,msg.root,
-        {layout,facOrigin:msg.facOrigin,maxGroups:config.maxGroups,chunkLimit:config.chunkLimit,stats},pause);
+        {layout,level:msg.key?.[0],facOrigin:msg.facOrigin,maxGroups:config.maxGroups,chunkLimit:config.chunkLimit,stats},pause);
       try{return await decode();}
       catch(e){
         if(!(e instanceof CoreError && e.code===413))throw e;
@@ -89,7 +90,7 @@ async function run(msg,job){
     if(msg.facOrigin && (!core || !["unsupported","inject"].includes(stage)))throw e;
     if(msg.facOrigin)await install();
     check(job);
-    const [out,transfer]=await tile(msg,core);
+    const [out,transfer]=await tile(msg,core,source.frame);
     await pause();
     self.postMessage({...out,fallback},transfer);
     return;

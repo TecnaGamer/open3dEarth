@@ -6,7 +6,8 @@ import { hgrdMeshes } from "./geom_l0.mjs";
 
 const KNOWN = new Set(["FACD", "BSHL", "FMAT", "GEO2", "GMAT", "HGRD"]);
 import {classic,reader} from "./classic.mjs";
-let source;
+import {checkPlacement} from "./core_glue.mjs";
+let source,frame;
 const cancelled = new Set();
 
 function checkCancel(id) {
@@ -50,9 +51,10 @@ export async function decodeTileObject(u8, root) {
   return { fac, geo, ms: { check: t1 - t0, facades: t2 - t1, geometry: performance.now() - t2 } };
 }
 
-async function tile(msg,core) {
+async function tile(msg,core,pin=frame) {
   const t0 = performance.now();
   checkCancel(msg.id);
+  checkPlacement(msg,pin);
   if(msg.facOrigin){
     const result=classic(core??await source(),msg);
     checkCancel(msg.id);
@@ -79,9 +81,10 @@ if (typeof self !== "undefined" && typeof self.postMessage === "function" && typ
       if (msg.type === "cancel") { cancelled.add(msg.id); return; }
       if (msg.type === "warmfac") { source?.().catch(()=>{}); return; }
       if (msg.type === "init") {
+        frame=msg.frame;
         source=reader(msg);
         if (!msg.lazy && msg.tablesUrl) await source();
-        self.postMessage({ type: "ready" });
+        self.postMessage({ type: "ready", frame });
         return;
       }
       const [out, tr] = await tile(msg);

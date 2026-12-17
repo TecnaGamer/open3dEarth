@@ -83,11 +83,52 @@ function L(p){return new THREE.Vector3(p[0],p[2],-p[1]);}         // level (east
 function lev(v){return [v.x,-v.z,v.y];}
 function sleep(ms){return new Promise(function(ok){setTimeout(ok,ms);});}
 
-async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error(u+' '+r.status);const b=await r.arrayBuffer();S.bytes+=b.byteLength;S.requests++;
-  return JSON.parse(new TextDecoder().decode(b));}
+async function getBytes(u,options){const r=await fetch(u,options);if(!r.ok)throw new Error(u+' '+r.status);const b=await r.arrayBuffer();S.bytes+=b.byteLength;S.requests++;
+  return b;}
+function parseJSON(bytes){
+  const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+  // In valid JSON every colon outside strings introduces one member.
+  // A duplicate (including escaped spellings) loses at least one on parse.
+  let members=0;
+  const value=JSON.parse(text,function(k,v){
+    if(v&&typeof v==='object'&&!Array.isArray(v))members+=Object.keys(v).length;
+    return v;
+  });
+  for(const token of text.matchAll(/"(?:[^"\\]|\\.)*"|:/g))if(token[0]===':')members--;
+  if(members)throw Error('duplicate JSON key');
+  return value;
+}
+let verifyDigest;
+async function openRelease(){
+  if(!/^[\w.-]+$/.test(AREA)||AREA==='.'||AREA==='..')throw Error('invalid map area');
+  const dir='tiles/'+AREA+'/',pin=parseJSON(await getBytes(dir+'latest.json',{cache:'no-store'}));
+  const full=pin&&Object.hasOwn(pin,'manifest_sha256');
+  if(typeof pin?.build!=='string'||!/^[a-f0-9]{16}$/.test(pin.build)||Object.keys(pin).length!==(full?2:1)||
+     (full&&(typeof pin.manifest_sha256!=='string'||!/^[a-f0-9]{64}$/.test(pin.manifest_sha256)||!pin.manifest_sha256.startsWith(pin.build))))
+    throw Error('invalid manifest pointer');
+  base=dir+pin.build+'/';
+  const early=FX[8]?getBytes(base+'materials.json').catch(()=>null):null;
+  const ix=parseJSON(await getBytes(base+'index.json',{cache:'no-cache'}));
+  if(ix?.schema!=='o3e.web.index'||ix.version!==1||ix.area!==AREA||ix.build!==pin.build)
+    throw Error('manifest area, version or build mismatch, reload needed');
+  (ix.requires||[]).forEach(function(r){if(REQUIRES.indexOf(r)<0)throw Error('this map needs a newer reader ('+r+')');});
+  const objects='objects' in ix||'manifest' in ix||'manifest_sha256' in ix||
+    ix.requires?.includes('o3e-tile-o3i@2')||ix.nodes.some(n=>'obj' in n);
+  if(!!objects!==full)throw Error('missing or downgraded format-2 manifest pointer');
+  const materials=await early||await getBytes(base+'materials.json');
+  if(full){
+    const glue=await import('./instr/core_glue.mjs');
+    await glue.verifyManifest(ix,pin,materials);
+    verifyDigest=glue.verifyDigest;
+  }else if(ix.facades||ix.requires?.includes('o3e-facade-frame@1')||ix.nodes.some(n=>n.fac)){
+    (await import('./instr/core_glue.mjs')).verifyFrames(ix,false);
+  }
+  lib=parseJSON(materials);
+  index=ix;
+}
 async function inflate(buf){return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();}
 
-let base,index,lib,libP=null,renderer,cam,ctl,Lk,root,loader,byId={},mats={},texCache={},rootsN=[];
+let base,index,lib,renderer,cam,ctl,Lk,root,loader,byId={},mats={},texCache={},rootsN=[];
 const gltfLoader=new THREE.GLTFLoader();
 // main-thread streaming work, ms: SW outside the frame callback since the last frame (tile meshes built from worker
 // results), SIN inside the current frame callback (warm uploads, texture uploads, shader warm-up, cancels, eviction)
@@ -212,7 +253,9 @@ async function fetchTile(n){let r;
     if(r.status!==206){if(r.body)r.body.cancel();S.mode='files';return fetchTile(n);}}
   else r=await fetch(base+n.file,fopt(n));
   if(!r.ok)throw new Error('tile '+n.id+' '+r.status);
-  const z=await r.arrayBuffer();S.bytes+=z.byteLength;S.requests++;netDone(n);return inflate(z);}
+  const z=await r.arrayBuffer();S.bytes+=z.byteLength;S.requests++;netDone(n);
+  if(index.manifest)await verifyDigest(z,n.sha256,'GLB '+n.id);
+  return inflate(z);}
 
 function parse(buf){return new Promise(function(ok,no){gltfLoader.parse(buf,'',ok,no);});}
 
@@ -382,6 +425,7 @@ function blobDone(j){
 const buildQ=[];
 function buildOne(){const j=buildQ[0],m=j.m;
   try{
+    if(j.n.cancelled)throw abortErr();
     if(m.core){
       chunkBuild(j);
       if(j.ci===m.core.chunks.length){blobDone(j);buildQ.shift();j.ok();}
@@ -391,11 +435,11 @@ function buildOne(){const j=buildQ[0],m=j.m;
     if(m.geo&&j.gi<m.geo.meshes.length){if(j.gi===0)j.og2=L(j.n.geo.origin);j.gb+=geoMesh(j.o,j.og2,m.geo.meshes[j.gi++]);return;}
     buildQ.shift();if(m.fac)facDone(j.n,m.fac,j.fb);if(m.geo)geoDone(j.n,m.geo,j.gb);j.ok();}
   catch(e){const k=buildQ.indexOf(j);if(k>=0)buildQ.splice(k,1);j.no(e);}}
-// ---- INSTR-5 (format 2, research/places/instr5/DESIGN_NOTES.md): ONE object per tile (o/<lvl>_<x>_<y>.o3i.br: facade and
+// ---- INSTR-5 (format 2, research/places/instr5/DESIGN_NOTES.md): ONE digest-addressed object per tile (facade and
 // geometry chunks together): one fetch, one container check, one tile worker pool (<= FAC_WORKERS). The INSTR-3/4 paths
 // above serve only indexes without an "objects" block (format 1). The index's object block of a node is n.ob (n.obj is
 // the loaded three object).
-let objW=[],objReady=null,objSeq=0,preW=null;const objWait={},PRE_URL='instr/tile_worker.mjs';
+let objW=[],objReady=null,objSeq=0;const objWait={},PRE_URL='instr/tile_worker.mjs';
 S.obj={tiles:0,objectBytes:0,decodedBytes:0,ms:[],worker:[]};
 function spawnTileWorkers(url){
   const ws=[];
@@ -410,24 +454,25 @@ function objInit(){if(objReady)return objReady;
     try{ws=spawnTileWorkers('instr/core_worker.mjs');}
     catch(e){coreConfig=null;coreFallback('worker-init');return objInit();}
   }
-  else if(preW&&ix.worker===PRE_URL)ws=preW;else{if(preW)preW.forEach(function(w){w.terminate();});ws=spawnTileWorkers(ix.worker);}
-  preW=null;
+  else ws=spawnTileWorkers(ix.worker);
   if(config)S.core.workers=[];
   ws.forEach(function(w,slot){objW.push(w);
     all.push(new Promise(function(ok,no){
       w.onmessage=function(ev){const m=ev.data;
-        if(m.type==='ready'){if(config){
-          const why=m.core?null:m.why||'unavailable';
-          S.core.workers[slot]={on:!!m.core,why};
-          if(why)S.core.why=why;
-        }ok();return;}
+        if(m.type==='ready'){
+          if(m.frame!==index.manifest.frame){no(Error('tile worker frame mismatch, reload needed'));return;}
+          if(config){
+            const why=m.core?null:m.why||'unavailable';
+            S.core.workers[slot]={on:!!m.core,why};
+            if(why)S.core.why=why;
+          }ok();return;}
         if(m.type==='error'&&m.id===undefined){no(new Error(m.error));return;}
-        const q=objWait[m.id];if(!q)return;delete objWait[m.id];w.busy--;
+        const q=objWait[m.id];if(!q||q[2]!==w)return;delete objWait[m.id];w.busy--;
         if(m.type==='error')q[1](new Error('tile object: '+m.error));else q[0](m);
         if(FX[9])pump();};
       w.onerror=function(e){no(new Error('tile worker: '+(e.message||'failed')));
         Object.keys(objWait).forEach(function(k){if(objWait[k][2]===w){objWait[k][1](new Error('tile worker: '+(e.message||'failed')));delete objWait[k];}});};
-      const init={type:'init',tablesUrl:ix.tables?new URL(ix.tables,location.href).href:null,tablesSha256:ix.tables_sha256||null,lazy:LAZY_FAC};
+      const init={type:'init',frame:index.manifest.frame,tablesUrl:ix.tables?new URL(ix.tables,location.href).href:null,tablesSha256:ix.tables_sha256||null,lazy:LAZY_FAC};
       if(config)init.core=config;
       w.postMessage(init);}));});
   objReady=Promise.all(all);
@@ -441,7 +486,7 @@ function layoutFor(n){
 }
 function postJob(w,n,b){w.busy++;const id=++objSeq,layout=layoutFor(n);n.job={id,w,layout};
   const res=new Promise(function(ok,no){objWait[id]=[ok,no,w];});
-  w.postMessage({type:'tile',id:id,layout,buf:b,root:n.ob.root,facOrigin:n.fac?n.fac.origin:null,quant:FQ,half:renderer.capabilities.isWebGL2},[b]);
+  w.postMessage({type:'tile',id:id,layout,buf:b,key:n.key,frame:index.manifest.frame,root:n.ob.root,facOrigin:n.fac?n.fac.origin:null,quant:FQ,half:renderer.capabilities.isWebGL2},[b]);
   return res;}
 // #9: fetched objects wait here; a free worker takes the coarsest, then nearest one (one job per worker at a time)
 const expQ=[];let netInflight=0;
@@ -452,10 +497,15 @@ function pump(){while(expQ.length){let w=null;for(let i=0;i<objW.length;i++)if(o
   const n=expQ.splice(bi,1)[0],j=n.expJob;n.expJob=null;postJob(w,n,j[2]).then(j[0],j[1]);}}
 async function loadObject(n){const t0=performance.now();await objInit();
   let b;
-  try{const r=await fetch(base+n.ob.file,fopt(n));if(!r.ok)throw new Error('tile object '+n.id+' '+r.status);
+  try{const r=await fetch(n.objectURL,fopt(n));if(!r.ok)throw new Error('tile object '+n.id+' '+r.status);
     b=await r.arrayBuffer();}finally{netDone(n);}
   S.requests++;S.obj.objectBytes+=b.byteLength;
-  const h=new Uint8Array(b,0,Math.min(8,b.byteLength));if(!O3I_MAGIC.every(function(v,i){return h[i]===v;}))b=await unbrotli(b);
+  const h=new Uint8Array(b,0,Math.min(8,b.byteLength));
+  if(!O3I_MAGIC.every(function(v,i){return h[i]===v;})){
+    await verifyDigest(b,n.ob.sha256,'stored object '+n.id);
+    b=await unbrotli(b);
+  }
+  if(b.byteLength!==n.ob.raw)throw Error('tile object size mismatch '+n.id);
   S.obj.decodedBytes+=b.byteLength;
   const m=await(FX[9]?expEnqueue(n,b):postJob(objW.reduce(function(a,x){return x.busy<a.busy?x:a;}),n,b));
   S.obj.tiles++;S.obj.ms.push(Math.round(performance.now()-t0));S.obj.worker.push(m.stats);
@@ -547,14 +597,14 @@ async function load(n){n.state='loading';inflight++;n.loads=(n.loads||0)+1;if(n.
   if((FX[7]||RING_T>0)&&!ORACLE){n.ac=new AbortController();loadingL.push(n);}
   if(FX[9]){n.net=true;netInflight++;}
   try{const op=n.ob?loadObject(n):null,fp=!op&&n.fac?loadFacades(n):null,gp=!op&&n.geo?loadGeoms(n):null;
-    const o=n.file||n.pack?(await parse(await fetchTile(n))).scene:new THREE.Group();
-    if(libP&&!lib)await libP;                                   // #8: the materials may still be on their way
+    const o=n.file||n.pack?(await Promise.all([fetchTile(n).then(parse),op,fp,gp]))[0].scene:new THREE.Group();
     const t1=performance.now();
     o.traverse(function(x){if(!x.isMesh)return;const old=x.material;x.material=material(old.name);old.dispose();
       if(x.material.aoMap&&x.geometry.attributes.uv)x.geometry.setAttribute('uv2',x.geometry.attributes.uv);
       x.castShadow=x.receiveShadow=true;x.matrixAutoUpdate=false;x.updateMatrix();});
     SW+=performance.now()-t1;
     if(op){const m=await op;
+      if(n.cancelled)throw abortErr();
       if(SMS>0)await new Promise(function(ok,no){buildQ.push({n:n,o:o,m:m,ci:0,fi:0,gi:0,fb:0,gb:0,fo:null,og:null,og2:null,ok:ok,no:no});});
       else{const t2=performance.now();
         if(m.core){const j={m,n,o,ci:0,fb:0,gb:0};while(j.ci<m.core.chunks.length)chunkBuild(j);blobDone(j);}
@@ -1234,15 +1284,8 @@ function loadScript(src){return new Promise(function(ok,no){const s=document.cre
 async function start(){
   try{
     if(FLY)await loadScript('fly.js');
-    const latest=await getJSON('tiles/'+AREA+'/latest.json');base='tiles/'+AREA+'/'+latest.build+'/';
     const coreP=CORE?prepareCore():null;
-    let pLib=null;                     // #8: materials and the tile workers start with the index, not after it
-    if(FX[8]){pLib=getJSON(base+'materials.json').catch(function(){return null;});if(!CORE)preW=spawnTileWorkers(PRE_URL);}
-    index=await getJSON(base+'index.json');
-    (index.requires||[]).forEach(function(r){if(REQUIRES.indexOf(r)<0)throw new Error('this map needs a newer reader ('+r+')');});
-    if(!FX[8])lib=await getJSON(base+index.materials);
-    else libP=(index.materials==='materials.json'?pLib:Promise.resolve(null))
-      .then(function(x){return x||getJSON(base+index.materials);}).then(function(x){lib=x;return x;});
+    await openRelease();
     index.nodes.forEach(function(n){byId[n.id]=n;n.ob=n.obj||null;n.obj=null;});
     index.nodes.forEach(function(n){n.kidsN=n.children.map(function(i){return byId[i];});boxOf(n);n.parentN=n.parentN||null;
       n.kidsN.forEach(function(c){c.parentN=n;});RQ.push(null);});
@@ -1285,9 +1328,9 @@ async function start(){
       h=rayHit((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1);
       if(h){const d=cam.position.clone().sub(ctl.target);ctl.target.copy(h.point);cam.position.copy(h.point).add(d.multiplyScalar(0.5));ctl.update();}});
     if(FLY){flyInit();flyPose(0);}
-    if(FX[8]){if(index.objects){objInit();               // first requests and the facade decoders before the materials arrive
+    if(FX[8]){if(index.objects){await objInit();         // prewarm only after release verification
         cam.updateMatrixWorld();if(idealAt([],null).some(function(n){return !!n.fac;}))objW.forEach(function(w){w.postMessage({type:'warmfac'});});}
-      await detectMode();cam.updateMatrixWorld();if(FX[5])select5();else select();await libP;}
+      await detectMode();cam.updateMatrixWorld();if(FX[5])select5();else select();}
     if(FX[14]){
       try{bootCompile();}
       catch(e){
