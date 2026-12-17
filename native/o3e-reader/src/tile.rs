@@ -78,6 +78,7 @@ impl Tile {
             None,
             true,
             0,
+            None,
         )
     }
 
@@ -87,7 +88,19 @@ impl Tile {
         opts: Options,
         tables: &crate::tables::Tables,
     ) -> Result<(Self, Info)> {
-        Self::decode(bytes, root, opts, tables.get(), false, 0)
+        Self::decode(bytes, root, opts, tables.get(), false, 0, None)
+    }
+
+    /// Bind all chunks, including ancillary entries, to opts.level and
+    /// the requested grid coordinates before dispatching any payload.
+    pub fn read_at(
+        bytes: &[u8],
+        root: &[u8; 32],
+        opts: Options,
+        tables: &crate::tables::Tables,
+        xy: (i32, i32),
+    ) -> Result<(Self, Info)> {
+        Self::decode(bytes, root, opts, tables.get(), false, 0, Some(xy))
     }
 
     pub(crate) fn decode(
@@ -97,6 +110,7 @@ impl Tile {
         tables: Option<&crate::value::Value>,
         hybrid: bool,
         legacy_flags: u16,
+        xy: Option<(i32, i32)>,
     ) -> Result<(Self, Info)> {
         let Options {
             level,
@@ -117,6 +131,17 @@ impl Tile {
         let obj = container::read(bytes, root)?;
         let mut parts = [None; 6];
         for c in &obj.chunks {
+            if let Some((x, y)) = xy {
+                if (c.level, c.x, c.y) != (level, x, y) {
+                    return Err(crate::error::Error {
+                        chunk: c.tag,
+                        ..ChunkKey.at(c.offset)
+                    });
+                }
+                if (&c.tag == b"IDS ") != (c.flags == 0) {
+                    return Err(ChunkFlags.at(c.offset));
+                }
+            }
             let slot = match &c.tag {
                 b"FACD" => 0,
                 b"BSHL" => 1,

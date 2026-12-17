@@ -7,7 +7,7 @@ the project's MIT licence.
 
 | Crate | Version | Licence | Why |
 |---|---|---|---|
-| sha2 | 0.10.9 | MIT OR Apache-2.0 | SHA-256 for canonical digests (RustCrypto; not reimplemented). Only direct dependency. |
+| sha2 | 0.10.9 | MIT OR Apache-2.0 | SHA-256 for canonical digests (RustCrypto; not reimplemented). Direct dependency of the core and reader. |
 | digest | 0.10.7 | MIT OR Apache-2.0 | transitive (sha2) |
 | block-buffer | 0.10.4 | MIT OR Apache-2.0 | transitive (sha2) |
 | crypto-common | 0.1.7 | MIT OR Apache-2.0 | transitive (sha2) |
@@ -18,6 +18,16 @@ the project's MIT licence.
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 | transitive (sha2) |
 | libc | 0.2.191 | MIT OR Apache-2.0 | listed in the lockfile for non-x86 targets of cpufeatures; not compiled on x86_64 Linux |
 | libm | 0.2.16 | MIT | deterministic sin/cos/hypot etc. identical on native and wasm32 (o3e-reader fmath.rs; default `arch` feature off); build.rs only reads env vars. Direct dependency of o3e-reader. |
+
+LOCAL-MEASURED — R2-8 host-only registry additions. Versions, declared
+licences and crate archive hashes checked locally against the offline lock.
+The reader library and wasm dependency graph do not depend on Brotli.
+
+| Crate | Version | Licence as declared | Why |
+|---|---|---|---|
+| brotli-decompressor | 4.0.3 | BSD-3-Clause/MIT | Direct, strict single-stream instruction decode |
+| alloc-no-stdlib | 2.0.4 | BSD-3-Clause | Transitive allocator interface |
+| alloc-stdlib | 0.2.4 | BSD-3-Clause | Transitive standard allocator |
 
 Not used, by decision: serde/serde_json (a strict canonical parser is in-crate, ~250 lines, differential-tested),
 num-bigint (fixed 512-bit overflow-checked integer in-crate), rayon, pyo3/maturin (C ABI + ctypes chosen).

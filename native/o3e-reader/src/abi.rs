@@ -241,7 +241,23 @@ pub unsafe extern "C" fn o3e_tile_begin(
     opts: *const u8,
     info: *mut Info,
 ) -> u32 {
-    unsafe { begin(obj, len, root, opts, info, false) }
+    unsafe { begin(obj, len, root, opts, info, false, None) }
+}
+
+/// ABI 4 with expected grid coordinates. Level is still opts[3].
+/// # Safety
+/// Identical memory and threading requirements to o3e_tile_begin.
+#[no_mangle]
+pub unsafe extern "C" fn o3e_tile_begin_at(
+    obj: *const u8,
+    len: u32,
+    root: *const u8,
+    opts: *const u8,
+    info: *mut Info,
+    x: i32,
+    y: i32,
+) -> u32 {
+    unsafe { begin(obj, len, root, opts, info, false, Some((x, y))) }
 }
 
 #[cfg(any(feature = "harness", feature = "r25-harness"))]
@@ -256,7 +272,7 @@ pub unsafe extern "C" fn o3e_test_begin(
     opts: *const u8,
     info: *mut Info,
 ) -> u32 {
-    unsafe { begin(obj, len, root, opts, info, true) }
+    unsafe { begin(obj, len, root, opts, info, true, None) }
 }
 
 unsafe fn begin(
@@ -266,6 +282,7 @@ unsafe fn begin(
     opts: *const u8,
     info: *mut Info,
     hybrid: bool,
+    xy: Option<(i32, i32)>,
 ) -> u32 {
     guard(0, || {
         if len as usize > container::MAX_OBJECT {
@@ -323,7 +340,7 @@ unsafe fn begin(
                 no_fac: flags & 2 != 0,
             };
             let (t, meta) = TABLES.with_borrow(|tables| {
-                Tile::decode(bytes, pin, options, tables.get(), hybrid, flags & 12)
+                Tile::decode(bytes, pin, options, tables.get(), hybrid, flags & 12, xy)
             })?;
             s.generation = s.generation.checked_add(1).ok_or(Allocation.at(0))?;
             s.state = Some(State::Open(t));

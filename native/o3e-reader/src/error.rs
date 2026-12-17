@@ -21,6 +21,7 @@ pub enum Code {
     Digest = 117,
     Trailing = 118,
     Index = 119,
+    ChunkKey = 120,
     Duplicate = 200,
     FacadeSet = 201,
     GeometrySet = 202,

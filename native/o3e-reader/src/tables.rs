@@ -27,19 +27,7 @@ impl Tables {
         if sha256(bytes) != *pin {
             return Err(TablesSha.at(0));
         }
-        let mut p = Parser {
-            tail: std::str::from_utf8(bytes).map_err(|_| TablesParse.at(0))?,
-            len: bytes.len(),
-            left: 1 << 20,
-        };
-        if bytes.len() > crate::container::MAX_OBJECT {
-            return Err(TablesParse.at(0));
-        }
-        let doc = p.value(0)?;
-        p.space();
-        if !p.tail.is_empty() {
-            return Err(p.bad());
-        }
+        let doc = parse(bytes, true)?;
         schema(&doc).map_err(|_| TablesParse.at(0))?;
         if doc.field("style_version")?.str()? != RULES {
             return Err(RulesVersion.at(0));
@@ -104,7 +92,32 @@ fn schema(doc: &Value) -> Result<()> {
     Ok(())
 }
 
+/// Strict JSON for the native manifest. Keep the legacy precision and
+/// value-count limits specific to the smaller facade tables document.
+pub fn parse_manifest(bytes: &[u8]) -> Result<Value> {
+    parse(bytes, false)
+}
+
+fn parse(bytes: &[u8], tables: bool) -> Result<Value> {
+    let mut p = Parser {
+        tail: std::str::from_utf8(bytes).map_err(|_| TablesParse.at(0))?,
+        len: bytes.len(),
+        left: if tables { 1 << 20 } else { 1 << 23 },
+        tables,
+    };
+    if bytes.len() > crate::container::MAX_OBJECT {
+        return Err(TablesParse.at(0));
+    }
+    let doc = p.value(0)?;
+    p.space();
+    if !p.tail.is_empty() {
+        return Err(p.bad());
+    }
+    Ok(doc)
+}
+
 struct Parser<'a> {
+    tables: bool,
     tail: &'a str,
     len: usize,
     left: usize,
@@ -200,12 +213,13 @@ impl Parser<'_> {
         let mantissa = start
             .get(..start.len().saturating_sub(self.tail.len()))
             .ok_or_else(|| self.bad())?;
-        if mantissa
-            .bytes()
-            .filter(u8::is_ascii_digit)
-            .skip_while(|&b| b == b'0')
-            .count()
-            > 17
+        if self.tables
+            && mantissa
+                .bytes()
+                .filter(u8::is_ascii_digit)
+                .skip_while(|&b| b == b'0')
+                .count()
+                > 17
         {
             return Err(self.bad());
         }
@@ -238,7 +252,7 @@ impl Parser<'_> {
                 loop {
                     self.space();
                     let key = self.string()?;
-                    if fields.iter().any(|(k, _)| k == &key) {
+                    if self.tables && fields.iter().any(|(k, _)| k == &key) {
                         return Err(self.bad());
                     }
                     self.space();
@@ -253,6 +267,17 @@ impl Parser<'_> {
                     if !self.eat(",") {
                         return Err(self.bad());
                     }
+                }
+            }
+            if !self.tables {
+                // A manifest can have large maps. Check uniqueness without
+                // quadratic scans or changing the order of decoded fields.
+                let mut keys: Vec<_> = fields.iter().map(|(k, _)| k).collect();
+                keys.sort();
+                let n = keys.len();
+                keys.dedup();
+                if keys.len() != n {
+                    return Err(self.bad());
                 }
             }
             Ok(Value::Dict(fields.into()))
