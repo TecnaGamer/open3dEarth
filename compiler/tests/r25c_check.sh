@@ -4,6 +4,7 @@ set -eu
 case "${1-}" in
     "") export TMPDIR=/tmp/claude-1000/r25c ;;
     --rect) export TMPDIR=/tmp/claude-1000/r26a ;;
+    --arch) export TMPDIR=/tmp/claude-1000/r26b ;;
     *) exit 2 ;;
 esac
 export CARGO_TARGET_DIR="${TMPDIR}-target"
@@ -32,7 +33,7 @@ for pass in 1 2; do
 done
 cmp "$TMPDIR/run-1.log" "$TMPDIR/run-2.log"
 sed -n '/^corpus,buildings,/,/^etype,part,/p' "$TMPDIR/run-1.log" | sed '$d' > "$TMPDIR/digests.csv"
-if [[ ${1-} == --rect ]]; then
+if [[ -n ${1-} ]]; then
     sed -n '/^etype,part,/,$p' "$TMPDIR/run-1.log" | sed '$d' > "$TMPDIR/census.csv"
 fi
 sed '/^corpus,buildings,/,$d' "$TMPDIR/run-1.log"

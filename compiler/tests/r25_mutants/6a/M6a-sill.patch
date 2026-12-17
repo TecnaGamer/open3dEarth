@@ -1,8 +1,8 @@
 --- a/o3e-reader/src/facade/elements_rect.rs
 +++ b/o3e-reader/src/facade/elements_rect.rs
-@@ -146,5 +146,5 @@
-         // Sill and lintel are independent, even when the opening is arched.
-         if !truthy(e.get("arch")?) {
+@@ -179,5 +179,5 @@
+             }
+         } else {
 -            self.reveals(wall, present(e.get("sill")?))?;
 +            self.reveals(wall, truthy(e.get("sill")?))?;
              let fr = e.field("frame")?;

@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_arch.rs
++++ b/o3e-reader/src/facade/elements_arch.rs
+@@ -291,5 +291,5 @@
+             let pb = t0 + (t1 - t0) * (j + 1.) / n + if j < n - 1. { jt } else { 0. };
+             let parity = ((j - (n / 2.).floor()) % 2. + 2.) % 2.;
+-            let out = depth + if parity == 0. { 0.025 } else { 0. };
++            let out = depth + if parity != 0. { 0.025 } else { 0. };
+             let inner = [pa, pb].map(|t| circle(g.uc, g.cy, g.radius, t));
+             let outer = [pa, pb].map(|t| circle(g.uc, g.cy, g.radius + h, t));

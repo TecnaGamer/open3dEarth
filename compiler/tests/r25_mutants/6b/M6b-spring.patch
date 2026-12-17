@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_arch.rs
++++ b/o3e-reader/src/facade/elements_arch.rs
+@@ -262,5 +262,5 @@
+         for t in fr.field("transoms")?.list()? {
+             let t = t.num()?;
+-            let (hw, sub) = if t <= g.vs {
++            let (hw, sub) = if t < g.vs {
+                 (0.5 * (c - a), 3)
+             } else {

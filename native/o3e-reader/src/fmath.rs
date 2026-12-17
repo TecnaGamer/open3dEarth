@@ -2,6 +2,11 @@ use crate::error::{Code, Result};
 pub use libm::{atan2, cos, hypot, sin};
 use std::cmp::Ordering;
 
+/// Same IEEE square root as the injected oracle function.
+pub fn sqrt(x: f64) -> f64 {
+    x.sqrt()
+}
+
 pub fn js_round(x: f64) -> f64 {
     let t = x.trunc();
     let d = x - t;

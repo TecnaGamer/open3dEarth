@@ -141,10 +141,10 @@ fn emit_element(out: &mut Out, seg: &Segment, target: &Target, mat: Material) ->
         return Ok(()); // W frames still exercise the 5c stub.
     }
     match target.tag.etype {
-        1..=5 | 9 | 12 | 13 | 15 | 16 => {
+        1..=7 | 9 | 12 | 13 | 15 | 16 => {
             super::elements_rect::emit(out, seg, target.tag, target.element, target.rect, mat)
         }
-        // Portal, column and projecting elements await 6b/c.
+        // Projecting elements await 6c.
         _ => Ok(()),
     }
 }

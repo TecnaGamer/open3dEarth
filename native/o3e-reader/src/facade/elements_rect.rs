@@ -1,6 +1,7 @@
 //! Rectilinear rules in facade_expand.mjs call order. A part number describes
 //! the writer, so e.g. glass emitted by a frame belongs to the frame.
 use super::{
+    elements_arch::Arch,
     emit::{Out, Tag},
     geom2d::{Point, Rect},
     segments::{Segment, Vec3},
@@ -12,20 +13,20 @@ use crate::{
     value::{count, present, truthy, Value},
 };
 
-type Cell = [Point; 4];
-type Quad = [Vec3; 4];
-const FRONT: Vec3 = [0., 0., 1.];
-const UP: Vec3 = [0., 1., 0.];
+pub(super) type Cell = [Point; 4];
+pub(super) type Quad = [Vec3; 4];
+pub(super) const FRONT: Vec3 = [0., 0., 1.];
+pub(super) const UP: Vec3 = [0., 1., 0.];
 const DOWN: Vec3 = [0., -1., 0.];
 const LEFT: Vec3 = [-1., 0., 0.];
 const RIGHT: Vec3 = [1., 0., 0.];
 
-struct Element<'s, 'a> {
-    out: &'s mut Out<'a>,
-    seg: &'s Segment,
-    tag: Tag,
-    rect: Rect,
-    depth: f64,
+pub(super) struct Element<'s, 'a> {
+    pub(super) out: &'s mut Out<'a>,
+    pub(super) seg: &'s Segment,
+    pub(super) tag: Tag,
+    pub(super) rect: Rect,
+    pub(super) depth: f64,
 }
 
 pub(super) fn emit(
@@ -48,6 +49,8 @@ pub(super) fn emit(
         1 | 2 => writer.window(e, wall),
         3 => writer.door(e, wall),
         4 | 5 => writer.shop(e, wall),
+        6 => writer.portal(e, wall),
+        7 => writer.column(e),
         9 => writer.console(writer.cell(e, "material")?),
         12 => writer.stoop(e),
         13 => writer.shutter(e),
@@ -69,32 +72,38 @@ pub(super) fn emit(
     }
 }
 
-fn enabled<'a>(v: &'a Value, key: &str) -> Result<Option<&'a Value>> {
+pub(super) fn enabled<'a>(v: &'a Value, key: &str) -> Result<Option<&'a Value>> {
     Ok(v.get(key)?.filter(|x| truthy(Some(x))))
 }
 
-fn front([a, c, v0, v1]: Rect, w: f64) -> Quad {
+pub(super) fn front([a, c, v0, v1]: Rect, w: f64) -> Quad {
     [[a, v0, w], [c, v0, w], [c, v1, w], [a, v1, w]]
 }
 
 // Left, right and upper inside faces. The frame starts at the back and
 // runs forward, the reveal starts on the wall and runs inward.
-fn inside([a, c, v0, v1]: Rect, w: f64, z: f64) -> [(Quad, Vec3); 3] {
+pub(super) fn inside([a, c, v0, v1]: Rect, w: f64, z: f64) -> [(Quad, Vec3); 3] {
     [
         ([[a, v0, w], [a, v0, z], [a, v1, z], [a, v1, w]], RIGHT),
         ([[c, v0, z], [c, v0, w], [c, v1, w], [c, v1, z]], LEFT),
         ([[a, v1, w], [a, v1, z], [c, v1, z], [c, v1, w]], DOWN),
     ]
 }
-fn bottom([a, c, v0, _]: Rect, w: f64, z: f64) -> Quad {
+pub(super) fn bottom([a, c, v0, _]: Rect, w: f64, z: f64) -> Quad {
     [[a, v0, z], [a, v0, w], [c, v0, w], [c, v0, z]]
 }
 
 impl Element<'_, '_> {
-    fn cell(&self, v: &Value, k: &str) -> Result<Cell> {
+    pub(super) fn cell(&self, v: &Value, k: &str) -> Result<Cell> {
         self.out.cell(v.field(k)?.str()?)
     }
-    fn block(&mut self, part: u8, bounds: [f64; 6], faces: &str, uv: Cell) -> Result<()> {
+    pub(super) fn block(
+        &mut self,
+        part: u8,
+        bounds: [f64; 6],
+        faces: &str,
+        uv: Cell,
+    ) -> Result<()> {
         self.out.box_faces(
             Tag { part, ..self.tag },
             self.out.constant("MAT_DETAIL")?,
@@ -104,7 +113,7 @@ impl Element<'_, '_> {
             Some(uv),
         )
     }
-    fn quad(&mut self, part: u8, pts: Quad, n: Vec3, uv: Cell) -> Result<()> {
+    pub(super) fn quad(&mut self, part: u8, pts: Quad, n: Vec3, uv: Cell) -> Result<()> {
         self.out.quad(
             Tag { part, ..self.tag },
             self.out.constant("MAT_DETAIL")?,
@@ -115,19 +124,33 @@ impl Element<'_, '_> {
             false,
         )
     }
-    fn pane(&mut self, part: u8, r: Rect, w: f64, uv: Cell) -> Result<()> {
+    pub(super) fn pane(&mut self, part: u8, r: Rect, w: f64, uv: Cell) -> Result<()> {
         self.quad(part, front(r, w), FRONT, uv)
     }
 
     fn reveals(&mut self, wall: Material, sill: bool) -> Result<()> {
+        let lower = (!sill).then(|| (bottom(self.rect, 0., -self.depth), UP));
+        self.reveal_faces(
+            wall,
+            0,
+            inside(self.rect, 0., -self.depth).into_iter().chain(lower),
+        )
+    }
+
+    pub(super) fn reveal_faces(
+        &mut self,
+        wall: Material,
+        sub: u8,
+        faces: impl Iterator<Item = (Quad, Vec3)>,
+    ) -> Result<()> {
         let key = format!("{}{}", self.out.constant("WALL_PREFIX")?, wall.key);
         let [ru, rv] = wall.repeat;
-        let lower = (!sill).then(|| (bottom(self.rect, 0., -self.depth), UP));
-        for (pts, n) in inside(self.rect, 0., -self.depth).into_iter().chain(lower) {
+        for (pts, n) in faces {
             let uv = pts.map(|[u, v, w]| [(u - w) / ru, v / rv]);
             self.out.quad(
                 Tag {
                     part: 10,
+                    sub,
                     ..self.tag
                 },
                 &key,
@@ -142,9 +165,19 @@ impl Element<'_, '_> {
     }
 
     fn window(&mut self, e: &Value, wall: Material) -> Result<()> {
-        // Arched reveals, panes, trim around the arch and surrounds are 6b.
+        let ar = enabled(e, "arch")?;
+        let arch = ar.map(|v| Arch::read(self.rect, v)).transpose()?;
         // Sill and lintel are independent, even when the opening is arched.
-        if !truthy(e.get("arch")?) {
+        if let Some(g) = &arch {
+            self.arch_reveals(g, wall, present(e.get("sill")?))?;
+            let fr = e.field("frame")?;
+            let glass = self.cell(e, "glass")?;
+            if fr.field("style")?.str()? == "modelled" {
+                self.frame_arched(g, fr, glass)?;
+            } else {
+                self.arch_pane(g, 11, glass)?;
+            }
+        } else {
             self.reveals(wall, present(e.get("sill")?))?;
             let fr = e.field("frame")?;
             let glass = self.cell(e, "glass")?;
@@ -160,13 +193,37 @@ impl Element<'_, '_> {
         if let Some(li) = enabled(e, "lintel")? {
             self.trim(14, li)?;
         }
+        let mut base = self.rect[3];
+        if let (Some(g), Some(ar)) = (&arch, ar) {
+            if let Some(trim) = enabled(ar, "trim")? {
+                self.archivolt(g, trim)?;
+                base = base + trim.field("h")?.num()? + 0.02;
+            }
+            if let Some(key) = enabled(ar, "key")? {
+                self.keystone(g, key)?;
+                base = fmath::js_max(base, self.rect[3] - 0.06 + key.field("h")?.num()? + 0.01);
+            }
+        }
+        if let Some(sr) = enabled(e, "surround")? {
+            self.surround(sr, base)?;
+        }
+        if let Some(hd) = enabled(e, "hood")? {
+            self.hood(hd)?;
+        }
         Ok(())
     }
 
     fn door(&mut self, e: &Value, wall: Material) -> Result<()> {
         let [a, c, v0, v1] = self.rect;
         let w = -self.depth;
-        if !truthy(e.get("arch")?) {
+        if let Some(ar) = enabled(e, "arch")? {
+            let g = Arch::read(self.rect, ar)?;
+            self.arch_reveals(&g, wall, false)?;
+            self.arch_pane(&g, 11, self.cell(e, "material")?)?;
+            if let Some(trim) = enabled(ar, "trim")? {
+                self.archivolt(&g, trim)?;
+            }
+        } else {
             self.reveals(wall, false)?;
             let leaf = self.cell(e, "material")?;
             if let Some(tr) = enabled(e, "transom")? {

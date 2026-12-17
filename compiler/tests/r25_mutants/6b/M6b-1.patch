@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_arch.rs
++++ b/o3e-reader/src/facade/elements_arch.rs
+@@ -38,5 +38,5 @@
+         let vs = v1 - rise;
+         let ta = fmath::atan2(vs - cy, h);
+-        let nh = js_max(2., ((0.5 * PI - ta) / (PI / 12.) - 1e-9).ceil().trunc());
++        let nh = js_max(2., ((0.5 * PI - ta) / (PI / 12.)).ceil().trunc());
+         let mut angles = Vec::new();
+         for i in 0..count(2. * nh + 1.)? {

@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_arch.rs
++++ b/o3e-reader/src/facade/elements_arch.rs
+@@ -185,5 +185,5 @@
+             }
+         }
+-        if (g.rise >= 0.2 || present(fr.get("transom")?)) && g.vs - 0.03 > lo + 0.2 {
++        if (g.rise >= 0.2) && g.vs - 0.03 > lo + 0.2 {
+             self.bar(25, 1, [ai, ci, g.vs - 0.03, g.vs + 0.03], wm, fm)?;
+         }

@@ -6,7 +6,7 @@ import re
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parents[1] / "native/o3e-reader/src"
 BANNED = set("""
-mul_add powi powf pow sin cos tan asin acos atan atan2 hypot cbrt exp ln log to_radians to_degrees
+mul_add powi powf pow sin cos tan asin acos atan atan2 hypot sqrt cbrt exp ln log to_radians to_degrees
 max min round signum clamp rem_euclid libm sort_unstable sort_unstable_by sort_unstable_by_key
 total_cmp HashMap HashSet BTreeMap BTreeSet
 """.split())

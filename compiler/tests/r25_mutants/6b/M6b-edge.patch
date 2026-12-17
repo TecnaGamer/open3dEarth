@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_arch.rs
++++ b/o3e-reader/src/facade/elements_arch.rs
+@@ -255,5 +255,5 @@
+             let (l, r) = (m - 0.5 * fw, m + 0.5 * fw);
+             let top = js_min(js_min(ytop(l), ytop(r)), v1) - 0.5 * fw;
+-            let sub = if l > a && r < c { 1 } else { 2 };
++            let sub = if l >= a && r <= c { 1 } else { 2 };
+             if top > v0 + fw {
+                 self.bar(23, sub, [l, r, v0, top], wf, fm)?;

@@ -10,8 +10,9 @@ import numpy as np
 from beamng import facade
 from compiler.instr import records, shell
 
+arch = sys.argv[1:] == ["--arch"]
 rect = sys.argv[1:] == ["--rect"]
-work = Path("/tmp/claude-1000") / ("r26a" if rect else "r25c")
+work = Path("/tmp/claude-1000") / ("r26b" if arch else "r26a" if rect else "r25c")
 work.mkdir(exist_ok=True)
 source = """
 import {fixtures} from './compiler/tests/r25a_fixtures.mjs';
@@ -61,7 +62,7 @@ for j in (316, 320, 324):
     element["arch"]["rise"] = j/1000
     cases[f"archSteps-{j}"] = b
 
-if rect:
+if rect or arch:
     # Include the low-count class/part combinations missing from the original
     # targets. Also exercise both materials for clipped spandrels and gaps.
     for i in range(3):
@@ -86,6 +87,32 @@ if rect:
         b["layout"]["walls"][0]["elements"][0]["lintel"].update(h=height/1000, splay=0.06)
         cases[f"jack-{height}"] = b
 
+if arch:
+    for i in range(3):
+        def variant(label, source):
+            b = clone(cases[f"{source}-{i}"])
+            cases[f"{label}-{i}"] = b
+            return b["layout"]["walls"][0]["elements"][0]
+
+        crown = cases[f"archHigh-{i}"]["layout"]["walls"][0]["elements"][0]["arch"]
+        variant("archTop", "archHigh").update(u=[0, .86], v=[.2, 3])
+        variant("archedPaint", "paintedArch")["type"] = "balcony_door"
+        e = variant("archedBalcony", "archBar")
+        e.update(type="balcony_door", arch=clone(crown))
+        e["frame"].update(sides=False)
+        variant("archedTrim", "archDoor")["arch"]["trim"] = clone(crown["trim"])
+        e = variant("archedSurround", "pediment")
+        e["arch"] = clone(crown)
+        e["arch"]["key"]["h"] = .3
+        e = variant("portalEmpty", "portal")
+        e["frame"].update(mullions=[], transoms=[])
+        e["arch"]["key"] = clone(crown["key"])
+        e = variant("portalEdge", "portal")
+        e["frame"].update(mullions=[1.05, 2.95], transoms=[1.5, 1.9999])
+        e["ring"]["n"] = 7 + 2*i
+        e = variant("roundPlain", "roundHood")
+        e["hood"]["oculus"] = None
+
 write("valid", list(cases.values()))
 (work / "families.json").write_text(json.dumps(list(cases)))
 write("probe", [cases["soups-0"], dict(cases["soups-0"], mats={})])
@@ -105,7 +132,7 @@ gap = clone(cases["soups-0"])
 tri = gap["segs"][0]["src"]
 gap["segs"][0]["src"] = [*tri, *[x+4.0005 if j % 3 == 0 else x for j, x in enumerate(tri)]]
 hostile = [overlap, empty, gap, dict(cases["soups-0"], mats={"brick_brown": ""}, roof="")]
-if rect:
+if rect or arch:
     for base, path, value in (("defaults", ["sill"], {}), ("defaults", ["frame", "transom"], 0),
                               ("defaults", ["frame", "sides"], None), ("band", ["faces"], "rf")):
         b = clone(cases[base+"-0"])
@@ -114,11 +141,18 @@ if rect:
             e = e[key]
         e[path[-1]] = value
         hostile.append(b)
+if arch:
+    for field in ("transom", "sides"):
+        b = clone(cases["archLow-0"])
+        b["layout"]["walls"][0]["elements"][0]["frame"][field] = 0 if field == "transom" else None
+        hostile.append(b)
 write("hostile", hostile, validate=False, quantum=100)
 # Always precede a fault with a building that has already emitted successfully.
 parents = [cases[k+"-0"] for k in ("soups", "paintedArch", "noCandidate", "zones")]
-if rect:
+if rect or arch:
     parents.extend(cases[k+"-0"] for k in ("band", "steps", "defaults", "louvred"))
+if arch:
+    parents.extend(cases[k+"-0"] for k in ("portal", "pediment", "archBar", "column"))
 write("parents", parents)
 faults = {}
 
@@ -149,7 +183,7 @@ fault("triple", 411, 1, el+["u"], [1, 3, 4])
 fault("rise", 409, 1, el+["arch", "rise"], 0)
 fault("bad-v", 411, 2, el+["v"], None)
 fault("bad-arch", 411, 1, el+["arch"], True)
-if rect:
+if rect or arch:
     fault("missing-depth", 411, 4, el+["depth"])
     fault("fractional-steps", 411, 5, el+["steps"], 2.5)
     fault("too-many-steps", 412, 5, el+["steps"], 4097)
@@ -158,6 +192,17 @@ if rect:
     fault("reserved-cell", 411, 6, el+["glass"], "constructor")
     fault("null-width", 411, 6, el+["frame", "width"], None)
     fault("louvre-limit", 412, 7, el+["v"], [0, 1200])
+if arch:
+    fault("portal-arch", 411, 8, el+["arch"])
+    fault("surround-ped", 411, 9, el+["surround", "ped"])
+    fault("portal-rise", 409, 8, el+["arch", "rise"], 0)
+    fault("portal-bars", 411, 8, el+["frame", "transoms"], None)
+    fault("portal-width", 411, 8, el+["frame", "width"])
+    fault("fractional-ring", 411, 8, el+["ring", "n"], 5.5)
+    fault("ring-limit", 412, 8, el+["ring", "n"], 4097)
+    fault("ring-cell", 410, 8, el+["ring", "material"], "missing")
+    fault("frame-depth", 411, 10, el+["frame", "depth"], None)
+    fault("column-cap", 411, 11, el+["cap"])
 (work / "faults.json").write_text(json.dumps(faults))
 
 # Independently check every added input with the full Python emitter and the
@@ -185,7 +230,7 @@ for item in list(cases.values())[153:]:
         for k, nums in fields.items():
             arrays["out"+k].extend(np.asarray(nums).ravel())
     truth.append(entry)
-assert len(truth) == (48 if rect else 18)
+assert len(truth) == (72 if arch else 48 if rect else 18)
 for k, nums in arrays.items():
     ext, dtype = (".u32", "<u4") if k == "outT" else (".f64", "<f8")
     np.asarray(nums, dtype).tofile(work / (k + ext))

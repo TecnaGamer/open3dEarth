@@ -13,17 +13,17 @@ import {quantise} from "../instr/js/facade_quant.mjs";
 import * as fixturesModule from "./r25a_fixtures.mjs";
 import * as E from "../instr/js/facade_expand.mjs";
 
-const rect=process.argv.includes("--rect");
-const coverage=rect?await import("./r26a_coverage.mjs"):null;
-const base="/tmp/claude-1000/"+(rect?"r26a":"r25c"),work=base+"/",target=base+"-target/";
-const [mode="all",exe=target+"release/r25_decode"]=process.argv.slice(2).filter(x=>x!=="--rect");
+const arch=process.argv.includes("--arch"),rect=process.argv.includes("--rect"),elements=arch||rect;
+const coverage=elements?await import("./r26a_coverage.mjs"):null;
+const base="/tmp/claude-1000/"+(arch?"r26b":rect?"r26a":"r25c"),work=base+"/",target=base+"-target/";
+const [mode="all",exe=target+"release/r25_decode"]=process.argv.slice(2).filter(x=>x!=="--rect"&&x!=="--arch");
 const full=mode==="all";
 const module=new WebAssembly.Module(read(target+"wasm32-unknown-unknown/release/o3e_reader.wasm"));
 const wasm=new WebAssembly.Instance(module).exports, glue=instantiate(module);
 assert.equal(wasm.r25_no_fma(),1);
 const math={sin:wasm.o3e_sin,cos:wasm.o3e_cos,atan2:wasm.o3e_atan2,hypot:wasm.o3e_hypot,sqrt:wasm.r25_sqrt};
-E.setMath(math); E.setStub(!rect);
-if(rect)E.setElementFilter(coverage.selected);
+E.setMath(math); E.setStub(!elements);
+if(elements)E.setElementFilter(coverage.selected);
 const site="/home/tecnagamer/open3dearth-data/instr5/site_r24c2",build="11d01dc0870ed760";
 const dir=site+"/tiles/fellspoint/"+build,index=JSON.parse(read(dir+"/index.json"));
 assert.equal(index.build,build); assert.equal(index.objects.format,2);
@@ -31,8 +31,16 @@ const table=read(site+"/instr/facade_tables.json"),tables=JSON.parse(table);
 const sha=b=>createHash("sha256").update(b).digest();
 assert.equal(sha(table).toString("hex"),index.objects.tables_sha256);
 const source=read(new URL("../instr/js/facade_expand.mjs",import.meta.url),"utf8");
-const internals=await import("data:text/javascript;base64,"+Buffer.from(source+"\nexport {Out,cell,spandrels}").toString("base64"));
+const internals=await import("data:text/javascript;base64,"+Buffer.from(source+"\nexport {Out,cell,spandrels,archGeom,arc}").toString("base64"));
 internals.setMath(math);
+if(arch){
+  // Probe the pure geometry only. Never expand the malformed wire frames in JS.
+  const [uc,cy,r,,angles]=internals.archGeom(1,3,2,0);
+  assert.equal(r,Infinity);
+  const coordinates=internals.arc(uc,cy,r,angles).flat();
+  assert.equal(coordinates.length,10);
+  assert(coordinates.every(x=>!Number.isFinite(x)));
+}
 const u32=n=>{const b=Buffer.alloc(4); b.writeUInt32LE(n); return b;};
 const field=b=>Buffer.concat([u32(b.length),b]);
 const frame=(a,s,m,probe=false,pairs=coverage?.pairs)=>Buffer.concat([Buffer.from(probe?"Q":pairs?"R":"W"),
@@ -124,7 +132,7 @@ function probe(input,tap){
 }
 const parts=new Map();
 function oracle(input,label,check=true,corpus){
-  const obs=rect&&corpus?coverage.observe(corpus,label,input,internals.expandBuilding,tables.const.WALL_PREFIX):null;
+  const obs=elements&&corpus?coverage.observe(corpus,label,input,internals.expandBuilding,tables.const.WALL_PREFIX):null;
   const a=new Writer(),b=new Writer(),c=new Writer();
   const tap=t=>{
     obs?.tap(t);
@@ -193,6 +201,28 @@ function difference(a,b,level){
   }
   return "byte="+i+" js="+a[i]+" rust="+b[i];
 }
+// Compare actual tap floats on selected elements only. Wall fills share
+// the arc computation, so counting whole buildings alone cannot prove this.
+const mathDiff={F:{},V:{}};
+function compareMath(core,engine,corpus){
+  let p=0;
+  assert.equal(core.length,engine.length);
+  while(p<core.length-4){
+    const tag=[core[p+1],core[p+2],core[p+3]].join("/");
+    const nv=core.readUInt32LE(p+16), start=p+24+core.readUInt32LE(p+20);
+    assert(core.subarray(p,start).equals(engine.subarray(p,start)));
+    const end=start+64*nv;
+    if(core[p+1]){
+      assert(coverage.selected(core[p+2],core[p+3]));
+      const diff=mathDiff[corpus];
+      diff[tag]??=0;
+      for(let i=start;i<end;i+=8)
+        if(!Object.is(core.readDoubleLE(i),engine.readDoubleLE(i)))diff[tag]++;
+    }
+    p=end;
+  }
+  assert.equal(p,core.length-4);
+}
 const levels=["A","B","segments","C","D0","D2"];
 const hashes=levels.map(()=>createHash("sha256"));
 const byTile=[];
@@ -208,7 +238,8 @@ function compare(ref,rows,label,names){
     if(k<0)continue;
     failed++;
     // Prefer the unaliased five-material zone-gap witness for lazy insertion.
-    if(first && !(k===1 && names?.[j]==="zones-0"))continue;
+    // Pin the width .86, rise .43, top 3 witness when several arches differ.
+    if(first && !(k===1 && names?.[j]==="zones-0") && !(arch && names?.[j]==="archTop-0"))continue;
     first=label+" building="+(j+1)+(names?" fixture="+names[j]:"")+" "+levels[k]+" "+difference(r[k],rows[j][k],k);
   }
 }
@@ -235,7 +266,7 @@ async function suite(label,[a,s,m],tile){
   E.setTables(tb);internals.setTables(tb);
   const names=label==="V"?JSON.parse(fixture("families.json")):null;
   if(names){
-    assert.equal(names.length,rect?201:171);assert.equal(new Set(names).size,names.length);assert.equal(layouts.length,names.length);
+    assert.equal(names.length,arch?225:rect?201:171);assert.equal(new Set(names).size,names.length);assert.equal(layouts.length,names.length);
     const {fixtures}=fixturesModule;
     const expected=[0,1,2].flatMap(i=>Object.keys(fixtures(i)).map(k=>k+"-"+i));
     assert.deepEqual(names.slice(0,153),expected);
@@ -243,7 +274,7 @@ async function suite(label,[a,s,m],tile){
   }
   const n=layouts.length;
   const items=layouts.map((layout,i)=>({layout,...shells[i],...fm.b[i]}));
-  if(full&&rect&&names)filterControl(items,names,[a,s,m]);
+  if(full&&elements&&names)filterControl(items,names,[a,s,m]);
   const corpus=names?"V":label.startsWith("F/")?"F":null;
   const ref=items.map((x,j)=>oracle(x,names?.[j]??label,true,corpus));
   const input=frame(a,s,m,label==="probe"),bytes=ref.flat().reduce((n,b)=>n+b.length+4,0);
@@ -262,6 +293,7 @@ async function suite(label,[a,s,m],tile){
         E.setMath(null);
         for(const [j,x] of items.entries()){
           const other=oracle(x,label,false);
+          if(arch)compareMath(ref[j][0],other[0],corpus);
           if(names){if(!other[0].equals(ref[j][0]))syntheticEngine++;continue;}
           if(!other[0].equals(ref[j][0]))engine++;
           if(!ref[(j+1)%n][0].equals(rows[j][0]))neighbor++;
@@ -388,8 +420,9 @@ if(full){
   await suite("parents",inputs("parents"));
   const [,s,m]=inputs("parents");
   const faults=JSON.parse(fixture("faults.json"));
-  assert.equal(Object.keys(faults).length,rect?20:12);
-  if(rect){assert.equal(faults["missing-depth"],411);assert.equal(faults["fractional-steps"],411);}
+  assert.equal(Object.keys(faults).length,arch?30:rect?20:12);
+  if(arch){assert.equal(faults["portal-arch"],411);assert.equal(faults["surround-ped"],411);assert.equal(faults.rise,409);}
+  if(elements){assert.equal(faults["missing-depth"],411);assert.equal(faults["fractional-steps"],411);}
   for(const [key,code] of Object.entries(faults)){
     const input=frame(fixture(key+".bad"),s,m);
     assert.equal(native([input])[0],code,key);assert.equal(wasmRun(input,65536),code,key);
@@ -416,12 +449,17 @@ if(full||mode==="F"){
   if(full){
     console.log({engine,syntheticEngine,neighbor,count,triangles,parts:[...parts]});
     assert(engine+syntheticEngine>0&&neighbor>0);
+    if(arch)for(const [corpus,tags] of Object.entries(mathDiff)){
+      const changed=Object.values(tags).reduce((a,b)=>a+b,0);
+      assert(changed>0);
+      console.log("engine vs core",corpus,changed,JSON.stringify(tags));
+    }
     for(const [k,h] of hashes.entries())console.log(levels[k],h.digest("hex"));
     assert.equal(byTile.length,26);
     if(!first)console.log(["corpus,buildings,"+levels.join(","),...byTile].join("\n"));
   }
 }
-if(rect&&["all","F","V"].includes(mode))coverage.checkCoverage(mode);
+if(elements&&["all","F","V"].includes(mode))coverage.checkCoverage(mode);
 E.setElementFilter(null);E.setStub(false);E.setMath(null);
 if(first){console.error("DIFF "+first+" failingBuildings="+failed);process.exitCode=1;}
 else {assert(parts.size);console.log("clean PASS",mode);}

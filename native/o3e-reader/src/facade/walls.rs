@@ -1,4 +1,5 @@
 //! Band rectangles, clipped source triangles, spandrel fills and released soups.
+pub use super::elements_arch::spandrels;
 use super::{
     emit::{self, Out, Tag, Vertex, NONE},
     geom2d::{area, clip, det, merge, sort_tuples, Point, Rect},
@@ -8,30 +9,8 @@ use super::{
 use crate::{
     error::{Code::*, Result},
     fmath::{self, js_max, js_min, js_sign},
-    value::{count, name, Value},
+    value::{name, Value},
 };
-use std::f64::consts::PI;
-
-pub fn spandrels([a, c, _, v1]: Rect, rise: f64) -> Result<[Vec<Point>; 2]> {
-    let h = 0.5 * (c - a);
-    let uc = 0.5 * (a + c);
-    let radius = (h * h + rise * rise) / (2. * rise);
-    let cy = v1 - radius;
-    let vs = v1 - rise;
-    let ta = fmath::atan2(vs - cy, h);
-    let nh = js_max(2., ((0.5 * PI - ta) / (PI / 12.) - 1e-9).ceil().trunc());
-    let mut arc = Vec::new();
-    for i in 0..count(2. * nh + 1.)? {
-        let t = PI - ta - (PI - 2. * ta) * f64::from(i) / (2. * nh);
-        arc.push([uc + radius * fmath::cos(t), cy + radius * fmath::sin(t)]);
-    }
-    let m = arc.len() / 2;
-    let mut left = vec![[a, v1]];
-    let mut right = vec![[c, v1]];
-    left.extend(arc.iter().take(m.saturating_add(1)));
-    right.extend(arc.iter().skip(m));
-    Ok([left, right])
-}
 
 #[derive(Clone, Copy)]
 pub struct Material<'a> {
@@ -292,7 +271,7 @@ pub fn soup(out: &mut Out, part: u8, mat: &str, raw: &[f64], [ru, rv]: Point) ->
     for chunk in raw.chunks(9) {
         let c = triangle(chunk)?;
         let [x, y, z] = emit::normal(c);
-        let len = js_max((x * x + y * y + z * z).sqrt(), 1e-18);
+        let len = js_max(fmath::sqrt(x * x + y * y + z * z), 1e-18);
         let n = [x / len, y / len, z / len];
         let axis = emit::dominant(n);
         for p in c {

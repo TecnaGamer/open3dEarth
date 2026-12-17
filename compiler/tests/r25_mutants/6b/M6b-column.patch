@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_arch.rs
++++ b/o3e-reader/src/facade/elements_arch.rs
+@@ -457,5 +457,5 @@
+             for (k, next) in (0..12).zip(1..=12) {
+                 let (p, q) = (angle(k), angle(next % 12));
+-                let m = if k < 11 { 0.5 * (p + q) } else { p + PI / 12. };
++                let m = if k < 12 { 0.5 * (p + q) } else { p + PI / 12. };
+                 self.quad(
+                     24,

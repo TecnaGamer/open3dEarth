@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_arch.rs
++++ b/o3e-reader/src/facade/elements_arch.rs
+@@ -243,5 +243,5 @@
+         let wf = -self.depth + 0.07;
+         self.frame_front(g, 23, fw, wf, fm, glass)?;
+-        let chord = |x: f64| fmath::sqrt(js_max(g.radius * g.radius - x * x, 0.));
++        let chord = |x: f64| fmath::sqrt(js_max(g.radius * g.radius + x * x, 0.));
+         let ytop = |u: f64| {
+             if u > a && u < c {

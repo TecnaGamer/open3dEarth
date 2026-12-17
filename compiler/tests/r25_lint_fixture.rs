@@ -24,6 +24,7 @@ x.rem_euclid();
 x.round();
 x.signum();
 x.sin();
+x.sqrt();
 x.sort_unstable();
 x.sort_unstable_by();
 x.sort_unstable_by_key();

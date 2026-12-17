@@ -526,7 +526,7 @@ pub use decode_test::r25_live;
 #[cfg(feature = "r25-harness")]
 #[no_mangle]
 pub extern "C" fn r25_sqrt(x: f64) -> f64 {
-    x.sqrt()
+    fmath::sqrt(x)
 }
 
 #[cfg(feature = "r25-harness")]

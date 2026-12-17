@@ -1,0 +1,10 @@
+M6b-1 KILLED T-6x-1 F b3a21f6c37df2ed7 DIFF F/4 building=1 A record=1632 tag=10.1 float=3 js=bfaa2e5c7c877091 rust=bfaa3db061f74f23 failingBuildings=4
+M6b-1 KILLED T-6x-2 V b3a21f6c37df2ed7 DIFF V building=202 fixture=archTop-0 A record=3 tag=10.1 float=3 js=3fefb9ea92ec689c rust=3fefcc7d8c64135f failingBuildings=6
+M6b-2 KILLED T-6x-1 F fd54d229c33de1b6 DIFF F/4 building=1 A record=13 tag=10.1 float=18 js=401cfabb8b1a789a rust=401cfabb8b1a789b failingBuildings=6
+M6b-edge KILLED T-6x-2 V cc2f75870c1c6ec1 DIFF V building=208 fixture=portalEdge-0 A record=24 tag=23.2 header=7369 js=2 rust=1 failingBuildings=3
+M6b-spring KILLED T-6x-2 V 82cc9b2bd78d990a DIFF V building=208 fixture=portalEdge-0 A record=26 tag=23.3 header=7961 js=3 rust=4 failingBuildings=3
+M6b-column KILLED T-6x-1 F 2202b072cd80ac8c DIFF F/15 building=1 A record=5659 tag=24.0 float=0 js=405cf8d83d4ed6da rust=405cf77399e930c9 failingBuildings=3
+M6b-ring KILLED T-6x-1 F 275acc889374129d DIFF F/4 building=1 A record=38 tag=22.0 float=0 js=c02a0b4f4d45f31a rust=c029fe86dce9bf92 failingBuildings=5
+M6b-transom KILLED T-6x-2 V b60701581889399e DIFF V building=6 fixture=archBar-0 A record=23 tag=25.1 header=6777 js=1 rust=2 failingBuildings=3
+M6b-chord KILLED T-6x-2 V 1ca4b9dca6a4a420 DIFF V building=18 fixture=portal-0 A record=25 tag=23.1 float=18 js=3fff2f1a3448a93b rust=3fff333333333333 failingBuildings=9
+clean PASS 7bdde039f43946f4 oracle 5b43323ec7bbbf5312566f2ad1477a6584336cb4d1280148fda365ec3f3bddb9
