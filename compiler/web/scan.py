@@ -17,6 +17,7 @@ import hashlib
 import importlib.util
 import json
 import math
+import re
 import zlib
 from pathlib import Path
 
@@ -649,13 +650,33 @@ def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny,
     geo_types = {b"GEO2", b"GMAT", b"HGRD"}
     out = {"objects": len(named), "facade_parts": 0, "geometry_parts": 0}
 
+    sources = {f: base / f for f in named}
+    if "manifest" in index:
+        from . import object_store
+        for f, n in named.items():
+            if f != f"o/{n['id']}{O5.SUFFIX}":
+                raise ScanError("object not keyed to its tile")
+            try:
+                stored = object_store.path(site, n["obj"].get("sha256"))
+                if (stored.is_symlink() or stored.parent.is_symlink() or (site / "objects").is_symlink()
+                        or (base / "o").is_symlink() or sources[f].is_symlink()
+                        or not stored.is_file() or not stored.samefile(sources[f])):
+                    raise ScanError("manifest stored object digest path mismatch")
+            except (O5.ObjectError, OSError) as e:
+                raise ScanError("invalid stored object digest") from e
+            sources[f] = stored
+
     def decoded():
         files = sorted(named)
-        size = 16 if budget else max(1, len(files))
+        from .diskbudget import StitchReservation
+        # Stitch recovery owns the stage subtree. A standalone GC scan
+        # keeps all temporary output outside the live site.
+        scratch = site if isinstance(budget, StitchReservation) else site.parent if budget else None
+        size = 16
         for i in range(0, len(files), size):
             batch = files[i:i + size]
-            with tempfile.TemporaryDirectory(prefix="o3e_obj_scan_", dir=site if budget else None) as td:
-                pairs = [(base / f, Path(td) / f"{j}.o3i") for j, f in enumerate(batch)]
+            with tempfile.TemporaryDirectory(prefix="o3e_obj_scan_", dir=scratch) as td:
+                pairs = [(sources[f], Path(td) / f"{j}.o3i") for j, f in enumerate(batch)]
                 if budget:
                     budget.check(sum(named[f]["obj"]["raw"] for f in batch), path=td)
                 try:
@@ -729,17 +750,16 @@ def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny,
     return out
 
 
-def _site_index(ip, snapshots, expected_frames):
+def _site_index(ip, pin_path, snapshots, expected_frames):
     from . import build, manifest
     base = ip.parent
-    latest = base.parent / "latest.json"
     lib = base / "materials.json"
     try:
         data = ip.read_bytes()
         index = manifest.loads(data)
         materials = lib.read_bytes()
         library = manifest.loads(materials)
-        raw = latest.read_bytes() if latest.exists() else None
+        raw = pin_path.read_bytes() if pin_path.exists() else None
         pin = manifest.loads(raw) if raw is not None else {}
         if ("manifest_sha256" in pin or "manifest" in index or "objects" in index or (base / "o").exists()
                 or any("obj" in n for n in index["nodes"])):
@@ -757,7 +777,7 @@ def _site_index(ip, snapshots, expected_frames):
                     or any(type(n["lvl"]) is not int or n["children"] != ref["children"]
                            for n, ref in zip(nodes, linked))):
                 raise ScanError("invalid manifest hierarchy")
-            for path, content in ((ip, data), (latest, raw), (lib, materials)):
+            for path, content in ((ip, data), (pin_path, raw), (lib, materials)):
                 snapshots[path] = hashlib.sha256(content).digest()
         return index, library
     except ScanError:
@@ -766,18 +786,59 @@ def _site_index(ip, snapshots, expected_frames):
         raise ScanError("invalid or mismatched site manifest") from e
 
 
+def release_indexes(site, snapshots=None, expected_frames=None, expected_base=None):
+    """Resolve one current release per area before opening any historical pins."""
+    from . import manifest
+    snapshots = {} if snapshots is None else snapshots
+    paths = sorted(site.glob("tiles/*/*/index.json"))
+    if not paths:
+        raise ScanError("site without a tile index")
+    current = {}
+    managed = (site / "objects").exists()
+    for area in (site / "tiles").iterdir():
+        latest = area / "latest.json"
+        if managed:
+            if not area.is_dir() or not latest.is_file():
+                raise ScanError("missing area or latest manifest")
+            for release in area.iterdir():
+                if release != latest and not (release / "index.json").is_file():
+                    raise ScanError("missing retained release index")
+        if not latest.is_file():
+            continue
+        try:
+            data = latest.read_bytes()
+            pin = manifest.loads(data)
+            if managed or "manifest_sha256" in pin:
+                if not re.fullmatch("[0-9a-f]{16}", pin["build"]) or "manifest_sha256" not in pin:
+                    raise ScanError("invalid current manifest name")
+                base = area / pin["build"]
+                if base / "index.json" not in paths:
+                    raise ScanError("missing current manifest")
+                current[area] = base
+                snapshots[latest] = hashlib.sha256(data).digest()
+        except (ValueError, TypeError, KeyError, OSError) as e:
+            raise ScanError("invalid latest manifest pointer") from e
+    if expected_base is not None and expected_base not in current.values():
+        raise ScanError("staged release is not current")
+    for ip in paths:
+        base, area = ip.parent, ip.parent.parent
+        active = current.get(area) == base
+        pin_path = area / "latest.json" if active or area not in current else base / "pin.json"
+        frames = expected_frames if active and expected_base in (None, base) else None
+        index, library = _site_index(ip, pin_path, snapshots, frames)
+        if "manifest" in index and area not in current:
+            raise ScanError("missing current manifest pointer")
+        yield ip, index, library, frames
+
+
 def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRef | None = None, *,
-              budget=None, expected_frames=None) -> dict:
+              budget=None, expected_frames=None, expected_base=None) -> dict:
     site = Path(site)
     marks = {}
     stats = {"tiles": 0, "pack_tiles": 0, "text_files": 0, "triangles": 0}
-    idx_paths = sorted(site.glob("tiles/*/*/index.json"))
-    if not idx_paths:
-        raise ScanError("site without a tile index")
     snapshots = {}
-    for ip in idx_paths:
+    for ip, index, library, frames in release_indexes(site, snapshots, expected_frames, expected_base):
         base = ip.parent
-        index, library = _site_index(ip, snapshots, expected_frames)
         scan_library(library, site)
         for v in index.get("views", []):
             if zone is not None and not zone.point_clear(v["target"][0], v["target"][1]) \
@@ -833,7 +894,17 @@ def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRe
         if stats["pack_tiles"] != stats["tiles"]:
             raise ScanError("pack tiles and tile files differ in number")
         if "objects" in index or (base / "o").exists() or any("obj" in n for n in index["nodes"]):
-            r5 = scan_objects(site, base, index, library, zone, deny, budget=budget, expected_frames=expected_frames)
+            r5 = scan_objects(site, base, index, library, zone, deny, budget=budget, expected_frames=frames)
+            if "manifest" in index:
+                from . import manifest
+                pin_file = base / "pin.json"
+                try:
+                    data = pin_file.read_bytes()
+                    if manifest.loads(data) != manifest.pointer(index):
+                        raise ScanError("release pin mismatch")
+                    snapshots[pin_file] = hashlib.sha256(data).digest()
+                except (OSError, ValueError) as e:
+                    raise ScanError("invalid release pin") from e
             for k, v in r5.items():
                 stats["tile_" + k] = stats.get("tile_" + k, 0) + v
         elif "facades" in index or (base / "f").exists() or any("fac" in n for n in index["nodes"]):

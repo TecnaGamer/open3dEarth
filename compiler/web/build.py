@@ -24,6 +24,7 @@ import shutil
 import tempfile
 import time
 import zlib
+from contextlib import ExitStack
 from pathlib import Path
 
 import numpy as np
@@ -926,8 +927,32 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                         msrc[mat] = (generic["amats"], generic["pkg"])
 
     out.parent.mkdir(parents=True, exist_ok=True)
-    stage = Path(tempfile.mkdtemp(prefix=".web1_", dir=out.parent))
-    try:
+    with ExitStack() as stack:
+        budget, expected = None, {}
+        if geoms is not None and geoms.fmt == 2:
+            from . import object_store, stitch_cache
+            from .diskbudget import DiskBudget
+            budget = DiskBudget(out.parent)
+            stack.enter_context(budget.stitch_batch(out.parent, 0))
+            stack.enter_context(stitch_cache.publisher(out))
+            # A city work tree must be separate from the output. Use the
+            # output itself as the stable district transaction identity.
+            transaction = stitch_cache.StitchCache(out, out)
+            object_store.check_journals(out)
+            budget.check(4096, path=out.parent)
+            transaction.start(budget)
+            stack.callback(transaction.discard_stage)
+            stage = transaction.stage
+        else:
+            stage = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix=".web1_", dir=out.parent)))
+
+        def write(path, data):
+            if budget:
+                data = data.encode() if isinstance(data, str) else data
+                budget.check(len(data), path=stage)
+                expected[path.relative_to(stage).as_posix()] = hashlib.sha256(data).hexdigest()
+            _write(path, data)
+
         library, nodes = {}, {}
         for name, m in rel["materials"].items():
             library[BASE_PREFIX + name] = base_material(name, m)
@@ -1118,7 +1143,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                     data, ext = _encode(src, px, ck[2], slot in ("roughnessMap", "aoMap"))
                     fn = "materials/" + hashlib.sha256(data).hexdigest()[:32] + ext
                     if not (stage / fn).exists():
-                        _write(stage / fn, data)
+                        write(stage / fn, data)
                         tex_bytes += len(data)
                     tex_cache[ck] = fn
                 library[name]["maps"][slot] = tex_cache[ck]
@@ -1164,7 +1189,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             try:
                 if geoms.fmt == 2:
                     from .tilewriter import Writer
-                    writer = Writer(stage / ".obj_objects", deny, measure_geometry=True)
+                    writer = Writer(stage / ".obj_objects", deny, measure_geometry=True, budget=budget)
                     obj_info = dict(writer.write_tiles(geoms.format2_tiles(stage / ".fac_objects", fac_info)))
                     geo_info = {k: v["geo"] for k, v in obj_info.items() if v["geo"]}
                     geoms.check_report = {"totals": writer.geo_totals}
@@ -1191,7 +1216,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             if any(n["bbox"] is None for n in index_nodes):
                 raise BuildError("a tile has neither a GLB nor an object")
         if obj_info is not None:
-            obj_files = O5.site_files(stage)
+            obj_files = O5.site_files(stage, budget=budget)
             if fac_info is not None:
                 shutil.rmtree(stage / ".fac_objects")
         # start views (route cameras and overviews kept only when clear of the zone) are part of the build identity
@@ -1227,7 +1252,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             n["file"] = f"t/{n['id']}.glbz"
             if obj_info is not None:
                 n["sha256"] = hashlib.sha256(blobs[n["id"]]).hexdigest()
-            _write(stage / base / n["file"], blobs[n["id"]])
+            write(stage / base / n["file"], blobs[n["id"]])
         for k, members in sorted(packs.items()):
             head = {"tiles": {}}
             body, off = [], 0
@@ -1239,7 +1264,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                 off += len(blobs[m["id"]])
             hj = json.dumps(head, separators=(",", ":")).encode()
             hj = hj + b" " * (hdr_guess - 8 - len(hj))
-            _write(stage / base / f"packs/{k[0]}_{k[1]}.o3p", b"O3P1" + len(hj).to_bytes(4, "little") + hj + b"".join(body))
+            write(stage / base / f"packs/{k[0]}_{k[1]}.o3p", b"O3P1" + len(hj).to_bytes(4, "little") + hj + b"".join(body))
         if fac_info is not None and obj_info is None:    # INSTR-3: one object per L2 tile (no pack, no ranges: br)
             (stage / base / "f").mkdir(parents=True, exist_ok=True)
             for v in fac_info.values():
@@ -1279,41 +1304,35 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
         else:
             latest = {"build": build_id}
             index["build"] = build_id
-        _write(stage / base / "materials.json", materials)
-        _write(stage / base / "index.json", json.dumps(index, separators=(",", ":")))
+        write(stage / base / "materials.json", materials)
+        write(stage / base / "index.json", json.dumps(index, separators=(",", ":")))
         # reader shell, vendored three.js r147, credits
         for f in STATIC:
-            shutil.copyfile(HERE / "static" / f, stage / f)
+            write(stage / f, (HERE / "static" / f).read_bytes())
         for name, src in THREE_FILES.items():
-            _write(stage / "vendor" / name, (Path(three_dir) / src).read_bytes())
-        shutil.copyfile(REPO / "LICENSE", stage / "LICENSE.txt")
+            write(stage / "vendor" / name, (Path(three_dir) / src).read_bytes())
+        write(stage / "LICENSE.txt", (REPO / "LICENSE").read_bytes())
         cdoc = {k: v for k, v in doc.items() if k not in ("sources",)}
-        _write(stage / "credits.json", json.dumps(cdoc, indent=1, sort_keys=True))
-        _write(stage / "credits/index.html", credits_html(doc, {"area": area_title, "build": build_id}))
+        write(stage / "credits.json", json.dumps(cdoc, indent=1, sort_keys=True))
+        write(stage / "credits/index.html", credits_html(doc, {"area": area_title, "build": build_id}))
         if sorted(logos or {}) != sorted(x["name"] for x in doc.get("logos") or []):
             raise BuildError("the credits page names logos that were not loaded (load_logos)")
         for name, data in sorted((logos or {}).items()):          # WEB-5: required brand marks (Terms s.11)
-            _write(stage / "credits" / name, data)
-        _write(stage / f"tiles/{area}/latest.json", json.dumps(latest))
-        stats = scan.scan_site(stage, zone, deny, generic=gref)
+            write(stage / "credits" / name, data)
         if obj_info is not None:
-            from .stitch_cache import publisher, _exchange, _sync, _tree
-            with publisher(out):
-                _tree(stage, sync=True)
-                if out.exists():
-                    _exchange(stage, out)  # finally removes only the retired generation
-                else:
-                    stage.rename(out)
-                    stage = None
-                _sync(out.parent)
+            # Mixed builds assigned GLB offsets before the manifest ID was known.
+            expected = {name.replace(".release/", base + "/", 1) if name.startswith(".release/") else name: sha
+                        for name, sha in expected.items()}
+            expected.update(obj_files)
+            reused = object_store.prepare(out, stage, index, latest, expected, budget)
+        write(stage / f"tiles/{area}/latest.json", json.dumps(latest))
+        stats = scan.scan_site(stage, zone, deny, generic=gref, budget=budget,
+                               expected_base=stage / base if budget else None)
+        if obj_info is not None:
+            transaction.publish(expected)
         else:
-            if out.exists():
-                shutil.rmtree(out)
-            stage.rename(out)
-            stage = None
-    finally:
-        if stage is not None:
-            shutil.rmtree(stage, ignore_errors=True)
+            from .object_store import install_legacy
+            install_legacy(stage, out)
     sizes = {lv: sum(n["bytes"] for n in index_nodes if n["lvl"] == lv) for lv in (0, 1, 2)}
     return {"status": "OK", "build": build_id, "site": str(out), "tiles": {lv: sum(1 for n in index_nodes if n["lvl"] == lv)
             for lv in (0, 1, 2)}, "tile_bytes": sizes, "texture_bytes": tex_bytes, "textures": len(set(tex_cache.values())),
@@ -1335,7 +1354,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             **({"objects": {"format": 2, "objects": len(obj_info), "object_bytes": sum(v["bytes"] for v in obj_info.values()),
                             "object_raw_bytes": sum(v["raw"] for v in obj_info.values()),
                             "by_level": {lv: sum(v["bytes"] for k, v in obj_info.items() if k[0] == lv) for lv in (0, 1, 2)},
-                            "check": obj_rep["totals"]}} if obj_info is not None else {}),
+                            "reused": len(reused), "check": obj_rep["totals"]}} if obj_info is not None else {}),
             "seconds": round(time.time() - t0, 1)}
 
 

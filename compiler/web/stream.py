@@ -317,7 +317,8 @@ def stitch_streamed(work, region_path, out_dir, denylist_path, three_dir, data_r
     try:
         if instr_format == 1:
             return _stitch(*args, None)
-        from .stitch_cache import StitchCache, publisher
+        from .stitch_cache import publisher
+        from .object_store import DigestCache
         work = Path(work)
         if out.resolve().is_relative_to(work.resolve()) or work.resolve().is_relative_to(out.resolve()):
             raise StitchError("city work and site must be separate")
@@ -327,7 +328,7 @@ def stitch_streamed(work, region_path, out_dir, denylist_path, three_dir, data_r
             with publisher(out):
                 # Recover the last publication even if this run's stores no
                 # longer pass validation or its new reservation cannot fit.
-                return _stitch(*args, budget, StitchCache(out, work))
+                return _stitch(*args, budget, DigestCache(out, work))
     except (StoreError, WB.BuildError, geoms.GeomError, objects5.ObjectError, scan.ScanError,
             OSError, json.JSONDecodeError) as e:
         if instr_format == 2:
@@ -706,7 +707,6 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
             packs = {}
             (stage / base).mkdir(parents=True, exist_ok=True)
             (stage / objects5.DIR).rename(stage / base / objects5.DIR)
-            expected.update({f"{base}/{objects5.DIR}/{rec['file']}": rec["sha256"] for rec in obj_info.values()})
         else:
             packs = {}
             for n in index_nodes:
@@ -751,17 +751,22 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
             if format2:
                 budget.complete(len(data))
             write(stage / rel, data)
+        if format2:
+            from .object_store import prepare
+            reused = prepare(out, stage, index, latest, expected, budget)
+            reused.update(rec["sha256"] for rec in cache.hits.values())
         write(stage / f"tiles/{area}/latest.json", json.dumps(latest))
         phases["written"] = rss_mb()
-        stats = scan.scan_site(stage, zone, deny, budget=budget, expected_frames=expected_frames)
+        stats = scan.scan_site(stage, zone, deny, budget=budget, expected_frames=expected_frames,
+                               expected_base=stage / base if format2 else None)
         phases["scanned"] = rss_mb()
         if format2:
             budget.scratch = 0
+            cache.remember(obj_info)
             cache.publish(expected)
         else:
-            if out.exists():
-                shutil.rmtree(out)
-            stage.rename(out)
+            from .object_store import install_legacy
+            install_legacy(stage, out)
     sizes = {lv: sum(n.get("obj", n)["bytes"] for n in index_nodes if n["lvl"] == lv) for lv in (0, 1, 2)}
     return {"status": "OK", "build": build_id, "site": str(out), "tiles": {lv: sum(1 for n in index_nodes if n["lvl"] == lv)
             for lv in (0, 1, 2)}, "tile_bytes": sizes, "texture_bytes": tex_bytes, "textures": len(set(tex_cache.values())),
@@ -771,7 +776,7 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
                             "object_raw_bytes": sum(v["raw"] for v in fac_info.values()), "dropped": fac_drop,
                             "frames": frames}} if fac_info is not None else {}),
             **({"objects": {"format": 2, "objects": len(obj_info), "object_bytes": sum(sizes.values()),
-                            "reused": cache.reused}} if format2 else {}),
+                            "reused": len(reused), "resumed": cache.reused}} if format2 else {}),
             "tile_files": bool(tile_files) and not format2, "chunks": len(stores), "rss": phases, "seconds": round(time.time() - t0, 1)}
 
 

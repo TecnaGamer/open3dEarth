@@ -119,6 +119,9 @@ def test_replacement_crashes(city, tmp_path, monkeypatch):
     city("fresh", instr_format=2)
     new = files(tmp_path / "fresh")
     assert new != old
+    # C-4a (D3): publication is additive, so an installed release holds the union of old and
+    # new objects, not a byte copy of a clean second site; unchanged names keep one object.
+    union = old | new
     original = stitch_cache._exchange
     for i in range(20):
         def interrupt(a, b):
@@ -127,26 +130,26 @@ def test_replacement_crashes(city, tmp_path, monkeypatch):
             assert files(site) == old
             if i % 2:
                 original(a, b)
-                assert files(site) == new
+                assert files(site) == union
                 assert files(a if b == site else b) == old
             die()
 
         with monkeypatch.context() as m:
             m.setattr(stitch_cache, "_exchange", interrupt)
             killed(lambda: city(instr_format=2))
-        assert files(site) == (new if i % 2 else old)
+        assert files(site) == (union if i % 2 else old)
         if i % 2:
             # Simulate a torn new generation before restart verifies it.
             (site / "tiles/test/latest.json").write_bytes(b"{")
     city(instr_format=2)
-    assert files(site) == new
+    assert files(site) == union
     assert not list(tmp_path.glob(".site.stitch-*"))
 
 
 def test_separate_volume_boundary_and_no_aggregate_cap(tmp_path):
     home, output = Space(FLOOR), Space(300_000_000_000)
     device = lambda path: 1 if Path(path) == Path("/home") else 2
-    budget = diskbudget.DiskBudget(tmp_path, device=device, statvfs=lambda p: (home if device(p) == 1 else output)(p))
+    budget = diskbudget.DiskBudget(tmp_path, device=device, pool=device, statvfs=lambda p: (home if device(p) == 1 else output)(p))
     with budget.stitch_reservation(tmp_path, output.free - 100, 100) as owner:
         with pytest.raises(diskbudget.DiskFloor):
             budget.check(1)
@@ -292,3 +295,41 @@ def test_recover_before_reopening_stores(city, tmp_path, monkeypatch, state):
     (tmp_path / "held").rename(store_path)
     city(instr_format=2)
     assert files(site) == new
+
+
+def test_cli_recovers_before_minimum(city, tmp_path, monkeypatch, capsys):
+    from compiler.web import __main__ as cli
+    site, work = tmp_path / "site", tmp_path / "work"
+    site.mkdir()
+    (site / "old").write_bytes(b"safe")
+    exchange = stitch_cache._exchange
+
+    def stop(a, b):
+        exchange(a, b)
+        die()
+
+    with monkeypatch.context() as m:
+        m.setattr(stitch_cache, "_exchange", stop)
+        killed(lambda: city(instr_format=2))
+    root = next(tmp_path.glob(".site.stitch-*"))
+    assert (root / "publish.json").is_file()
+    (site / "tiles/test/latest.json").write_bytes(b"{")
+    args = ["city-stitch", "--work", str(work), "--out", str(site),
+            "--region", str(build.REPO / "compiler/real/regions/fellspoint_place3_cv9r.json"),
+            "--three", str(tmp_path), "--data-root", str(tmp_path)]
+    with monkeypatch.context() as m:
+        budget = Space(FLOOR + diskbudget.MIN_JOB - 1).budget(work)
+        m.setattr(diskbudget, "DiskBudget", lambda _: budget)
+        m.setattr(stream, "stitch_streamed", lambda *a, **kw: pytest.fail("started new stitch"))
+        for lock in (diskbudget.run_lock(work), stitch_cache.publisher(site)):
+            with lock:
+                assert cli.main(args) == 1
+                assert json.loads(capsys.readouterr().out.splitlines()[-1])["status"] == "REFUSED"
+                assert (root / "publish.json").is_file()
+                assert (site / "tiles/test/latest.json").read_bytes() == b"{"
+        assert cli.main(args) == 3
+        assert json.loads(capsys.readouterr().out.splitlines()[-1])["status"] == "disk_floor"
+        assert files(site) == {Path("old"): b"safe"}
+        assert not (root / "publish.json").exists() and not (root / "site").exists()
+    monkeypatch.setattr(os, "statvfs", Space(FLOOR + 50_000_000_000))
+    assert cli.main(args) == 0 and not root.exists()
