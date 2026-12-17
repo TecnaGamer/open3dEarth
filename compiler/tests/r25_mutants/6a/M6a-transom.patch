@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_rect.rs
++++ b/o3e-reader/src/facade/elements_rect.rs
+@@ -251,5 +251,5 @@
+             self.pane(12, [m - h, m + h, lo, hi], wf, fm)?;
+         }
+-        if present(fr.get("transom")?) {
++        if truthy(fr.get("transom")?) {
+             let t = v0 + (v1 - v0) * fr.field("transom")?.num()?;
+             self.pane(12, [ai, ci, t - 0.03, t + 0.03], wm, fm)?;

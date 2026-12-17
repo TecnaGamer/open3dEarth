@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/walls.rs
++++ b/o3e-reader/src/facade/walls.rs
+@@ -70,5 +70,5 @@
+     zones
+         .iter()
+-        .find(|z| z.range[0] <= v && v < z.range[1])
++        .find(|z| z.range[0] <= v && v <= z.range[1])
+         .map(|z| z.mat)
+ }

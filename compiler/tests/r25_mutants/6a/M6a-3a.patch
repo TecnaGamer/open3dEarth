@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_rect.rs
++++ b/o3e-reader/src/facade/elements_rect.rs
+@@ -452,5 +452,5 @@
+                 let ny = d - base;
+                 let nz = hi - lo;
+-                let k = fmath::hypot(ny, nz);
++                let k = (ny * ny + nz * nz).sqrt();
+                 self.quad(
+                     38,

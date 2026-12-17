@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_rect.rs
++++ b/o3e-reader/src/facade/elements_rect.rs
+@@ -295,5 +295,5 @@
+         )?;
+         let h = v1 - v0;
+-        let n = fmath::hypot(h, splay);
++        let n = (h * h + splay * splay).sqrt();
+         self.quad(
+             15,

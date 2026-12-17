@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/elements_rect.rs
++++ b/o3e-reader/src/facade/elements_rect.rs
+@@ -234,5 +234,5 @@
+             self.pane(12, r, wf, fm)?;
+         }
+-        if truthy(Some(fr.get_or("sides", &Value::Bool(true))?)) {
++        if !present(fr.get("sides")?) || truthy(fr.get("sides")?) {
+             let inner = [ai, ci, lo, hi];
+             for (p, n) in inside(inner, back, wf) {

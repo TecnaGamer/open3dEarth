@@ -13,14 +13,17 @@ import {quantise} from "../instr/js/facade_quant.mjs";
 import * as fixturesModule from "./r25a_fixtures.mjs";
 import * as E from "../instr/js/facade_expand.mjs";
 
-const work="/tmp/claude-1000/r25c/",target="/tmp/claude-1000/r25c-target/";
-const [mode="all",exe=target+"release/r25_decode"]=process.argv.slice(2);
+const rect=process.argv.includes("--rect");
+const coverage=rect?await import("./r26a_coverage.mjs"):null;
+const base="/tmp/claude-1000/"+(rect?"r26a":"r25c"),work=base+"/",target=base+"-target/";
+const [mode="all",exe=target+"release/r25_decode"]=process.argv.slice(2).filter(x=>x!=="--rect");
 const full=mode==="all";
 const module=new WebAssembly.Module(read(target+"wasm32-unknown-unknown/release/o3e_reader.wasm"));
 const wasm=new WebAssembly.Instance(module).exports, glue=instantiate(module);
 assert.equal(wasm.r25_no_fma(),1);
 const math={sin:wasm.o3e_sin,cos:wasm.o3e_cos,atan2:wasm.o3e_atan2,hypot:wasm.o3e_hypot,sqrt:wasm.r25_sqrt};
-E.setMath(math); E.setStub(true);
+E.setMath(math); E.setStub(!rect);
+if(rect)E.setElementFilter(coverage.selected);
 const site="/home/tecnagamer/open3dearth-data/instr5/site_r24c2",build="11d01dc0870ed760";
 const dir=site+"/tiles/fellspoint/"+build,index=JSON.parse(read(dir+"/index.json"));
 assert.equal(index.build,build); assert.equal(index.objects.format,2);
@@ -32,7 +35,8 @@ const internals=await import("data:text/javascript;base64,"+Buffer.from(source+"
 internals.setMath(math);
 const u32=n=>{const b=Buffer.alloc(4); b.writeUInt32LE(n); return b;};
 const field=b=>Buffer.concat([u32(b.length),b]);
-const frame=(a,s,m,probe=false)=>Buffer.concat([Buffer.from(probe?"Q":"W"),sha(table),field(table),field(a),field(s),field(m)]);
+const frame=(a,s,m,probe=false,pairs=coverage?.pairs)=>Buffer.concat([Buffer.from(probe?"Q":pairs?"R":"W"),
+  ...(pairs&&!probe?[field(Buffer.from(pairs.flat()))]:[]),sha(table),field(table),field(a),field(s),field(m)]);
 const fixture=k=>read(work+k);
 const inputs=k=>["fac","sh","fm"].map(ext=>fixture(k+"."+ext));
 
@@ -119,13 +123,16 @@ function probe(input,tap){
   return {mats:o.m,rejected:0,segments};
 }
 const parts=new Map();
-function oracle(input,label,check=true){
+function oracle(input,label,check=true,corpus){
+  const obs=rect&&corpus?coverage.observe(corpus,label,input,internals.expandBuilding,tables.const.WALL_PREFIX):null;
   const a=new Writer(),b=new Writer(),c=new Writer();
   const tap=t=>{
+    obs?.tap(t);
     a.record(t);
     if(check)parts.set(t.part,(parts.get(t.part)??0)+1);
   };
   const result=(label==="probe"?probe:E.expandBuilding)(input,tap);
+  obs?.end();
   const {segments,mats,rejected}=result;
   if(label.startsWith("zones-"))assert.deepEqual([...mats.values()].map(m=>m.nv),[0,8,4,4,8]);
   if(label.startsWith("fill-")){
@@ -205,13 +212,30 @@ function compare(ref,rows,label,names){
     first=label+" building="+(j+1)+(names?" fixture="+names[j]:"")+" "+levels[k]+" "+difference(r[k],rows[j][k],k);
   }
 }
+// An unmatched nonempty selector still executes the element rules. Its
+// complete result must match skipping the dispatch, down to empty entries.
+function filterControl(items,names,args){
+  const disabled=frame(...args,false,[[255,0]]), stub=frame(...args,false,null);
+  const [a,b]=native([disabled,stub]);
+  assert(a.equals(b)&&a.equals(wasmRun(disabled,a.length))&&a.equals(wasmRun(stub,a.length)));
+  const rows=split(a,items.length);
+  try {
+    E.setElementFilter(()=>false);
+    for(const [j,x] of items.entries()){
+      const ref=oracle(x,names[j],false);
+      assert(ref.every((v,k)=>v.equals(rows[j][k])),names[j]);
+    }
+  } finally {
+    E.setElementFilter(coverage.selected);
+  }
+}
 async function suite(label,[a,s,m],tile){
   const {layouts}=decodeRecords(a),shells=decodeShell(s,layouts),fm=decodeRecords(m);
   const tb={...tables,stone_repeat:fm.lib.stone_repeat};
   E.setTables(tb);internals.setTables(tb);
   const names=label==="V"?JSON.parse(fixture("families.json")):null;
   if(names){
-    assert.equal(names.length,171);assert.equal(layouts.length,names.length);
+    assert.equal(names.length,rect?201:171);assert.equal(new Set(names).size,names.length);assert.equal(layouts.length,names.length);
     const {fixtures}=fixturesModule;
     const expected=[0,1,2].flatMap(i=>Object.keys(fixtures(i)).map(k=>k+"-"+i));
     assert.deepEqual(names.slice(0,153),expected);
@@ -219,7 +243,9 @@ async function suite(label,[a,s,m],tile){
   }
   const n=layouts.length;
   const items=layouts.map((layout,i)=>({layout,...shells[i],...fm.b[i]}));
-  const ref=items.map((x,j)=>oracle(x,names?.[j]??label));
+  if(full&&rect&&names)filterControl(items,names,[a,s,m]);
+  const corpus=names?"V":label.startsWith("F/")?"F":null;
+  const ref=items.map((x,j)=>oracle(x,names?.[j]??label,true,corpus));
   const input=frame(a,s,m,label==="probe"),bytes=ref.flat().reduce((n,b)=>n+b.length+4,0);
   const copies=full&&tile?3:1;
   const outputs=native(Array(copies).fill(input));
@@ -362,7 +388,8 @@ if(full){
   await suite("parents",inputs("parents"));
   const [,s,m]=inputs("parents");
   const faults=JSON.parse(fixture("faults.json"));
-  assert.equal(Object.keys(faults).length,12);
+  assert.equal(Object.keys(faults).length,rect?20:12);
+  if(rect){assert.equal(faults["missing-depth"],411);assert.equal(faults["fractional-steps"],411);}
   for(const [key,code] of Object.entries(faults)){
     const input=frame(fixture(key+".bad"),s,m);
     assert.equal(native([input])[0],code,key);assert.equal(wasmRun(input,65536),code,key);
@@ -394,5 +421,7 @@ if(full||mode==="F"){
     if(!first)console.log(["corpus,buildings,"+levels.join(","),...byTile].join("\n"));
   }
 }
+if(rect&&["all","F","V"].includes(mode))coverage.checkCoverage(mode);
+E.setElementFilter(null);E.setStub(false);E.setMath(null);
 if(first){console.error("DIFF "+first+" failingBuildings="+failed);process.exitCode=1;}
 else {assert(parts.size);console.log("clean PASS",mode);}

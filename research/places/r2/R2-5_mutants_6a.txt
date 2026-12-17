@@ -1,0 +1,11 @@
+M6a-1 KILLED T-6x-1 F 4da1ac036b57a22d DIFF F/1 building=1 A record=310 tag=39.0 float=2 js=4002ce075f6fd220 rust=4007faacd9e83e42 failingBuildings=1176
+M6a-2 KILLED T-6x-1 F b05bfb28bce110ce DIFF F/1 building=14 A record=263 tag=40.0 float=5 js=8000000000000000 rust=0000000000000000 failingBuildings=65
+M6a-3 KILLED T-6x-1 F 26a86e634689c13d DIFF F/6 building=17 A record=910 tag=38.0 float=3 js=3fee4521769f3946 rust=3fee4521769f3947 failingBuildings=4
+M6a-3a KILLED T-6x-1 F 8ca242df24dead3a DIFF F/6 building=17 A record=910 tag=38.0 float=3 js=3fee4521769f3946 rust=3fee4521769f3947 failingBuildings=4
+M6a-3b SURVIVED T-6x-1 F 53c8328189f6bd5c
+M6a-3b KILLED T-6x-2 V 53c8328189f6bd5c DIFF V building=181 fixture=jack-101 A record=20 tag=15.0 float=3 js=bfeb82f927874ddc rust=bfeb82f927874ddb failingBuildings=3
+M6a-zone KILLED T-6x-2 V 9f94ac5d9cbb08e4 DIFF V building=1 fixture=painted-0 A record=1 tag=10.0 header=45 js=103 rust=100 failingBuildings=9
+M6a-sides KILLED T-6x-4 hostile 1a70c0a42fcfe7c9 DIFF hostile building=7 A record=9 tag=13.0 header=2400 js=13 rust=12 failingBuildings=1
+M6a-sill KILLED T-6x-4 hostile e29cc21dff9b9e8d DIFF hostile building=5 A record=4 tag=12.0 header=920 js=12 rust=10 failingBuildings=1
+M6a-transom KILLED T-6x-4 hostile db4e16bfce32ebe2 DIFF hostile building=6 A record=13 tag=12.0 header=3584 js=12 rust=13 failingBuildings=1
+clean PASS a47da685cca757a5 oracle 7fcfde2646ee07bfdc57cb307e8cf48c83b1ff83e5e6a11904644581468e3d95

@@ -135,9 +135,18 @@ fn assign<'a>(layout: &'a Value, segs: &[Segment], out: &mut Out) -> Result<Vec<
     Ok(rows)
 }
 
-// 6a–c replace this one stub. Resolve the selected surface even in stub mode.
-fn emit_element(_out: &mut Out, _seg: &Segment, _target: &Target, _mat: Material) -> Result<()> {
-    Ok(())
+fn emit_element(out: &mut Out, seg: &Segment, target: &Target, mat: Material) -> Result<()> {
+    #[cfg(feature = "r25-harness")]
+    if out.element_parts == Some(&[]) {
+        return Ok(()); // W frames still exercise the 5c stub.
+    }
+    match target.tag.etype {
+        1..=5 | 9 | 12 | 13 | 15 | 16 => {
+            super::elements_rect::emit(out, seg, target.tag, target.element, target.rect, mat)
+        }
+        // Portal, column and projecting elements await 6b/c.
+        _ => Ok(()),
+    }
 }
 
 pub fn expand_building<'a>(
@@ -147,11 +156,19 @@ pub fn expand_building<'a>(
     b: &'a Value,
     stone_repeat: [f64; 2],
 ) -> Result<(Out<'a>, Vec<Segment>)> {
+    expand(Out::new(tables, b, stone_repeat)?, layout, shell)
+}
+
+pub(crate) fn expand<'a>(
+    mut out: Out<'a>,
+    layout: &Value,
+    shell: &Shell,
+) -> Result<(Out<'a>, Vec<Segment>)> {
     if shell.segs.len() != layout.field("walls")?.list()?.len() {
         return Err(RecordMismatch.at(0));
     }
     let segs = make_segments(&shell.segs)?;
-    let mut out = Out::new(tables, b, stone_repeat)?;
+    let tables = out.tables;
     let base = Material::read(tables, layout.field("wall_material")?)?;
     let zones = Value::list_or_empty(layout.get("wall_zones")?)?
         .iter()

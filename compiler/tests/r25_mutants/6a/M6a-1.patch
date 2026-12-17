@@ -1,0 +1,17 @@
+--- a/o3e-reader/src/facade/emit.rs
++++ b/o3e-reader/src/facade/emit.rs
+@@ -326,5 +326,5 @@
+     ) -> Result<()> {
+         let uv = uv.unwrap_or([[0., 0.], [1., 0.], [1., 1.], [0., 1.]]);
+-        for (face, p, n) in [
++        let mut ordered = [
+             (
+                 'f',
+@@ -352,5 +352,6 @@
+                 [1., 0., 0.],
+             ),
+-        ] {
++        ]; if tag.part == 39 { ordered.swap(0, 1); }
++        for (face, p, n) in ordered {
+             if faces.contains(face) {
+                 self.quad(tag, mat, seg, p.to_vec(), n, uv.to_vec(), false)?;

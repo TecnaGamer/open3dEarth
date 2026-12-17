@@ -10,7 +10,8 @@ import numpy as np
 from beamng import facade
 from compiler.instr import records, shell
 
-work = Path("/tmp/claude-1000/r25c")
+rect = sys.argv[1:] == ["--rect"]
+work = Path("/tmp/claude-1000") / ("r26a" if rect else "r25c")
 work.mkdir(exist_ok=True)
 source = """
 import {fixtures} from './compiler/tests/r25a_fixtures.mjs';
@@ -60,6 +61,31 @@ for j in (316, 320, 324):
     element["arch"]["rise"] = j/1000
     cases[f"archSteps-{j}"] = b
 
+if rect:
+    # Include the low-count class/part combinations missing from the original
+    # targets. Also exercise both materials for clipped spandrels and gaps.
+    for i in range(3):
+        for label, source, kind in (("shopPlain", "shopDoor", "shop"),
+                                    ("balconyPaint", "painted", "balcony_door"),
+                                    ("balconyTrim", "defaults", "balcony_door"),
+                                    ("balconyJack", "mullions", "balcony_door"),
+                                    ("shopDoorFrame", "shop", "shop_door")):
+            b = clone(cases[f"{source}-{i}"])
+            b["layout"]["walls"][0]["elements"][0]["type"] = kind
+            cases[f"{label}-{i}"] = b
+        for label, source in (("gapZone", "gable"), ("gapSpan", "gable"), ("fillZone", "paintedArch"),
+                              ("fillSpan", "paintedArch")):
+            b = clone(cases[f"{source}-{i}"])
+            b["layout"]["walls"][0]["spans"] = clone(cases[f"zones-{i}"]["layout"]["walls"][0]["spans"])
+            if label.endswith("Zone"):
+                b["layout"]["wall_zones"] = clone(cases[f"painted-{i}"]["layout"]["wall_zones"])
+            cases[f"{label}-{i}"] = b
+        # Fells does not distinguish core hypot from a direct sqrt on jack arches.
+        b = clone(cases[f"mullions-{i}"])
+        height = (101, 102, 106)[i]
+        b["layout"]["walls"][0]["elements"][0]["lintel"].update(h=height/1000, splay=0.06)
+        cases[f"jack-{height}"] = b
+
 write("valid", list(cases.values()))
 (work / "families.json").write_text(json.dumps(list(cases)))
 write("probe", [cases["soups-0"], dict(cases["soups-0"], mats={})])
@@ -78,20 +104,34 @@ empty["segs"][0]["src"] = []
 gap = clone(cases["soups-0"])
 tri = gap["segs"][0]["src"]
 gap["segs"][0]["src"] = [*tri, *[x+4.0005 if j % 3 == 0 else x for j, x in enumerate(tri)]]
-write("hostile", [overlap, empty, gap, dict(cases["soups-0"], mats={"brick_brown": ""}, roof="")],
-      validate=False, quantum=100)
+hostile = [overlap, empty, gap, dict(cases["soups-0"], mats={"brick_brown": ""}, roof="")]
+if rect:
+    for base, path, value in (("defaults", ["sill"], {}), ("defaults", ["frame", "transom"], 0),
+                              ("defaults", ["frame", "sides"], None), ("band", ["faces"], "rf")):
+        b = clone(cases[base+"-0"])
+        e = b["layout"]["walls"][0]["elements"][0]
+        for key in path[:-1]:
+            e = e[key]
+        e[path[-1]] = value
+        hostile.append(b)
+write("hostile", hostile, validate=False, quantum=100)
 # Always precede a fault with a building that has already emitted successfully.
 parents = [cases[k+"-0"] for k in ("soups", "paintedArch", "noCandidate", "zones")]
+if rect:
+    parents.extend(cases[k+"-0"] for k in ("band", "steps", "defaults", "louvred"))
 write("parents", parents)
 faults = {}
 
 
-def fault(label, code, i, path, replacement):
+def fault(label, code, i, path, replacement=...):
     rows = clone(parents)
     target = rows[i]["layout"]
     for k in path[:-1]:
         target = target[k]
-    target[path[-1]] = replacement
+    if replacement is ...:
+        del target[path[-1]]
+    else:
+        target[path[-1]] = replacement
     faults[label] = code
     (work / (label+".bad")).write_bytes(records.encode_records(dict(layouts=[x["layout"] for x in rows])))
 
@@ -109,15 +149,22 @@ fault("triple", 411, 1, el+["u"], [1, 3, 4])
 fault("rise", 409, 1, el+["arch", "rise"], 0)
 fault("bad-v", 411, 2, el+["v"], None)
 fault("bad-arch", 411, 1, el+["arch"], True)
+if rect:
+    fault("missing-depth", 411, 4, el+["depth"])
+    fault("fractional-steps", 411, 5, el+["steps"], 2.5)
+    fault("too-many-steps", 412, 5, el+["steps"], 4097)
+    fault("bad-faces", 411, 4, el+["faces"], None)
+    fault("bad-cell", 410, 6, el+["glass"], "missing")
+    fault("reserved-cell", 411, 6, el+["glass"], "constructor")
+    fault("null-width", 411, 6, el+["frame", "width"], None)
+    fault("louvre-limit", 412, 7, el+["v"], [0, 1200])
 (work / "faults.json").write_text(json.dumps(faults))
 
-# Independently check new arch inputs with the full Python emitter and the
+# Independently check every added input with the full Python emitter and the
 # unfiltered facade_check command. Original 153 have R2-5a truth evidence.
 
 truth, arrays = [], {k: [] for k in ("in", "outP", "outN", "outUV", "outT")}
-for key, item in cases.items():
-    if not key.startswith(("fill-", "sine-", "archSteps-")):
-        continue
+for item in list(cases.values())[153:]:
     layout = item["layout"]
     segments = [facade.Segment(s["n"], s["d"], s["src"]) for s in item["segs"]]
     facade._chain_phase(segments)
@@ -138,7 +185,7 @@ for key, item in cases.items():
         for k, nums in fields.items():
             arrays["out"+k].extend(np.asarray(nums).ravel())
     truth.append(entry)
-assert len(truth) == 18
+assert len(truth) == (48 if rect else 18)
 for k, nums in arrays.items():
     ext, dtype = (".u32", "<u4") if k == "outT" else (".f64", "<f8")
     np.asarray(nums, dtype).tofile(work / (k + ext))

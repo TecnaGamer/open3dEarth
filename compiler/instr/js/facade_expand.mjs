@@ -27,6 +27,10 @@ export function setTables(t) {
 let M = Math;
 let stubElements = false;
 export function setStub(enabled) { stubElements = enabled === true; }
+// Oracle diagnostics only. Select element writes before even an empty material
+// can be inserted. Walls (including cuts and fills) and soups bypass quad.
+let elementFilter = null;
+export function setElementFilter(filter) { elementFilter = filter; }
 export function setMath(fns) {
   if (fns === null) { M = Math; return; }
   for (const key of ["sin", "cos", "atan2", "hypot", "sqrt"])
@@ -362,6 +366,7 @@ class Trace {
     this.sub = sub;
   }
   record(d, start, kind = 0) {
+    if (this.tap === null) return;
     const {etype, part, sub, seg, wall, elem} = this;
     this.tap({kind, etype, part, sub, seg, wall, elem, nv: d.nv - start, name: this.names.get(d),
       P: new Float64Array(d.P.slice(3 * start)), N: new Float64Array(d.N.slice(3 * start)),
@@ -375,7 +380,8 @@ class Out {
     this.m = new Map();
     this.mats = mats || null;          // null: plain facade.Out (no library)
     this.roof = roof;
-    this.trace = tap === null ? null : new Trace(tap);
+    this.filter = elementFilter;
+    this.trace = tap === null && !this.filter ? null : new Trace(tap);
   }
   rename(key) {
     if (this.mats === null || key.startsWith(TB.const.LIB_PREFIX)) return key;
@@ -397,6 +403,7 @@ class Out {
     return d;
   }
   quad(mat, seg, pts, nrm, uv, twoSided = false) {
+    if (this.filter && !this.filter(this.trace.part, this.trace.sub)) return;
     const [u0, v0, w0] = pts[0], [u1, v1, w1] = pts[1], [u2, v2, w2] = pts[2];
     const e1 = [u1 - u0, v1 - v0, w1 - w0], e2 = [u2 - u0, v2 - v0, w2 - w0];
     const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];

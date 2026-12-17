@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/emit.rs
++++ b/o3e-reader/src/facade/emit.rs
+@@ -312,5 +312,5 @@
+             pts.reverse();
+             uv.reverse();
+-            self.emit(tag, mat, seg, &pts, n.map(|x| -x), &uv)?;
++            self.emit(tag, mat, seg, &pts, n.map(|x| 0. - x), &uv)?;
+         }
+         Ok(())

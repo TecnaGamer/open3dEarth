@@ -61,6 +61,8 @@ pub struct Out<'a> {
     pub rejected: u32,
     #[cfg(feature = "r25-harness")]
     pub trace: Vec<Append>,
+    #[cfg(feature = "r25-harness")]
+    pub(crate) element_parts: Option<&'a [u8]>,
     total: usize,
     name_bytes: usize,
 }
@@ -115,6 +117,8 @@ impl<'a> Out<'a> {
             name_bytes: 0,
             #[cfg(feature = "r25-harness")]
             trace: Vec::new(),
+            #[cfg(feature = "r25-harness")]
+            element_parts: None,
         })
     }
     pub fn materials(&self) -> impl Iterator<Item = &Mesh> {
@@ -286,6 +290,12 @@ impl<'a> Out<'a> {
         mut uv: Vec<Point>,
         two_sided: bool,
     ) -> Result<()> {
+        #[cfg(feature = "r25-harness")]
+        if let Some(parts) = self.element_parts {
+            if !parts.chunks_exact(2).any(|p| p == [tag.part, tag.sub]) {
+                return Ok(());
+            }
+        }
         let [a, b, c, ..] = pts.as_slice() else {
             return Err(RecordShape.at(0));
         };

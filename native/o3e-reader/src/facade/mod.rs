@@ -10,7 +10,8 @@ use crate::{
     streams::{product, size, sum, vec_for},
 };
 
-mod driver;
+pub(crate) mod driver;
+mod elements_rect;
 pub mod emit;
 pub mod geom2d;
 pub mod records;

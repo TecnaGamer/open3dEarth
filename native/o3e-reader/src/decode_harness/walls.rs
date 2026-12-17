@@ -5,8 +5,9 @@ use crate::{
     bytes::Reader,
     error::{Code::*, Result},
     facade::{
+        driver,
         emit::{Out, Tag},
-        expand_building, records,
+        records,
         segments::Segment,
         shell,
     },
@@ -136,8 +137,12 @@ fn probe(o: &mut Out, s: &Segment) -> Result<()> {
     mixed[3] = [1., 1.];
     o.quad(tag, mat, s, p, [0., 0., 1.], mixed.to_vec(), true)
 }
-pub(super) fn run(mut r: Reader, probe_only: bool) -> Result<Vec<u8>> {
+pub(super) fn run(mut r: Reader, mode: u8) -> Result<Vec<u8>> {
     if !crate::fmath::no_fma() {
+        return Err(Argument.at(0));
+    }
+    let parts = if mode == b'R' { field(&mut r)? } else { &[] };
+    if parts.len() % 2 != 0 || parts.len() > 512 {
         return Err(Argument.at(0));
     }
     let mut tables = Tables::default();
@@ -151,13 +156,14 @@ pub(super) fn run(mut r: Reader, probe_only: bool) -> Result<Vec<u8>> {
     let repeat = fm.field("lib")?.field("stone_repeat")?.pair()?;
     let mut w = Writer::default();
     for ((layout, shell), b) in layouts.iter().zip(shells).zip(fm.field("b")?.list()?) {
-        let (o, segs) = if probe_only {
-            let mut o = Out::new(tb, b, repeat)?;
+        let mut o = Out::new(tb, b, repeat)?;
+        let (o, segs) = if mode == b'Q' {
             let segs = crate::facade::segments::make_segments(&shell.segs)?;
             probe(&mut o, segs.first().ok_or(RecordShape.at(0))?)?;
             (o, segs)
         } else {
-            expand_building(tb, layout, &shell, b, repeat)?
+            o.element_parts = Some(parts);
+            driver::expand(o, layout, &shell)?
         };
         w.section(|w| w.tap(&o))?;
         w.section(|w| w.arrays(&o))?;

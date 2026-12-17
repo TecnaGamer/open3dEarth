@@ -1,12 +1,16 @@
 #!/bin/bash
 # Run from the project root. Requires the installed offline toolchain.
 set -eu
-export TMPDIR=/tmp/claude-1000/r25c
-export CARGO_TARGET_DIR=/tmp/claude-1000/r25c-target
+case "${1-}" in
+    "") export TMPDIR=/tmp/claude-1000/r25c ;;
+    --rect) export TMPDIR=/tmp/claude-1000/r26a ;;
+    *) exit 2 ;;
+esac
+export CARGO_TARGET_DIR="${TMPDIR}-target"
 mkdir -p "$TMPDIR"
 P=/home/tecnagamer/open3dearth-data/envs/py/bin/python
 nice -n 19 taskset -c 15 "$P" -I -B compiler/tests/r25_lint.py
-nice -n 19 taskset -c 15 "$P" -I -B compiler/tests/r25c_inputs.py
+nice -n 19 taskset -c 15 "$P" -I -B compiler/tests/r25c_inputs.py "$@"
 nice -n 19 taskset -c 15 node compiler/instr/js/facade_check.mjs "$TMPDIR" --rounds 1
 runner=$PWD/compiler/instr/js/r2_runner.mjs
 (
@@ -24,9 +28,12 @@ runner=$PWD/compiler/instr/js/r2_runner.mjs
     nice -n 19 taskset -c 15 cargo build --locked --release -p o3e-reader --features r25-harness --lib --target wasm32-unknown-unknown --offline -j1
 )
 for pass in 1 2; do
-    nice -n 19 taskset -c 15 node compiler/tests/test_r25c_walls.mjs all > "$TMPDIR/run-$pass.log"
+    nice -n 19 taskset -c 15 node compiler/tests/test_r25c_walls.mjs all "$@" > "$TMPDIR/run-$pass.log"
 done
 cmp "$TMPDIR/run-1.log" "$TMPDIR/run-2.log"
-sed -n '/^corpus,buildings,/,$p' "$TMPDIR/run-1.log" | sed '$d' > "$TMPDIR/digests.csv"
+sed -n '/^corpus,buildings,/,/^etype,part,/p' "$TMPDIR/run-1.log" | sed '$d' > "$TMPDIR/digests.csv"
+if [[ ${1-} == --rect ]]; then
+    sed -n '/^etype,part,/,$p' "$TMPDIR/run-1.log" | sed '$d' > "$TMPDIR/census.csv"
+fi
 sed '/^corpus,buildings,/,$d' "$TMPDIR/run-1.log"
 tail -1 "$TMPDIR/run-1.log"
