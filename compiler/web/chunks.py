@@ -688,7 +688,7 @@ def kill_session(sid: int, sig) -> int:
 
 
 def kill_orphans(pidfile: Path, wait_s: float = 30.0) -> int:
-    """CITY-1: a step this scheduler started (its session leader pid + start time recorded in `pidfile` by run_cmd) that
+    """CITY-1: a step this scheduler started (boot, session leader pid and start recorded by run_cmd) that
     outlived its scheduler (SIGKILL, crash) is stopped before its chunk is built again: SIGTERM to its own session, then
     SIGKILL after wait_s. A reused pid (other start time) is never signalled. -> processes signalled"""
     import signal
@@ -702,7 +702,7 @@ def kill_orphans(pidfile: Path, wait_s: float = 30.0) -> int:
         return 0
     pid, start = int(rec.get("pid", -1)), rec.get("start")
     n = 0
-    if pid > 0 and start is not None and _proc_start(pid) == start:
+    if pid > 0 and _same_process(rec):
         n = kill_session(pid, signal.SIGTERM)
         t0 = time.time()
         while _proc_start(pid) == start and time.time() - t0 < wait_s:
@@ -724,7 +724,7 @@ def run_cmd(cmd, cwd, log_path, env_extra=None, stats=None, stop=None, pidfile=N
         p = subprocess.Popen(cmd, cwd=cwd, stdout=lf, stderr=subprocess.STDOUT, env=env, start_new_session=True)
         if pidfile is not None:
             try:
-                atomic_write(Path(pidfile), json.dumps({"pid": p.pid, "start": _proc_start(p.pid)}).encode())
+                atomic_write(Path(pidfile), json.dumps(_process_identity(p.pid)).encode())
             except BaseException:  # a full volume must not leave an untracked writer
                 kill_session(p.pid, signal.SIGKILL)
                 p.wait()
@@ -769,20 +769,41 @@ def _proc_start(pid: int):
     return None if fields[0] == "Z" else int(fields[19])
 
 
-def job_owner(token: str) -> dict:
+def _boot_id():
+    from uuid import UUID
+    return str(UUID(Path("/proc/sys/kernel/random/boot_id").read_text().strip()))
+
+
+def _process_identity(pid):
+    return {"pid": pid, "start": _proc_start(pid), "boot_id": _boot_id()}
+
+
+def _same_process(record):
+    if _proc_start(int(record.get("pid", -1))) != record.get("start") or record.get("start") is None:
+        return False
+    if not record.get("boot_id"):
+        raise ChunkError("cannot verify a live legacy process without boot identity")
+    return record["boot_id"] == _boot_id()
+
+
+def _host_id():
     import socket
-    return {"host": socket.gethostname(), "pid": os.getpid(), "start": _proc_start(os.getpid()), "token": token}
+    return hashlib.sha256(socket.gethostname().encode()).hexdigest()
+
+
+def job_owner(token: str) -> dict:
+    return dict(_process_identity(os.getpid()), host=_host_id(), token=token)
 
 
 def owner_alive(owner: dict) -> bool:
-    """True when the owner process still runs (same host, same pid, same start time: a reused pid is not the owner). An
+    """True when the owner process still runs (same host, boot, pid and start time). An
     owner on another host cannot be checked here and counts as alive."""
     import socket
     if not owner:
         return False
-    if owner.get("host") != socket.gethostname():
+    if owner.get("host") not in (_host_id(), socket.gethostname()):  # also recognize legacy local rows
         return True
-    return _proc_start(int(owner.get("pid", -1))) == owner.get("start") is not None
+    return _same_process(owner)
 
 
 def atomic_write(path: Path, data: bytes, *, budget=None) -> None:
@@ -859,7 +880,13 @@ class JobTable:
     def check_disk(self, n=0, token=None):
         if self.budget:
             with self._locked():
-                self.budget.check(n, self.read()["jobs"], token)
+                doc = self.read()
+                extension = self.budget.check(n, doc["jobs"], token)
+                if extension:
+                    name, size = extension
+                    self._own(doc, name, token)["disk"]["bytes"] = size
+                    self._write(doc)  # charge the replacement table too, before the owner can write
+                    self.log(f"{name}: reservation grew to {size} B, sampled peak {self.budget.peaks[name]} B")
 
     def fits_after_release(self, name):
         """Cancellation decision only. The reservation stays live until the worker exits."""
@@ -1042,7 +1069,7 @@ def run_jobs(table: JobTable, work_fn, workers: int = 1, hold_paths=(), mem_job_
                     halt(exc)
                 release = isinstance(exc, JobStopped) or disk_error(exc) or ev.is_set()
                 if disk_error(exc) and table.budget:
-                    log(f"{name}: disk stop, sampled peak {table.budget.peaks.get(name, 0)} B")
+                    log(f"{name}: disk stop ({exc}), sampled peak {table.budget.peaks.get(name, 0)} B")
                 state = table.fail(name, token, f"{type(exc).__name__}: {exc}", count=not release)
                 log(f"{name}: {state} ({type(exc).__name__})")
             else:

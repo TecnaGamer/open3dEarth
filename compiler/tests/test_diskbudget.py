@@ -24,7 +24,7 @@ class Space:
 
     def budget(self, path, **kw):
         from compiler.web.diskbudget import DiskBudget
-        return DiskBudget(path, statvfs=self, device=lambda p: 1, **kw)
+        return DiskBudget(path, statvfs=self, device=lambda p: 1, pool=lambda p: 1, **kw)
 
 
 def jobs(root, space, names=("a",), amount=100):
@@ -58,7 +58,7 @@ def test_separate_devices_and_guard(tmp_path):
     from compiler.web.diskbudget import DiskBudget, DiskFloor
     home, other = Space(FLOOR + 10), Space(110)
     dev = lambda path: 1 if Path(path) == Path("/home") else 2
-    budget = DiskBudget(tmp_path, device=dev, statvfs=lambda p: (home if dev(p) == 1 else other)(p), guard_bytes=10)
+    budget = DiskBudget(tmp_path, device=dev, pool=dev, statvfs=lambda p: (home if dev(p) == 1 else other)(p), guard_bytes=10)
     budget.check(100)
     other.free -= 1
     with pytest.raises(DiskFloor):
@@ -269,7 +269,7 @@ def test_guarded_batch_refusal_and_owner_growth(tmp_path):
     used = path.stat().st_blocks * 512
     assert 0 < used < 16384
     space.free -= used
-    if budget.dev != budget.home:
+    if budget.work_pool != budget.home:
         # The shim needs separate snapshots when /tmp and /home differ.
         budget.statvfs = lambda p: Space(16384 - used)(p) if p == tmp_path else Space(FLOOR)(p)
     table.check_disk(16384 - used, "mine")
@@ -381,7 +381,204 @@ def test_existing_scratch_and_duplicate_token(tmp_path):
     assert table.claim("live") == "a"
     with pytest.raises(C.ChunkError, match="duplicate"):
         table.claim("live")
-    budget.statvfs = lambda p: Space(9999 + (FLOOR if budget.device(p) == budget.home else 0))(p)
+    budget.statvfs = lambda p: Space(9999 + (FLOOR if budget.pool(p) == budget.home else 0))(p)
     with pytest.raises(DiskFloor):
         table.check_disk()
     assert table.summary()["building"] == 1
+
+
+def test_grow_claim_and_resume_same_estimate(tmp_path):
+    from compiler.web.diskbudget import DiskBudget
+    space = Space(FLOOR + 100_000)
+    seen = []
+
+    def attempt():
+        table = jobs(tmp_path, space, ("kept", "a", "b"), 10_000)
+        table.budget = DiskBudget(tmp_path, statvfs=space, pool=lambda _: "shared")
+
+        def work(name, token, stop):
+            seen.append(name)
+            if name == "a":
+                private = tmp_path / name
+                private.mkdir(exist_ok=True)
+                scratch = private / "scratch"
+                scratch.write_bytes(b"x" * 16384)
+                growth = scratch.stat().st_blocks * 512
+                assert growth > 10_000
+                try:
+                    table.check_disk(30_000, token)
+                    assert table.read()["jobs"][name]["disk"]["bytes"] == growth + 30_000
+                finally:
+                    scratch.unlink()
+            out = tmp_path / (name + ".o3cs")
+            store.write_store(out, {"meta": name}, check=lambda n: table.check_disk(n, token))
+            return out, {}
+
+        return run(table, work), table.read()["jobs"]
+
+    space.free = FLOOR + 29_999
+    status, rows = attempt()
+    assert status["status"] == "disk_floor" and seen == ["kept", "a"]
+    assert rows["a"]["attempts"] == 0 and "disk" not in rows["a"]
+    assert "grow" in rows["a"]["error"]
+    space.free = FLOOR + 100_000
+    status, final = attempt()
+    assert status["done"] == 3 and "status" not in status
+    assert seen == ["kept", "a", "a", "b"]
+    assert rows["kept"] == final["kept"]
+    assert all(r["sha256"] == C.sha256_file(Path(r["output"])) for r in final.values())
+
+
+def test_grow_claim_competes_and_is_atomic(tmp_path, monkeypatch):
+    from compiler.web.diskbudget import DiskFloor
+    space = Space(FLOOR + 100_000)
+    first, other = [jobs(tmp_path, space, ("a", "b", "c"), 10_000) for _ in range(2)]
+    assert first.claim("one") == "a" and other.claim("two") == "b"
+    original = first.path.read_bytes()
+    space.free = FLOOR + 39_999
+    with pytest.raises(DiskFloor):
+        first.check_disk(30_000, "one")
+    assert first.path.read_bytes() == original
+    space.free = FLOOR + 49_999
+
+    def full(*args):
+        raise OSError(errno.ENOSPC, "ledger full")
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "replace", full)
+        with pytest.raises(OSError, match="ledger full"):
+            first.check_disk(30_000, "one")
+    assert first.path.read_bytes() == original and not list(tmp_path.glob("*.tmp"))
+    first.check_disk(30_000, "one")
+    with pytest.raises(DiskFloor):
+        other.claim("three")
+    other.check_disk(10_000, "two")
+    assert other.read()["jobs"]["a"]["disk"]["bytes"] == 30_000
+
+
+def test_shared_pool_layout(tmp_path, monkeypatch):
+    from compiler.web import diskbudget as D
+    work, out = tmp_path / "work", tmp_path / "out"
+    work.mkdir()
+    out.mkdir()
+    ids = {D.HOME: 1, work: 2, out: 3}
+    pools = {p: "shared" for p in ids}
+    space = Space(FLOOR + 30_000)
+    monkeypatch.setattr(D, "_pool_id", pools.get, raising=False)
+    budget = D.DiskBudget(work, device=ids.get, statvfs=space)
+    budget.check(30_000)
+    with pytest.raises(D.DiskFloor):
+        budget.check(30_001)
+    with pytest.raises(D.DiskFloor):
+        with budget.stitch_reservation(out, 30_001, 0):
+            pytest.fail("output in another subvolume escaped the home floor")
+    rows = {"a": dict(state="building", owner=C.job_owner("live"), disk=budget.reserve("a", 20_000, {}))}
+    budget.check(10_000, rows, path=out)
+    with pytest.raises(D.DiskFloor):
+        budget.check(10_001, rows, path=out)
+    with budget.stitch_reservation(out, 20_000, 0):
+        with pytest.raises(D.DiskFloor):
+            budget.check(10_001)
+        pools[out] = "replaced"
+        with pytest.raises(D.DiskFloor):
+            budget.check(0)
+    pools[work] = "replaced"
+    with pytest.raises(D.DiskFloor):
+        budget.check(0)
+
+
+@pytest.mark.parametrize("unknown", ["work", "output"])
+def test_unknown_pool_refused(tmp_path, monkeypatch, unknown):
+    from compiler.web import diskbudget as D
+    work, out = tmp_path / "work", tmp_path / "out"
+    work.mkdir()
+    out.mkdir()
+    bad = work if unknown == "work" else out
+    monkeypatch.setattr(D, "_pool_id", lambda p: None if p == bad else "known", raising=False)
+    with pytest.raises(D.DiskFloor, match="pool"):
+        D.DiskBudget(work, statvfs=Space(FLOOR * 2)).check(1, path=out)
+
+
+def test_reboot_reclaims_job_with_reused_pid_and_start(tmp_path):
+    table = jobs(tmp_path, Space(FLOOR + 19_999), amount=10_000)
+    assert table.claim("first") == "a"
+    doc = table.read()
+    owner = doc["jobs"]["a"]["owner"]
+    owner["boot_id"] = "previous-boot"
+    assert not C.owner_alive(owner)
+    assert C.owner_alive(dict(owner, host="foreign"))
+    C.atomic_write(table.path, json.dumps(doc).encode())
+    assert table.claim("again") == "a"
+    assert table.read()["jobs"]["a"]["owner"]["boot_id"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    assert table.recover() == []
+
+
+def test_grow_claim_with_ample_space_keeps_admission_open(tmp_path):
+    table = jobs(tmp_path, Space(FLOOR + 10**12), ("a", "b"), 1)
+
+    def work(name, token, stop):
+        out = tmp_path / (name + ".o3cs")
+        store.write_store(out, {"meta": name}, check=lambda n: table.check_disk(n, token))
+        return out, {}
+
+    result = run(table, work)
+    assert result["done"] == 2 and "status" not in result
+
+
+def test_work_layout_rejects_nested_mount(tmp_path, monkeypatch):
+    from compiler.web import diskbudget as D
+    work = tmp_path / "test work"
+    work.mkdir()
+    monkeypatch.setattr(D, "_mount_points", lambda: [work, work / "tmp" / "a"], raising=False)
+    with pytest.raises(D.DiskFloor, match="nested mount"):
+        with D.run_lock(work):
+            pytest.fail("unaccounted child filesystem")
+    monkeypatch.setattr(D, "_mount_points", lambda: [work, work.parent, tmp_path / "test worker"])
+    with D.run_lock(work):
+        pass
+
+
+def test_linux_pool_probe(tmp_path, monkeypatch):
+    import ctypes
+    import fcntl
+    from compiler.web import diskbudget as D
+
+    def btrfs(fd, info):
+        info[0] = 0x9123683e
+        return 0
+
+    identity = bytes(range(16))
+
+    def info(fd, request, buf):
+        assert request == 0x8400941f and len(buf) == 1024
+        return bytes(16) + identity + bytes(992)
+
+    monkeypatch.setattr(ctypes, "CDLL", lambda _: SimpleNamespace(fstatfs=btrfs))
+    monkeypatch.setattr(fcntl, "ioctl", info)
+    assert D._pool_id(tmp_path) == "btrfs:" + identity.hex()
+    identity = bytes(16)
+    assert D._pool_id(tmp_path) is None
+
+    def unavailable(*args):
+        raise OSError(errno.EPERM, "FS_INFO unavailable")
+
+    monkeypatch.setattr(fcntl, "ioctl", unavailable)
+    with pytest.raises(D.DiskFloor, match="pool"):
+        D.DiskBudget(tmp_path)
+
+
+def test_output_layout_and_mount_escapes(tmp_path, monkeypatch):
+    from io import BytesIO
+    from compiler.web import diskbudget as D
+    out = tmp_path / "a site"
+    work = tmp_path / "work"
+    work.mkdir()
+    point = os.fsencode(out).replace(b" ", rb"\040")
+    with monkeypatch.context() as m:
+        m.setattr(D, "open", lambda *_: BytesIO(b"1 0 0:1 / " + point + b" rw - tmpfs none rw\n"), raising=False)
+        points = list(D._mount_points())
+    assert points == [out]
+    monkeypatch.setattr(D, "_mount_points", lambda: points)
+    with pytest.raises(D.DiskFloor, match="mount"):
+        with D.run_lock(work, output=out):
+            pytest.fail("attempted to exchange a mount point")

@@ -237,7 +237,7 @@ class SchedulerTests(unittest.TestCase):
             t = self._table(td, ["a"])
             from types import SimpleNamespace
             from compiler.web.diskbudget import DiskBudget, HOME_FLOOR
-            t.budget = DiskBudget(td, device=lambda _: 1,
+            t.budget = DiskBudget(td, device=lambda _: 1, pool=lambda _: 1,
                                   statvfs=lambda _: SimpleNamespace(f_bavail=HOME_FLOOR + 10 * 2**20, f_frsize=1))
             t.requests = {"a": 100 * 2**20}
             summ = C.run_jobs(t, lambda *a: (_ for _ in ()).throw(AssertionError("claimed")), workers=1, poll_s=0.02,
@@ -272,10 +272,10 @@ class SchedulerTests(unittest.TestCase):
             p = subprocess.Popen(["sleep", "60"], start_new_session=True)
             try:
                 pf = Path(td) / "x.step.json"
-                pf.write_text(json.dumps({"pid": p.pid, "start": C._proc_start(p.pid) + 1}))   # a reused pid
+                pf.write_text(json.dumps({"boot_id": C._boot_id(), "pid": p.pid, "start": C._proc_start(p.pid) + 1}))   # a reused pid
                 self.assertEqual(C.kill_orphans(pf, wait_s=1), 0)
                 self.assertIsNone(p.poll())
-                pf.write_text(json.dumps({"pid": p.pid, "start": C._proc_start(p.pid)}))
+                pf.write_text(json.dumps({"boot_id": C._boot_id(), "pid": p.pid, "start": C._proc_start(p.pid)}))
                 self.assertGreaterEqual(C.kill_orphans(pf, wait_s=5), 1)
                 p.wait(timeout=10)
                 self.assertFalse(pf.exists())
@@ -555,6 +555,39 @@ def test_city_pinned_checkout_resume(tmp_path, monkeypatch):
     heads[pin] = heads[main]
     with pytest.raises(C.ChunkError, match="another chunk plan"):
         run()
+
+
+def test_orphan_boot_identity(tmp_path, monkeypatch):
+    import pytest
+    from compiler.web import chunks as C
+    pf = tmp_path / "step.json"
+    signals = []
+    monkeypatch.setattr(C, "kill_session", lambda *args: signals.append(args) or 1)
+    rec = dict(pid=os.getpid(), start=C._proc_start(os.getpid()), boot_id="previous-boot")
+    pf.write_text(json.dumps(rec))
+    assert C.kill_orphans(pf, wait_s=0) == 0
+    assert not signals and not pf.exists()
+    rec.pop("boot_id")
+    pf.write_text(json.dumps(rec))
+    with pytest.raises(C.ChunkError, match="boot"):
+        C.kill_orphans(pf, wait_s=0)
+    assert not signals and pf.exists()
+
+
+def test_run_cmd_records_boot(tmp_path, monkeypatch):
+    from compiler.web import chunks as C
+    pf = tmp_path / "step.json"
+    records = []
+    write = C.atomic_write
+
+    def capture(path, data):
+        records.append(json.loads(data))
+        write(path, data)
+
+    monkeypatch.setattr(C, "atomic_write", capture)
+    C.run_cmd(["true"], tmp_path, tmp_path / "step.log", pidfile=pf)
+    assert records[0]["boot_id"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    assert not pf.exists()
 
 
 if __name__ == "__main__":

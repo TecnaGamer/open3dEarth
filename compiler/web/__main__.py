@@ -150,10 +150,25 @@ def _main(argv):
         else:
             from . import stream as ST
             cfg = CT.load_config(cfg_path)
-            from .diskbudget import DiskBudget
-            # Preliminary gate only. C-2b supplies the exact batch sizes, resume and publish protocol.
+            from . import build, stitch_cache
+            from .diskbudget import DiskBudget, DiskFloor, disk_error, run_lock
+            # An interrupted exchange belongs to the previous run. Reconcile
+            # it even if the next stitch cannot pass the configured minimum.
+            # Keep stream's path exclusions and lock order. Stream rechecks
+            # under both locks in case a publisher intervenes after this pass.
+            work, out = Path(a.work), Path(a.out)
+            w, dest = work.resolve(), out.resolve()
+            if (work.is_dir() and out.parent.is_dir() and not dest.is_relative_to(build.REPO)
+                    and not dest.is_relative_to(w) and not w.is_relative_to(dest)):
+                try:
+                    with run_lock(work, output=out), stitch_cache.publisher(out):
+                        stitch_cache.StitchCache(out, work)
+                except (OSError, ValueError) as exc:
+                    if disk_error(exc):
+                        raise DiskFloor("out of space during publish recovery") from exc
+                    raise CT.CityError(str(exc)) from exc
             budget = DiskBudget(a.work)
-            with budget.stitch_batch(Path(a.out).parent, cfg["disk_min_job_bytes"]):
+            with budget.stitch_batch(out.parent, cfg["disk_min_job_bytes"]):
                 try:
                     r = ST.stitch_streamed(a.work, a.region, a.out, a.denylist, a.three, a.data_root,
                                            area=cfg["area"], area_title=cfg["area_title"], instr_format=2, budget=budget)
