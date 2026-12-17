@@ -460,3 +460,13 @@ There is no new stored instruction format (finding 0.3). New things and their si
 ## 8. Owner decision O1 (recorded by the coordinator, 2026-12-16 about 9:25 PM EST)
 
 The owner chose, through the question UI, that "reader ready" for starting the city build means: facade rules in Rust and NO JavaScript facade code shipped (track P, about 8-10 working days, plus R2-8, R2-9), not the cheaper track-G-only definition. Track G (R2-4e0, R2-4f, GEN-F2) still runs first because it makes the default path safe and reversible and does not conflict with track P. City build and hosting stay on hold until track P and the stored-geometry verification are complete.
+
+## 9. Coordinator decisions on the R2-5n open questions (2026-12-16, about 9:35 PM EST; engineering, not owner-level)
+
+1. 6d criterion: ACCEPTED. The pinned 33 engine-math digests may move; the gate is equality with the hybrid run on core math; pinned-map equality is reported only.
+2. Value model: ACCEPTED, one `Num(f64)`.
+3. Strict domain: ACCEPTED. Rust refuses the 8 classes the JS tolerates (RO-1..8, code 411), consistent with fail-closed decision AE.
+4. The latent `z0 / q` tie rounding difference (shell.py half-even vs o3i_facade.mjs half-up): the JS is the oracle for the port, so the port follows the JS. The Python side is logged as a generator defect to be fixed or proven unreachable in R2-5b (owner: the R2-5b implementer; a test must show whether any real tie occurs in the Fells records). Not blocking R2-5a.
+5. Plan P4 wording corrected as the note says (box faces fixed f, t, b, l, r).
+6. Whether 6d changes the blob `abi` field: undecided; the note's masked-byte set covers both cases, so it does not block.
+Status: R2-5n revision 2 awaits the Gemini re-review; R2-5a/5b start only after ACCEPT or ACCEPT-WITH-RESIDUALS.
