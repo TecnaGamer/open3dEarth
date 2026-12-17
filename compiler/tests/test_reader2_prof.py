@@ -49,7 +49,7 @@ function probe(sc){
 """
 
 
-def simulate(query, reader=None, *, raw=False, compile_probe=False):
+def simulate(query, reader=None, *, raw=False, compile_probe=False, historical_bounds=False):
     # CPU replays share this entry point. Preserve raw + and %2B parser fixtures.
     from urllib.parse import parse_qs
     params = parse_qs(query, keep_blank_values=True)
@@ -62,6 +62,23 @@ def simulate(query, reader=None, *, raw=False, compile_probe=False):
     enabled = "prof=1" in query
     src = SIM.read_text().replace("function makeRenderer()", GL + "function makeRenderer()")
     src = src.replace("return {getExtension:function(){return null;}};", "return gl;")
+    if historical_bounds:
+        # R2-4g. Feed only the historical reader conservative input boxes. Scatter
+        # raw corners up the simulator's parent map independently of reader.js.
+        # The live reader still has to derive these boxes from the original fixture.
+        assert reader is not None
+        anchor = "const LIB={};"
+        assert src.count(anchor) == 1
+        src = src.replace(anchor, """
+const byTile = new Map(INDEX.nodes.map(n => [n.id, n]));
+for (const [id, , , bounds] of NODES) {
+  for (let p = PARENT[id]; p; p = PARENT[p]) {
+    const ancestor = byTile.get(p);
+    ancestor.bbox = ancestor.bbox.map((v, i) =>
+      i < 3 ? Math.min(v, bounds[i]) : Math.max(v, bounds[i]));
+  }
+}
+""" + anchor)
     if compile_probe:
         fault = "throw Error('fixture compile failure');" if compile_probe == "throw" else ""
         src = src.replace("compile:function(){}", "compile:function(){seen.compiles=(seen.compiles||0)+1;" + fault + "}")
@@ -227,7 +244,9 @@ def test_r23f_replay(opts, revision):
     old = subprocess.check_output(["git", "show", f"{revision}:compiler/web/static/reader.js"], cwd=ROOT, text=True)
     q = "fly=street&dur=2" + opts
     current = simulate(q, raw=True)
-    assert current == simulate(q, old, raw=True)
+    # R2-4g. At speed 82 a wider root retains its L1 child on frames 35–45.
+    # Compare the complete trace against the old algorithm on enclosed input.
+    assert current == simulate(q, old, raw=True, historical_bounds=True)
     if opts == "&fix=all":
         assert json.loads(current)["fix"] == list(range(1, 10))
 

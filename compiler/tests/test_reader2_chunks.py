@@ -57,7 +57,9 @@ def test_core_default_off_replay(options):
     current = prof.simulate(query)
     if "prof=1" in options:
         assert current["result"]["core"]["why"] == "off"
-    assert json.dumps(current) == json.dumps(prof.simulate(query, old))
+    # R2-4g. On the speed-30 arms the old root prunes a child from frame 94.
+    # Correct only the historical fixture bounds and retain exact trace equality.
+    assert json.dumps(current) == json.dumps(prof.simulate(query, old, historical_bounds=True))
 
 
 @pytest.mark.parametrize("stage", ["glue", "worker-init"])

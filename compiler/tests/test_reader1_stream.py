@@ -275,13 +275,16 @@ class StreamSim(unittest.TestCase):
         self.assertEqual((st["fades"], st["slots"] - st["slotsFree"]), (0, 0), name)     # every slot returned
 
     def test_fade_invariants_on_a_street_run_and_per_frame_pop(self):
-        d = sim(q="fly=street&speed=30&flymode=stream&fade=250&pop=1" + BUD)       # budget on: every frame is 16.7 ms in the model
+        # R2-4g moves a refinement from frame 718 to 710. With a single top
+        # tile all three replayed fades are masked. Sample each root separately
+        # on the same street run, keeping the sample minimum and per-frame limits.
+        d = sim(q="fly=street&speed=30&flymode=stream&fade=250&pop=1" + BUD, popRoots=True)
         self._fade_ok(d, "street", STEP)
         r = d["result"]
         self.assertEqual(r["fadeMs"], 250)
         self.assertEqual(r["flags"]["lateFrames"], 0)
         pop = r["pop"]
-        # swaps that were faded and changed the simulated picture (the fake picture shows one tile, so many swaps read 0)
+        # swaps that were faded and changed the simulated picture (one top tile per root)
         faded = [(m, h, s) for m, h, s in zip(pop["list"], pop["hard"], pop["steps"]) if s > 1 and h > 0]
         self.assertGreaterEqual(len(faded), 2, pop)
         for m, h, s in faded:

@@ -52,7 +52,9 @@ def test_default_replay(core, opts):
         pytest.skip("requires node and three")
     old = subprocess.check_output(["git", "show", "04648f0:compiler/web/static/reader.js"], cwd=ROOT, text=True)
     query = f"fly=street&dur=2&core={core}" + opts
-    assert prof.simulate(query, raw=True) == prof.simulate(query, old, raw=True)
+    # R2-4g. Both core arms retain the same extra L1 child from frame 94 at
+    # speed 30. Enclose the historical input so the bake comparison stays exact.
+    assert prof.simulate(query, raw=True) == prof.simulate(query, old, raw=True, historical_bounds=True)
 
 
 ARMS = {

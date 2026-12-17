@@ -6,6 +6,7 @@
 //   node sim.cjs '<json>'      prints ONE JSON line
 // options: reader (path, default this checkout's reader.js), q (query string), scenario fly|backforth|teleport|jitter|static|reverse,
 //   trace (every n-th run frame and each first late frame: tile states), dump ([frame numbers]: tile states),
+//   popRoots (true: give each root a separate strip of the synthetic pop readback),
 //   pair (true: run q with flymode=oracle and flymode=stream in two child processes and print fly.js analyse()),
 //   cost, net, exp (overrides), maxFrames, three (path to three.min.js; default O3E_THREE or <data>/instr5/site/vendor).
 // Tile tree: the 33 Fells nodes (ids, levels, errors, boxes rounded to 1 m, geometry GPU bytes) of INSTR-5 build
@@ -121,7 +122,7 @@ G.Worker=class{constructor(){this.busyUntil=0;this.cancelled=new Set();this.onme
 
 // ---- fake renderer: uploads on first draw, decode at first draw for image-element textures, fixed frame cost
 const MAPK=['map','normalMap','roughnessMap'];
-const drawn=[];                 // per render: [tile object id, alpha] of every visible tile object (alpha from the material's own uniform)
+const drawn=[];                 // per render: [tile object id, alpha, tile] of every visible tile object (alpha from the material's own uniform)
 function fadeOf(mat){if(mat.__fu===undefined){const sh={uniforms:{},fragmentShader:'void main() {\n}'};if(mat.onBeforeCompile)mat.onBeforeCompile(sh,null);mat.__fu=sh.uniforms.o3eFade||null;
     mat.__patched=sh.fragmentShader.indexOf('o3eFade')>=0;}
   return mat.__fu?Math.min(1,mat.__fu.value):1;}
@@ -137,13 +138,21 @@ function makeRenderer(){const R={domElement:{clientHeight:984,clientWidth:2229,w
     scene.traverseVisible(function(x){if(!x.isMesh)return;calls++;const g=x.geometry;if(!g.__up){g.__up=true;up+=gbytes(g);}
       for(const mk of MAPK){const mp=x.material[mk];if(mp&&!mp.__up){if(mp.__decodeAtDraw){mp.__up=true;T+=COST.decodeFirstDraw;}else if(!sc)R._missTex=true;}}
       if(!sc){let o=x;while(o.parent&&o.parent.parent&&o.parent.parent!==scene)o=o.parent;const a=fadeOf(x.material),e=per.get(o.id);
-        if(!e)per.set(o.id,[a,a]);else{if(a<e[0])e[0]=a;if(a>e[1])e[1]=a;}}});
+        if(!e)per.set(o.id,[a,a,o.userData.tile]);else{if(a<e[0])e[0]=a;if(a>e[1])e[1]=a;}}});
     const ms=up/1048576*COST.uploadMsPerMB;T+=ms+calls*COST.perCall;this.info.render.calls=calls;
-    if(!sc){drawn.length=0;per.forEach(function(e,id){drawn.push([id,e[0]]);if(e[1]-e[0]>1e-9)inv.mixedAlpha++;});if(ms>inv.uploadMaxMsFrame)inv.uploadMaxMsFrame=ms;}}};
+    if(!sc){drawn.length=0;per.forEach(function(e,id){drawn.push([id,e[0],e[2]]);if(e[1]-e[0]>1e-9)inv.mixedAlpha++;});if(ms>inv.uploadMaxMsFrame)inv.uploadMaxMsFrame=ms;}}};
   SIM.renderer=R;return R;}
 // fake pixels for the pop replay: pixel j shows the top tile object (highest id) whose alpha exceeds the pixel's dither value
 function pixels(W,H){const n=W*H,d=new Uint8ClampedArray(n*4),ds=drawn.slice().sort(function(a,b){return b[0]-a[0];});
-  for(let j=0;j<n;j++){const dv=(j*0.6180339887)%1;let v=0;for(let k=0;k<ds.length;k++)if(dv<ds[k][1]){v=40+(ds[k][0]*89)%200;break;}d[4*j]=d[4*j+1]=d[4*j+2]=v;d[4*j+3]=255;}
+  // R2-4g. Preserve topmost-object order within each root. An unrelated
+  // opaque tile can otherwise hide every transition in the simulated picture.
+  const bands=O.popRoots?INDEX.roots.map(()=>[]):[ds];
+  if(O.popRoots)for(const tile of ds){
+    let root=tile[2];
+    while(PARENT[root])root=PARENT[root];
+    bands[INDEX.roots.indexOf(root)].push(tile);
+  }
+  for(let j=0;j<n;j++){const band=bands[j%bands.length],dv=(j*0.6180339887)%1;let v=0;for(let k=0;k<band.length;k++)if(dv<band[k][1]){v=40+(band[k][0]*89)%200;break;}d[4*j]=d[4*j+1]=d[4*j+2]=v;d[4*j+3]=255;}
   return d;}
 G.O3E_VIEW={renderer:function(){return makeRenderer();},
   scene:function(){return {scene:new THREE.Scene(),sun:{},sunDir:new THREE.Vector3(0.3,0.8,0.5).normalize(),sky:new THREE.Object3D()};},
