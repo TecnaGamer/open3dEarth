@@ -89,6 +89,7 @@ class DiskBudget:
         self.device = device or (lambda p: _existing(p).stat().st_dev)
         self.home = self.device(HOME)
         self.dev = self.device(self.work)
+        self._stitch = None
 
     def _require(self, path, n):
         dev = self.device(path)
@@ -99,11 +100,18 @@ class DiskBudget:
             raise DiskFloor(f"disk floor on device {dev}: {free} available, "
                             f"{floor} floor + {self.guard} guard + {n} required")
 
-    def check(self, n=0, rows=None, token=None, *, path=None):
+    def check(self, n=0, rows=None, token=None, *, path=None, _draw=None):
         """Under the job lock. An owner's bounded write draws on its own reservation."""
         target = self.work if path is None else Path(path)
         dev = self.device(target)
         need = {self.home: 0, dev: _bytes(n)}
+        stitch = self._stitch
+        if _draw is not None:
+            if stitch is not _draw or dev != stitch.dev:
+                raise DiskFloor("write without a live stitch reservation on this volume")
+            need[dev] = stitch.required(target, n)
+        elif stitch is not None:
+            need[stitch.dev] = need.get(stitch.dev, 0) + stitch.remaining
         found = token is None
         for name, row in (rows or {}).items():
             if row["state"] != "building":
@@ -124,7 +132,10 @@ class DiskBudget:
         if not found:
             raise DiskFloor("write without a live reservation")
         for fs, count in need.items():
-            self._require(HOME if fs == self.home else target if fs == dev else self.work, count)
+            volume = HOME if fs == self.home else target if fs == dev else self.work
+            if stitch is not None and fs == stitch.dev:
+                volume = stitch.path
+            self._require(volume, count)
 
     def reserve(self, name, n, rows):
         """Return the record for the caller to install in the SAME locked claim."""
@@ -132,6 +143,20 @@ class DiskBudget:
             raise ValueError("empty reservation")
         self.check(n, rows)
         return {"dev": self.dev, "bytes": n, "baseline": _allocated(self.work, name, self.dev, os.getpid())}
+
+    @contextmanager
+    def stitch_reservation(self, path, output, scratch):
+        """One serial owner under run_lock. Death releases the lock and this
+        in-memory claim together. statvfs still charges all surviving files."""
+        if self._stitch is not None:
+            raise DiskFloor("stitch already in flight")
+        claim = StitchReservation(self, path, output, scratch)
+        self.check(claim.remaining, path=path)
+        self._stitch = claim
+        try:
+            yield claim
+        finally:
+            self._stitch = None
 
     @contextmanager
     def stitch_batch(self, path, n):
@@ -144,3 +169,44 @@ class DiskBudget:
             if disk_error(exc):
                 raise DiskFloor("out of space in stitch batch") from exc
             raise
+
+
+class StitchReservation:
+    """Budget interface for the writer and scanner. Keep future output covered
+    even when a bounded temporary batch exceeds its initial estimate."""
+    def __init__(self, budget, path, output, scratch):
+        self.budget = budget
+        self.path = Path(path)
+        self.dev = budget.device(path)
+        self.output = _bytes(output)
+        self.scratch = _bytes(scratch)
+
+    @property
+    def remaining(self):
+        return self.output + self.scratch
+
+    def complete(self, estimate):
+        # The actual completed bytes are already reflected in statvfs.
+        if _bytes(estimate) > self.output:
+            raise ValueError("stitch output charged twice")
+        self.output -= estimate
+
+    def required(self, target, n):
+        # Only credit temporary files of this one bounded batch, never old
+        # output, previous attempts, sparse holes or checkpoint hard links.
+        used = 0
+        if target.name.startswith((".tiles_", "o3e_obj_scan_")):
+            for p in target.iterdir():
+                st = p.lstat()
+                if stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
+                    used += st.st_blocks * 512
+        return self.output + max(self.scratch - used, n)
+
+    def check(self, n=0, *, path):
+        self.budget.check(n, path=path, _draw=self)
+
+    @contextmanager
+    def stitch_batch(self, path, n):
+        # The enclosing DiskBudget.stitch_batch translates ENOSPC/EDQUOT.
+        self.check(n, path=path)
+        yield

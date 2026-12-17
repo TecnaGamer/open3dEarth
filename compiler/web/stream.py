@@ -16,13 +16,14 @@ import shutil
 import tempfile
 import time
 import zlib
+from contextlib import ExitStack
 from pathlib import Path
 
 import numpy as np
 
 from . import build as WB
 from . import geoms, gltf, objects5, scan, tilewriter
-from .diskbudget import DiskBudget, run_lock
+from .diskbudget import DiskBudget, DiskFloor, disk_error, run_lock
 from .dae_read import level_to_gl
 from .store import Store, StoreError, key_name, parse_key
 from .zone import BASE_PREFIX, Zone
@@ -292,26 +293,45 @@ def stitch_streamed(work, region_path, out_dir, denylist_path, three_dir, data_r
         raise StitchError("unknown stitch format")
     args = (work, region_path, out_dir, denylist_path, three_dir, data_root, area, area_title,
             tile_files, log, chunk_names)
-    try:
-        if instr_format == 1:
-            return _stitch(*args, None)
-        budget = budget or DiskBudget(work)
-        with run_lock(work), budget.stitch_batch(Path(out_dir).parent, 0):
-            return _stitch(*args, budget)
-    except (StoreError, WB.BuildError, geoms.GeomError, objects5.ObjectError) as e:
-        raise StitchError(str(e)) from e
-
-
-def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, area, area_title,
-            tile_files, log, chunk_names, budget):
-    from .chunks import region_frame
-    format2 = budget is not None
-    t0 = time.time()
-    work, out = Path(work), Path(out_dir)
+    out = Path(out_dir)
     if not area or area.startswith(".") or "/" in area:
         raise StitchError("invalid site area")
     if out.resolve().is_relative_to(WB.REPO):
         raise StitchError("the site must be written outside the repository")
+    try:
+        if instr_format == 1:
+            return _stitch(*args, None)
+        from .stitch_cache import StitchCache, publisher
+        work = Path(work)
+        if out.resolve().is_relative_to(work.resolve()) or work.resolve().is_relative_to(out.resolve()):
+            raise StitchError("city work and site must be separate")
+        budget = budget or DiskBudget(work)
+        with budget.stitch_batch(out.parent, 0), run_lock(work):
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with publisher(out):
+                # Recover the last publication even if this run's stores no
+                # longer pass validation or its new reservation cannot fit.
+                return _stitch(*args, budget, StitchCache(out, work))
+    except (StoreError, WB.BuildError, geoms.GeomError, objects5.ObjectError, scan.ScanError,
+            OSError, json.JSONDecodeError) as e:
+        if instr_format == 2:
+            # scan and the JS adapters can wrap lower-level disk errors.
+            cause = e
+            while cause is not None:
+                if disk_error(cause) or any(code in str(cause) for code in ("ENOSPC", "EDQUOT")):
+                    raise DiskFloor("out of space during stitch") from e
+                cause = cause.__cause__ or cause.__context__
+        elif isinstance(e, (OSError, scan.ScanError, json.JSONDecodeError)):
+            raise
+        raise StitchError(str(e)) from e
+
+
+def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, area, area_title,
+            tile_files, log, chunk_names, budget, cache=None):
+    from .chunks import region_frame
+    format2 = budget is not None
+    t0 = time.time()
+    work, out = Path(work), Path(out_dir)
     meta_run = json.loads((work / "run.json").read_text())
     names = [c["name"] for c in meta_run["chunks"]]
     if not names or any(not n or n.startswith(".") or "/" in n for n in names):
@@ -319,8 +339,6 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
     if chunk_names is not None and sorted(chunk_names) != sorted(names):
         raise StitchError("duplicate or missing chunks in stitch selection")
     if format2:
-        if out.resolve().is_relative_to(work.resolve()) or work.resolve().is_relative_to(out.resolve()):
-            raise StitchError("city work and site must be separate")
         nx, ny = meta_run.get("grid", (0, 0))
         if nx * ny and nx * ny != len(names):
             raise StitchError("incomplete chunk grid")
@@ -426,25 +444,36 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
     for name in sorted(used_mats):
         library[name] = dict(WB.adapter_material(amats[WB.variant_base(name)[0]]), maps={})
     library.update(look.materials())
-    out.parent.mkdir(parents=True, exist_ok=True)
-    if format2:
-        from .stitch_cache import StitchCache
-        cache = StitchCache(out, work, budget)
-        stage = cache.stage
-    else:
-        stage = Path(tempfile.mkdtemp(prefix=".city1_", dir=out.parent))
+
+    def shell(build_id):
+        for f in WB.STATIC:
+            yield f, (WB.HERE / "static" / f).read_bytes()
+        for name, src in WB.THREE_FILES.items():
+            yield "vendor/" + name, (Path(three_dir) / src).read_bytes()
+        yield "LICENSE.txt", (WB.REPO / "LICENSE").read_bytes()
+        cdoc = {k: v for k, v in doc.items() if k not in ("sources",)}
+        yield "credits.json", json.dumps(cdoc, indent=1, sort_keys=True).encode()
+        yield "credits/index.html", WB.credits_html(doc, {"area": area_title, "build": build_id}).encode()
+        if sorted(logos or {}) != sorted(x["name"] for x in doc.get("logos") or []):
+            raise StitchError("the credits page names logos that were not loaded (load_logos)")
+        for name, data in sorted((logos or {}).items()):
+            yield "credits/" + name, data
+
+    expected = {}
 
     def write(path, data):
         if format2:
-            with budget.stitch_batch(stage, len(data.encode() if isinstance(data, str) else data)):
+            data = data.encode() if isinstance(data, str) else data
+            expected[path.relative_to(stage).as_posix()] = hashlib.sha256(data).hexdigest()
+            with budget.stitch_batch(stage, len(data)):
                 WB._write(path, data)
         else:
             WB._write(path, data)
 
-    try:
+    with ExitStack() as stack:
         for name, m in library.items():
             m.setdefault("maps", {})
-        tex_cache, tex_bytes = {}, 0
+        tex_cache, textures, tex_bytes = {}, {}, 0
         for name in sorted(used_mats):
             bname, k = WB.variant_base(name)
             st = amats[bname]["Stages"][0]
@@ -456,13 +485,48 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
                     raise StitchError("texture reference outside the package")
                 ck = (str(src), px, bool(library[name]["alpha_test"]) and slot == "map")
                 if ck not in tex_cache:
-                    data, ext = WB._encode(src, px, ck[2], slot in ("roughnessMap", "aoMap"))
+                    recipe = src, px, ck[2], slot in ("roughnessMap", "aoMap")
+                    data, ext = WB._encode(*recipe)
                     fn = "materials/" + hashlib.sha256(data).hexdigest()[:32] + ext
-                    if not (stage / fn).exists():
-                        write(stage / fn, data)
+                    if fn not in textures:
+                        # Keep a bounded set of encoded bytes. Re-encode overflow
+                        # from the same inputs after admission.
+                        textures[fn] = data if tex_bytes + len(data) <= 16 << 20 else recipe
                         tex_bytes += len(data)
                     tex_cache[ck] = fn
                 library[name]["maps"][slot] = tex_cache[ck]
+        xs, ys = _lattice(lo, hi)
+        c_lo = (int(math.floor(xs[0] / L0_M)), int(math.floor(ys[0] / L0_M)))
+        c_hi = (int(math.floor(xs[-1] / L0_M)), int(math.floor(ys[-1] / L0_M)))
+        ground_cells = {(cx, cy) for cx in range(c_lo[0], c_hi[0] + 1) for cy in range(c_lo[1], c_hi[1] + 1)}
+        if format2:
+            from .facades import reader_bytes
+            readers, reader_size = [], 0
+            for name in objects5.SITE_JS:
+                data = reader_bytes(name)
+                readers.append((f"{objects5.SITE_DIR}/{name}", hashlib.sha256(data).hexdigest()))
+                reader_size += len(data)
+            output, scratch = cache.plan(stores, ground_cells, hashes, library, readers)
+            output += tex_bytes + reader_size + len(json.dumps(library).encode())
+            output += sum(len(data) for _, data in shell("0" * 16))
+            budget = stack.enter_context(budget.stitch_reservation(out.parent, output, scratch))
+            cache.start(budget)
+            stack.callback(cache.discard_stage)
+            stage = cache.stage
+        else:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            stage = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix=".city1_", dir=out.parent)))
+        for fn, source in textures.items():
+            if isinstance(source, tuple):
+                data, ext = WB._encode(*source)
+                if fn != "materials/" + hashlib.sha256(data).hexdigest()[:32] + ext:
+                    raise StitchError("texture changed during stitch")
+            else:
+                data = source
+            if format2:
+                budget.complete(len(data))
+            write(stage / fn, data)
+        textures.clear()
         scan.scan_library(library, stage)
         # Only one chunk may own the facade part of a region tile.
         fac_info, fac_files, frames = None, None, False
@@ -497,7 +561,6 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
                 yield (1, *key), WB.merge_prims(prims), None
             phases["l1"] = rss_mb()
             # ---- L0: 16 m ground lattice of the whole site, per 2048 m cell + prisms
-            xs, ys = _lattice(lo, hi)
             prisms, p0sets = {}, []
             for rank, s in enumerate(stores):
                 if metas[rank].get("p0_keys") is None:          # a store written before p0 was split per L0 cell
@@ -507,10 +570,7 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
                 else:
                     p0sets.append({tuple(k) for k in metas[rank]["p0_keys"]})
             p0cells = set(prisms) | {k for ps in p0sets for k in ps}
-            c_lo = (int(math.floor(xs[0] / L0_M)), int(math.floor(ys[0] / L0_M)))
-            c_hi = (int(math.floor(xs[-1] / L0_M)), int(math.floor(ys[-1] / L0_M)))
-            l0cells = sorted({(cx, cy) for cx in range(c_lo[0], c_hi[0] + 1) for cy in range(c_lo[1], c_hi[1] + 1)} |
-                             p0cells)
+            l0cells = sorted(ground_cells | p0cells)
             for cell in l0cells:
                 grid = _ground_grid(stores, gsets, xs, ys, cell)
                 ground = _ground_prims(grid, cell)
@@ -527,9 +587,13 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
             phases["l0"] = rss_mb()
 
         if format2:
+            budget.complete(reader_size)
             obj_files = objects5.site_files(stage, budget=budget)
+            if obj_files != readers:
+                raise StitchError("reader changed during stitch")
+            expected.update(readers)
             tiles = _object_tiles(cells(), stores, fac_src)
-            obj_info = cache.write(tiles, deny, hashes, library, obj_files)
+            obj_info = cache.write(tiles, deny)
             index_nodes = [WB.object_node(key, rec) for key, rec in obj_info.items()]
             index_nodes.sort(key=lambda n: (n["lvl"], n["id"]))
             WB.link_nodes(index_nodes)
@@ -607,6 +671,7 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
             packs = {}
             (stage / base).mkdir(parents=True, exist_ok=True)
             (stage / objects5.DIR).rename(stage / base / objects5.DIR)
+            expected.update({f"{base}/{objects5.DIR}/{rec['file']}": rec["sha256"] for rec in obj_info.values()})
         else:
             packs = {}
             for n in index_nodes:
@@ -653,33 +718,27 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
         elif fac_info is not None:
             index["requires"] = [FC.REQUIRES] + ([FRAME_REQUIRES] if frames else [])
             index["facades"] = FC.index_block(fac_files)
+        if format2:
+            budget.complete(cache.index)
         write(stage / base / "index.json", json.dumps(index, separators=(",", ":")))
+        if format2:
+            budget.complete(len(json.dumps(library).encode()))
         write(stage / base / "materials.json", json.dumps(library, separators=(",", ":"), sort_keys=True))
         write(stage / f"tiles/{area}/latest.json", json.dumps({"build": build_id}))
-        for f in WB.STATIC:
-            write(stage / f, (WB.HERE / "static" / f).read_bytes())
-        for name, src in WB.THREE_FILES.items():
-            write(stage / "vendor" / name, (Path(three_dir) / src).read_bytes())
-        write(stage / "LICENSE.txt", (WB.REPO / "LICENSE").read_bytes())
-        cdoc = {k: v for k, v in doc.items() if k not in ("sources",)}
-        write(stage / "credits.json", json.dumps(cdoc, indent=1, sort_keys=True))
-        write(stage / "credits/index.html", WB.credits_html(doc, {"area": area_title, "build": build_id}))
-        if sorted(logos or {}) != sorted(x["name"] for x in doc.get("logos") or []):
-            raise StitchError("the credits page names logos that were not loaded (load_logos)")
-        for name, data in sorted((logos or {}).items()):
-            write(stage / "credits" / name, data)
+        for rel, data in shell(build_id):
+            if format2:
+                budget.complete(len(data))
+            write(stage / rel, data)
         phases["written"] = rss_mb()
         stats = scan.scan_site(stage, zone, deny, budget=budget)
         phases["scanned"] = rss_mb()
-        if out.exists():
-            shutil.rmtree(out)
-        stage.rename(out)
-        stage = None
         if format2:
-            cache.finish()
-    finally:
-        if stage is not None:
-            shutil.rmtree(stage, ignore_errors=True)
+            budget.scratch = 0
+            cache.publish(expected)
+        else:
+            if out.exists():
+                shutil.rmtree(out)
+            stage.rename(out)
     sizes = {lv: sum(n.get("obj", n)["bytes"] for n in index_nodes if n["lvl"] == lv) for lv in (0, 1, 2)}
     return {"status": "OK", "build": build_id, "site": str(out), "tiles": {lv: sum(1 for n in index_nodes if n["lvl"] == lv)
             for lv in (0, 1, 2)}, "tile_bytes": sizes, "texture_bytes": tex_bytes, "textures": len(set(tex_cache.values())),
