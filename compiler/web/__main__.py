@@ -150,12 +150,15 @@ def _main(argv):
         else:
             from . import stream as ST
             cfg = CT.load_config(cfg_path)
-            from .diskbudget import DiskBudget, run_lock
+            from .diskbudget import DiskBudget
             # Preliminary gate only. C-2b supplies the exact batch sizes, resume and publish protocol.
             budget = DiskBudget(a.work)
-            with run_lock(a.work), budget.stitch_batch(Path(a.out).parent, cfg["disk_min_job_bytes"]):
-                r = ST.stitch_streamed(a.work, a.region, a.out, a.denylist, a.three, a.data_root, area=cfg["area"],
-                                       area_title=cfg["area_title"], tile_files=bool(cfg["flags"]["tile_files"]))
+            with budget.stitch_batch(Path(a.out).parent, cfg["disk_min_job_bytes"]):
+                try:
+                    r = ST.stitch_streamed(a.work, a.region, a.out, a.denylist, a.three, a.data_root,
+                                           area=cfg["area"], area_title=cfg["area_title"], instr_format=2, budget=budget)
+                except ST.StitchError as e:
+                    raise CT.CityError(str(e)) from e
             from . import chunks as C
             r["terms"] = C.crop_terms_status()
         print(json.dumps(r, indent=1, default=str))

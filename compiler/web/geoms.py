@@ -213,7 +213,7 @@ def _mesh(origin, parts):
     return (Pq, N, UVq, T), (P - origin, N, UV, T)
 
 
-def prepare_geometry(raw, key, mats, hgrd, baked_step, fd, fmt):
+def prepare_geometry(raw, key, mats, hgrd, baked_step, fd, fmt, *, budget=None):
     """Write one raw geometry reference and independent corner truth for geom_check."""
     lvl, x, y = key
     origin = np.array([x * CELL[lvl], y * CELL[lvl], 0.0])
@@ -244,6 +244,10 @@ def prepare_geometry(raw, key, mats, hgrd, baked_step, fd, fmt):
         lo, hi = np.minimum(lo, g.min(axis=0)), np.maximum(hi, g.max(axis=0))
     buf = K.write(chunks)
     t = K.read_table(buf, frozenset(ALLOWED_TYPES))
+    if budget:
+        truth_bytes = sum(t.size * 8 * (3 + 3 * (n is not None) + 2 * (uv is not None))
+                          for _, (_, n, uv, t) in tm)
+        budget.check(len(buf) + truth_bytes, path=raw.parent)
     raw.write_bytes(buf)
     og = level_to_gl(origin[None, :])[0]
     info = {"file": f"{lvl}_{x}_{y}{SUFFIX}", "root": t["root"].hex(), "raw": len(buf), "origin": origin.tolist(),

@@ -1,7 +1,7 @@
 """CITY-1 streaming stitch (research/places/city1/DESIGN_NOTES.md section 4): one browser site from the chunk stores
 (compiler/web/store.py) with memory bounded by one tile / one L1 cell / one L0 cell, never by the number of chunks.
 
-It writes the same site as chunks.stitch -> build.assemble for privacy_zone "off" (the city setting), with one documented
+The legacy path writes the same site as chunks.stitch -> build.assemble for privacy_zone "off" (the city setting), with one documented
 exception: the material of an L0 ground quad when two ground triangles of the same priority and different materials both
 contain the quad centre (build.ground_grid then follows GEOS tree order; here the later triangle in chunk order wins).
 The zone tooling (privacy_zone "on") keeps the WEB-3 stitch."""
@@ -21,7 +21,8 @@ from pathlib import Path
 import numpy as np
 
 from . import build as WB
-from . import gltf, scan
+from . import geoms, gltf, objects5, scan, tilewriter
+from .diskbudget import DiskBudget, run_lock
 from .dae_read import level_to_gl
 from .store import Store, StoreError, key_name, parse_key
 from .zone import BASE_PREFIX, Zone
@@ -183,9 +184,8 @@ def _ground_candidates(stores, gsets, block):
             np.concatenate([x[2] for x in parts]), np.concatenate([x[3] for x in parts]))
 
 
-def l0_ground(stores, gsets, xs, ys, cell) -> list:
-    """the ground quads of one L0 cell as build.ground_grid + build.assemble cut them: [(release material, P, T)] sorted
-    by material, quads in row-major lattice order"""
+def _ground_grid(stores, gsets, xs, ys, cell):
+    """One L0 slice of the global lattice, shared by the GLB and HGRD paths."""
     cx0, cy0 = cell[0] * L0_M, cell[1] * L0_M
     nx, ny = len(xs), len(ys)
     ia = int(np.searchsorted(xs, cx0, "left"))
@@ -193,7 +193,7 @@ def l0_ground(stores, gsets, xs, ys, cell) -> list:
     ja = int(np.searchsorted(ys, cy0, "left"))
     jb = min(int(np.searchsorted(ys, cy0 + L0_M, "left")), ny - 1)
     if ia >= ib or ja >= jb:
-        return []
+        return None
     Z = np.full((jb + 1 - ja, ib + 1 - ia), np.nan)
     CM = np.full((jb - ja, ib - ia), "", object)
     for bx in range(int(math.floor(xs[ia] / GBLOCK_M)), int(math.floor(xs[ib] / GBLOCK_M)) + 1):
@@ -216,27 +216,20 @@ def l0_ground(stores, gsets, xs, ys, cell) -> list:
                 _, m = _sample(np.column_stack([hx.ravel(), hy.ravel()]), cand)
                 CM[np.ix_(qj, qi)] = m.reshape(hx.shape)
             del cand
-    out = {}
-    for j in range(jb - ja):
-        for i in range(ib - ia):
-            m = CM[j, i]
-            q = [Z[j, i], Z[j, i + 1], Z[j + 1, i + 1], Z[j + 1, i]]
-            if not m or any(np.isnan(q)):
-                continue
-            P, T2 = out.setdefault(m, ([], []))
-            k = len(P)
-            x0, x1, y0, y1 = xs[ia + i], xs[ia + i + 1], ys[ja + j], ys[ja + j + 1]
-            P += [[x0, y0, q[0]], [x1, y0, q[1]], [x1, y1, q[2]], [x0, y1, q[3]]]
-            T2 += [[k, k + 1, k + 2], [k, k + 2, k + 3]]
-    res = []
-    for m, (P, T2) in sorted(out.items()):
-        P, T2 = np.asarray(P, np.float64), np.asarray(T2, np.int64)
-        cen = P[T2].mean(axis=1)
-        keys = np.floor(cen[:, :2] / L0_M).astype(np.int64)
-        if not ((keys[:, 0] == cell[0]) & (keys[:, 1] == cell[1])).all():
+    return xs[ia:ib + 1], ys[ja:jb + 1], Z, CM, STEP_M
+
+
+def _ground_prims(raw, cell):
+    ground = WB.ground_grid(None, None, raw=raw) if raw is not None else []
+    for _, pos, tris in ground:
+        centres = pos[tris].mean(axis=1)[:, :2]
+        if not (np.floor(centres / L0_M) == cell).all():
             raise StitchError("an L0 ground quad left its cell")
-        res.append((m, P, T2))
-    return res
+    return ground
+
+
+def l0_ground(stores, gsets, xs, ys, cell):
+    return _ground_prims(_ground_grid(stores, gsets, xs, ys, cell), cell)
 
 
 # ---- the stitch ------------------------------------------------------------------------------------------------------------
@@ -250,18 +243,91 @@ def open_stores(work: Path, names: list) -> list:
     return out
 
 
+def _store_hashes(work, names, stores):
+    from .chunks import sha256_file
+    table = work / "jobs.json"
+    jobs = json.loads(table.read_bytes())["jobs"] if table.exists() else None
+    if jobs is not None and set(jobs) != set(names):
+        raise StitchError("run and job table name different chunks")
+    hashes = []
+    for rank, (name, s) in enumerate(zip(names, stores)):
+        digest = sha256_file(s.path)
+        if jobs is not None:
+            row = jobs[name]
+            if row["state"] != "done" or row["order"] != rank or row["sha256"] != digest:
+                raise StitchError(f"{name}: incomplete, reordered or damaged chunk store")
+        hashes.append((name, digest))
+    return hashes
+
+
+def _object_tiles(cells, stores, fac_src):
+    """One collector per cell. Never accumulate city-wide geometry or facade bytes."""
+    for key, prims, grid in cells:
+        lv, x, y = key
+        xy = (x, y)
+        plan = geoms.Plan("all", log=lambda *_: None, fmt=2)
+        fac = None
+        if lv == 2:
+            for mat, pos, nrm, uv, idx in prims:
+                if not plan.take_l2(xy, mat, pos, nrm, uv, idx.reshape(-1, 3)):
+                    raise StitchError("unhandled L2 material")
+            if xy in fac_src:
+                fac = stores[fac_src[xy]].get(key_name("fac", xy))
+        elif lv == 0 and grid is not None:
+            xs, ys, z, cm, step = grid
+            ground = {BASE_PREFIX + m for m in cm.ravel() if m}
+            plan.take_prims(0, xy, [p for p in prims if p["mat"] not in ground])
+            plan.take_hgrd(xy, xs, ys, z, cm, [p for p in prims if p["mat"] in ground], step,
+                           all_prims_pos=np.concatenate([p["pos"] for p in prims]))
+        else:
+            plan.take_prims(lv, xy, prims)
+        yield tilewriter.Tile(key, plan.tiles.get(key), plan.hgrd.get(key), fac, plan.baked_step.get(key, 0.))
+
+
 def stitch_streamed(work, region_path, out_dir, denylist_path, three_dir, data_root, area="fellspoint_chunked",
                     area_title="Fells Point, Baltimore (chunked build test)", tile_files=True, log=print,
-                    chunk_names=None) -> dict:
-    """the site from the chunk stores of a finished run (DESIGN_NOTES section 4). tile_files False (opt-in compaction):
-    packs only, no per-tile files."""
+                    chunk_names=None, *, instr_format=1, budget=None) -> dict:
+    """City uses format 2. The legacy chunk comparison still defaults to packed GLBs."""
+    if instr_format not in (1, 2):
+        raise StitchError("unknown stitch format")
+    args = (work, region_path, out_dir, denylist_path, three_dir, data_root, area, area_title,
+            tile_files, log, chunk_names)
+    try:
+        if instr_format == 1:
+            return _stitch(*args, None)
+        budget = budget or DiskBudget(work)
+        with run_lock(work), budget.stitch_batch(Path(out_dir).parent, 0):
+            return _stitch(*args, budget)
+    except (StoreError, WB.BuildError, geoms.GeomError, objects5.ObjectError) as e:
+        raise StitchError(str(e)) from e
+
+
+def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, area, area_title,
+            tile_files, log, chunk_names, budget):
     from .chunks import region_frame
+    format2 = budget is not None
     t0 = time.time()
     work, out = Path(work), Path(out_dir)
+    if not area or area.startswith(".") or "/" in area:
+        raise StitchError("invalid site area")
     if out.resolve().is_relative_to(WB.REPO):
         raise StitchError("the site must be written outside the repository")
     meta_run = json.loads((work / "run.json").read_text())
-    names = chunk_names or [c["name"] for c in meta_run["chunks"]]
+    names = [c["name"] for c in meta_run["chunks"]]
+    if not names or any(not n or n.startswith(".") or "/" in n for n in names):
+        raise StitchError("invalid chunk names in the run")
+    if chunk_names is not None and sorted(chunk_names) != sorted(names):
+        raise StitchError("duplicate or missing chunks in stitch selection")
+    if format2:
+        if out.resolve().is_relative_to(work.resolve()) or work.resolve().is_relative_to(out.resolve()):
+            raise StitchError("city work and site must be separate")
+        nx, ny = meta_run.get("grid", (0, 0))
+        if nx * ny and nx * ny != len(names):
+            raise StitchError("incomplete chunk grid")
+        if "city" in meta_run and not (work / "jobs.json").is_file():
+            raise StitchError("city job table missing")
+        if "timing" in meta_run and set(meta_run["timing"]) != set(names):
+            raise StitchError("run and completed chunks differ")
     if len(set(names)) != len(names):
         raise StitchError("duplicate chunk names in the run")
     region = json.loads(Path(region_path).read_text())
@@ -269,9 +335,20 @@ def stitch_streamed(work, region_path, out_dir, denylist_path, three_dir, data_r
     zone, deny = Zone.load(denylist_path, region, fr.digest)
     zone = Zone(None)                                      # WEB-4 default: no zone geometry; `deny` keeps the text rule
     stores = open_stores(work, names)
+    if format2:
+        hashes = _store_hashes(work, names, stores)
     amats, relmats, metas, att, dl, doc, daylight = {}, {}, [], set(), set(), None, None
-    for s in stores:                                  # pass 0: one meta at a time; only the light part is kept
+    for name, s in zip(names, stores):
         m = s.get("meta")
+        if not m or m["chunk"] != name:
+            raise StitchError(f"{name}: store belongs to another chunk")
+        if format2:
+            if m["facade_used"] and not s.names("fac/"):
+                raise StitchError(f"{name}: missing facade objects")
+            for kind in ("l2", "l1", "fac", "p0"):
+                keys = m.get(kind + "_keys")
+                if keys is None or sorted(key_name(kind, k) for k in keys) != s.names(kind + "/"):
+                    raise StitchError(f"{name}: inconsistent {kind} sections")
         if m["open_only"]:
             raise StitchError("a chunk build is not open-only")
         for n, v in m["amats"].items():
@@ -350,7 +427,20 @@ def stitch_streamed(work, region_path, out_dir, denylist_path, three_dir, data_r
         library[name] = dict(WB.adapter_material(amats[WB.variant_base(name)[0]]), maps={})
     library.update(look.materials())
     out.parent.mkdir(parents=True, exist_ok=True)
-    stage = Path(tempfile.mkdtemp(prefix=".city1_", dir=out.parent))
+    if format2:
+        from .stitch_cache import StitchCache
+        cache = StitchCache(out, work, budget)
+        stage = cache.stage
+    else:
+        stage = Path(tempfile.mkdtemp(prefix=".city1_", dir=out.parent))
+
+    def write(path, data):
+        if format2:
+            with budget.stitch_batch(stage, len(data.encode() if isinstance(data, str) else data)):
+                WB._write(path, data)
+        else:
+            WB._write(path, data)
+
     try:
         for name, m in library.items():
             m.setdefault("maps", {})
@@ -369,93 +459,12 @@ def stitch_streamed(work, region_path, out_dir, denylist_path, three_dir, data_r
                     data, ext = WB._encode(src, px, ck[2], slot in ("roughnessMap", "aoMap"))
                     fn = "materials/" + hashlib.sha256(data).hexdigest()[:32] + ext
                     if not (stage / fn).exists():
-                        WB._write(stage / fn, data)
+                        write(stage / fn, data)
                         tex_bytes += len(data)
                     tex_cache[ck] = fn
                 library[name]["maps"][slot] = tex_cache[ck]
         scan.scan_library(library, stage)
-        tdir = stage / ".tiles"
-        tdir.mkdir()
-        index_nodes, digests, marks, cells = [], {}, {}, {}
-
-        def emit(nid, lvl, cell, prims):
-            glb = gltf.write_tile(prims, library)
-            scan.scan_tile(glb, zone, deny, library, nid, None, marks)
-            z = zlib.compress(glb, 9)
-            (tdir / f"{nid}.glbz").write_bytes(z)
-            digests[nid] = hashlib.sha256(z).digest()
-            allp = np.concatenate([p["pos"] for p in prims])
-            index_nodes.append({"id": nid, "lvl": lvl, "err": WB.ERR[lvl],
-                                "bbox": [round(float(v), 2) for v in list(allp.min(axis=0)) + list(allp.max(axis=0))],
-                                "bytes": len(z), "raw": len(glb), "children": []})
-            cells[nid] = cell
-
-        # ---- pass B: L2 tiles, one at a time
-        for key in l2keys:
-            prims = []
-            for mat, parts in l2_parts(key):
-                for pos, nrm, uv, idx, rank in parts:
-                    tris = idx.reshape(-1, 3)
-                    if mat in fac_of[rank]:
-                        continue
-                    prims.append({"mat": mat, "pos": level_to_gl(pos), "nrm": level_to_gl(nrm), "uv": uv,
-                                  "idx": tris.ravel()})
-            if prims:
-                emit(f"2_{key[0]}_{key[1]}", 2, key, WB.merge_prims(prims))
-        phases["pass_b_l2"] = rss_mb()
-        log(f"stream L2: {sum(1 for n in index_nodes if n['lvl'] == 2)} tiles, {rss_mb()}")
-        # ---- L1: release pieces per 512 m cell (chunk order = the old feature order)
-        for key in l1keys:
-            nm = key_name("l1", key)
-            prims = []
-            for rank, s in enumerate(stores):
-                if nm in l1sets[rank]:
-                    for cls, mat, pos, tt in s.get(nm):
-                        prims.extend(WB.massing_prims(pos, tt) if cls == "building" else [WB.base_prim(mat, pos, tt)])
-            emit(f"1_{key[0]}_{key[1]}", 1, key, WB.merge_prims(prims))
-        phases["l1"] = rss_mb()
-        # ---- L0: 16 m ground lattice of the whole site, per 2048 m cell + prisms
-        xs, ys = _lattice(lo, hi)
-        prisms, p0sets = {}, []
-        for rank, s in enumerate(stores):
-            if metas[rank].get("p0_keys") is None:          # a store written before p0 was split per L0 cell
-                for key, cls, mat, P, T in s.get("p0"):
-                    prisms.setdefault(tuple(key), []).append((rank, P, T))
-                p0sets.append(set())
-            else:
-                p0sets.append({tuple(k) for k in metas[rank]["p0_keys"]})
-        p0cells = set(prisms) | {k for ps in p0sets for k in ps}
-        c_lo = (int(math.floor(xs[0] / L0_M)), int(math.floor(ys[0] / L0_M)))
-        c_hi = (int(math.floor(xs[-1] / L0_M)), int(math.floor(ys[-1] / L0_M)))
-        l0cells = sorted({(cx, cy) for cx in range(c_lo[0], c_hi[0] + 1) for cy in range(c_lo[1], c_hi[1] + 1)} |
-                         p0cells)
-        for cell in l0cells:
-            prims = [WB.base_prim(m, P, T) for m, P, T in l0_ground(stores, gsets, xs, ys, cell)]
-            rows = prisms.pop(cell, [])
-            for rank, s in enumerate(stores):
-                if cell in p0sets[rank]:
-                    rows += [(rank, P, T) for _, _, _, P, T in s.get(key_name("p0", cell))]
-            rows.sort(key=lambda r: r[0])                   # chunk order, then feature order (stable)
-            for _, P, T in rows:
-                prims.extend(WB.massing_prims(P, T))
-            if prims:
-                emit(f"0_{cell[0]}_{cell[1]}", 0, cell, WB.merge_prims(prims))
-        phases["l0"] = rss_mb()
-        scan.check_markers(marks.get("zone", set()), marks.get("far", set()))
-        index_nodes.sort(key=lambda n: (n["lvl"], n["id"]))
-        byid = {n["id"]: n for n in index_nodes}
-        for n in index_nodes:
-            if n["lvl"] == 0:
-                continue
-            k = cells[n["id"]]
-            if n["lvl"] == 2:
-                parent = f"1_{math.floor(k[0] * L2_M / L1_M)}_{math.floor(k[1] * L2_M / L1_M)}"
-            else:
-                parent = f"0_{math.floor(k[0] * L1_M / L0_M)}_{math.floor(k[1] * L1_M / L0_M)}"
-            if parent not in byid:
-                raise StitchError("a tile has no parent tile")
-            byid[parent]["children"].append(n["id"])
-        # ---- facade objects (INSTR-3 through the chunks: one chunk per region L2 tile)
+        # Only one chunk may own the facade part of a region tile.
         fac_info, fac_files, frames = None, None, False
         fac_src = {}
         for rank, s in enumerate(stores):
@@ -464,42 +473,129 @@ def stitch_streamed(work, region_path, out_dir, denylist_path, three_dir, data_r
                 if k in fac_src:
                     raise StitchError("two chunks give a facade object for one tile")
                 fac_src[k] = rank
-        if fac_src:
-            from . import facades as FC
-            if not fac_union:
-                raise StitchError("facade objects without facade materials")
-            fdir = stage / ".fac_objects"
-            fdir.mkdir()
-            fac_info = {}
-            for k in sorted(fac_src):
-                nid = f"2_{k[0]}_{k[1]}"
-                if nid not in byid:
-                    raise StitchError("a facade object has no L2 tile to belong to")
-                obj = stores[fac_src[k]].get(key_name("fac", k))
-                data = obj["data"]
-                if hashlib.sha256(data).hexdigest() != obj["sha256"] or len(data) != obj["bytes"]:
-                    raise StitchError("a facade object differs from its record")
-                (fdir / obj["file"]).write_bytes(data)
-                fac_info[k] = {x: obj[x] for x in obj if x != "data"}
-            fac_files = FC.site_files(stage)
-            for (tx, ty), v in sorted(fac_info.items()):
-                n = byid[f"2_{tx}_{ty}"]
-                n["fac"] = {"file": "f/" + v["file"], "root": v["root"], "bytes": v["bytes"], "raw": v["raw"],
-                            "origin": v["origin"], "gpu": v["gpu_bytes"]}
-                if v.get("frame") is not None:
-                    n["fac"]["frame"] = v["frame"]
-                    frames = True
-                b, fb = n["bbox"], v["bbox_gl"]
-                n["bbox"] = [round(min(b[i], fb[i]), 2) for i in range(3)] + [round(max(b[i], fb[i]), 2) for i in range(3, 6)]
-        h = hashlib.sha256()
-        for nid in sorted(digests):
-            h.update(nid.encode() + digests[nid])
-        if fac_info is not None:
-            for k in sorted(fac_info):
-                h.update(("f/" + fac_info[k]["file"]).encode() + bytes.fromhex(fac_info[k]["sha256"]))
-            h.update(json.dumps(fac_files).encode())
-            if frames:
-                h.update(json.dumps([[list(k), fac_info[k].get("frame")] for k in sorted(fac_info)]).encode())
+        if fac_src and not fac_union:
+            raise StitchError("facade objects without facade materials")
+        if format2 and not fac_src and (fac_used or fac_drop["triangles"]):
+            raise StitchError("facade geometry without facade objects")
+
+        def cells():
+            for xy in sorted(set(l2keys) | set(fac_src)):
+                parts = [(mat, p, n, u, t) for mat, rows in l2_parts(xy)
+                         for p, n, u, t, rank in rows if mat not in fac_of[rank]]
+                if parts or xy in fac_src:
+                    yield (2, *xy), parts, None
+            phases["pass_b_l2"] = rss_mb()
+            log(f"stream L2: {len(l2keys)} cells, {rss_mb()}")
+            # ---- L1: release pieces per 512 m cell (chunk order = the old feature order)
+            for key in l1keys:
+                nm = key_name("l1", key)
+                prims = []
+                for rank, s in enumerate(stores):
+                    if nm in l1sets[rank]:
+                        for cls, mat, pos, tt in s.get(nm):
+                            prims.extend(WB.massing_prims(pos, tt) if cls == "building" else [WB.base_prim(mat, pos, tt)])
+                yield (1, *key), WB.merge_prims(prims), None
+            phases["l1"] = rss_mb()
+            # ---- L0: 16 m ground lattice of the whole site, per 2048 m cell + prisms
+            xs, ys = _lattice(lo, hi)
+            prisms, p0sets = {}, []
+            for rank, s in enumerate(stores):
+                if metas[rank].get("p0_keys") is None:          # a store written before p0 was split per L0 cell
+                    for key, cls, mat, P, T in s.get("p0"):
+                        prisms.setdefault(tuple(key), []).append((rank, P, T))
+                    p0sets.append(set())
+                else:
+                    p0sets.append({tuple(k) for k in metas[rank]["p0_keys"]})
+            p0cells = set(prisms) | {k for ps in p0sets for k in ps}
+            c_lo = (int(math.floor(xs[0] / L0_M)), int(math.floor(ys[0] / L0_M)))
+            c_hi = (int(math.floor(xs[-1] / L0_M)), int(math.floor(ys[-1] / L0_M)))
+            l0cells = sorted({(cx, cy) for cx in range(c_lo[0], c_hi[0] + 1) for cy in range(c_lo[1], c_hi[1] + 1)} |
+                             p0cells)
+            for cell in l0cells:
+                grid = _ground_grid(stores, gsets, xs, ys, cell)
+                ground = _ground_prims(grid, cell)
+                prims = [WB.base_prim(m, P, T) for m, P, T in ground]
+                rows = prisms.pop(cell, [])
+                for rank, s in enumerate(stores):
+                    if cell in p0sets[rank]:
+                        rows += [(rank, P, T) for _, _, _, P, T in s.get(key_name("p0", cell))]
+                rows.sort(key=lambda r: r[0])                   # chunk order, then feature order (stable)
+                for _, P, T in rows:
+                    prims.extend(WB.massing_prims(P, T))
+                if prims:
+                    yield (0, *cell), WB.merge_prims(prims), grid
+            phases["l0"] = rss_mb()
+
+        if format2:
+            obj_files = objects5.site_files(stage, budget=budget)
+            tiles = _object_tiles(cells(), stores, fac_src)
+            obj_info = cache.write(tiles, deny, hashes, library, obj_files)
+            index_nodes = [WB.object_node(key, rec) for key, rec in obj_info.items()]
+            index_nodes.sort(key=lambda n: (n["lvl"], n["id"]))
+            WB.link_nodes(index_nodes)
+            h = hashlib.sha256()
+            WB.hash_objects(h, obj_info, obj_files)
+            if fac_src:
+                fac_info = {k[1:]: v["fac"] for k, v in obj_info.items() if v["fac"]}
+        else:
+            tdir = stage / ".tiles"
+            tdir.mkdir()
+            index_nodes, digests, marks = [], {}, {}
+
+            def emit(nid, lvl, prims):
+                glb = gltf.write_tile(prims, library)
+                scan.scan_tile(glb, zone, deny, library, nid, None, marks)
+                z = zlib.compress(glb, 9)
+                (tdir / f"{nid}.glbz").write_bytes(z)
+                digests[nid] = hashlib.sha256(z).digest()
+                allp = np.concatenate([p["pos"] for p in prims])
+                index_nodes.append({"id": nid, "lvl": lvl, "err": WB.ERR[lvl],
+                                    "bbox": [round(float(v), 2) for v in list(allp.min(axis=0)) + list(allp.max(axis=0))],
+                                    "bytes": len(z), "raw": len(glb), "children": []})
+
+            for (lv, x, y), prims, _ in cells():
+                if lv == 2:
+                    prims = WB.merge_prims([dict(mat=m, pos=level_to_gl(p), nrm=level_to_gl(n), uv=u, idx=t.ravel())
+                                            for m, p, n, u, t in prims])
+                if prims:
+                    emit(f"{lv}_{x}_{y}", lv, prims)
+            scan.check_markers(marks.get("zone", set()), marks.get("far", set()))
+            index_nodes.sort(key=lambda n: (n["lvl"], n["id"]))
+            byid = WB.link_nodes(index_nodes)
+            if fac_src:
+                from . import facades as FC
+                fdir = stage / ".fac_objects"
+                fdir.mkdir()
+                fac_info = {}
+                for k in sorted(fac_src):
+                    nid = f"2_{k[0]}_{k[1]}"
+                    if nid not in byid:
+                        raise StitchError("a facade object has no L2 tile to belong to")
+                    obj = stores[fac_src[k]].get(key_name("fac", k))
+                    data = obj["data"]
+                    if hashlib.sha256(data).hexdigest() != obj["sha256"] or len(data) != obj["bytes"]:
+                        raise StitchError("a facade object differs from its record")
+                    (fdir / obj["file"]).write_bytes(data)
+                    fac_info[k] = {x: obj[x] for x in obj if x != "data"}
+                fac_files = FC.site_files(stage)
+                for (tx, ty), v in sorted(fac_info.items()):
+                    n = byid[f"2_{tx}_{ty}"]
+                    n["fac"] = {"file": "f/" + v["file"], "root": v["root"], "bytes": v["bytes"], "raw": v["raw"],
+                                "origin": v["origin"], "gpu": v["gpu_bytes"]}
+                    if v.get("frame") is not None:
+                        n["fac"]["frame"] = v["frame"]
+                        frames = True
+                    b, fb = n["bbox"], v["bbox_gl"]
+                    n["bbox"] = [round(min(b[i], fb[i]), 2) for i in range(3)] + [round(max(b[i], fb[i]), 2) for i in range(3, 6)]
+            h = hashlib.sha256()
+            for nid in sorted(digests):
+                h.update(nid.encode() + digests[nid])
+            if fac_info is not None:
+                for k in sorted(fac_info):
+                    h.update(("f/" + fac_info[k]["file"]).encode() + bytes.fromhex(fac_info[k]["sha256"]))
+                h.update(json.dumps(fac_files).encode())
+                if frames:
+                    h.update(json.dumps([[list(k), fac_info[k].get("frame")] for k in sorted(fac_info)]).encode())
         h.update(json.dumps(library, sort_keys=True).encode())
         views = WB.start_views(work / "no-build", lo, hi, zone)
         if not views:
@@ -507,76 +603,84 @@ def stitch_streamed(work, region_path, out_dir, denylist_path, three_dir, data_r
         h.update(json.dumps([views, daylight, WB.short_attribution(doc), WB.DISCLAIMER], sort_keys=True).encode())
         build_id = h.hexdigest()[:16]
         base = f"tiles/{area}/{build_id}"
-        packs = {}
-        for n in index_nodes:
-            b = n["bbox"]
-            k = (math.floor((b[0] + b[3]) / 2 / PACK_M), math.floor(-(b[2] + b[5]) / 2 / PACK_M))
-            packs.setdefault(k, []).append(n)
-            if tile_files:
-                n["file"] = f"t/{n['id']}.glbz"
-        for k, members in sorted(packs.items()):
-            head = {"tiles": {}}
-            off = 0
-            hdr_guess = len(json.dumps({"tiles": {m["id"]: [10 ** 9, 10 ** 9] for m in members}}).encode()) + 8
-            for m in members:
-                head["tiles"][m["id"]] = [hdr_guess + off, m["bytes"]]
-                m["pack"], m["off"], m["len"] = f"packs/{k[0]}_{k[1]}.o3p", hdr_guess + off, m["bytes"]
-                off += m["bytes"]
-            hj = json.dumps(head, separators=(",", ":")).encode()
-            hj = hj + b" " * (hdr_guess - 8 - len(hj))
-            pp = stage / base / f"packs/{k[0]}_{k[1]}.o3p"
-            pp.parent.mkdir(parents=True, exist_ok=True)
-            with open(pp, "wb") as f:
-                f.write(b"O3P1" + len(hj).to_bytes(4, "little") + hj)
-                for m in members:
-                    f.write((tdir / f"{m['id']}.glbz").read_bytes())
-        if tile_files:
-            (stage / base / "t").mkdir(parents=True, exist_ok=True)
+        if format2:
+            packs = {}
+            (stage / base).mkdir(parents=True, exist_ok=True)
+            (stage / objects5.DIR).rename(stage / base / objects5.DIR)
+        else:
+            packs = {}
             for n in index_nodes:
-                os.replace(tdir / f"{n['id']}.glbz", stage / base / n["file"])
-        shutil.rmtree(tdir)
-        if fac_info is not None:
-            (stage / base / "f").mkdir(parents=True, exist_ok=True)
-            for v in fac_info.values():
-                (stage / ".fac_objects" / v["file"]).rename(stage / base / "f" / v["file"])
-            (stage / ".fac_objects").rmdir()
+                b = n["bbox"]
+                k = (math.floor((b[0] + b[3]) / 2 / PACK_M), math.floor(-(b[2] + b[5]) / 2 / PACK_M))
+                packs.setdefault(k, []).append(n)
+                if tile_files:
+                    n["file"] = f"t/{n['id']}.glbz"
+            for k, members in sorted(packs.items()):
+                head = {"tiles": {}}
+                off = 0
+                hdr_guess = len(json.dumps({"tiles": {m["id"]: [10 ** 9, 10 ** 9] for m in members}}).encode()) + 8
+                for m in members:
+                    head["tiles"][m["id"]] = [hdr_guess + off, m["bytes"]]
+                    m["pack"], m["off"], m["len"] = f"packs/{k[0]}_{k[1]}.o3p", hdr_guess + off, m["bytes"]
+                    off += m["bytes"]
+                hj = json.dumps(head, separators=(",", ":")).encode()
+                hj = hj + b" " * (hdr_guess - 8 - len(hj))
+                pp = stage / base / f"packs/{k[0]}_{k[1]}.o3p"
+                pp.parent.mkdir(parents=True, exist_ok=True)
+                with open(pp, "wb") as f:
+                    f.write(b"O3P1" + len(hj).to_bytes(4, "little") + hj)
+                    for m in members:
+                        f.write((tdir / f"{m['id']}.glbz").read_bytes())
+            if tile_files:
+                (stage / base / "t").mkdir(parents=True, exist_ok=True)
+                for n in index_nodes:
+                    os.replace(tdir / f"{n['id']}.glbz", stage / base / n["file"])
+            shutil.rmtree(tdir)
+            if fac_info is not None:
+                (stage / base / "f").mkdir(parents=True, exist_ok=True)
+                for v in fac_info.values():
+                    (stage / ".fac_objects" / v["file"]).rename(stage / base / "f" / v["file"])
+                (stage / ".fac_objects").rmdir()
         index = {"schema": "o3e.web.index", "version": 1, "build": build_id, "area": area,
                  "axes": "glTF (x, y, z) = (east, up, -north) metres, level frame",
                  "roots": [n["id"] for n in index_nodes if n["lvl"] == 0], "nodes": index_nodes, "views": views,
                  "sun": {k: daylight["sun"][k] for k in ("elevation_deg", "azimuth_deg")}
                  if daylight else {"elevation_deg": 48.0, "azimuth_deg": 215.0},
                  "attribution": WB.short_attribution(doc), "disclaimer": WB.DISCLAIMER, "materials": "materials.json"}
-        if fac_info is not None:
+        if format2:
+            index["requires"] = [objects5.REQUIRES]
+            index["objects"] = objects5.index_block(geoms.parse_classes("all"), obj_files, bool(fac_src))
+        elif fac_info is not None:
             index["requires"] = [FC.REQUIRES] + ([FRAME_REQUIRES] if frames else [])
             index["facades"] = FC.index_block(fac_files)
-        WB._write(stage / base / "index.json", json.dumps(index, separators=(",", ":")))
-        WB._write(stage / base / "materials.json", json.dumps(library, separators=(",", ":"), sort_keys=True))
-        WB._write(stage / f"tiles/{area}/latest.json", json.dumps({"build": build_id}))
+        write(stage / base / "index.json", json.dumps(index, separators=(",", ":")))
+        write(stage / base / "materials.json", json.dumps(library, separators=(",", ":"), sort_keys=True))
+        write(stage / f"tiles/{area}/latest.json", json.dumps({"build": build_id}))
         for f in WB.STATIC:
-            shutil.copyfile(WB.HERE / "static" / f, stage / f)
+            write(stage / f, (WB.HERE / "static" / f).read_bytes())
         for name, src in WB.THREE_FILES.items():
-            WB._write(stage / "vendor" / name, (Path(three_dir) / src).read_bytes())
-        shutil.copyfile(WB.REPO / "LICENSE", stage / "LICENSE.txt")
+            write(stage / "vendor" / name, (Path(three_dir) / src).read_bytes())
+        write(stage / "LICENSE.txt", (WB.REPO / "LICENSE").read_bytes())
         cdoc = {k: v for k, v in doc.items() if k not in ("sources",)}
-        WB._write(stage / "credits.json", json.dumps(cdoc, indent=1, sort_keys=True))
-        WB._write(stage / "credits/index.html", WB.credits_html(doc, {"area": area_title, "build": build_id}))
+        write(stage / "credits.json", json.dumps(cdoc, indent=1, sort_keys=True))
+        write(stage / "credits/index.html", WB.credits_html(doc, {"area": area_title, "build": build_id}))
         if sorted(logos or {}) != sorted(x["name"] for x in doc.get("logos") or []):
             raise StitchError("the credits page names logos that were not loaded (load_logos)")
         for name, data in sorted((logos or {}).items()):
-            WB._write(stage / "credits" / name, data)
+            write(stage / "credits" / name, data)
         phases["written"] = rss_mb()
-        stats = scan.scan_site(stage, zone, deny)
+        stats = scan.scan_site(stage, zone, deny, budget=budget)
         phases["scanned"] = rss_mb()
         if out.exists():
             shutil.rmtree(out)
         stage.rename(out)
         stage = None
-    except StoreError as e:
-        raise StitchError(str(e)) from None
+        if format2:
+            cache.finish()
     finally:
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
-    sizes = {lv: sum(n["bytes"] for n in index_nodes if n["lvl"] == lv) for lv in (0, 1, 2)}
+    sizes = {lv: sum(n.get("obj", n)["bytes"] for n in index_nodes if n["lvl"] == lv) for lv in (0, 1, 2)}
     return {"status": "OK", "build": build_id, "site": str(out), "tiles": {lv: sum(1 for n in index_nodes if n["lvl"] == lv)
             for lv in (0, 1, 2)}, "tile_bytes": sizes, "texture_bytes": tex_bytes, "textures": len(set(tex_cache.values())),
             "materials": len(library), "adapter_triangles_cut": 0, "packs": len(packs), "scan": stats,
@@ -584,7 +688,9 @@ def stitch_streamed(work, region_path, out_dir, denylist_path, three_dir, data_r
             **({"facades": {"objects": len(fac_info), "object_bytes": sum(v["bytes"] for v in fac_info.values()),
                             "object_raw_bytes": sum(v["raw"] for v in fac_info.values()), "dropped": fac_drop,
                             "frames": frames}} if fac_info is not None else {}),
-            "tile_files": bool(tile_files), "chunks": len(stores), "rss": phases, "seconds": round(time.time() - t0, 1)}
+            **({"objects": {"format": 2, "objects": len(obj_info), "object_bytes": sum(sizes.values()),
+                            "reused": cache.reused}} if format2 else {}),
+            "tile_files": bool(tile_files) and not format2, "chunks": len(stores), "rss": phases, "seconds": round(time.time() - t0, 1)}
 
 
 def store_from_pickle(pkl, out) -> str:

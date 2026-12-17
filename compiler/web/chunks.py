@@ -60,6 +60,9 @@ def region_frame(region: dict):
 def frame_map(fc, fr):
     """chunk local metres -> region local metres: p_r = p_c @ M.T + t (exact rigid map through ECEF)"""
     from ..coordinates import Q
+    if tuple(fc.origin_q) == tuple(fr.origin_q) and tuple(fc.basis_hex) == tuple(fr.basis_hex):
+        # Preserve positions on cell edges and quantization ties on the 1x1 path.
+        return np.eye(3), np.zeros(3)
     Bc, Br = np.asarray(fc.basis, np.float64), np.asarray(fr.basis, np.float64)
     d = np.array([a - b for a, b in zip(fc.origin_q, fr.origin_q)], np.float64) * Q
     return Br @ Bc.T, Br @ d
@@ -1271,6 +1274,24 @@ def owned_buildings(chunks, k, region, rel_dir) -> dict:
     return out
 
 
+def facade_owners(owned, report, footprints, chunks, region):
+    """PAV-1 owns entire pavilions. Every other owned building still needs facade truth."""
+    pavilions = {fid for fid, rung in report.get("walls_rung", {}).items() if rung == "pavilion"}
+    if pavilions.intersection(footprints) or set(owned) - pavilions - set(footprints):
+        raise ChunkError("owned buildings and facade truth disagree")
+    result = {fid: tile for fid, tile in owned.items() if fid not in pavilions}
+    # Without a partition, retain the visual footprint assignment used by the
+    # district writer. Across cores, keep the ECEF ownership point and its tile
+    # together, even for a central chunk with the same frame as the region.
+    if (len(chunks) == 1 and chunks[0]["box_mm"] == region["bbox_mm"]
+            and tuple(chunks[0]["core"]) == (-math.inf, -math.inf, math.inf, math.inf)):
+        from ..instr.facade_file import tile_of
+        if result.keys() != footprints.keys():
+            raise ChunkError("whole-region facade truth and ownership differ")
+        return {fid: tile_of(footprints[fid]) for fid in result}
+    return result
+
+
 def facade_used_mats(truth_dir, fids: set) -> set:
     doc = json.loads((Path(truth_dir) / "truth.json").read_text())
     return {o["mat"] for b in doc["buildings"] if b["fid"] in fids for o in b["out"]}
@@ -1544,6 +1565,7 @@ def _build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep, lo
                 except FC.FacadeError as e:
                     raise ChunkError(str(e)) from None
                 owned = owned_buildings(chunks, k, region, rels[0])
+                owned = facade_owners(owned, WB._json(cd / "build/build_report.json"), fplan.fps, chunks, region)
                 used = facade_used_mats(cd / "truth", set(owned))
             if stop.is_set():
                 raise JobStopped()

@@ -816,6 +816,58 @@ def load_generic(generic_build, release_dir, look_report, zone, log=print) -> di
     return {"pkg": pkg, "amats": amats, "tiles": cells, "ref": ref}
 
 
+def link_nodes(index_nodes):
+    """Link the sorted 128 / 512 / 2048 m grid, including cells west and south of zero."""
+    byid = {n["id"]: n for n in index_nodes}
+    if len(byid) != len(index_nodes):
+        raise BuildError("duplicate tile id")
+    for n in index_nodes:
+        lv, x, y = map(int, n["id"].split("_"))
+        if lv != n["lvl"] or lv not in ERR or n["children"]:
+            raise BuildError("invalid tile before linking")
+        if lv:
+            ratio = int((L1_M / L2_M) if lv == 2 else (L0_M / L1_M))
+            parent = f"{lv - 1}_{x // ratio}_{y // ratio}"
+            if parent not in byid:
+                raise BuildError("a tile has no parent tile")
+            byid[parent]["children"].append(n["id"])
+    return byid
+
+
+def object_node(key, record, node=None):
+    """Project one checked Writer record into the index. A partial class switch can retain a GLB."""
+    from . import objects5 as O5
+    lv, x, y = key
+    nid = f"{lv}_{x}_{y}"
+    if node is None:
+        node = {"id": nid, "lvl": lv, "err": ERR[lv], "bbox": None, "bytes": 0, "raw": 0, "children": []}
+    if node["id"] != nid or record["file"] != nid + O5.SUFFIX:
+        raise BuildError("tile object and node key disagree")
+    for part in ("fac", "geo"):
+        v = record[part]
+        if v is None:
+            continue
+        node[part] = {"origin": v["origin"], "gpu": v["gpu_bytes"]}
+        if v.get("frame") is not None:
+            node[part]["frame"] = v["frame"]
+        b, fb = node["bbox"], v["bbox_gl"]
+        if len(fb) != 6 or not all(map(math.isfinite, fb)) or any(fb[i] > fb[i+3] for i in range(3)):
+            raise BuildError("invalid object bounds")
+        node["bbox"] = fb if b is None else [round(min(b[i], fb[i]), 2) for i in range(3)] + [
+            round(max(b[i], fb[i]), 2) for i in range(3, 6)]
+    node["obj"] = {"file": f"{O5.DIR}/" + record["file"], "root": record["root"],
+                   "bytes": record["bytes"], "raw": record["raw"],
+                   "bake": O5.bake_entry(lv, record["frame_fits"])}
+    return node
+
+
+def hash_objects(h, obj_info, obj_files):
+    from . import objects5 as O5
+    for k in sorted(obj_info):
+        h.update((f"{O5.DIR}/" + obj_info[k]["file"]).encode() + bytes.fromhex(obj_info[k]["sha256"]))
+    h.update(json.dumps(obj_files).encode())
+
+
 def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, out, three_dir, area, area_title,
              zone_edge="blend", log=print, t0=None, generic=None, logos=None, facades=None, geoms=None) -> dict:
     """the site from loaded inputs (build_site for one adapter build; chunks.stitch for a chunked build).
@@ -1079,19 +1131,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                                 "bbox": [round(float(v), 2) for v in list(allp.min(axis=0)) + list(allp.max(axis=0))],
                                 "bytes": len(z), "raw": len(glb), "children": []})
         scan.check_markers(marks.get("zone", set()), marks.get("far", set()))
-        byid = {n["id"]: n for n in index_nodes}
-        for n in index_nodes:
-            if n["lvl"] == 0:
-                continue
-            if n["lvl"] == 2:                                           # parent by grid cell (128 | 512 | 2048 nest exactly)
-                k = nodes[n["id"]]["cell"]
-                parent = f"1_{math.floor(k[0] * L2_M / L1_M)}_{math.floor(k[1] * L2_M / L1_M)}"
-            else:
-                k = nodes[n["id"]]["cell"]
-                parent = f"0_{math.floor(k[0] * L1_M / L0_M)}_{math.floor(k[1] * L1_M / L0_M)}"
-            if parent not in byid:
-                raise BuildError("a tile has no parent tile")
-            byid[parent]["children"].append(n["id"])
+        byid = link_nodes(index_nodes)
         fac_info, fac_files = None, None
         if facades is not None:                          # INSTR-3: objects, identity + budget checks, before the build id
             from . import facades as FC
@@ -1101,7 +1141,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             except FC.FacadeError as e:
                 raise BuildError(str(e)) from None
             fac_files = FC.site_files(stage) if geoms is None or geoms.fmt == 1 else None
-            for (tx, ty), v in sorted(fac_info.items()):
+            for (tx, ty), v in sorted(fac_info.items()) if fac_files is not None else ():
                 n = byid[f"2_{tx}_{ty}"]
                 n["fac"] = {"file": "f/" + v["file"], "root": v["root"], "bytes": v["bytes"], "raw": v["raw"],
                             "origin": v["origin"], "gpu": v["gpu_bytes"]}
@@ -1126,7 +1166,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             except (GM.GeomError, O5.ObjectError) as e:
                 raise BuildError(str(e)) from None
             geo_files = GM.site_files(stage) if geoms.fmt == 1 else None
-            for (lv, tx, ty), v in sorted(geo_info.items()):
+            for (lv, tx, ty), v in sorted(geo_info.items()) if obj_info is None else ():
                 n = byid.get(f"{lv}_{tx}_{ty}")
                 if n is None:
                     raise BuildError("a geometry object has no tile node")
@@ -1135,17 +1175,14 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                 b, fb = n["bbox"], v["bbox_gl"]
                 n["bbox"] = fb if b is None else [round(min(b[i], fb[i]), 2) for i in range(3)] + \
                     [round(max(b[i], fb[i]), 2) for i in range(3, 6)]
+            if obj_info is not None:
+                for key, v in sorted(obj_info.items()):
+                    lv, tx, ty = key
+                    object_node(key, v, byid[f"{lv}_{tx}_{ty}"])
             if any(n["bbox"] is None for n in index_nodes):
-                raise BuildError("a tile has neither a GLB nor a geometry object")
+                raise BuildError("a tile has neither a GLB nor an object")
         if obj_info is not None:
             obj_files = O5.site_files(stage)
-            for (lv, tx, ty), v in sorted(obj_info.items()):
-                n = byid[f"{lv}_{tx}_{ty}"]
-                n["obj"] = {"file": f"{O5.DIR}/" + v["file"], "root": v["root"], "bytes": v["bytes"], "raw": v["raw"]}
-                n["obj"]["bake"] = O5.bake_entry(lv, v["frame_fits"])
-                for part in ("fac", "geo"):
-                    if part in n:
-                        n[part] = {k: n[part][k] for k in ("origin", "gpu", "frame") if k in n[part]}
             if fac_info is not None:
                 shutil.rmtree(stage / ".fac_objects")
         h = hashlib.sha256()
@@ -1160,9 +1197,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
                 h.update(("g/" + geo_info[k]["file"]).encode() + bytes.fromhex(geo_info[k]["sha256"]))
             h.update(json.dumps(geo_files).encode())
         if obj_info is not None:
-            for k in sorted(obj_info):
-                h.update((f"{O5.DIR}/" + obj_info[k]["file"]).encode() + bytes.fromhex(obj_info[k]["sha256"]))
-            h.update(json.dumps(obj_files).encode())
+            hash_objects(h, obj_info, obj_files)
         h.update(json.dumps(library, sort_keys=True).encode())
         # start views (route cameras and overviews kept only when clear of the zone) are part of the build identity
         views = views_fn(lo, hi)

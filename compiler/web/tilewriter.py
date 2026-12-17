@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import tempfile
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -149,10 +150,11 @@ def _accumulate(totals, batch):
 
 
 class Writer:
-    def __init__(self, out_dir, deny=None, *, max_tiles=16, max_raw_bytes=64 << 20, measure_geometry=False):
+    def __init__(self, out_dir, deny=None, *, max_tiles=16, max_raw_bytes=64 << 20, measure_geometry=False, budget=None):
         from ..ops.export_package import FoldedDenylist
         if max_tiles < 1 or max_raw_bytes < 1:
             raise ValueError("batch limits must be positive")
+        self.budget = budget
         self.out_dir = Path(out_dir)
         self.out_dir.mkdir(parents=True, exist_ok=True)
         self.fd = FoldedDenylist.of(deny) if deny is not None else None
@@ -175,6 +177,8 @@ class Writer:
             if len(data) != fac["bytes"] or hashlib.sha256(data).hexdigest() != fac["sha256"]:
                 raise O5.ObjectError(f"{name}: facade digest or size mismatch")
             src = tmp / f"{name}.fac.o3i.br"
+            if self.budget:
+                self.budget.check(len(data), path=tmp)
             src.write_bytes(data)
             parts["fac"] = src, fac
             size += fac["raw"]
@@ -182,7 +186,8 @@ class Writer:
             if tile.hgrd is not None and tile.key[0] != 0:
                 raise O5.ObjectError("HGRD requires L0")
             raw = tmp / f"{name}.geo.o3i"
-            geo, row = GM.prepare_geometry(raw, tile.key, tile.mats, tile.hgrd, tile.baked_step, self.fd, 2)
+            geo, row = GM.prepare_geometry(raw, tile.key, tile.mats, tile.hgrd, tile.baked_step, self.fd, 2,
+                                           budget=self.budget)
             parts["geo"] = raw, geo
             manifest.append(row)
             size += geo["raw"] + Path(row["truth"]).stat().st_size
@@ -206,11 +211,18 @@ class Writer:
                         break
                 if not sources:
                     return
-                if manifest:
-                    geo = {key: p["geo"][1] for key, p in sources.items() if "geo" in p}
-                    rep = GM.check_geometry(manifest, tmp, geo)
-                tables = GM.JS / "facade_tables.json" if any("fac" in p for p in sources.values()) else None
-                info, obj = merge_batch(self.out_dir, tmp, sources, tables, measure_geometry=self.measure_geometry)
+                # Source files are already charged. Allow for decompressed facades,
+                # merged raw, Brotli output and manifests (including short streams).
+                batch = nullcontext()
+                if self.budget:
+                    need = 4 * size + len(json.dumps(manifest)) + (64 << 10) * len(sources)
+                    batch = self.budget.stitch_batch(tmp, need)
+                with batch:
+                    if manifest:
+                        geo = {key: p["geo"][1] for key, p in sources.items() if "geo" in p}
+                        rep = GM.check_geometry(manifest, tmp, geo)
+                    tables = GM.JS / "facade_tables.json" if any("fac" in p for p in sources.values()) else None
+                    info, obj = merge_batch(self.out_dir, tmp, sources, tables, measure_geometry=self.measure_geometry)
                 if manifest:
                     _accumulate(self.geo_totals, rep["totals"])
                 _accumulate(self.obj_totals, obj["totals"])

@@ -53,12 +53,14 @@ def merge(out_dir: Path, fac_dir: Path | None, fac_info: dict | None, geo_dir: P
     return info, (rep if check else None)
 
 
-def site_files(stage: Path) -> list:
+def site_files(stage: Path, *, budget=None) -> list:
     out = []
     for name in SITE_JS:
         data = FC.reader_bytes(name)
         p = Path(stage) / SITE_DIR / name
         p.parent.mkdir(parents=True, exist_ok=True)
+        if budget:
+            budget.check(len(data), path=p.parent)
         p.write_bytes(data)
         out.append((f"{SITE_DIR}/{name}", hashlib.sha256(data).hexdigest()))
     return out
