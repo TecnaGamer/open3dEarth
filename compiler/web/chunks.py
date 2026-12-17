@@ -30,6 +30,7 @@ import numpy as np
 
 from . import build as WB
 from .dae_read import read_visual
+from .diskbudget import DiskBudget, DiskFloor, MIN_JOB, RATE_PER_WORKER, disk_error, guard_band, run_lock
 from .zone import FOOTPRINT_PAD_M
 
 GRID_M = 128.0
@@ -42,6 +43,11 @@ NON_BUILDING = WB.EDGE_GROUND_PREFIX + ("o3e_v_tree", "o3e_v_bark", "o3e_v_ofu_"
 
 class ChunkError(ValueError):
     pass
+
+
+class DiskStop(ChunkError):
+    def __init__(self):
+        super().__init__("stopped at the disk floor (rerun the same command to resume)")
 
 
 # ---- frames ------------------------------------------------------------------------------------------------------------
@@ -211,9 +217,12 @@ def crop_raster(src: Path, box_mm, dst: Path) -> str:
         prof.update(width=win.width, height=win.height, transform=ds.window_transform(win))
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name(dst.name + ".tmp")
-    with rasterio.open(tmp, "w", **prof) as out:
-        out.write(data, 1)
-    os.replace(tmp, dst)
+    try:
+        with rasterio.open(tmp, "w", **prof) as out:
+            out.write(data, 1)
+        os.replace(tmp, dst)
+    finally:
+        tmp.unlink(missing_ok=True)
     return sha256_file(dst)
 
 
@@ -540,8 +549,11 @@ def convert(chunks, k, region, creg, rel_dir: Path, build_dir: Path, texdir: Pat
                 if not dst.exists():
                     texdir.mkdir(parents=True, exist_ok=True)
                     tmpd = dst.with_name(f".{dst.name}.{os.getpid()}.{id(m)}.tmp")
-                    shutil.copyfile(src, tmpd)
-                    os.replace(tmpd, dst)                 # WEB-3: parallel chunks may copy the same texture
+                    try:
+                        shutil.copyfile(src, tmpd)
+                        os.replace(tmpd, dst)
+                    finally:
+                        tmpd.unlink(missing_ok=True)
                 st[key] = f"/{dst.name}"
         mats[name] = m
     # feature records for the count comparison (stable identity = class + external key; geometry in ECEF quanta)
@@ -707,8 +719,13 @@ def run_cmd(cmd, cwd, log_path, env_extra=None, stats=None, stop=None, pidfile=N
     t0 = time.time()
     with open(log_path, "w") as lf:
         p = subprocess.Popen(cmd, cwd=cwd, stdout=lf, stderr=subprocess.STDOUT, env=env, start_new_session=True)
-        if pidfile is not None:                     # CITY-1: lets a restarted scheduler stop this step if we die
-            atomic_write(Path(pidfile), json.dumps({"pid": p.pid, "start": _proc_start(p.pid)}).encode())
+        if pidfile is not None:
+            try:
+                atomic_write(Path(pidfile), json.dumps({"pid": p.pid, "start": _proc_start(p.pid)}).encode())
+            except BaseException:  # a full volume must not leave an untracked writer
+                kill_session(p.pid, signal.SIGKILL)
+                p.wait()
+                raise
         while True:
             pid, status, ru = os.wait4(p.pid, 0 if stop is None else os.WNOHANG)
             if pid == p.pid:
@@ -745,7 +762,8 @@ def _proc_start(pid: int):
         st = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
         return None
-    return int(st[st.rindex(")") + 2:].split()[19])
+    fields = st[st.rindex(")") + 2:].split()
+    return None if fields[0] == "Z" else int(fields[19])
 
 
 def job_owner(token: str) -> dict:
@@ -764,9 +782,11 @@ def owner_alive(owner: dict) -> bool:
     return _proc_start(int(owner.get("pid", -1))) == owner.get("start") is not None
 
 
-def atomic_write(path: Path, data: bytes) -> None:
+def atomic_write(path: Path, data: bytes, *, budget=None) -> None:
     """tmp file in the same directory, fsync, rename over the target, fsync the directory: a reader sees old or new bytes"""
     path = Path(path)
+    if budget:
+        budget.check(len(data), path=path.parent)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
         with open(tmp, "wb") as f:
@@ -786,10 +806,11 @@ def atomic_write(path: Path, data: bytes) -> None:
 
 class JobTable:
     """one JSON table per run: {schema, plan: digest of the chunk plan, jobs: {name: {state, attempts, owner, output,
-    sha256, error, result, t}}}. Every change runs under an exclusive flock and is written atomically. States: pending ->
+    sha256, error, result, t, disk (only during a budgeted claim)}}}. Every change runs under an exclusive flock and is written atomically. States: pending ->
     building -> done | failed (a failed job returns to pending while attempts < max_attempts)."""
 
-    def __init__(self, path, max_attempts: int = 3, log=print):
+    def __init__(self, path, max_attempts: int = 3, log=print, *, budget=None, requests=None):
+        self.budget, self.requests = budget, requests
         self.path, self.max_attempts, self.log = Path(path), max_attempts, log
         self.lock_path = self.path.with_name(self.path.name + ".lock")
 
@@ -811,8 +832,13 @@ class JobTable:
     def read(self) -> dict:
         return json.loads(self.path.read_text())
 
-    def _write(self, doc: dict) -> None:
-        atomic_write(self.path, (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode())
+    def _write(self, doc: dict, *, releasing=False) -> None:
+        data = (json.dumps(doc, indent=1, sort_keys=True) + "\n").encode()
+        # The old table still exists while its replacement is written. Only a
+        # best-effort release after cancellation can draw on the emergency margin.
+        if self.budget and not releasing:
+            self.budget.check(len(data), doc["jobs"])
+        atomic_write(self.path, data)
 
     def init(self, names, plan_digest: str) -> dict:
         """create the table (all pending) or open the existing one; a table of another plan is refused"""
@@ -827,17 +853,40 @@ class JobTable:
             self._write(doc)
             return doc
 
+    def check_disk(self, n=0, token=None):
+        if self.budget:
+            with self._locked():
+                self.budget.check(n, self.read()["jobs"], token)
+
+    def fits_after_release(self, name):
+        """Cancellation decision only. The reservation stays live until the worker exits."""
+        with self._locked():
+            jobs = self.read()["jobs"]
+            del jobs[name]
+            try:
+                self.budget.check(rows=jobs)
+            except DiskFloor:
+                return False
+            return True
+
+    @staticmethod
+    def _recover_dead(doc, alive):
+        out = []
+        for n, j in sorted(doc["jobs"].items()):
+            if j["state"] == "building" and not alive(j.get("owner")):
+                j.pop("disk", None)
+                j.update(state="pending", owner=None, error="owner gone (crash or kill); restarted")
+                out.append((n, "stale building"))
+        return out
+
     def recover(self, alive=owner_alive) -> list:
         """restart safety: a building job whose owner is gone returns to pending; a done job whose output is missing or
         changed returns to pending. -> [(name, reason)]"""
-        out = []
         with self._locked():
             doc = self.read()
+            out = self._recover_dead(doc, alive)
             for n, j in sorted(doc["jobs"].items()):
-                if j["state"] == "building" and not alive(j.get("owner")):
-                    j.update(state="pending", owner=None, error="owner gone (crash or kill); restarted")
-                    out.append((n, "stale building"))
-                elif j["state"] == "done":
+                if j["state"] == "done":
                     o = Path(j.get("output") or "")
                     if not o.is_file() or sha256_file(o) != j.get("sha256"):
                         j.update(state="pending", owner=None, error="output missing or changed")
@@ -850,8 +899,14 @@ class JobTable:
         """-> name of the next pending job (table order), now building and owned by this process; None when none"""
         with self._locked():
             doc = self.read()
+            if self.budget:
+                self._recover_dead(doc, owner_alive)
+                if any(j["state"] == "building" and j["owner"]["token"] == token for j in doc["jobs"].values()):
+                    raise ChunkError("duplicate live job token")
             for n, j in sorted(doc["jobs"].items(), key=lambda kv: kv[1]["order"]):
                 if j["state"] == "pending":
+                    if self.budget:
+                        j["disk"] = self.budget.reserve(n, self.requests[n], doc["jobs"])
                     j.update(state="building", owner=job_owner(token), attempts=j["attempts"] + 1, t=time.time())
                     self._write(doc)
                     return n
@@ -867,6 +922,7 @@ class JobTable:
         with self._locked():
             doc = self.read()
             j = self._own(doc, name, token)
+            j.pop("disk", None)
             j.update(state="done", owner=None, output=str(output), sha256=sha256_file(Path(output)), error=None,
                      result=result, t=time.time())
             self._write(doc)
@@ -878,9 +934,10 @@ class JobTable:
             j = self._own(doc, name, token)
             if not count:
                 j["attempts"] -= 1
-            st = "failed" if j["attempts"] >= self.max_attempts else "pending"
+            j.pop("disk", None)
+            st = "failed" if count and j["attempts"] >= self.max_attempts else "pending"
             j.update(state=st, owner=None, error=str(error)[:300], t=time.time())
-            self._write(doc)
+            self._write(doc, releasing=not count)
             return st
 
     def retry_failed(self) -> list:
@@ -946,91 +1003,134 @@ def load_allowed(workers: int, running: int, threads_per_job: float = 2.0, load_
     return max(1, min(workers, int((ncpu - others) // threads_per_job)))
 
 
-def disk_free_mb(path) -> float:
-    return shutil.disk_usage(Path(path)).free / 2 ** 20
-
-
 def run_jobs(table: JobTable, work_fn, workers: int = 1, hold_paths=(), mem_job_mb: float = 4500.0,
              mem_reserve_mb: float = 6000.0, poll_s: float = 5.0, log=print, stop_event=None, mem_fn=mem_available_mb,
              max_wait_s: float | None = None, mem_floor_mb: float | None = None, load_fn=None,
-             threads_per_job: float = 2.0, disk_fn=None, disk_job_mb: float = 0.0, disk_reserve_mb: float = 0.0) -> dict:
-    """claim and run jobs until none is pending. work_fn(name, token, stop_event) -> (output path, result dict); it raises
-    on failure (the job is retried up to max_attempts) or JobStopped after a hard HOLD (released, attempt not counted).
-    A new job starts only while no hold file exists, fewer than `workers` jobs run, and MemAvailable >= mem_job_mb +
-    mem_reserve_mb. Threads: each work_fn runs its heavy steps as child processes.
-    CITY-1 (opt-in, defaults = WEB-3): mem_floor_mb: while jobs run and MemAvailable < floor, the most recently started
-    job is released (stopped, not counted; one at a time); load_fn (os.getloadavg-like): fewer workers while other users
-    load the PC (load_allowed); disk_fn: a new job also needs disk_fn() >= disk_job_mb + disk_reserve_mb (MB)."""
+             threads_per_job: float = 2.0) -> dict:
+    """Run pending jobs. A budgeted table admits and reserves under one lock.
+    Refusal closes admission. Drain admitted jobs while safe, cancel on a watchdog
+    trip or ENOSPC. Always join before the caller removes shared scratch files."""
     import threading
     import uuid
     stop = stop_event or threading.Event()
-    table.recover()
-    running, lock, t_wait, events, order = {}, threading.Lock(), time.time(), {}, []
+    wake, disk_stop = threading.Event(), threading.Event()
+    running, errors = {}, []
     stats = {"released_low_memory": 0, "waits_disk": 0, "waits_load": 0}
+    if table.budget:
+        stats["disk_guard_bytes"] = table.budget.guard
+
+    def halt(exc):
+        if not disk_error(exc):
+            errors.append(exc)
+        else:
+            disk_stop.set()
+        stop.set()
+        wake.set()
 
     def worker(name, token, ev):
         try:
-            out, res = work_fn(name, token, ev)
-            table.done(name, token, out, res)
-            log(f"{name}: done")
-        except JobStopped:
-            table.fail(name, token, "released by a hard HOLD, a signal or the memory watchdog", count=False)
-            log(f"{name}: released")
-        except Exception as e:                       # noqa: BLE001 - recorded in the table, retried
-            st = table.fail(name, token, f"{type(e).__name__}: {e}")
-            log(f"{name}: {st} ({type(e).__name__})")
+            try:
+                out, res = work_fn(name, token, ev)
+                if disk_stop.is_set() and ev.is_set():
+                    raise JobStopped()
+                table.done(name, token, out, res)
+            except Exception as exc:
+                if disk_error(exc):
+                    halt(exc)
+                release = isinstance(exc, JobStopped) or disk_error(exc) or ev.is_set()
+                if disk_error(exc) and table.budget:
+                    log(f"{name}: disk stop, sampled peak {table.budget.peaks.get(name, 0)} B")
+                state = table.fail(name, token, f"{type(exc).__name__}: {exc}", count=not release)
+                log(f"{name}: {state} ({type(exc).__name__})")
+            else:
+                log(f"{name}: done")
+        except BaseException as exc:  # even a failed release must reach the scheduler
+            halt(exc)
         finally:
-            with lock:
-                running.pop(name, None)
-                events.pop(name, None)
-                if name in order:
-                    order.remove(name)
+            wake.set()
 
-    while True:
-        h = hold_state(hold_paths)
-        if h == "hard":
-            stop.set()
-        with lock:
+    def schedule():
+        table.recover()
+        t_wait = time.monotonic()
+        while True:
+            wake.clear()
+            for name, (th, ev) in list(running.items()):
+                if not th.is_alive():
+                    th.join()
+                    del running[name]
             n_run = len(running)
-        summ = table.summary()
-        if summ["pending"] == 0 and n_run == 0:
-            break
-        low = mem_floor_mb is not None and n_run > 0 and mem_fn() < mem_floor_mb
-        if low:
-            with lock:                                # one release at a time: the newest job (least work lost)
-                if order and not any(e.own.is_set() for e in events.values()):
-                    events[order[-1]].own.set()
-                    stats["released_low_memory"] += 1
-                    log(f"{order[-1]}: released by the memory watchdog (MemAvailable < {mem_floor_mb:.0f} MB)")
-        allowed = load_allowed(workers, n_run, threads_per_job, load_fn)
-        disk_ok = disk_fn is None or disk_fn() >= disk_job_mb + disk_reserve_mb
-        if not disk_ok:
-            stats["waits_disk"] += 1
-        if n_run >= allowed and n_run < workers:
-            stats["waits_load"] += 1
-        can = h is None and not stop.is_set() and n_run < allowed and summ["pending"] > 0 and not low and disk_ok and \
-            mem_fn() >= mem_job_mb + mem_reserve_mb
-        if can:
-            token = uuid.uuid4().hex
-            name = table.claim(token)
-            if name is not None:
-                ev = _JobEvent(stop)
-                th = threading.Thread(target=worker, args=(name, token, ev), daemon=False)
-                with lock:
-                    running[name] = th
-                    events[name] = ev
-                    order.append(name)
-                th.start()
-                t_wait = time.time()
-                continue
-        if stop.is_set() and n_run == 0:
-            break
-        if max_wait_s is not None and n_run == 0 and time.time() - t_wait > max_wait_s:
-            break
-        time.sleep(poll_s)
+            h = hold_state(hold_paths)
+            if h == "hard":
+                stop.set()
+            if stop.is_set():
+                return
+            summ = table.summary()
+            if n_run == 0 and (not summ["pending"] or disk_stop.is_set()):
+                return
+            if n_run and table.budget:
+                try:
+                    table.check_disk()
+                except DiskFloor as exc:
+                    newest = next(reversed(running))
+                    ev = running[newest][1]
+                    already_stopping = ev.own.is_set()
+                    disk_stop.set()
+                    ev.own.set()
+                    stats["disk_released"] = newest
+                    log(f"{newest}: released by disk watchdog ({exc})")
+                    if already_stopping or not table.fits_after_release(newest):
+                        halt(exc)
+                        return
+                    wake.wait(poll_s)
+                    continue
+            low = mem_floor_mb is not None and n_run > 0 and mem_fn() < mem_floor_mb
+            if low and not any(e.own.is_set() for _, e in running.values()):
+                newest = next(reversed(running))
+                running[newest][1].own.set()
+                stats["released_low_memory"] += 1
+                log(f"{newest}: released by memory watchdog")
+            allowed = load_allowed(workers, n_run, threads_per_job, load_fn)
+            if n_run >= allowed and n_run < workers:
+                stats["waits_load"] += 1
+            if (not disk_stop.is_set() and h is None and n_run < allowed and summ["pending"] and not low
+                    and mem_fn() >= mem_job_mb + mem_reserve_mb):
+                token = uuid.uuid4().hex
+                try:
+                    name = table.claim(token)
+                except DiskFloor as exc:
+                    log(f"disk admission stopped ({exc})")
+                    stats["waits_disk"] += 1
+                    disk_stop.set()
+                    continue
+                if name is not None:
+                    ev = _JobEvent(stop)
+                    th = threading.Thread(target=worker, args=(name, token, ev), daemon=False)
+                    try:
+                        th.start()
+                    except BaseException:
+                        table.fail(name, token, "worker did not start", count=False)
+                        raise
+                    running[name] = (th, ev)
+                    t_wait = time.monotonic()
+                    continue
+            if max_wait_s is not None and not n_run and time.monotonic() - t_wait > max_wait_s:
+                return
+            wake.wait(poll_s)
+
+    try:
+        schedule()
+    except BaseException as exc:
+        halt(exc)
+    finally:
+        for th, _ in running.values():
+            th.join()
+    if errors:
+        raise errors[0]
     out = table.summary()
-    if mem_floor_mb is not None or load_fn is not None or disk_fn is not None:
-        out = dict(out, scheduler=stats)
+    if disk_stop.is_set():
+        out["status"] = "disk_floor"
+    if mem_floor_mb is not None or load_fn is not None or table.budget:
+        out["scheduler"] = stats
     return out
 
 
@@ -1076,7 +1176,7 @@ def _elem_bounds(e):
     return (min(p["lon"] for p in pts), min(p["lat"] for p in pts), max(p["lon"] for p in pts), max(p["lat"] for p in pts))
 
 
-def osm_precrop(region: dict, chunks: list, data_root: Path, out_dir: Path, margin_m: float) -> dict:
+def osm_precrop(region: dict, chunks: list, data_root: Path, out_dir: Path, margin_m: float, *, budget=None) -> dict:
     """CITY-1: the region OSM document parsed ONCE and cut per chunk to the elements whose bounds meet the chunk box grown
     by margin_m (whole elements, original order; elements without geometry kept): {chunk name: zstd file}. The per-chunk
     OSM input is then made from this small document (chunk_osm), never by re-reading the whole city file per chunk."""
@@ -1090,6 +1190,7 @@ def osm_precrop(region: dict, chunks: list, data_root: Path, out_dir: Path, marg
     out = {c["name"]: out_dir / f"{c['name']}.json.zst" for c in chunks}
     if stamp.is_file() and json.loads(stamp.read_text()) == want and all(p.is_file() for p in out.values()):
         return out
+    stamp.unlink(missing_ok=True)  # a partial recut must not validate against an old stamp
     doc = json.loads(src.read_bytes())
     bnds = [_elem_bounds(e) for e in doc["elements"]]
     head = {k: v for k, v in doc.items() if k != "elements"}
@@ -1097,8 +1198,8 @@ def osm_precrop(region: dict, chunks: list, data_root: Path, out_dir: Path, marg
         lo0, la0, lo1, la1 = _lonlat_box(region, c["box_mm"], margin_m)
         keep = [e for e, b in zip(doc["elements"], bnds)
                 if b is None or not (b[2] < lo0 or b[0] > lo1 or b[3] < la0 or b[1] > la1)]
-        atomic_write(out[c["name"]], zstd.compress(json.dumps(dict(head, elements=keep)).encode(), 10))
-    atomic_write(stamp, json.dumps(want, sort_keys=True).encode())
+        atomic_write(out[c["name"]], zstd.compress(json.dumps(dict(head, elements=keep)).encode(), 10), budget=budget)
+    atomic_write(stamp, json.dumps(want, sort_keys=True).encode(), budget=budget)
     return out
 
 
@@ -1277,6 +1378,29 @@ def facade_objects(fplan, owned: dict, rel_dir, deny, cd: Path, frame, log=print
 
 def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=False, log=print, overlay=(),
               workers: int = 1, hold_paths=(), max_attempts: int = 2, city=None) -> dict:
+    """Serialize city preparation, scheduling and cleanup over the shared scratch tree."""
+    import contextlib
+
+    city = dict(city or {})
+    budget = None
+    try:
+        with contextlib.ExitStack() as stack:
+            if city:
+                rate = city.get("disk_rate_bytes_s", RATE_PER_WORKER)
+                budget = DiskBudget(work, guard_bytes=guard_band(rate, workers, city.get("poll_s", 5.0)))
+                budget.check(MIN_JOB)
+                Path(work).mkdir(parents=True, exist_ok=True)
+                stack.enter_context(run_lock(work))
+            return _build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep, log, overlay,
+                              workers, hold_paths, max_attempts, city, budget)
+    except (OSError, DiskFloor) as exc:
+        if city and disk_error(exc):
+            raise DiskStop() from exc
+        raise
+
+
+def _build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep, log, overlay,
+               workers, hold_paths, max_attempts, city, budget):
     """compile + build + convert every chunk; intermediates deleted after conversion. WEB-3: jobs run from a resumable job
     table (work/jobs.json); a rerun of the same plan continues where it stopped (done chunks are kept after their output's
     sha256 is checked). workers > 1 runs that many chunks at once (each heavy step under its own slot lock).
@@ -1288,9 +1412,8 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
       facade_truth  True: the adapter runs under facade_dump --continue; facade objects per region L2 tile in the store
       denylist      denylist path (facade text gate)
       signals       True: SIGTERM/SIGINT stop the run (steps stopped, jobs released, exit with ChunkError)
-      mem_job_mb, mem_reserve_mb, mem_floor_mb, threads_per_job, load_aware, disk_job_mb, disk_reserve_mb
+      mem_job_mb, mem_reserve_mb, mem_floor_mb, threads_per_job, load_aware, disk_requests, disk_rate_bytes_s
       version_lock  True: the plan digest includes the code version (a table of other code is refused)"""
-    city = dict(city or {})
     region = json.loads(Path(region_path).read_text())
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
@@ -1308,7 +1431,7 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
     check_unique(chunks)
     rel_inputs = Path(work).resolve().relative_to(Path(data_root).resolve()).as_posix() + "/inputs"
     lazy = bool(city.get("lazy"))
-    osm_docs = osm_precrop(region, chunks, Path(data_root), work / "osm", city["osm_margin_m"]) \
+    osm_docs = osm_precrop(region, chunks, Path(data_root), work / "osm", city["osm_margin_m"], budget=budget) \
         if city.get("osm_margin_m") else {}
     cregs, products = [], []
     cache, ckey = work / "inputs_plan.json", None
@@ -1324,6 +1447,8 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
                 cregs, products = doc["cregs"], [tuple(x) for x in doc["products"]]
     if not cregs:
         for c in chunks:
+            if budget:
+                budget.check(MIN_JOB)
             cr, pr = chunk_region(region, c, Path(data_root), rel_inputs, load_osm_doc(osm_docs.get(c["name"])))
             if lazy:                                      # CITY-1: only the sha256 is kept until the job runs
                 verify_crops(region, c, cr, Path(data_root))
@@ -1331,7 +1456,7 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
             cregs.append(cr)
             products += pr
         if lazy:
-            atomic_write(cache, json.dumps({"key": ckey, "cregs": cregs, "products": products}).encode())
+            atomic_write(cache, json.dumps({"key": ckey, "cregs": cregs, "products": products}).encode(), budget=budget)
     overlay = list(overlay)
     plan = {"region": json.loads(Path(region_path).read_text()), "chunks": chunks, "flags": flags, "halo_m": halo_m,
             "overlay": {o: sha256_file(REPO / o) for o in overlay}}
@@ -1339,8 +1464,10 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
         plan["city"] = {k: v for k, v in city.items() if k in ("store", "lazy", "osm_margin_m", "facade_truth")}
     if city.get("version_lock"):
         plan["code"] = code_version(overlay)
+        log(f"city pinned HEAD {plan['code']['head']}")
     digest = hashlib.sha256(json.dumps(plan, sort_keys=True, default=str).encode()).hexdigest()
-    table = JobTable(work / "jobs.json", max_attempts=max_attempts, log=log)
+    requests = city.get("disk_requests", {c["name"]: MIN_JOB for c in chunks})
+    table = JobTable(work / "jobs.json", max_attempts=max_attempts, log=log, budget=budget, requests=requests)
     table.init([c["name"] for c in chunks], digest)
     tmp = work / "tmp"
     tmp.mkdir(exist_ok=True)
@@ -1349,6 +1476,8 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
             n = kill_orphans(pf)
             if n:
                 log(f"{pf.name}: stopped {n} processes left by an earlier run")
+    if budget:
+        budget.check(MIN_JOB)
     repo = scratch_repo(work, products, overlay)
     byname = {c["name"]: k for k, c in enumerate(chunks)}
     deny = None
@@ -1373,6 +1502,7 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
         pidf = (tmp / f"{name}.step.json") if city else None
         st_c, st_b, ok = {}, {}, []
         try:
+            table.check_disk(0, token)
             if lazy:
                 cr2, _ = chunk_region(region, c, Path(data_root), rel_inputs, load_osm_doc(osm_docs.get(name)))
                 if cr2 != cr:
@@ -1384,7 +1514,9 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
                 if cd.exists():
                     shutil.rmtree(cd)
                 cd.mkdir()
-                (cd / "region.json").write_text(json.dumps(cr, indent=1) + "\n")
+                region_bytes = (json.dumps(cr, indent=1) + "\n").encode()
+                table.check_disk(len(region_bytes), token)
+                atomic_write(cd / "region.json", region_bytes)
                 tc = run_cmd(heavy + [py, "-I", "-B", "compiler", "compile-region", "--region", str(cd / "region.json"),
                                       "--out", str(cd / "compile")], repo, cd / "compile.log", env, st_c, stop, pidf)
             else:
@@ -1399,6 +1531,7 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
             route = make_route(rels[0], cr, c["core"], cd / "route.json")
             adapter = ["compiler/adapters/beamng/run.py"] if not city.get("facade_truth") else \
                 ["compiler/instr/facade_dump.py", "--continue", str(cd / "truth")]
+            table.check_disk(0, token)
             tb = run_cmd(heavy + [py, "-I", "-B"] + adapter + ["build", "--release", str(rels[0]),
                                                               "--out", str(cd / "build"), "--route", str(route)]
                          + chunk_flags(flags, cr, data_root), repo, cd / "build.log", env, st_b, stop, pidf)
@@ -1412,6 +1545,9 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
                     raise ChunkError(str(e)) from None
                 owned = owned_buildings(chunks, k, region, rels[0])
                 used = facade_used_mats(cd / "truth", set(owned))
+            if stop.is_set():
+                raise JobStopped()
+            table.check_disk(0, token)
             conv = convert(chunks, k, region, cr, rels[0], cd / "build", work / "texcache", facades=fplan,
                            extra_mats=sorted(used))
             conv["attribution"] = attribution(repo, py, rels[0], cd / "region.json", data_root, cd / "build", cd, env,
@@ -1421,15 +1557,25 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
                 objects = facade_objects(fplan, owned, rels[0], deny, cd, frame_gl(region, cr), log)
             tv = round(time.time() - t1, 1)
             sizes = {"compile_bytes": _du(cd / "compile"), "build_bytes": _du(cd / "build")}
+            if stop.is_set():
+                raise JobStopped()
             if city.get("store"):
                 from .stream import sections_from_owned
                 from .store import write_store
                 out = work / f"{name}.o3cs"
-                write_store(out, sections_from_owned(conv, fplan.mats if fplan is not None else (), used, objects))
+                def before_write(n):
+                    if stop.is_set():
+                        raise JobStopped()
+                    table.check_disk(n, token)
+
+                write_store(out, sections_from_owned(conv, fplan.mats if fplan is not None else (), used, objects),
+                            check=before_write)
                 sizes["store_bytes"] = out.stat().st_size
             else:
                 out = work / f"{name}.owned.pkl"
-                atomic_write(out, pickle.dumps(conv, protocol=5))
+                data = pickle.dumps(conv, protocol=5)
+                table.check_disk(len(data), token)
+                atomic_write(out, data)
             res = {"compile_s": tc, "build_s": tb, "convert_s": tv, **sizes,
                    "compile_peak_rss_mb": st_c.get("peak_rss_mb"), "build_peak_rss_mb": st_b.get("peak_rss_mb"),
                    "box_km2": round((c["box_mm"][2] - c["box_mm"][0]) * (c["box_mm"][3] - c["box_mm"][1]) / 1e12, 4),
@@ -1438,6 +1584,8 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
             if fplan is not None:
                 res["facade_objects"] = len(objects)
                 res["facade_buildings"] = len(owned)
+            if budget:
+                res["sampled_peak_bytes"] = budget.peaks.get(name, 0)
             log(f"{name}: {res}")
             ok.append(True)
             return out, res
@@ -1469,8 +1617,6 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
                         **({"mem_job_mb": city.get("mem_job_mb", 4500.0), "mem_reserve_mb": city.get("mem_reserve_mb", 6000.0),
                             "mem_floor_mb": city.get("mem_floor_mb"), "threads_per_job": city.get("threads_per_job", 2.0),
                             "load_fn": (lambda: os.getloadavg()[0]) if city.get("load_aware") else None,
-                            "disk_fn": (lambda: disk_free_mb(work)) if city.get("disk_job_mb") else None,
-                            "disk_job_mb": city.get("disk_job_mb", 0.0), "disk_reserve_mb": city.get("disk_reserve_mb", 0.0),
                             "poll_s": city.get("poll_s", 5.0)} if city else {}))
     finally:
         if old_h:
@@ -1480,6 +1626,8 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
     shutil.rmtree(repo)
     shutil.rmtree(tmp, ignore_errors=True)
     doc = table.read()
+    if summ.get("status") == "disk_floor":
+        raise DiskStop()
     if sig_state:
         raise ChunkError(f"stopped by signal {sig_state['signal']}: {summ} (rerun the same command to resume)")
     if summ["done"] != len(chunks):
@@ -1490,7 +1638,7 @@ def build_run(region_path, nx, ny, halo_m, work, data_root, py, flags, keep=Fals
     if city:
         meta["city"] = plan["city"]
         meta["terms"] = crop_terms_status()
-    atomic_write(work / "run.json", (json.dumps(meta, indent=1, default=str) + "\n").encode())
+    atomic_write(work / "run.json", (json.dumps(meta, indent=1, default=str) + "\n").encode(), budget=budget)
     return meta
 
 

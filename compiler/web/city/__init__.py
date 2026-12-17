@@ -22,6 +22,11 @@ def load_config(path=DEFAULT) -> dict:
     cfg = json.loads(Path(path).read_text())
     if cfg.get("schema") != "o3e.web.city@1":
         raise CityError("not a city configuration (schema o3e.web.city@1)")
+    from ..diskbudget import MIN_JOB, RATE_PER_WORKER
+    for key, minimum in (("disk_min_job_bytes", MIN_JOB), ("disk_rate_bytes_s", RATE_PER_WORKER)):
+        value = cfg.setdefault(key, minimum)
+        if type(value) is not int or value < minimum:
+            raise CityError(f"{key} must be an integer >= {minimum}")
     sizes = [c for _, c in cfg["core_m_by_density"]]
     if any(cfg["superblock_m"] % c or c % 128 for c in sizes) or cfg["superblock_m"] % 128:
         raise CityError("core sizes must divide the superblock and lie on the 128 m grid")
@@ -250,9 +255,11 @@ def estimate(cfg: dict, chunks: list) -> dict:
         co_rho = c["n_core"] / ref if "n_core" in c else core_km2 * rho
         t_core += m["time_s_fixed_per_chunk"] + m["time_s_per_km2_box_at_rho1"] * bx_rho * \
             m.get("facade_truth_time_factor", 1.0)
-        store_mb += m["store_mb_per_km2_core_at_rho1"] * co_rho
+        store = m["store_mb_per_km2_core_at_rho1"] * co_rho
+        store_mb += store
         site_mb += m["site_mb_per_km2_core_at_rho1"] * co_rho
         inter.append(m["intermediates_mb_per_km2_box_at_rho1"] * bx_rho)
+        c["disk_bytes"] = max(cfg["disk_min_job_bytes"], math.ceil(1.5 * (inter[-1] + store) * 2**20))
         c["est_s"] = round(m["time_s_fixed_per_chunk"] + m["time_s_per_km2_box_at_rho1"] * bx_rho, 0)
         rss = m["build_peak_rss_gb"]["fixed"] + m["build_peak_rss_gb"]["per_km2_box_at_rho1"] * bx_rho
         c["est_rss_gb"] = round(rss, 2)
@@ -325,16 +332,22 @@ def city_build(cfg_path, region_path, work, data_root, py, log=print, density=No
     from .. import chunks as C
     cfg = load_config(cfg_path)
     region = json.loads(Path(region_path).read_text())
+    if any(spec.get("kind") == "ops" for spec in region.get("inputs", {}).values()):
+        raise CityError("city-build refuses ops inputs until edit projection across chunks is supported")
     if list(region["bbox_mm"]) != list(cfg["frame_box_mm"]) or int(region["crs_epsg"]) != int(cfg["crs_epsg"]):
         raise CityError("the region JSON is not the configured city frame (bbox_mm and CRS must equal the config)")
     chunks = plan_cores(cfg, region, density)
+    # Resource policy is runtime state. Keep it out of geometry and the plan digest.
+    estimates = [dict(c) for c in chunks]
+    estimate(cfg, estimates)
     fl = cfg["flags"]
     flags = C.chunk_safe_flags(data_root, stable_seed=bool(fl["stable_seed"]))
     city = {"chunks": chunks, "snap": True, "store": True, "lazy": True, "osm_margin_m": cfg["osm_margin_m"],
             "facade_truth": bool(fl["facade_truth"]), "signals": True, "renice": True, "version_lock": True,
             "mem_job_mb": cfg["mem_job_mb"], "mem_reserve_mb": cfg["mem_reserve_mb"], "mem_floor_mb": cfg["mem_floor_mb"],
             "threads_per_job": cfg["threads_per_job"], "load_aware": bool(cfg["load_aware"]),
-            "disk_job_mb": cfg["disk_job_mb"], "disk_reserve_mb": cfg["disk_reserve_mb"]}
+            "disk_rate_bytes_s": cfg["disk_rate_bytes_s"],
+            "disk_requests": {c["name"]: c["disk_bytes"] for c in estimates}}
     return C.build_run(region_path, 0, 0, cfg["halo_m"], work, data_root, py, flags, log=log,
                        overlay=C.dirty_overlay(), workers=int(cfg["workers"]),
                        hold_paths=[str(Path(p).expanduser()) for p in cfg["hold_files"]],

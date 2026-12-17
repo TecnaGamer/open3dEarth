@@ -235,9 +235,14 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(C.load_allowed(3, 0, 2.0, None), 3)
         with tempfile.TemporaryDirectory() as td:
             t = self._table(td, ["a"])
+            from types import SimpleNamespace
+            from compiler.web.diskbudget import DiskBudget, HOME_FLOOR
+            t.budget = DiskBudget(td, device=lambda _: 1,
+                                  statvfs=lambda _: SimpleNamespace(f_bavail=HOME_FLOOR + 10 * 2**20, f_frsize=1))
+            t.requests = {"a": 100 * 2**20}
             summ = C.run_jobs(t, lambda *a: (_ for _ in ()).throw(AssertionError("claimed")), workers=1, poll_s=0.02,
-                              mem_fn=lambda: 1e9, disk_fn=lambda: 10.0, disk_job_mb=100, disk_reserve_mb=0,
-                              max_wait_s=0.2, log=lambda *_: None)
+                              mem_fn=lambda: 1e9, max_wait_s=0.2, log=lambda *_: None)
+            self.assertEqual(summ["status"], "disk_floor")
             self.assertEqual(summ["pending"], 1)
             self.assertGreater(summ["scheduler"]["waits_disk"], 0)
 
@@ -492,6 +497,64 @@ class SiteLocalTests(unittest.TestCase):
         self.assertTrue(np.array_equal(C.site_local(fr, q), fr.ecef_q_to_local(q)))
         far = conv.to_ecef_q(np.array([[352500.0, 4339500.0, 0.0]]))
         self.assertGreater(np.abs(C.site_local(fr, far)).max(), 8192)
+
+
+def test_city_refuses_ops_before_planning(tmp_path, monkeypatch):
+    import pytest
+    from compiler.web import city
+    region = city.frame_region(city.load_config())
+    region["inputs"] = {"ordinary": {"kind": "osm"}, "edits": {"kind": "ops"}}
+    path = tmp_path / "region.json"
+    path.write_text(json.dumps(region))
+    monkeypatch.setattr(city, "plan_cores", lambda *a: pytest.fail("entered planning with ops"))
+    with pytest.raises(city.CityError, match="ops"):
+        city.city_build(city.DEFAULT, path, tmp_path / "work", tmp_path, "python")
+
+
+def test_city_pinned_checkout_resume(tmp_path, monkeypatch):
+    """Exercise the real version lock and job table without moving any actual git refs."""
+    import pytest
+    from types import SimpleNamespace
+    from compiler.web import chunks as C
+    region = REPO / "compiler/real/regions/fellspoint_place3_cv9r.json"
+    grid = C.plan_grid(json.loads(region.read_text()), 2, 2, 128)
+    work, pin, main = (tmp_path / n for n in ("work", "pin", "main"))
+    pin.mkdir()
+    heads = {pin: "a" * 40, main: "a" * 40}
+    monkeypatch.setattr(C, "REPO", pin)
+    monkeypatch.setattr(os, "statvfs", lambda _: SimpleNamespace(f_bavail=200_000_000_000, f_frsize=1))
+    monkeypatch.setattr(C.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout=heads[Path(cmd[2])]))
+    monkeypatch.setattr(C, "chunk_region", lambda *a: ({}, []))
+
+    def scratch(root, *args):
+        (root / "repo").mkdir()
+        return root / "repo"
+
+    monkeypatch.setattr(C, "scratch_repo", scratch)
+    seen, messages = [], []
+    scheduler = C.run_jobs
+
+    def schedule(table, fn, **kw):
+        def store(name, token, stop):
+            seen.append(name)
+            out = work / (name + ".o3cs")
+            out.write_bytes(b"done")
+            return out, {}
+        return scheduler(table, store, **kw)
+
+    monkeypatch.setattr(C, "run_jobs", schedule)
+    opts = dict(chunks=grid, snap=False, store=True, version_lock=True, poll_s=0.01)
+
+    def run():
+        return C.build_run(region, 2, 2, 128, work, tmp_path, "python", [], city=opts, log=messages.append)
+
+    run()
+    heads[main] = "b" * 40
+    assert run()["jobs"]["done"] == len(seen) == 4
+    assert any(heads[pin] in msg for msg in messages)
+    heads[pin] = heads[main]
+    with pytest.raises(C.ChunkError, match="another chunk plan"):
+        run()
 
 
 if __name__ == "__main__":

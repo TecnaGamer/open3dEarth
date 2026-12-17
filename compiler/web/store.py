@@ -94,7 +94,7 @@ def encode_section(obj) -> bytes:
     return pickle.dumps(_enc(obj), protocol=5)
 
 
-def write_store(path, sections: dict) -> str:
+def write_store(path, sections: dict, *, check=None) -> str:
     """sections {name: python object} -> the store file, written atomically (tmp + fsync + rename + dir fsync; the tmp file
     is removed on any error, e.g. disk full). -> sha256 hex of the file."""
     path = Path(path)
@@ -102,19 +102,25 @@ def write_store(path, sections: dict) -> str:
     h = hashlib.sha256()
     try:
         with open(tmp, "wb") as f:
-            f.write(MAGIC)
+            def checked_write(data):
+                if check is not None:
+                    f.flush()  # account for previous buffered sections before sampling available blocks
+                    check(len(data))
+                f.write(data)
+
+            checked_write(MAGIC)
             h.update(MAGIC)
             off, index = len(MAGIC), {}
             for name in sorted(sections):
                 raw = encode_section(sections[name])
                 z = _zc(raw)
                 index[name] = [off, len(z), len(raw), hashlib.sha256(z).hexdigest()]
-                f.write(z)
+                checked_write(z)
                 h.update(z)
                 off += len(z)
             foot = json.dumps({"schema": SCHEMA, "sections": index}, sort_keys=True, separators=(",", ":")).encode()
             tail = foot + len(foot).to_bytes(8, "little") + END
-            f.write(tail)
+            checked_write(tail)
             h.update(tail)
             f.flush()
             os.fsync(f.fileno())

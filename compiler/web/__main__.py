@@ -27,6 +27,20 @@ PHOTO_FACT_SOURCES_DEFAULT = ("mapillary",)       # = build.PHOTO_FACT_SOURCES (
 
 
 def main(argv=None):
+    from .chunks import DiskStop
+    from .diskbudget import DiskFloor
+    from .city import CityError
+    try:
+        return _main(argv)
+    except (DiskStop, DiskFloor) as exc:
+        print(json.dumps({"status": "disk_floor", "reason": str(exc)}))
+        return 3
+    except CityError as exc:
+        print(json.dumps({"status": "REFUSED", "reason": str(exc)}))
+        return 1
+
+
+def _main(argv):
     ap = argparse.ArgumentParser(prog="compiler.web")
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build")
@@ -136,8 +150,12 @@ def main(argv=None):
         else:
             from . import stream as ST
             cfg = CT.load_config(cfg_path)
-            r = ST.stitch_streamed(a.work, a.region, a.out, a.denylist, a.three, a.data_root, area=cfg["area"],
-                                   area_title=cfg["area_title"], tile_files=bool(cfg["flags"]["tile_files"]))
+            from .diskbudget import DiskBudget, run_lock
+            # Preliminary gate only. C-2b supplies the exact batch sizes, resume and publish protocol.
+            budget = DiskBudget(a.work)
+            with run_lock(a.work), budget.stitch_batch(Path(a.out).parent, cfg["disk_min_job_bytes"]):
+                r = ST.stitch_streamed(a.work, a.region, a.out, a.denylist, a.three, a.data_root, area=cfg["area"],
+                                       area_title=cfg["area_title"], tile_files=bool(cfg["flags"]["tile_files"]))
             from . import chunks as C
             r["terms"] = C.crop_terms_status()
         print(json.dumps(r, indent=1, default=str))
@@ -150,7 +168,7 @@ def main(argv=None):
                 raise SystemExit("--facade-truth needs --city-mode")
             city = {"store": True, "lazy": True, "osm_margin_m": a.osm_margin, "facade_truth": a.facade_truth,
                     "signals": True, "renice": True, "version_lock": True, "load_aware": True, "mem_floor_mb": 3000.0,
-                    "disk_job_mb": 4000.0, "disk_reserve_mb": 20000.0, "poll_s": a.poll} if a.city_mode else None
+                    "poll_s": a.poll} if a.city_mode else None
             r = C.build_run(a.region, nx, ny, a.halo, a.work, a.data_root, a.python,
                             C.chunk_safe_flags(a.data_root, stable_seed=a.stable_seed), keep=a.keep,
                             overlay=C.dirty_overlay() if a.overlay_dirty else (), workers=a.workers, hold_paths=a.hold,
