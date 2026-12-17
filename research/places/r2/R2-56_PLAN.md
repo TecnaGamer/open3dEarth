@@ -495,3 +495,8 @@ Not mine to plan now (their domain, listed for awareness): collision/contact pay
 2. Two Fells releases share all 33 identical compressed objects (4,706,571 B) under different build URLs: use immutable digest-addressed object URLs, pin active releases, keep old dependencies, map approved edits by stable owner and support.
 3. Reader failures are terminal (`reader.js` about lines 566, 904, 955): add a transient-retry path. Candidate reader slice with R2-4g; not yet scheduled.
 No new city-build gates beyond section 12.
+
+## 14. R2-5n revision 3: root-cause reassessment and scope cut (coordinator, 2026-12-17 about 12:00 AM EST)
+
+Two CHANGES-REQUIRED rounds triggered the AGENTS.md root-cause reassessment. Cause (Fable, hypothesis confirmed): mutant inputs and slice gates were written on paper and never executed, so each round replaced unexecuted claims with new ones. Structural fix accepted: rule M-EXEC (a mutant counts as acceptance evidence only once it has been run and seen to fail; runner compiler/tests/r25_mutants.py with KILLED/SURVIVED output checked into each slice handoff; 22 must-demonstrate mutants).
+SCOPE CUT accepted by the coordinator: on hostile (non-generator) inputs, "Rust output equals JS output" becomes a REPORTED residual, not a gate. Reason: production records come from the Python generator with its validators, and Rust refuses malformed input fail-closed. Gates that stay: byte-identity on the Fells corpus and S_valid, no trap, no 419, the refusal codes. This weakens invariant I-2 as first written and is recorded here on purpose.

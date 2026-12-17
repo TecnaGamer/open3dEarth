@@ -1,54 +1,63 @@
-# R2-5n: invariant note for the facade rules port (JS -> Rust), revision 2
+# R2-5n: invariant note for the facade rules port (JS -> Rust), revision 3
 
-- TASK: R2-5n, revision R2-5n-2. Role: designer (read-only on code). Model: Claude Fable 5.2. Revision 1: 2026-12-16,
-  8:55 PM EST; revision 2: 2026-12-16, about 9:45 PM EST, after `reviews/R2-5n-review.md` (Gemini, CHANGES-REQUIRED).
+- TASK: R2-5n, revision R2-5n-3. Role: designer (read-only on code). Model: Claude Fable 5.2. Revisions 1 and 2:
+  2026-12-16 (reviews `reviews/R2-5n-review.md`, `reviews/R2-5n-review-2.md`, Gemini, both CHANGES-REQUIRED).
+  Revision 3: 2026-12-16, about 11:35 PM EST, a root-cause reassessment (AGENTS.md second-repair rule), not a third patch round.
 - Makes exact: R2-56_PLAN.md sections 1, 2.4, 2.5, 4. Owner decision O1 (plan section 8): rules fully in Rust, no
   JavaScript facade code shipped.
-- Read in full: R2-56_PLAN.md; `compiler/instr/js/facade_expand.mjs` (E, 1,102 lines), `o3i_facade.mjs` (D, 214),
-  `reader_hook.mjs` (H, 45), `facade_quant.mjs`; r2/DESIGN.md 2.6-2.10; `native/o3e-reader/src/{error,fmath,lib,bytes,
-  streams}.rs`, `Cargo.toml`, `native/Cargo.toml`; the review. Read in part: `abi.rs`, `out.rs`, `tile.rs`, `pack.rs`,
-  `names.rs`, `core_glue.mjs`, `core_worker.mjs`, `compiler/instr/{records,shell,facade_tables}.py`,
-  `compiler/web/facades.py`, `adapters/beamng/facade.py`, `compiler/tests/test_r24a_facade.mjs`.
+- Read: R2-56_PLAN.md; `compiler/instr/js/{facade_expand (E), o3i_facade (D), reader_hook (H), facade_quant,
+  core_glue}.mjs`; r2/DESIGN.md 2.6-2.10; `native/o3e-reader/src/*.rs` (in part); both reviews; my two hand-offs.
 - Site references are `E:line`, `D:line`, `H:line`. Labels: PUBLISHED | LOCAL-MEASURED | DEDUCED | ESTIMATE |
   HYPOTHESIS | SPECULATION. "LOCAL-MEASURED (here)" = a grep or a node/python snippet run for this note (nice 19, one
   core, seconds; records decoded, nothing expanded). No cargo build, no browser, no test suite was run.
 
-**What changed against revision 1** (every review finding is in the disposition table of section 10):
-1. L-D / T-6d-2: the masked header bytes are now an exact set, and both layouts' entry points are named (section 1).
-2. Mutants: 9 dropped as provably dead, 8 moved to the slice where their code lives, the rest got a named input; a
-   stub mode gives 5c an L-B gate (section 7).
-3. S is split into S_valid, S_hostile, S_invalid, with non-vacuousness checks; portal mullions and transoms and the
-   window, door, cornice sub-branches are in S_valid (section 8). One revision-1 sentence about portals was wrong
-   and is corrected (section 9).
-4. New rows V7 (FMAT schema), D1, D2 (wasm32 arithmetic and bounds in the decoders), RO-9; V4, K1, K4, N5, R5, Z3,
-   H1, H2, L2 corrected; O4/O5 guard is now a `compile_error!` plus a wider lint; arched part 11 moved to 6b.
-5. T-5a-4 uses 2,000,000 values; T-6d-5 compares GPU bytes with the core-math hybrid; empty-FACD rule stated.
+## Root cause of the repeated findings
 
-## 0. Findings that change the plan's wording (read first)
+Evidence. Review 1: 10 dead or misplaced mutants, a fixture set mixing valid and invalid input, a slice boundary.
+Review 2, after the repair: again a gate in the wrong slice (finding 1), 3 dead mutants (2), a vacuous coverage
+check (4), two places of the note contradicting each other (3.2, 5.2). Both reviews confirmed the semantic rows of
+section 2, the oracle and the L-D byte set against the source. One of review 2's dead mutants (cornice, `spacing`
+0) was the reviewer's own proposal in review 1.
 
-1. LOCAL-MEASURED (here, grep): `Math.sin` and `Math.cos` are each called 17 times on 14 lines (E:283, 298, 545, 554,
-   705-707, 710-713, 750-752), not "9 lines" (plan 0.5). `hypot` 11 sites, `atan2` 1, `sqrt` 3, `**` 2: as the plan says.
-2. DEDUCED: plan 2.5 criterion 6d ("blobs byte-equal to the hybrid blobs, 33 digests unchanged") cannot be promised.
-   The pinned hybrid digests were made with ENGINE math; the Rust rules use libm. The two differ by 1 ulp of float64 at
-   some sin/cos/hypot results (DESIGN.md 2.8). After float32 conversion almost every difference vanishes (ESTIMATE:
-   about 2^-29 per affected value, so an expected count well below 1 on Fells), but the weld works on exact float32
-   bits, so one flip moves a digest and can move a vertex count. Corrected criterion in section 7 (6d): equality
-   against the hybrid run with CORE math is the gate; the pinned engine-math values are reported against, not gated.
+- **RC-1 (the hypothesis, confirmed).** The mutant table and the slice gates are claims about what a program does
+  on an input, and nobody ran them: the designer runs no builds or tests, and the Rust rules, the tap and the S
+  fixtures do not exist yet. Each revision replaced unexecuted claims by new ones with the same error rate. Neither
+  author nor reviewer can settle by reading whether a mutant is alive (the cornice case shows it).
+- **RC-2.** One fact stood in up to three places (fixture column of section 2, tables of section 7, sets of section
+  8); each repair changed one and left another: V4 against RO-8, `powi(2)`, T-5b-4 against the S_invalid list.
+- **RC-3.** Over-reach: "equal to the JS" was gated on about 25 (ESTIMATE) hostile inputs that no valid record produces, where
+  the goal is byte-identity on Fells and S_valid and fail-closed elsewhere. 2 of review 2's 3 dead mutants hung there.
+
+Structural fix: (1) rule M-EXEC (7.2): a mutant is evidence only after it has been run and seen to fail; the list
+here is the implementer's to-do list. (2) One owner per fact: mutants in 7.2, refusal fixtures in 7.3, branch
+targets in section 8; section 2 only names fixtures. (3) Gates against residuals (7.0). A paper review of revision 3
+can check rules, citations and consistency; mutant liveness is checked by the runner's output in each slice.
+
+**What changed vs revision 2** (disposition of review 2: section 10). New: this section, 7.0 (gates / residuals),
+M-EXEC and its runner (7.2), the refusal table per enforcing slice (7.3, replaces T-5b-4's single gate and S_invalid),
+the tap `sub` byte (section 4) and the hand-written targets file (section 8). Changed: the 34-row mutant table became
+a must-demonstrate list of 22 with F, S_valid or unit inputs; hostile-only mutants are residual; rows V4, R5, H2, A3;
+O5; core_glue.mjs:282 in the 6d edits; one statement on `powi(2)`. Removed: sticky `ru, rv` and the 3-segment chain
+fixture; the review-1 disposition table (verified line by line in review 2; kept in git, commit 66fdd3a).
+
+## 0. Findings that change the plan's wording (coordinator answers: R2-56_PLAN.md 466-471)
+
+1. LOCAL-MEASURED (grep): `Math.sin` and `Math.cos` are each called 17 times on 14 lines (E:283, 298, 545, 554,
+   705-707, 710-713, 750-752), not "9 lines" (plan 0.5). `hypot` 11 sites, `atan2` 1, `sqrt` 3, `**` 2.
+2. DEDUCED: plan 2.5's 6d criterion ("byte-equal to the hybrid blobs, 33 digests unchanged") cannot be promised: the
+   pinned digests were made with ENGINE math, Rust uses libm, they differ by 1 ulp at some sin / cos / hypot results
+   (DESIGN.md 2.8), and the weld works on exact float32 bits. Gate: equality with the hybrid run on CORE math
+   (accepted by the coordinator); the pinned map is reported (R-b).
 3. DEDUCED: plan P4 says "box faces in the order of the `faces` string". The JS emits faces in the fixed order
-   f, t, b, l, r (E:378-382); the string is only a set. Section 2 row S5.
-4. DEDUCED: of the maps the plan lists as reaching output order, only `Out.m` (E:331) does. `targets`, `foreign`,
-   `spans` (E:428) are read only by `.get(si)`; `_aff` (E:196) is a cache. And `Out.m` order is the order of the first
-   `get()` call (E:344-349), including calls that emit nothing (E:960, 987, 997, 1034), not of the first vertex.
-5. LOCAL-MEASURED (here, census of the 24 facade tiles of build 11d01dc0870ed760): 1,177 buildings, 12,833 walls,
-   41,826 elements. Element types absent from Fells: `balcony_door`, `balcony`, `oriel` (0 each). Section 8 has the table.
-6. LOCAL-MEASURED (here): negative zero is live on Fells: 15 values, all in `walls[].plane.n` (they are the whole raw
-   float stream of FACD). 3 rest-soup triangles are degenerate, which makes `Math.sign(+-0)` (E:1072) live.
-7. DEDUCED: a latent Python/JS difference exists today and is not caused by the port: `shell.py:69,141` rounds
-   `z0 / q` with Python `round` (half to even); D:158 uses `Math.round` (half up). They differ only on an exact tie.
-   Rust follows the JS (the oracle). HYPOTHESIS: no Fells building has such a tie (F-I1 passes). For the coordinator.
-8. DEDUCED: `facade_quant.mjs` has no `setMath` and uses a 3-argument `Math.hypot` (lines 113, 119); `pack.rs:419`
-   uses `sqrt(x*x + y*y + z*z)`. T-A1 holds on 1,790 draws (R2-4a) because the int8 rounding absorbs it. Outside this
-   port; named so nobody extends `setMath` to it by reflex.
+   f, t, b, l, r (E:378-382); the string is only a set (row S5).
+4. DEDUCED: of the maps the plan lists, only `Out.m` (E:331) reaches output order, and its order is that of the
+   first `get()` call (E:344-349), including calls that emit nothing (E:960, 987, 997, 1034), not of the first vertex.
+5. LOCAL-MEASURED (census of the 24 facade tiles of build 11d01dc0870ed760): 1,177 buildings, 12,833 walls, 41,826
+   elements; `balcony_door`, `balcony`, `oriel` absent (section 8).
+6. LOCAL-MEASURED: negative zero is live on Fells (15 values, all in `walls[].plane.n`); 3 rest-soup triangles are
+   degenerate, which makes `Math.sign(+-0)` (E:1072) live.
+7. DEDUCED: a latent Python / JS difference, not caused by the port: `shell.py:69,141` rounds `z0 / q` half to even,
+   D:158 half up. Rust follows the JS. HYPOTHESIS: no Fells building has such a tie (F-I1 passes). Residual R-f.
 
 ## 1. Root invariant, the ONE mechanism, the oracle
 
@@ -61,7 +70,7 @@ semantic gate and is fed the Rust output from 6d on.
 **I-1 identity.** For every input (tables, FACD, BSHL, FMAT, origin) inside the strict domain (section 2, "RO" rows)
 on which the oracle finishes with all output floats finite, the Rust output equals the oracle's bit for bit at the four
 levels below. **I-2 fail closed.** Everywhere else Rust returns one code of section 5 and no blob. Rust never returns
-output where the oracle throws. Rust may refuse where the oracle does not, but only in the RO classes listed here, each
+output where the oracle throws (gated on F, S_valid and 7.3; reported on S_hostile: 7.0, R-a). Rust may refuse where the oracle does not, but only in the RO classes listed here, each
 with a fixture. **I-3 targets.** wasm32 output = x86_64 output, digest for digest (aarch64 when first built).
 
 **Oracle set-up (one, test-side).** node; the wasm under test is instantiated; `setMath({sin, cos, atan2, hypot})` gets
@@ -69,7 +78,7 @@ with a fixture. **I-3 targets.** wasm32 output = x86_64 output, digest for diges
 (R2-5a): module-level object `M`, default the engine's four functions; all 46 call sites of finding 1 read `M.x(...)`
 at call time (no caching at import); `hypot` has exactly two arguments; `setMath(null)` restores the default; a
 missing function throws. `sqrt` is not in the hook: see row M2. A second test-only switch `setStub(true)` makes
-`Builder.emit` (E:470) return at once (holes and fills stay live): it gives 5c an L-B oracle (section 7).
+`Builder.emit` (E:470) return at once (holes and fills stay live): it gives 5c an L-B oracle (T-5c-1b).
 
 **Corpus.** F: the 24 L2 objects with FACD of `<data>/instr5/site_r24c2`, build 11d01dc0870ed760, roots from its
 index.json (LOCAL-MEASURED here: 24 tiles, 1,177 buildings). S: the three synthetic sets of section 8.
@@ -90,14 +99,14 @@ layout 0, 3 for layout 2), 6 layout, 7 level, 8-11 total length, 12-15 flags (fa
 byte 12, bytes 16-19. Each masked field is asserted on its own on both sides (hybrid: old abi, bit 3 = 1, version 0;
 core alone: new abi, bit 3 = 0, version = the compiled rules id). EVERY other byte is compared, including total
 length, all offsets, names, chunk and draw tables, bytes 60-63 and the data. 6d may not change the header length;
-if it must, both sides are produced by the same wasm build so the change is common to both. core_glue.mjs:194, 197
-(`abi`, `!rulesVersion`) are edited in 6d with the parser fixture of T-6d-7.
+if it must, both sides are produced by the same wasm build so the change is common to both. `readBlob` edits in 6d,
+with the parser fixture of T-6d-7: core_glue.mjs:194 (`abi`), 197 (`!rulesVersion`) and 282 (`flags|=[1,2,12][d.class]`
+recomputes bit 3 = 8 for class 2; line 288 then requires `flags===h.flags`, so 282 must follow the cleared bit).
 
-Tools (names proposed, layout as the existing `r2_geo` / `r2_blob` harness bins): `src/bin/r2_facade.rs` (feature
-`harness`, native) and a harness-only wasm export write the L-A/L-B/L-C streams; `compiler/instr/js/r2_facade_dump.mjs`
-writes the same from the oracle; `compiler/tests/test_r25_facade.{py,mjs}` compares per-building sha256 first and on a
-mismatch prints building, record number, tag, float index and both 16-digit hex values. Checked-in list
-`research/places/r2/R2-5_digests.csv`: one row per (tile, level, tag) so a moved digest names its rule class.
+Tools (names proposed): `src/bin/r2_facade.rs` (feature `harness`) and a harness-only wasm export write the L-A / L-B /
+L-C streams; `compiler/instr/js/r2_facade_dump.mjs` writes the same from the oracle; `compiler/tests/
+test_r25_facade.{py,mjs}` compares per-building sha256 and on a mismatch prints building, record, tag, float index
+and both 16-digit hex values. Checked in: `research/places/r2/R2-5_digests.csv`, one row per (tile, level, tag).
 **Link to facade_quant.mjs:** L-C is exactly the `RawDesc` content; from there `pack.rs` is already byte-identical to
 `facade_quant.mjs` (F-I6, T-A1). So L-C identity + T-A1 gives blob identity; L-D checks the composition anyway.
 
@@ -106,15 +115,16 @@ mismatch prints building, record number, tag, float index and both 16-digit hex 
 Value model (plan P3, amended; coordinator-level): `Value = Null | Bool | Num(f64) | Str | List(Vec) | Dict` with
 `Dict` = unique keys in file order. One number type, because the oracle has one and cannot observe `Int` against
 `Float` (D:100 and D:116 both return a JS number). All access goes through helpers defined once in `value.rs`.
-Fixture sets: F = Fells, V = S_valid, Ho = S_hostile, I = S_invalid (section 8). Mutants are in section 7 only.
+Fixture sets: F = Fells, V = S_valid, Ho = S_hostile (residual tier, 7.0), I = refusal fixture. The last column only
+NAMES fixtures: the slice and code of every refusal are in 7.3, mutants in 7.2, branch targets in section 8.
 
 | # | JS semantic, sites | Rust rule (exact) | Fixture / test |
 |---|---|---|---|
 | V1 | Python truthiness `truthy()` E:26-31 (32 call sites) | `truthy(Option<&Value>)`: false for missing, Null, false, Num == 0 (both zeros), "", [], {}; NaN is TRUE | 14-value truth table against the JS helper (T-5b-5) |
 | V2 | "present" = `x !== null && x !== undefined` E:475, 511, 615, 644 | `present()`: key exists and is not Null. NOT `truthy` (`sill: {}` and `transom: 0` are present) | Ho: sill `{}`, transom 0 |
 | V3 | `get(o,k,dflt)` own-key test E:32; uses E:531, 533, 588, 600, 623, 633, 787, 838, 918 | `get_or`: key exists (even Null) -> the value; default only when absent | Ho: `sides: null` |
-| V4 | JS `\|\|` truthiness E:314, 318, 332, 339, 341, 434, 437, 453, 465, 985; H:30 | typed per site. List-or-empty: 314, 318, 434, 437, 453, 465. `mats` (332, 1091): Dict (even empty) = library mode, Null or absent = plain `Out`. Name-or-key (339, 341): non-empty Str, else the key. E:985: zone material when it is a non-empty Str, else the result of `spanMat` (never the key). H:30: own-key lookup in `lib.uv_scale`; absent -> `[1.0, 1.0]`; a value must be a pair of finite Num (V7), so an empty list is 411, not the fallback | V: `mats: {}`, mats absent, mat value null (11 on F); Ho: mat value "", zone material "" |
-| V5 | implicit coercion (undefined -> NaN, null -> 0, string `+`, `Number()` E:962) | none. `num()`, `pair()` (exactly 2), `str()`, `list()`, `dict()` return 411 on any other type or length. RO-1 | I: missing `depth`, `u` of length 3, `ped` absent (JS draws no pediment; Python raises) |
+| V4 | JS `\|\|` truthiness E:314, 318, 332, 339, 341, 434, 437, 453, 465, 985; H:30 | typed per site. List-or-empty: 314, 318, 434, 437, 453, 465. `mats` (332, 1091): Dict (even empty) = library mode, Null or absent = plain `Out`. Name-or-key (339, 341): non-empty Str, else the key. E:985: the material of the zone that covers `vm` (E:313-316; after RO-8 always a table name; `tables.rs` refuses an empty `wall_repeat` key, 403, so it is never ""), and the result of `spanMat` only when NO zone covers `vm` (never the key). H:30: own-key lookup in `lib.uv_scale`; absent -> `[1.0, 1.0]`; a value must be a pair of finite Num (V7), so an empty list is 411, not the fallback | V: `mats: {}`, mats absent, mat value null (11 on F); V: zone-gap fixture (two zones that leave a v gap, x two spans); Ho: mat value ""; I: zone material "" (the JS throws at E:996 or E:1033 before E:985 sees it) |
+| V5 | implicit coercion (undefined -> NaN, null -> 0, string `+`, `Number()` E:962) | none. `num()`, `pair()` (exactly 2), `str()`, `list()`, `dict()` return 411 on any other type or length. RO-1 | I: band without `depth`, `u` of length 3, surround without `ped` (JS draws no pediment; Python raises) |
 | V6 | JS TypeError on property of null/undefined (e.g. `e.frame.style` E:476, `ar.rise` E:518) | 411 | I: portal without `arch` |
 | V7 | FMAT is read without checks D:205-212, H:26-30, E:362, 408 | schema, 411 on violation: `lib` Dict; `lib.stone_repeat` pair of finite non-zero Num; `lib.uv_scale` Dict whose values are pairs of finite Num; `b` List of Dict, length = layouts (else 408); `b[i].mats` Dict, Null or absent, values Str or Null; `b[i].roof` Str, Null or absent. RO-1 | I: `uv_scale: null`, `stone_repeat: [0, 1]`, `roof: 5`, `uv_scale` value `[]` |
 | K1 | prototype-chain lookup `obj[name]` without own test: E:264, 270, 323, 338, 426, 783; H:30 | own keys only; a miss is 410 / 407 where the JS throws. The 12 names `__proto__`, `constructor`, `toString`, `valueOf`, `hasOwnProperty`, `isPrototypeOf`, `propertyIsEnumerable`, `toLocaleString`, `__defineGetter__`, `__defineSetter__`, `__lookupGetter__`, `__lookupSetter__` are refused as a material, palette or cell name (411). RO-2 | I: wall material `constructor`; FMAT mat `toString`; `__lookupGetter__` |
@@ -131,7 +141,7 @@ Fixture sets: F = Fells, V = S_valid, Ho = S_hostile, I = S_invalid (section 8).
 | R2 | `Math.round` D:158 | `fmath::js_round` (fmath.rs:5) | Ho: `z0 / q` on a tie (finding 7) |
 | R3 | `Math.trunc/ceil/floor` E:34, 278, 287, 704, 905, 942 | `f64::trunc/ceil/floor` (IEEE-exact) | V: arch 0.86 wide, rise 0.43 |
 | R4 | Float32Array store H:29-37 | compute in f64 (subtract origin, multiply scale), then `as f32` | L-C on F |
-| R5 | loop bounds that are doubles: E:701 (`ring.n`), 775, 877 (`steps`), 906, 926, 943, 280 | `count(n)`: NaN or <= 0 -> 0 passes; record-given counts must be integers (411); a count > 4,096 -> 412. `count()` is called AT THE LOOP, never where n is assigned: E:926 is inside `if (c - a > bw)`, so a huge n from E:924 with `c - a <= bw` must pass as in the JS. Inside the loop the index is `f64::from(i)`. RO-6 | I: `steps` 2.5; balconette `spacing` 0; Ho: cornice `spacing` 0 with `c - a <= bw` (must NOT be refused) |
+| R5 | loop bounds that are doubles: E:701 (`ring.n`), 775, 877 (`steps`), 906, 926, 943, 280 | `count(n)`: NaN or <= 0 -> 0 passes; record-given counts must be integers (411); a count > 4,096 -> 412. `count()` is called AT THE LOOP, never where n is assigned: E:926 is inside `if (c - a > bw)`, so a huge n from E:924 with `c - a <= bw` must pass as in the JS. Inside the loop the index is `f64::from(i)`. RO-6 | I: stoop `steps` 2.5; balconette `spacing` 0 with c > a (n = Infinity: the JS loop E:775 never ends, so the oracle is not run on it); Ho: cornice with `c - a < bw` and `spacing` -1e-5 must NOT be refused (LOCAL-MEASURED here: n = 10,000, loop not entered; `spacing` +0 gives n = 1 or NaN and shows nothing) |
 | M1 | `sin, cos, atan2, hypot` (finding 1; E:240-935) | `fmath::{sin, cos, atan2, hypot}` only = crate `libm =0.2.16`, `default-features = false` (Cargo.toml:14; LOCAL-MEASURED here: that switches off libm's `arch` feature, its only default). No own routines. A libm version change is a digest-list change with review | smoke digest 270c6f2f... native = wasm (DESIGN.md 2.7.6) |
 | M2 | `Math.sqrt` E:682, 689, 1064 | `f64::sqrt`. DEDUCED: IEEE-754 squareRoot on wasm (`f64.sqrt`) and x86_64. ECMAScript does not promise it for the engine, so: parity test engine vs core on 2,000,000 seeded values through a harness-only export; a non-zero count moves `sqrt` into `setMath` | T-5a-4 |
 | M3 | `x ** 2` E:682, 689 | `x * x` on both sides (5a edits the JS) | engine `x ** 2 === x * x` on 2,000,000 seeded values (LOCAL-MEASURED here on node, 1,000,000 values: 0 differences) |
@@ -142,10 +152,10 @@ Fixture sets: F = Fells, V = S_valid, Ho = S_hostile, I = S_invalid (section 8).
 | Z2 | infinities as start values E:113, 182, 1021; an empty segment keeps u0 = +inf, u1 = -inf (E:197) | IEEE; no early error on a non-finite INTERMEDIATE | Ho: segment with 0 triangles |
 | Z3 | NaN and infinities | refused (409) when NON-FINITE at: any sort key, any Set member, every float given to the tap / `Out`. RO-9 for infinite sort keys (the JS orders them). Elsewhere IEEE: guards written `!(a < b && ...)` (E:142, 155, 397, 1017, 1044) keep that exact form (review rule; no test can reach it, section 7) | I: arch rise 0 |
 | H1 | `.sort(cmpTuple)` E:94, 799, 1001; numeric sort after a Set E:959, 962 | one helper `sort_tuples` = `sort_by` (stable) with `cmp_tuple` (first `<` or `>` decides, then length), keys checked finite first. Never `sort_unstable`, never `total_cmp` | unit: `[+0.0, 1.0]` then `[-0.0, 1.0]`, and the reverse, keep input order (T-5c-3) |
-| H2 | span pick rule E:430-433; `todo.pop()` E:249 | literal: `ki < kb \|\| (ki == kb && i < best)`; chain walk is last-in first-out, j ascending | Ho: two coplanar overlapping segments; three segments meeting at one corner |
+| H2 | span pick rule E:430-433; `todo.pop()` E:249 | literal: `ki < kb \|\| (ki == kb && i < best)`; chain walk is last-in first-out, j ascending | Ho: two coplanar overlapping segments; V: closed ring of 4 walls (LOCAL-MEASURED here on a copy of E:236-260, rectangle 4 x 3: phases 0, 4, -7, -3 with `pop`, 0, 4, 7, -3 with `shift`; 3 segments never differ) |
 | A1 | array holes / undefined | none reach a rule: `new Array(n)` is filled at once (E:40, 112; D:12, 103); list lengths are checked by V5 | - |
 | A2 | shared objects: a back-reference returns the same object D:104 | may clone or share: DEDUCED the rules never write into a record (all field writes are on Segment, Region, Out, Builder; confirmed by the review) | - |
-| A3 | sticky state in `wallPieces`: `ru, rv, d` reassigned inside closures E:953-997, 1033 | one mutable `cur` (material, ru, rv) with the same assignment points; not recomputed per polygon | V: two zones x two spans |
+| A3 | sticky state in `wallPieces`: `ru, rv, d` reassigned inside closures E:953-997, 1033 | DEDUCED (review 2 finding 2.2; E:977, 985-988, 996-997, 1033-1034): every `emitOne` is preceded by an assignment made for its own band, clipped part or fill, so mutable state and passing (ru, rv, d) as arguments give the same output; either is correct. NOT free: the `get()` at each assignment point (E:960, 987, 997, 1034) creates the `Out.m` entry even when nothing is emitted (row J1) | row J1 |
 | J1 | `Out.m` Map E:331 | `Vec<(name, mesh)>` + index; entry made at `get()` (finding 4); never a sorted map | F (roof + wall, 90 buildings); V: zone whose first `get()` emits nothing |
 | J2 | `acc` Map H:15; skip `nv == 0` H:19 | Vec in first-seen order over buildings | L-C on F |
 | S1 | string length and slicing: only `PREFIX.length` E:338 and `"solid_".length` E:363 | tables check (403): the three prefix constants and every `stone_boxes` name are ASCII, names start with `solid_`; then byte slicing = UTF-16 slicing. No other length, index, case or ordering of strings exists on the path | I: tables with a non-ASCII prefix |
@@ -182,13 +192,20 @@ JS throws only when it reaches the element (E:536), so an unknown type on an ele
   shell build script exists; 5c gives them one shared helper): refuse a build when any of those three variables is
   set or a `.cargo/config.toml` with `rustflags` exists. Profile as `native/Cargo.toml`
   (opt 3, codegen-units 1, overflow-checks on). T-5c-4 includes a build with `-C target-feature=+fma` that must fail.
-- O5. Lint (source test in 5c, fails the build). Inside `facade/`, `tables.rs`, `value.rs`, as a method call AND as a
-  path call (`x.sin()` and `f64::sin(x)`): `mul_add`, `powi`, `powf`, `pow`, `sin`, `cos`, `tan`, `asin`, `acos`,
-  `atan`, `atan2`, `hypot`, `cbrt`, `exp`, `ln`, `log`, `to_radians`, `to_degrees`, `max`, `min`, `round`, `signum`,
-  `clamp`, `rem_euclid`; any `libm::` path outside `fmath.rs`; `sort_unstable`, `total_cmp`; `HashMap`, `HashSet`,
-  `BTreeMap`, `BTreeSet` iteration (lookups are allowed); a cast `as` to any integer type from a float outside
-  `count()`; the token `f32` outside `facade/meshes.rs`. Integer `min`/`max` on `usize` is written `usize::min` in an
-  allow-list of named lines so the float ban can stay textual.
+- O5. Lint (source test in 5c, fails the build). Purely by TOKEN, after comments and string literals are stripped,
+  inside `facade/`, `tables.rs`, `value.rs`; no type knowledge is needed. Banned identifiers wherever they stand
+  (method, path, `use`): `mul_add`, `powi`, `powf`, `pow`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`,
+  `hypot`, `cbrt`, `exp`, `ln`, `log`, `to_radians`, `to_degrees`, `max`, `min`, `round`, `signum`, `clamp`,
+  `rem_euclid`, `libm`, `sort_unstable`, `sort_unstable_by`, `sort_unstable_by_key`, `total_cmp`, `HashMap`,
+  `HashSet`, `BTreeMap`, `BTreeSet` (the types themselves, so no iteration method needs listing: `Dict` and `Out.m`
+  are Vecs with linear lookup; a faster lookup-only wrapper may be allow-listed after the 6d profile, with review);
+  `f32` outside `facade/meshes.rs`; and `as` followed by ANY integer type name (`u8`..`u128`, `i8`..`i128`,
+  `usize`, `isize`), whatever the operand. Exemptions: an identifier directly preceded by `fmath::`; and the
+  checked-in allow-list `compiler/tests/r25_lint_allow.txt` of `file:function` entries, at the start exactly
+  `value.rs:count` (the one float-to-integer conversion), `value.rs:imin` and `value.rs:imax` (integer min / max).
+  Integer conversions use `try_from` or `streams::size`. Second net where clippy already runs: deny
+  `cast_possible_truncation`, `cast_sign_loss`, `cast_precision_loss` in these modules. Lint self-test (T-5c-4):
+  a fixture file with one banned construct per line, every line must be reported.
 - O6. f32 exists only in `facade/meshes.rs` (row R4). No flush-to-zero mode is ever set.
 
 ## 4. The tagged element tap
@@ -197,7 +214,7 @@ Hook points in E (the only three places that push vertices): `_emitRaw` (E:368),
 `Out` gets `tap = null` and a context `{wall, elem, etype, part}` that the Builder sets before each group of calls;
 `get()` stores the renamed name on the entry so `emitOne` can report it. With `tap === null` no extra work is done.
 
-Record (canonical bytes): `u8 kind` (0 fan polygon, 1 triangle soup), `u8 etype`, `u8 part`, `u8 0`, `u32 seg`
+Record (canonical bytes): `u8 kind` (0 fan polygon, 1 triangle soup), `u8 etype`, `u8 part`, `u8 sub`, `u32 seg`
 (0xFFFFFFFF for soups), `u32 wall`, `u32 elem` (indices in record order; 0xFFFFFFFF when not an element), `u32 nv`,
 `u32 name_len`, name (UTF-8, after `rename` and the stone rule E:359-364), then per vertex 8 f64: P (world), N, UV.
 Triangles are implied: fan `0, k, k+1` (E:374, 974); soup `3i, 3i+1, 3i+2` (E:389). Because they are implied, L-A
@@ -225,6 +242,18 @@ invent one.
 | 15 | jack_arch | E:865 | 6a | 35 | dentil | E:940-948 | 6c |
 | 16 | transom_bar, 17 head, 18 step, 19 kick | E:501-503, 506, 508, 514 | 6a | 36 | console, 37 stoop, 38 shutter | E:524, 874, 891 | 6a |
 | 20 | archivolt, 26 keystone, 27 surround | E:653, 717, 721 | 6b | 39 | band, 40 awning | E:531, 533 | 6a |
+
+`sub` (0 unless listed) separates guarded sub-branches that share one (etype, part), so that a guard that silently
+never fires shows as a missing census row (review 2 finding 4). 5a may add numbers (recorded in its hand-off), never
+change these:
+
+| part | sub values |
+|---|---|
+| 1, 2, 3 | 0 no cuts (E:977); 1 material from a zone at E:985 (left operand truthy); 2 material from `spanMat` at E:985 |
+| 23 | 1 mullion quad E:686 with `m - 0.5 fw > a && m + 0.5 fw < c` (both `ytop` calls take the arch branch, E:682); 2 other mullion quads; 3 transom quad E:692 with `t <= vs`; 4 transom quad with `t > vs` (E:689) |
+| 25 | 1 transom bar E:646; 2 the quads under `truthy(fr.mullion)` (E:647 on) |
+| 27 | 1 the pediment quads under `ped > 0` (E:731 on) |
+| 32 | 1 window glass and its two reveal quads (E:807-810) |
 
 6a's identity test therefore runs on parts 10 and 11 only for elements without an arch; the arched instances of those
 two parts (F: 203 windows through `frameArched`, 5 doors through E:495) are gated in 6b. A stubbed element in 5c still
@@ -265,77 +294,116 @@ then never used. Fixture in T-6d-7: both sides return 205.
 
 ## 6. What is NOT in the Rust port
 
-Decision rules: evidence -> layout record, all of `adapters/beamng/facade.py` outside `_emit` and what it calls,
-including the admission validators and the `supplied=True` probes (E:4-5); they stay Python in the generator.
-Encoders and gates: `records.py`, `shell.py`, `facade_file.py`, `facade_tables.py`, text and zone gates, `facades.py`
-`Plan`. The F-I1 checker `facade_check.mjs` and the budget check (test side, JS). `facade_quant.mjs` (already
-`pack.rs`). Material choice (FMAT content, `uv_scale` values). IDS / FEAT (6e only). Level filters E0/E1 and rectangle
-records (R2-7). The clock in H:13, 44. The `inp.segments` shortcut (E:1090) and the returned `segments` (E:1101).
+Evidence -> layout record (all of `adapters/beamng/facade.py` outside `_emit` and what it calls, with the admission
+validators and the `supplied=True` probes, E:4-5); the encoders and gates (`records.py`, `shell.py`,
+`facade_file.py`, `facade_tables.py`, `facades.py` `Plan`); `facade_check.mjs` and the budget check (test side);
+`facade_quant.mjs` (already `pack.rs`); material choice; IDS / FEAT (6e only); level filters and rectangle records
+(R2-7); the clock in H:13, 44; the `inp.segments` shortcut (E:1090) and the returned `segments` (E:1101).
 
 ## 7. Acceptance per slice (measurable; none may be weakened)
 
-| Slice | Tests (all must pass) | Fail-first shown before landing |
+### 7.0 Gates and residuals
+
+**Gates (each blocks its slice).** G1 identity at the slice's levels on F and S_valid, wasm32 = native. G2 the
+slice's row of 7.3 refused with the stated code. G3 fault set and every S_hostile fixture: Rust returns a blob or a
+3xx / 4xx code; 0 traps, 0 panics, no 419, heap back to baseline. G4 the slice's mutants of 7.2 shown killed under
+M-EXEC. G5 (from 5c) lint O5 with its self-test and the `+fma` build refusal O4.
+**Residuals (run, reported in the slice hand-off, do not block the slice; a difference is a recorded finding with an
+owner; all are closed or accepted by the coordinator before R2-9 takes the JS path off the site).** R-a "Rust = JS
+oracle" on the S_hostile fixtures that Rust accepts (was the gate T-6x-4; I-2's "never output where the oracle
+throws" is therefore gated on F, S_valid and 7.3 only, and reported on S_hostile), and mutants whose only known
+input is hostile (7.2). R-b the pinned engine-math digest map (T-6d-3). R-c the 50 ms timing (T-6d-6). R-d the
+aarch64 `no_fma` canary. R-e the size of the 4,096 loop cap. R-f the Python / JS `z0` tie (finding 7).
+This tiering is a scope cut made in revision 3 (root cause RC-3); it needs the coordinator's confirmation.
+
+### 7.1 Tests per slice
+
+| Slice | Tests (gates unless marked) | Fail-first shown before landing |
 |---|---|---|
-| 5a | T-5a-1 old vs new E, engine math: L-B digests equal on F (1,177 buildings) and on S_valid. T-5a-2 hook live: with core math the number of changed L-B floats is reported per part and is > 0. T-5a-3 tap neutral: L-B equal with the tap on and off; stub mode off = unedited output. T-5a-4 `sqrt` parity = 0 differences and `x ** 2` = `x * x`, each on 2,000,000 seeded values. T-5a-5 census per (etype, part, branch of section 8) on F and on S_valid, checked in. T-5a-6 S_valid exists, the UNEDITED E expands it, `facade_check` accepts it against the Python emitter, and the non-vacuousness checks of section 8 pass, all BEFORE the hook is added. One build-id move, old site kept | T-5a-1 against E with one `M.cos` wired to `sin`; T-5a-3 with a tap that reverses one polygon |
-| 5b | T-5b-1 canonical re-serialisation of decoded FACD, FMAT, IDS, BSHL (keys sorted by UTF-8 bytes, row K4; numbers as 16 hex digits, -0 kept, Null distinct from absent): one sha256 from Rust native, Rust wasm32 and the JS decoder, on F, S_valid and the accepted part of S_hostile. T-5b-2 every table number bit-equal to `JSON.parse`. T-5b-3 fault set of DESIGN.md test 6 per chunk plus rows D1, D2: 100 % refused with 3xx or 4xx (never 419), 0 traps on wasm32, heap back to baseline. T-5b-4 every S_invalid fixture refused with its code. T-5b-5 helper truth tables V1-V4 equal the JS helpers | a decoder with one decimal count off by one; a decoder that multiplies by `1e-d` |
-| 5c | T-5c-1 L-A identical for parts 1-5 on F and S_valid (elements stubbed, holes and fills live). T-5c-1b L-B identical against the oracle in stub mode (`setStub`), F and S_valid: this is what sees triangle indices and material order. T-5c-2 wasm32 = native. T-5c-3 `fmath` / helper units: `no_fma`, `js_sign`, `py_round`, PI bits, `sort_tuples` on signed zeros. T-5c-4 lint O5 and the `+fma` build refusal O4. T-5c-5 digest repeated 3 times in one process and in two processes | the neighbouring building's stream; the oracle with ENGINE math (count of failing buildings reported, must be > 0) |
-| 6a, 6b, 6c | T-6x-1 L-A and L-B identical per part of the slice on F. T-6x-2 the same on S_valid, with its non-vacuousness checks. T-6x-3 wasm32 = native. T-6x-4 the S_hostile fixtures of the slice: Rust = JS oracle | as 5c, per part |
-| 6d | T-6d-1 L-C identical, 24 tiles. T-6d-2 L-D with the masked set of section 1, both layouts (layout 2 hybrid through `add_raw`, layout 0 hybrid through `facade_quant.mjs` + `add_packed`), hybrid on CORE math; the unmasked core-alone digests are the new pinned map. T-6d-3 reported: equal or not to the pinned engine-math map; each differing tile listed with its first differing draw (finding 2). T-6d-4 `facade_check` (F-I1) passes on the Rust output. T-6d-5 GPU bytes equal to the core-math hybrid's; the difference from the engine-math 80,507,314 is reported (0 expected), not gated. T-6d-6 worker time per L2 tile p95 <= 50 ms on the 25 tiles (one core, node, paired with the hybrid in one pass) or reported with a profile. T-6d-7 404, 405, 413 fixtures; empty-FACD 205; an old-abi blob refused by the new parser and the reverse | the hybrid blob of another tile; tables with one byte changed |
-| 6e | as plan 2.5: runs cover each draw's index range exactly once; feature rows = FACD building order on 1,177 buildings; `pick().feature` on 1,000 seeded rays per L2 tile; IDS absent -> "none" and the tile renders | a run table shifted by one triangle |
+| 5a | T-5a-1 old vs new E, engine math: L-B digests equal on F (1,177 buildings) and on S_valid. T-5a-2 hook live: with core math the number of changed L-B floats is reported per part and is > 0. T-5a-3 tap neutral: L-B equal with the tap on and off; stub mode off = unedited output. T-5a-4 `sqrt` parity = 0 differences and `x ** 2` = `x * x`, each on 2,000,000 seeded values. T-5a-5 census per (etype, part, sub) on F and on S_valid, checked in. T-5a-6 S_valid exists, the UNEDITED E expands it, `facade_check` accepts it against the Python emitter, and the non-vacuousness checks of section 8 pass, all BEFORE the hook is added. One build-id move, old site kept | T-5a-1 against E with one `M.cos` wired to `sin`; T-5a-3 with a tap that reverses one polygon |
+| 5b | T-5b-1 canonical re-serialisation of decoded FACD, FMAT, IDS, BSHL (keys sorted by UTF-8 bytes, row K4; numbers as 16 hex digits, -0 kept, Null distinct from absent): one sha256 from Rust native, Rust wasm32 and the JS decoder, on F and S_valid (accepted S_hostile: R-a). T-5b-2 every table number bit-equal to `JSON.parse`. T-5b-3 fault set of DESIGN.md test 6 per chunk plus rows D1, D2 (G3). T-5b-4 = 7.3 row 5b. T-5b-5 helper truth tables V1-V4 equal the JS helpers | 7.2 |
+| 5c | T-5c-1 L-A identical for parts 1-5 on F and S_valid (elements stubbed, holes and fills live). T-5c-1b L-B identical against the oracle in stub mode (`setStub`), F and S_valid: this is what sees triangle indices and material order. T-5c-2 wasm32 = native. T-5c-3 `fmath` / helper units: `no_fma`, `js_sign`, `py_round`, PI bits, `sort_tuples` on signed zeros. T-5c-4 = G5. T-5c-5 digest repeated 3 times in one process and in two processes. T-5c-6 = 7.3 row 5c | 7.2; the neighbouring building's stream; the oracle with ENGINE math (count of failing buildings reported, must be > 0) |
+| 6a, 6b, 6c | T-6x-1 L-A and L-B identical per part of the slice on F. T-6x-2 the same on S_valid, with the non-vacuousness checks of section 8. T-6x-3 wasm32 = native. T-6x-4 (residual R-a) the S_hostile fixtures of the slice. T-6x-5 = 7.3 row of the slice | 7.2 |
+| 6d | T-6d-1 L-C identical, 24 tiles. T-6d-2 L-D with the masked set of section 1, both layouts (layout 2 hybrid through `add_raw`, layout 0 hybrid through `facade_quant.mjs` + `add_packed`), hybrid on CORE math; the unmasked core-alone digests are the new pinned map. T-6d-3 (R-b) reported: equal or not to the pinned engine-math map; each differing tile listed with its first differing draw (finding 2). T-6d-4 `facade_check` (F-I1) passes on the Rust output. T-6d-5 GPU bytes equal to the core-math hybrid's; the difference from the engine-math 80,507,314 is reported (0 expected). T-6d-6 (R-c) worker time per L2 tile p95 <= 50 ms on the 25 tiles (one core, node, paired with the hybrid in one pass) or reported with a profile. T-6d-7 = 7.3 row 6d | 7.2; the hybrid blob of another tile |
+| 6e | as plan 2.5: runs cover each draw's index range exactly once; feature rows = FACD building order on 1,177 buildings; `pick().feature` on 1,000 seeded rays per L2 tile; IDS absent -> "none" and the tile renders | 7.2 |
 
-**Mutants.** One substitution each. Every mutant names the input that must make its test fail. The slice report shows
-each one failing; a mutant that survives its named input is a finding (repair the fixture, or drop the mutant with the
-reason written down), never a silent removal. Input "F" is an expectation from the census, to be confirmed in the run.
+### 7.2 Mutants: rule M-EXEC and the must-demonstrate list
 
-| Slice | Mutant | Test | Input that must fail it |
+**M-EXEC (requirement on the implementer of every slice).**
+1. A mutant counts only when it has been RUN: one substitution applied to the code under test, the named test run on
+   the named input, and the test seen to fail. Unexecuted mutants, this list included, are not acceptance evidence.
+2. Mechanism: one patch file per mutant, `compiler/tests/r25_mutants/<slice>/<id>.patch` (3 changed lines at most).
+   The runner `compiler/tests/r25_mutants.py --slice <s>` copies `native/` to a temporary directory, applies ONE
+   patch (it must apply cleanly and compile, else the mutant is reported BROKEN, which is a failure), builds, runs
+   the named test and prints one line: `<id> KILLED <test> <input> building=<n> record=<n> float=<n> js=<16 hex>
+   rust=<16 hex>` or `<id> SURVIVED`. The same runner is run once with no patch and must print `clean PASS`.
+3. The slice hand-off contains that output verbatim, checked in as `research/places/r2/R2-5_mutants_<slice>.txt`.
+   The reviewer of the slice re-runs the command; reading the table is not a review of it.
+4. A SURVIVED must-demonstrate mutant blocks the slice until it is dispositioned in the hand-off: either a new input
+   that kills it (added to S_valid if the Python validators admit it, else to S_hostile), or an executed
+   equivalence check with a written reason, moving it to the dead list. Never a silent removal, never a weakened test.
+5. The runner is not part of the default pytest run (one build per mutant; `nice`, one at a time).
+
+**Must be demonstrated** (inputs are F, S_valid or a unit test only). "F" rows are HYPOTHESIS from the census until
+run; a count of failing buildings is printed. Only M5b-1's arithmetic, M5c-2 and M6b-1 were run, on copies of the JS, not on Rust.
+
+| Id | Mutant | Test | Input |
 |---|---|---|---|
-| 5b | divide replaced by multiply with `1e-d` | T-5b-1 | F (LOCAL-MEASURED here: `n / 1e3 != n * 1e-3` for 671 of n = 1..4,999) |
-| 5b | `js_round` half-even at D:158 | T-5b-1 | Ho: z0 tie |
-| 5b | BOM kept; depth limit 63; raw -0 normalised | T-5b-1 | Ho: BOM; Ho: depth 64; F (15 values) |
-| 5b | Null as absent in `get_or`; `truthy(NaN)` false; `truthy` for `present` | T-5b-5 | the truth tables |
-| 5c | `clip` boundary on the other side; `solve3` without pivoting; `2 * nh + 1` off by one; `f64::sin` | T-5c-1 | F (part 3 uses `arc` on 213 arched openings) |
-| 5c | `signum` for `js_sign` | T-5c-1 | F (3 degenerate triangles) |
-| 5c | `merge` tolerance 1e-3 | T-5c-1 | V: two wall triangles 0.5 mm apart in u |
-| 5c | Set keeping -0 | T-5c-1 | V: wall from z = -1 with an element at `v[0] = -0.0` |
-| 5c | zone boundary `<=` for `<` | T-5c-1 | V: band midpoint exactly on a zone edge |
-| 5c | a rejected element cutting its own hole; a rejected opening not cutting foreign segments | T-5c-1 | V: the two explicit rejection fixtures |
-| 5c | pick with `ki <= kb` (takes the last on a tie) | T-5c-1 | Ho: two coplanar overlapping segments |
-| 5c | chain walk as a queue | T-5c-1 | Ho: three segments meeting at one corner |
-| 5c | sticky `ru, rv` reset per polygon | T-5c-1 | V: two zones x two spans |
-| 5c | fan as `0 1 3, 1 2 3`; materials in name order | T-5c-1b | F (roof + wall on 90 buildings: `..._roof_...` sorts before `..._wall_...`) |
-| 5c | entry at first vertex instead of at `get()` | T-5c-1b | V: zone whose first `get()` emits nothing |
-| 5c | `total_cmp` in `sort_tuples` | T-5c-3 | the signed-zero unit |
-| 6a | box face order permuted | T-6x-1 | F (10,928 bands) |
-| 6a | faces iterated in string order | T-6x-4 | Ho: `faces: "rf"` |
-| 6a | `truthy` for `present`; `get_or` default on Null | T-6x-4 | Ho: sill `{}`; Ho: `sides: null` |
-| 6a | twoSided normal as `0.0 - x` | T-6x-1 | F (275 awnings: N holds -0) |
-| 6a | `hypot` as `sqrt(x*x + y*y)` | T-6x-1 | F (shutter louvres E:908, jack arches E:869) |
-| 6b | arch step count without `- 1e-9` | T-6x-2 | V: arch 0.86 wide, rise 0.43 (LOCAL-MEASURED here with engine `atan2`: the quotient is 6.000000000000004, so 7 steps instead of 6; to be re-run on core math) |
-| 6b | `(pi - 2 ta) * (i / (2 nh))` regrouped; `hypot` as sqrt | T-6x-1 | F (203 arched windows) |
-| 6b | `x * x` written as `powf(2.0)` or `powi(2)` | T-5c-4 | the lint only (no numeric input is known to show it) |
-| 6c | `pyRound` half-up | T-6x-2 | V: balconette 1.25 wide, spacing 0.5 (2.5 -> 2, half-up gives 3) |
-| 6c | `f64::max` for `js_max` | T-6x-4 | Ho: balconette `c == a`, spacing 0 (NaN count: 0 balusters, the mutant draws 3) |
-| 6c | oriel `wins` unsorted; `cmpTuple` first element only | T-6x-2; T-6x-4 | V: oriel with two windows given upper first; Ho: two windows with equal sill |
-| 6c | `count()` hoisted out of `if (c - a > bw)` | T-6x-4 | Ho: cornice spacing 0 with `c - a <= bw` |
-| 6d | f32 cast before the origin subtraction; f32 cast before the uv scale | T-6d-1 | F |
-| 6d | `acc` in name order | T-6d-1 | F |
-| 6d | `nv == 0` material kept | T-6d-1 | V: the empty-`get()` zone fixture (the core then meets a 0-vertex mesh) |
-| 6e | FEAT runs taken before the half/float partition | 6e run test | F (874 float-uv draws, R2-4a) |
+| M5b-1 | `n / POW10[d]` replaced by `n * 1e-d` | T-5b-1 | F (LOCAL-MEASURED here: `n / 1e3 != n * 1e-3` for 671 of n = 1..4,999) |
+| M5b-2 | raw float -0 normalised to +0 | T-5b-1 | F (15 values, finding 6) |
+| M5b-3 | one decimal column count off by one | T-5b-1 | F |
+| M5b-4 | `truthy` used for `present`; Null treated as absent in `get_or` | T-5b-5 | the truth tables |
+| M5c-1 | `signum` for `js_sign` | T-5c-1 | F (3 degenerate triangles) |
+| M5c-2 | chain walk as a queue (`remove(0)` for `pop`) | T-5c-1 | V: closed ring of 4 walls (row H2); F expected as well |
+| M5c-3 | fan written `0 1 3, 1 2 3` | T-5c-1b | F |
+| M5c-4 | materials in name order | T-5c-1b | F (roof + wall on 90 buildings: `..._roof_...` sorts before `..._wall_...`) |
+| M5c-5 | `Out` entry made at the first vertex, not at `get()` | T-5c-1b | V: zone-gap fixture (the band `get()` at E:997 emits nothing) |
+| M5c-6 | `f64::sin` for `fmath::sin` in `arc` (lint switched off for the patch) | T-5c-1 | F (part 3: 213 arched openings) |
+| M5c-7 | Set keeping -0 | T-5c-1 | V: wall from z = -1 with an element at `v[0] = -0.0` |
+| M5c-8 | zone boundary `<=` for `<` (E:314) | T-5c-1 | V: band midpoint exactly on a zone edge |
+| M6a-1 | box face order permuted | T-6x-1 | F (10,928 bands) |
+| M6a-2 | twoSided normal as `0.0 - x` | T-6x-1 | F (275 awnings: N holds -0) |
+| M6a-3 | `fmath::hypot` as `sqrt(x * x + y * y)` | T-6x-1 | F (shutter louvres E:908, jack arches E:869) |
+| M6b-1 | arch step count without `- 1e-9` (E:278) | T-6x-2 | V: arch 0.86 wide, rise 0.43 (LOCAL-MEASURED with engine `atan2`: quotient 6.000000000000004, so 7 steps for 6; to be re-run on core math) |
+| M6b-2 | `(pi - 2 ta) * (i / (2 nh))` regrouped (E:280) | T-6x-1 | F (203 arched windows) |
+| M6c-1 | `pyRound` half-up | T-6x-2 | V: balconette 1.25 wide, spacing 0.5 (2.5 -> 2; half-up gives 3) |
+| M6c-2 | oriel `wins` unsorted | T-6x-2 | V: oriel with two windows given upper first |
+| M6d-1 | f32 cast before the origin subtraction | T-6d-1 | F |
+| M6d-2 | `acc` in name order; `nv == 0` material kept | T-6d-1 | F; V: zone-gap fixture |
+| M6e-1 | FEAT runs taken before the half / float partition | 6e run test | F (874 float-uv draws, R2-4a) |
 
-**Dropped from revision 1 as dead (they cannot fail any test; the lint or a review rule guards them instead):**
-`POW10` via `powi` (every power of ten up to 1e15 is exact in f64, so the bits are equal); `powi(2)` for `x * x`
-(the same product); `linspace` last element computed (only used with n = 17, E:545, 554: 16 * (pi / 16) is exactly
-pi, checked here, and the 2 pi list drops its last element); `Math.trunc` as `floor` in dentils (both give no
-iterations below 1); `pyRound` with `trunc` (every use is clamped by `max(1, ..)` or `max(2, ..)`); edge skip
-`L < 1e-6` as `<=`; "uv scale before the frame change" (H:35-37 never reframes UV); unstable sort (Rust's unstable
-sort is an insertion sort, hence stable in effect, below about 20 items, and no rule sorts more); De Morgan rewrites
-of E:397 and E:1017 (they differ only when a NaN reaches the guard, and no input does that with finite output).
-The pick-rule mutant "no tie rule" is replaced by `ki <= kb`: candidates come in ascending order (E:436), so
-dropping `i < best` changes nothing.
+**Residual tier (R-a): run when the fixture exists, result reported, a survivor is a finding, not a blocker.** Input
+in brackets. `js_round` half-even at D:158 [Ho: z0 tie]; BOM kept [Ho: BOM]; depth limit 63 [Ho: depth 64]; pick with
+`ki <= kb` [Ho: two coplanar overlapping segments]; faces in string order [Ho: `faces: "rf"`]; `get_or` default on
+Null [Ho: `sides: null`]; `f64::max` for `js_max` [Ho: balconette `c == a`, spacing 0: NaN count, 0 balusters, the
+mutant draws 3]; `cmpTuple` on the first element only [Ho: two oriel windows with equal sill]; `count()` hoisted out
+of `if (c - a > bw)` [Ho: cornice `c - a < bw`, spacing -1e-5, row R5]; `merge` tolerance 1e-3 [two wall triangles
+0.5 mm apart in u]; a rejected element cutting its own hole, a rejected opening not cutting foreign segments [the
+two rejection fixtures]; `clip` boundary on the other side, `solve3` without pivoting, `2 * nh + 1` off by one [F].
 
-**Invalid fixtures the core must refuse (no blob)** = S_invalid plus: tables of another kind (403), another
-`style_version` (405), one changed byte (404), `1e400` (403); FACD forward back-reference (401), non-canonical varint
-(301), counts of 2^32 - 1 (302 / 304), short X stream (402); a facade tile before the tables (413).
+**Dead (no input can fail them; do not re-add).** `POW10` via `powi`; `linspace` last element (n = 17 only, E:545,
+554); `Math.trunc` as `floor` in dentils; `pyRound` with `trunc`; edge skip `L < 1e-6` as `<=`; "uv scale before the
+frame change"; unstable sort below about 20 items; De Morgan rewrites of E:397, 1017; pick without `i < best`
+(reasons: revision 2, confirmed by review 2). New: sticky `ru, rv` reset per polygon (row A3); chain walk as a
+queue ON 3 SEGMENTS OR AN OPEN CHAIN (row H2); cornice `count()` hoisted WITH `spacing` +0 (row R5). `x * x` as
+`powi(2)` or `powf(2.0)` is not a mutant: no numeric input is known to show it; the O5 ban and its self-test line
+are the whole guard.
+
+### 7.3 Refusal fixtures, by the slice that enforces them (the only list; no blob in every case)
+
+Each fixture is an accepted parent record (from S_valid, or the real tables) with exactly ONE named change. The test
+first asserts that the parent is ACCEPTED, then that the fixture gives the stated code, so a refusal for another
+reason cannot pass. The JS oracle is not run on these. A slice cannot be asked to refuse what its code cannot see:
+5b has `value.rs`, `records.rs`, `shell.rs`, `tables.rs` (plan 2.5) and no rule code.
+
+| Slice, test | Fixture -> code |
+|---|---|
+| 5b, T-5b-4 | `tables.rs`: other kind, `1e400`, 18 significant digits, duplicate key, non-ASCII prefix (S1), empty `wall_repeat` key: 403; one changed byte: 404; other `style_version`: 405. FMAT schema (V7): `uv_scale: null`, `stone_repeat: [0, 1]`, `roof: 5`, `uv_scale` value `[]`, mat value `toString` (K1): 411; `b` length not the layout count: 408. Decoders: forward back-reference, shape key `__proto__` (K2), duplicate shape key (K3), raw NaN (N3), depth 65 (L1): 401; non-canonical varint: 301; a count of 2^32 - 1: 302 / 304; X one value short: 402 |
+| 5c, T-5c-6 | building driver, before anything is emitted (RO-8): unknown element type, also on an element that finds no segment: 406; zone or span material absent from the tables, zone material `""`: 407; wall material `constructor` or `__lookupGetter__` (K1, tested before the table lookup): 411; element `u` of length 3 (V5, read at E:443): 411; window with arch `rise` 0 (Z3; LOCAL-MEASURED here on a copy of E:273-283: R is infinite and all 10 arc coordinates are non-finite; DEDUCED from E:462, 965 that the spandrel fill reaches `Out` although elements are stubbed): 409 |
+| 6a, T-6x-5 | band without `depth` (V5, E:531): 411; stoop `steps` 2.5 (R5, E:875-877): 411 |
+| 6b, T-6x-5 | portal without `arch` (V6, E:518): 411; surround without `ped` (V5, E:722): 411 |
+| 6c, T-6x-5 | balconette `spacing` 0 with c > a (R5, E:774-775): 412 |
+| 6d, T-6d-7 | through the exports: the three `tables.rs` codes 403, 404, 405 by `o3e_tables_load`; a facade tile before the tables: 413; empty FACD: 205 on both sides (section 5 rule 5); an old-abi blob refused by the new `readBlob` and the reverse; one fixture from each row above through the tile entry point: same code, no blob |
 
 ## 8. Where Fells cannot prove the port: census and the three synthetic sets
 
@@ -362,88 +430,63 @@ and 2 windows and one edge shorter than 0.7; window with a flat and with an arch
 with `frame.mullion`; window with `frame.mullions`; hood flat and round; surround with `ped` 0 and > 0; door with
 and without head, step, transom; cornice with and without brackets, dentils, frieze; portal with mullions inside and
 outside the arch span and transoms below and above the springing (E:682, 689), with and without zones (wall type
-null, E:517); shop with a frame; column; console; stoop with rail; two-zone x two-span wall; and the fixtures named
-"V:" in sections 2 and 7.
-**Non-vacuousness (asserted in T-5a-6 and again in every T-6x-2):** per record `rejected == 0`, except the two
-fixtures built to be rejected, which assert `rejected == 1`; every target (etype, part, branch) is hit by at least 3
-tap records with `nv >= 3`; every part number of section 4 and every etype 1-16 appears in the union of F and
-S_valid; the census of T-5a-5 lists S_valid beside F so an empty cell is visible.
+null, E:517); shop with a frame; column; console; stoop with rail; the zone-gap wall (two zones leaving a v gap, x two spans); a closed ring of 4 walls; and the fixtures named
+"V:" in sections 2 and 7.2.
+**Non-vacuousness (asserted in T-5a-6 and in every T-6x-2; this paragraph is its only statement).** Two checked-in
+files. `R2-5_targets.csv` is written BY HAND from the S_valid list above, before any census exists: one row per
+target branch = name, etype, part, sub, fixture ids. `R2-5_census.csv` is generated from the oracle tap (T-5a-5):
+etype, part, sub, records on F, records on S_valid. Checks: (1) every target row is hit by at least 3 tap records
+with `nv >= 3`, counted over ITS OWN fixtures only: a guard that never fires leaves its `sub` row at 0 and fails even
+when the same (etype, part) emits elsewhere; a target branch without a (etype, part, sub) of its own gets a new
+`sub` number in 5a. (2) Per record `rejected == 0`, except the two rejection fixtures (`rejected == 1`). (3) The
+zone-gap fixture's L-B material name list, empty entries included, equals the list written in the fixture file.
+(4) Every part number of section 4 and every etype 1-16 appears in the union of F and S_valid. The Rust side needs
+no count of its own: L-A identity includes the `sub` byte.
 
-**S_hostile** (hand-built bytes or records the Python validators would not admit; no Python check; compared Rust
-against the JS oracle, or refused by Rust where the row says RO): the fixtures named "Ho:" in sections 2 and 7,
-among them K2, K3, K5, N2, N3, R2 tie, S2 BOM, L1, the tie and NaN-count cases. Each states its expected result:
-"equal to JS" or a code.
+**S_hostile** (hand-built bytes or records the Python validators would not admit; no Python check): the fixtures
+named "Ho:" in sections 2 and 7.2. Gate G3 on all of them; "equal to the JS oracle" is residual R-a. Those that
+Rust must refuse (K2, K3, N3, L1 depth 65) are refusal fixtures and are listed in 7.3.
 
-**S_invalid** (must be refused with the stated code, T-5b-4; never part of an identity test): the fixtures named
-"I:" in section 2 (RO-1, RO-2, RO-6, V6, V7, N5, S1, Z3) and unknown element type (406), also on an element that
-finds no segment (RO-8); a zone material absent from the tables (407).
+**Refusal fixtures** (the former S_invalid): 7.3 only.
 
 The census is rerun on the first city chunks (plan section 7 item 5).
 
 ## 9. Adversarial self-review
 
-- The strict domain (RO-1..9) makes Rust stricter than its oracle. That is deliberate (the Python authority raises in
-  most of those cases; the JS coerces), but it means "Rust = JS" is not the whole contract. If a real record ever
-  hits an RO refusal the tile is lost, not degraded. The Fells census shows none; a city may differ.
-- Correction to revision 1: it said S is the only cover for the portal `** 2` lines. LOCAL-MEASURED (here): Fells has
-  5 portals, all with mullions and transoms, so E:682 and E:689 do run on F. Which branch of each line they take is
-  not measured, so S_valid still carries all four.
-- The oracle is edited in the same slice that creates it (5a). T-5a-1 proves "no change" only where a class occurs;
-  S_valid is the only cover for oriel and balcony, and it is expanded by the very file under edit. The independent
-  check there is the Python emitter through `facade_check`, with its 1 mm tolerance, not bits. `setStub` is one more
-  edit of that file; T-5a-3 covers it.
-- The review showed that 9 of my revision-1 mutants were dead. Most replacement inputs (every "F" row, the chain-walk
-  fixture, the 1e-9 guard on core math) are still expectations, not runs; the survive-means-finding rule in
-  section 7 is what keeps them honest. Some S_valid fixtures (zone-edge midpoint, 0.5 mm gap) may turn out not to
-  pass the Python validators; they then move to S_hostile and lose the Python check.
-- Rows K1, K4 and finding 4 rest on reading and grep, now confirmed by the reviewer's independent grep. I did not
-  list every one of the 54 `Math.min/max` sites singly (row M4 covers them by rule).
-- "rustc never contracts" (O3 b) and "Rust's decimal parser is correctly rounded" (N5) are stated from knowledge,
-  not from a document read here; both are backed by a test and are HYPOTHESIS until those run. The ECMAScript limits
-  (sqrt not exact by specification, 20 significant digits) are PUBLISHED but cited from memory.
-- The 4,096 loop cap (R5) is an ESTIMATE of "far above any real facade"; no measurement of the largest real count.
-- Whether 6d changes the blob's `abi` field at all is not decided by the plan; the masked set covers both answers.
-- The oracle design itself (JS trio on core math, four digest levels) was not shown wrong by the review; the defects
-  were in the test contract around it.
-- Not designed here: the abi 4 signatures, `facade/meshes.rs` run counting for FEAT, speed of the generic `Value`.
+- Revision 3 still holds unexecuted claims: 19 of the 22 must-demonstrate inputs, the 409 for arch `rise` 0 in 5c,
+  every code of 7.3, and that some S_valid fixtures (zone-edge midpoint, 0.5 mm gap, ring of 4) pass the Python
+  validators. They are labelled; M-EXEC and the parent-accepted rule make the slice the place that proves or moves them.
+- The scope cut (7.0) turns "Rust = JS on hostile input" from a gate into a report. A hostile but decodable record
+  may give a Rust picture that differs from the JS one. It cannot trap (G3) and no generator output is hostile, but
+  it is a weaker promise than I-2 as first written: the coordinator must confirm it.
+- The strict domain (RO-1..9) makes Rust stricter than its oracle: a real record that hits an RO refusal loses its
+  tile. The Fells census shows none; a city may differ.
+- `sub` is computed by a condition written twice (JS tap, Rust); the same mistake on both sides agrees. The
+  hand-written targets file is the independent side.
+- The oracle is edited in the slice that creates it (5a), and S_valid, the only cover for oriel and balcony, is
+  expanded by the file under edit; the independent check there is `facade_check`, at 1 mm, not bits.
+- HYPOTHESIS until their tests run: "rustc never contracts" (O3 b), "Rust's decimal parser is correctly rounded"
+  (N5). ESTIMATE: the 4,096 cap. The O5 token lint will need allow-list entries not foreseen; each is a reviewed line.
 
-## 10. Review and disposition
+## 10. Review and disposition of review 2
 
-Written by Claude Fable 5.2. AGENTS.md requires a reviewer of a different model family: **Codex or Gemini**,
-read-only, verdict in `reviews/`. Revision 1 was reviewed by Gemini (`reviews/R2-5n-review.md`, CHANGES-REQUIRED);
-revision 2 needs a re-review by Codex or Gemini.
+Written by Claude Fable 5.2. AGENTS.md requires a reviewer of a different model family (Codex or Gemini), read-only,
+verdict in `reviews/`. Review 1's dispositions are in revision 2 (commit 66fdd3a) and were verified in review 2's own table.
+How to check revision 3 by running: `handoffs/R2-5n-3.md` holds the node script for rows H2 and R5; every other
+executable claim is deferred to a slice by M-EXEC and 7.3.
 
-| Finding | Verified against | Disposition | Change made |
+| Review 2 finding | Verified against | Disposition | Change made |
 |---|---|---|---|
-| 1 L-D mask | out.rs:251-260, 187-191; core_glue.mjs:124-130, 188-197 | accepted | exact masked set, per-field asserts, both entry points (section 1, T-6d-2) |
-| 2.1 `powi` | arithmetic: 10^15 < 2^53 | accepted | dropped; multiply-by-`1e-d` kept with a measured input |
-| 2.2 pick tie | E:430-436 | accepted | mutant is now `ki <= kb` with a fixture |
-| 2.3 `linspace` in 5c | E:545, 554 | accepted, and further: dead in 6b too (16 * (pi/16) = pi exactly) | dropped |
-| 2.4 L-B mutants under L-A | section 4 record format | accepted | `setStub` + T-5c-1b |
-| 2.5 `cmpTuple` | E:94, 799, 1001 | accepted | moved to 6c with a hostile fixture; signed-zero order is a unit test |
-| 2.6 `f64::max` | E:774 | accepted | moved to 6c with a NaN-count fixture |
-| 2.7 `pyRound` in 6a | E:774, 924 | accepted | moved to 6c with a tie fixture; the `trunc` variant dropped as dead |
-| 2.8 dentil `trunc` | E:942-943 | accepted | dropped |
-| 2.9 uv scale / frame | H:35-37 | accepted | replaced by two f32-cast mutants |
-| 2.10 De Morgan | E:397, 1017 | accepted | dropped as mutants; kept as a review rule (Z3) |
-| 3.1 S mixes valid and invalid | records.py:152; D:48, 60 | accepted | S_valid / S_hostile / S_invalid (section 8) |
-| 3.2 portal `** 2`, sub-branches | E:682, 689; census | accepted in part: F does run both lines (5 portals), revision 1's sentence was wrong | S_valid extended; section 9 corrected |
-| 3.3 non-vacuous | E:445, 456 | accepted | checks in section 8, T-5a-6, T-6x-2 |
-| 4 V4 / H:30, FMAT schema, E:985 | H:26-30; D:205-212; E:985 | accepted | V4 rewritten, new row V7 |
-| 5 6a/6b boundary | E:478-479, 494-495 | accepted | arched part 11 in 6b (section 4) |
-| 6 O4 / O5 bypasses | lib.rs:7-8 | accepted | `compile_error!` on target features; wider lint |
-| 7 `1e400`; non-finite | N5, Z3, 409 | accepted | finite check, digit counting, RO-9 |
-| 8.1 sample count | M2, T-5a-4 | accepted | 2,000,000 in both |
-| 8.2 T-6d-5 | DESIGN.md 2.8 | accepted | gated against the core-math hybrid |
-| 8.3 L2 citations | D:37, 57 | accepted | cited |
-| 8.4 part 3 tap ids | E:462, 1029-1035 | accepted | stated: no element identity |
-| 8.5 legacy accessors | V8 `Object.prototype` | accepted | 12 names in K1 |
-| M1 wasm32 arithmetic | D:138-186; streams.rs:17-28; native/Cargo.toml:14 | accepted | row D1 |
-| M2 late bounds | D:188, 196 | accepted | row D2; 419 never from input |
-| M3 cornice `count()` | E:924-926 | accepted | R5 rule + fixture + mutant |
-| M4, M5, M6, M7 | duplicates of 7, 4, 1, 6 | accepted | as above |
-| M8 UTF-16 sort | K4 | accepted | writers compare UTF-8 bytes; fixture |
-| M9 empty FACD | tile.rs `finish` (`require_fac && fac_count == 0`); H:26 | accepted | section 5 rule 5, T-6d-7 fixture |
+| 1 T-5b-4 in the wrong slice | R2-56_PLAN.md 150-154 (5b files); E:443, 518, 531, 722, 774, 877 | accepted | 7.3: one row per enforcing slice; T-5c-6, T-6x-5 added; the refused S_hostile cases (K2, K3, N3, L1) named in row 5b |
+| 2.1 chain fixture, 3 segments | E:244-257; run here on a copy | accepted; a simpler fixture than the one proposed (closed ring of 4) | row H2, M5c-2, dead list |
+| 2.2 sticky `ru, rv` | E:977, 985-988, 996-997, 1033-1034 | accepted | mutant dropped; row A3 rewritten |
+| 2.3 cornice `spacing` 0 | E:924-926; run here | accepted (+0 is dead in both sub-cases; -1e-5 and -0.0 are live) | row R5; mutant in the residual tier with the new input |
+| 3.1 core_glue.mjs:282 | core_glue.mjs:282, 288 | accepted | section 1, 6d edit list |
+| 3.2 V4 zone material "" | E:313-316, 323-324, 985, 995-996, 1032-1033 | accepted | "" is a 407 refusal (7.3 row 5c); V4 fixture is the zone gap; empty `wall_repeat` key is 403 |
+| 4 sub-branches share (etype, part) | E:645, 685, 691, 731, 807, 985 | accepted | `sub` byte (section 4); targets file and counts (section 8) |
+| 5.1 O5 gaps | lib.rs:2-3 (existing deny list) | accepted | O5 by token: map types banned outright, every integer `as` banned, allow-list file, self-test |
+| 5.2 `powi(2)` kept and dropped | revision 2 lines 315, 326 | accepted | one statement, in the dead list of 7.2 |
+| "New defects" 1-6 | the same items | accepted | as above |
 
-No finding was rejected. Open after this revision: the "F" mutant inputs are expectations until run; whether the
-blob `abi` field moves in 6d; coordinator answers to the five questions of `handoffs/R2-5n-1.md`.
+No finding was rejected. Open: (1) coordinator confirmation of the 7.0 scope cut; (2) every HYPOTHESIS row of 7.2 and
+every code of 7.3 until its slice runs it; (3) whether the blob `abi` field moves in 6d (the masked set covers both).
