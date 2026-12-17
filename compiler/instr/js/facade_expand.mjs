@@ -22,6 +22,17 @@ export function setTables(t) {
   TB = t;
 }
 
+// Oracle only. Resolve functions at call time so already-imported rules see the
+// selected implementation. Validate the entire replacement before installing it.
+let M = Math;
+export function setMath(fns) {
+  if (fns === null) { M = Math; return; }
+  for (const key of ["sin", "cos", "atan2", "hypot", "sqrt"])
+    if (typeof fns?.[key] !== "function") throw new TypeError("facade math: missing " + key);
+  M = fns;
+}
+const square = x => x * x;
+
 // ---- Python semantics helpers ------------------------------------------------------------------------------------------
 function truthy(x) {
   if (x === null || x === undefined || x === false || x === 0 || x === "") return false;
@@ -237,7 +248,7 @@ function chainPhase(segs, tol = 0.1) {
   const ends = segs.map((s) => [s.u0, s.u1].map((u) => [s.o[0] + u * s.r[0], s.o[1] + u * s.r[1]]));
   const meets = (i, j) => {
     const a = segs[i], b = segs[j];
-    return Math.hypot(ends[i][1][0] - ends[j][0][0], ends[i][1][1] - ends[j][0][1]) <= tol &&
+    return M.hypot(ends[i][1][0] - ends[j][0][0], ends[i][1][1] - ends[j][0][1]) <= tol &&
       Math.min(a.v1, b.v1) > Math.max(a.v0, b.v0);
   };
   const done = segs.map(() => false);
@@ -274,13 +285,13 @@ function archGeom(a, c, v1, rise) {
   const h = 0.5 * (c - a), uc = 0.5 * (a + c);
   const R = (h * h + rise * rise) / (2.0 * rise);
   const cy = v1 - R, vs = v1 - rise;
-  const ta = Math.atan2(vs - cy, h);
+  const ta = M.atan2(vs - cy, h);
   const nh = Math.max(2, Math.trunc(Math.ceil((0.5 * Math.PI - ta) / (Math.PI / 12) - 1e-9)));
   const th = [];
   for (let i = 0; i < 2 * nh + 1; i++) th.push(Math.PI - ta - (Math.PI - 2 * ta) * i / (2 * nh));
   return [uc, cy, R, vs, th];
 }
-function arc(uc, cy, R, th) { return th.map((t) => [uc + R * Math.cos(t), cy + R * Math.sin(t)]); }
+function arc(uc, cy, R, th) { return th.map((t) => [uc + R * M.cos(t), cy + R * M.sin(t)]); }
 function spandrels(e) {
   const [a, c] = e.u, [v0, v1] = e.v;
   const [uc, cy, R, , th] = archGeom(a, c, v1, e.arch.rise);
@@ -295,14 +306,14 @@ function planPts(u0, u1, d, shape, n = 8) {
   if (shape === "box") return [[u0, 0.0], [u0, d], [u1, d], [u1, 0.0]];
   if (shape === "canted") return [[u0, 0.0], [u0 + d, d], [u1 - d, d], [u1, 0.0]];
   const uc = 0.5 * (u0 + u1), h = 0.5 * (u1 - u0), out = [];
-  for (let i = 0; i < n + 1; i++) out.push([uc - h * Math.cos(Math.PI * i / n), d * Math.sin(Math.PI * i / n)]);
+  for (let i = 0; i < n + 1; i++) out.push([uc - h * M.cos(Math.PI * i / n), d * M.sin(Math.PI * i / n)]);
   return out;
 }
 function edges(plan) {
   const out = [];
   for (let i = 0; i < plan.length - 1; i++) {
     const p = plan[i], q = plan[i + 1];
-    const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const L = M.hypot(q[0] - p[0], q[1] - p[1]);
     if (L < 1e-6) continue;
     const t = [(q[0] - p[0]) / L, (q[1] - p[1]) / L];
     out.push([p, t, [-t[1], t[0]], L]);
@@ -325,12 +336,44 @@ function wallRep(name) {
   return r;
 }
 
+// R2-5n §4. One observer per expansion. The callback owns its snapshots, never
+// references into the output. Index order is checked separately against Out.m.
+const NONE = 0xffffffff;
+const ETYPE = {window: 1, balcony_door: 2, door: 3, shop: 4, shop_door: 5, portal: 6,
+  column: 7, balconette: 8, console: 9, balcony: 10, oriel: 11, stoop: 12,
+  shutter: 13, cornice: 14, band: 15, awning: 16};
+
+class Trace {
+  constructor(tap) {
+    this.tap = tap;
+    this.names = new WeakMap();
+  }
+  context(seg, wall = NONE, elem = NONE, etype = 0) {
+    this.seg = seg;
+    this.wall = wall;
+    this.elem = elem;
+    this.etype = etype;
+    this.mark(0);
+  }
+  mark(part, sub = 0) {
+    this.part = part;
+    this.sub = sub;
+  }
+  record(d, start, kind = 0) {
+    const {etype, part, sub, seg, wall, elem} = this;
+    this.tap({kind, etype, part, sub, seg, wall, elem, nv: d.nv - start, name: this.names.get(d),
+      P: new Float64Array(d.P.slice(3 * start)), N: new Float64Array(d.N.slice(3 * start)),
+      UV: new Float64Array(d.UV.slice(2 * start))});
+  }
+}
+
 // ---- Out (+ the material library's renaming, matlib.LibOut) ----------------------------------------------------------
 class Out {
-  constructor(mats, roof) {
+  constructor(mats, roof, tap) {
     this.m = new Map();
     this.mats = mats || null;          // null: plain facade.Out (no library)
     this.roof = roof;
+    this.trace = tap === null ? null : new Trace(tap);
   }
   rename(key) {
     if (this.mats === null || key.startsWith(TB.const.LIB_PREFIX)) return key;
@@ -344,7 +387,11 @@ class Out {
   get(key) {
     const k = this.rename(key);
     let d = this.m.get(k);
-    if (!d) { d = { P: [], N: [], UV: [], T: [], nv: 0 }; this.m.set(k, d); }
+    if (!d) {
+      d = { P: [], N: [], UV: [], T: [], nv: 0 };
+      this.m.set(k, d);
+      this.trace?.names.set(d, k);
+    }
     return d;
   }
   quad(mat, seg, pts, nrm, uv, twoSided = false) {
@@ -372,6 +419,7 @@ class Out {
     for (let i = 0; i < pts.length; i++) { d.N.push(nw[0], nw[1], nw[2]); d.UV.push(uv[i][0], uv[i][1]); }
     d.nv += pts.length;
     for (let k = 1; k < pts.length - 1; k++) d.T.push(b, b + k, b + k + 1);
+    this.trace?.record(d, b);
   }
   box(mat, seg, u0, u1, v0, v1, w0, w1, faces = "ftblr", uv = null) {
     uv = uv || [[0, 0], [1, 0], [1, 1], [0, 1]];
@@ -388,6 +436,7 @@ class Out {
     }
     for (let i = 0; i < P.length; i += 3) d.T.push(b + i, b + i + 1, b + i + 2);
     d.nv += P.length;
+    this.trace?.record(d, b, 1);
   }
 }
 function stoneCell(uv) {
@@ -431,7 +480,11 @@ class Builder {
       const ki = Math.abs(segs[i].d - w.plane.d), kb = Math.abs(segs[best].d - w.plane.d);
       return (ki < kb || (ki === kb && i < best)) ? i : best;
     }, cs[0]);
+    const trace = this.out.trace;
+    let wall = -1;
     for (const w of layout.walls || []) {
+      wall++;
+      let elem = -1;
       const cand = [];
       segs.forEach((sg, i) => { if (matches(sg, w)) cand.push(i); });
       for (const sp of (w.spans || [])) {
@@ -440,22 +493,25 @@ class Builder {
         if (cs.length) push(spans, pick(cs, w), sp);
       }
       for (const e of w.elements) {
+        elem++;
         const uc = 0.5 * (e.u[0] + e.u[1]);
         const cs = cand.filter((i) => segs[i].u0 - 1e-6 <= uc && uc <= segs[i].u1 + 1e-6);
         if (!cs.length) { this.rejected++; continue; }
         const best = pick(cs, w);
-        push(targets, best, e);
+        push(targets, best, trace ? {e, wall, elem} : e);
         if (OPEN.includes(e.type)) for (const i of cand) if (i !== best) push(foreign, i, e);
       }
     }
     segs.forEach((seg, si) => {
       const holes = [], fills = [];
-      for (const e of targets.get(si) || []) {
+      for (const target of targets.get(si) || []) {
+        const e = trace ? target.e : target;
         const op = OPEN.includes(e.type);
         if ((op || e.type === "oriel") &&
             !seg.region.rectInside(e.u[0] + 1e-3, e.u[1] - 1e-3, e.v[0] + 1e-3, e.v[1] - 1e-3)) { this.rejected++; continue; }
         const sp = spans.get(si);
         const wt = truthy(sp) ? spanMat(sp, 0.5 * (e.u[0] + e.u[1]), wtype) : wtype;
+        trace?.context(si, target.wall, target.elem, ETYPE[e.type]);
         this.emit(seg, e, zones ? zoneMat(zones, 0.5 * (e.v[0] + e.v[1]), wt) : wt);
         if (op) {
           holes.push(opening(e));
@@ -463,6 +519,7 @@ class Builder {
         }
       }
       const extra = (foreign.get(si) || []).map(opening);
+      trace?.context(si);
       this.wallPieces(seg, holes, wtype, extra, zones, fills, spans.get(si));
     });
   }
@@ -473,16 +530,21 @@ class Builder {
     if (t === "window" || t === "balcony_door") {
       const D = e.depth;
       this.reveals(seg, a, c, v0, v1, D, wtype, e.sill !== null && e.sill !== undefined, ar);
+      this.out.trace?.mark(11, ar ? 1 : 0);
       if (e.frame.style === "modelled") this.frame(seg, a, c, v0, v1, D, e.frame, e.glass, ar);
       else if (ar) {
         const pts = archOutline(a, c, v0, v1, ar.rise).map(([u, v]) => [u, v, -D]);
         o.quad(MD(), seg, pts, [0, 0, 1], cellMap(e.glass, a, c, v0, v1, pts));
       } else o.quad(MD(), seg, [[a, v0, -D], [c, v0, -D], [c, v1, -D], [a, v1, -D]], [0, 0, 1], cell(e.glass));
       const s = e.sill;
+      this.out.trace?.mark(13);
       if (truthy(s)) o.box(MD(), seg, a - s.over, c + s.over, v0 - s.h, v0, -D, s.out, "ftblr", cell(s.material));
       const li = e.lintel;
       if (truthy(li) && truthy(li.splay)) this.jackArch(seg, a - li.over, c + li.over, v1, v1 + li.h, li.out, li.splay, li.material);
-      else if (truthy(li)) o.box(MD(), seg, a - li.over, c + li.over, v1, v1 + li.h, 0.0, li.out, "fblr", cell(li.material));
+      else if (truthy(li)) {
+        o.trace?.mark(14);
+        o.box(MD(), seg, a - li.over, c + li.over, v1, v1 + li.h, 0.0, li.out, "fblr", cell(li.material));
+      }
       if (ar && truthy(ar.trim)) this.archivolt(seg, a, c, v1, ar.rise, ar.trim);
       if (ar && truthy(ar.key)) this.keystone(seg, 0.5 * (a + c), v1, ar.key);
       if (truthy(e.surround)) this.surround(seg, a, c, v0, v1, ar, e.surround);
@@ -490,6 +552,7 @@ class Builder {
     } else if (t === "door") {
       const D = e.depth;
       this.reveals(seg, a, c, v0, v1, D, wtype, false, ar);
+      this.out.trace?.mark(11, ar ? 1 : 0);
       if (ar) {
         const pts = archOutline(a, c, v0, v1, ar.rise).map(([u, v]) => [u, v, -D]);
         o.quad(MD(), seg, pts, [0, 0, 1], cellMap(e.material, a, c, v0, v1, pts));
@@ -498,19 +561,24 @@ class Builder {
         const tr = e.transom, vt = v1 - tr.h;
         o.quad(MD(), seg, [[a, v0, -D], [c, v0, -D], [c, vt, -D], [a, vt, -D]], [0, 0, 1], cell(e.material));
         o.quad(MD(), seg, [[a, vt, -D], [c, vt, -D], [c, v1, -D], [a, v1, -D]], [0, 0, 1], cell(tr.glass));
+        this.out.trace?.mark(16);
         o.box(MD(), seg, a, c, vt - 0.04, vt + 0.04, -D, -D + 0.07, "ftb", cell(tr.material));
         const um = 0.5 * (a + c);
         o.box(MD(), seg, um - 0.025, um + 0.025, vt + 0.04, v1, -D, -D + 0.04, "flr", cell(tr.material));
       } else o.quad(MD(), seg, [[a, v0, -D], [c, v0, -D], [c, v1, -D], [a, v1, -D]], [0, 0, 1], cell(e.material));
       const h = e.head;
+      this.out.trace?.mark(17);
       if (truthy(h)) o.box(MD(), seg, a - h.over, c + h.over, v1, v1 + h.h, 0.0, h.out, "ftblr", cell(h.material));
       const st = e.step;
+      this.out.trace?.mark(18);
       if (truthy(st)) o.box(MD(), seg, a - st.over, c + st.over, v0, v0 + st.h, -D, st.out, "ftlr", cell(st.material));
     } else if (t === "shop" || t === "shop_door") {
       const D = e.depth, k = e.kick;
       this.reveals(seg, a, c, v0, v1, D, wtype, k !== null && k !== undefined, null);
+      this.out.trace?.mark(11);
       if (truthy(e.frame)) this.frame(seg, a, c, v0, v1, D, e.frame, e.material, null);
       else o.quad(MD(), seg, [[a, v0, -D], [c, v0, -D], [c, v1, -D], [a, v1, -D]], [0, 0, 1], cell(e.material));
+      this.out.trace?.mark(19);
       if (truthy(k)) o.box(MD(), seg, a - k.over, c + k.over, v0 - k.h, v0, -D, k.out, "ftlr", cell(k.material));
     } else if (t === "portal") {
       const D = e.depth;
@@ -521,6 +589,7 @@ class Builder {
     } else if (t === "column") this.column(seg, e);
     else if (t === "balconette") this.balconette(seg, e);
     else if (t === "console") {
+      this.out.trace?.mark(36);
       o.box(MD(), seg, a, c, v1 - 0.3 * (v1 - v0), v1, 0.0, e.depth, "ftblr", cell(e.material));
       o.box(MD(), seg, a + 0.03, c - 0.03, v0, v1 - 0.3 * (v1 - v0), 0.0, 0.55 * e.depth, "ftblr", cell(e.material));
     } else if (t === "balcony") this.balcony(seg, e);
@@ -528,8 +597,12 @@ class Builder {
     else if (t === "stoop") this.stoop(seg, e);
     else if (t === "shutter") this.shutter(seg, e);
     else if (t === "cornice") this.cornice(seg, e);
-    else if (t === "band") o.box(MD(), seg, a, c, v0, v1, 0.0, e.depth, get(e, "faces", "ftblr"), cell(e.material));
+    else if (t === "band") {
+      o.trace?.mark(39);
+      o.box(MD(), seg, a, c, v0, v1, 0.0, e.depth, get(e, "faces", "ftblr"), cell(e.material));
+    }
     else if (t === "awning") {
+      this.out.trace?.mark(40);
       const ybot = v0, ytop = v1, depth = e.depth, val = get(e, "valance", 0.2), cl = cell(e.material);
       o.quad(MD(), seg, [[a, ybot, depth], [c, ybot, depth], [c, ytop, 0.02], [a, ytop, 0.02]], [0.0, depth, ytop - ybot], cl, true);
       o.quad(MD(), seg, [[a, ybot - val, depth], [c, ybot - val, depth], [c, ybot, depth], [a, ybot, depth]], [0, 0, 1], cl, true);
@@ -537,27 +610,29 @@ class Builder {
   }
 
   hood(seg, a, c, v1, hd) {
+    this.out.trace?.mark(21);
     const o = this.out, cl = cell(hd.material), out = hd.out;
     a = a - 0.1; c = c + 0.1;
     o.box(MD(), seg, a - 0.03, c + 0.03, v1, v1 + 0.06, 0.0, out + 0.02, "ftblr", cl);
     if (hd.kind === "flat") { o.box(MD(), seg, a, c, v1 + 0.06, v1 + hd.rise, 0.0, out, "ftblr", cl); return; }
     const uc = 0.5 * (a + c), R = 0.5 * (c - a), H = hd.rise - 0.06, base = v1 + 0.06;
-    const P = linspace(0.0, Math.PI, 17).map((t) => [uc + R * Math.cos(t), base + H * Math.sin(t)]);
+    const P = linspace(0.0, Math.PI, 17).map((t) => [uc + R * M.cos(t), base + H * M.sin(t)]);
     o.quad(MD(), seg, P.map(([u, v]) => [u, v, out]), [0, 0, 1], P.map(() => cl[0]));
     for (let i = 0; i < P.length - 1; i++) {
       const [pu, pv] = P[i], [qu, qv] = P[i + 1];
-      const ln = Math.max(Math.hypot(qv - pv, pu - qu), 1e-9);
+      const ln = Math.max(M.hypot(qv - pv, pu - qu), 1e-9);
       o.quad(MD(), seg, [[pu, pv, 0.0], [pu, pv, out], [qu, qv, out], [qu, qv, 0.0]], [(qv - pv) / ln, (pu - qu) / ln, 0], cl);
     }
     if (truthy(hd.oculus)) {
       const r = 0.32 * Math.min(R, H), cy = base + 0.45 * H;
-      const Q = linspace(0.0, 2 * Math.PI, 17).slice(0, -1).map((t) => [uc + r * Math.cos(t), cy + r * Math.sin(t), out + 0.004]);
+      const Q = linspace(0.0, 2 * Math.PI, 17).slice(0, -1).map((t) => [uc + r * M.cos(t), cy + r * M.sin(t), out + 0.004]);
       const oc = cell(hd.oculus);
       o.quad(MD(), seg, Q, [0, 0, 1], Q.map(() => oc[0]));
     }
   }
 
   reveals(seg, a, c, v0, v1, D, wtype, sill = true, arch = null) {
+    this.out.trace?.mark(10, arch ? 1 : 0);
     const wm = wallMat(wtype), [ru, rv] = wallRep(wtype), o = this.out;
     const uv = (pts) => pts.map((p) => [(p[0] - p[2]) / ru, p[1] / rv]);
     if (arch) {
@@ -567,7 +642,7 @@ class Builder {
       const P = arc(uc, cy, R, th);
       for (let i = 0; i < P.length - 1; i++) {
         const [pu, pv] = P[i], [qu, qv] = P[i + 1];
-        const mu = 0.5 * (pu + qu), mv = 0.5 * (pv + qv), ln = Math.hypot(uc - mu, cy - mv);
+        const mu = 0.5 * (pu + qu), mv = 0.5 * (pv + qv), ln = M.hypot(uc - mu, cy - mv);
         const pts = [[pu, pv, 0], [pu, pv, -D], [qu, qv, -D], [qu, qv, 0]];
         o.quad(wm, seg, pts, [(uc - mu) / ln, (cy - mv) / ln, 0], uv(pts));
       }
@@ -585,6 +660,7 @@ class Builder {
   frame(seg, a, c, v0, v1, D, fr, glass, arch = null) {
     if (arch) return this.frameArched(seg, a, c, v0, v1, D, fr, glass, arch.rise);
     const o = this.out, fm = cell(fr.material);
+    this.out.trace?.mark(12);
     const fw = get(fr, "width", 0.065), fd = get(fr, "depth", 0.06), wf = -D + fd;
     const ms = fr.mullions;
     if (truthy(ms)) {
@@ -619,6 +695,7 @@ class Builder {
   }
 
   frameArched(seg, a, c, v0, v1, D, fr, glass, rise) {
+    this.out.trace?.mark(25);
     const o = this.out, fm = cell(fr.material);
     const fw = get(fr, "width", 0.065), fd = get(fr, "depth", 0.06), wf = -D + fd, wm_ = -D + fd * 0.7;
     const [uc, cy, R, vs, th] = archGeom(a, c, v1, rise);
@@ -636,21 +713,24 @@ class Builder {
       o.quad(MD(), seg, [[ai, v0i, wf], [ai, v0i, -D], [ci, v0i, -D], [ci, v0i, wf]], [0, 1, 0], fm);
       for (let i = 0; i < Q.length - 1; i++) {
         const mu = 0.5 * (Q[i][0] + Q[i + 1][0]), mv = 0.5 * (Q[i][1] + Q[i + 1][1]);
-        const ln = Math.max(Math.hypot(uc - mu, cy - mv), 1e-9);
+        const ln = Math.max(M.hypot(uc - mu, cy - mv), 1e-9);
         o.quad(MD(), seg, [[Q[i][0], Q[i][1], wf], [Q[i][0], Q[i][1], -D], [Q[i + 1][0], Q[i + 1][1], -D], [Q[i + 1][0], Q[i + 1][1], wf]],
           [(uc - mu) / ln, (cy - mv) / ln, 0], fm);
       }
     }
     const t = (rise >= 0.2 || (fr.transom !== null && fr.transom !== undefined)) ? vs : null;
+    this.out.trace?.mark(25, 1);
     if (t !== null && t - 0.03 > v0i + 0.2)
       o.quad(MD(), seg, [[ai, t - 0.03, wm_], [ci, t - 0.03, wm_], [ci, t + 0.03, wm_], [ai, t + 0.03, wm_]], [0, 0, 1], fm);
     if (truthy(fr.mullion)) {
+      this.out.trace?.mark(25, 2);
       const m = uc, top = t !== null ? t : vs;
       o.quad(MD(), seg, [[m - 0.03, v0i, wm_], [m + 0.03, v0i, wm_], [m + 0.03, top, wm_], [m - 0.03, top, wm_]], [0, 0, 1], fm);
     }
   }
 
   archivolt(seg, a, c, v1, rise, trim) {
+    this.out.trace?.mark(20);
     const o = this.out, cm = cell(trim.material), h = trim.h, out = trim.out;
     const [uc, cy, R, , th] = archGeom(a, c, v1, rise);
     const P = arc(uc, cy, R, th), Q = arc(uc, cy, R + h, th);
@@ -658,18 +738,19 @@ class Builder {
       o.quad(MD(), seg, [[P[i][0], P[i][1], out], [P[i + 1][0], P[i + 1][1], out], [Q[i + 1][0], Q[i + 1][1], out], [Q[i][0], Q[i][1], out]], [0, 0, 1], cm);
       for (const [A_, sgn] of [[P, 1.0], [Q, -1.0]]) {
         const mu = 0.5 * (A_[i][0] + A_[i + 1][0]), mv = 0.5 * (A_[i][1] + A_[i + 1][1]);
-        const ln = Math.max(Math.hypot(uc - mu, cy - mv), 1e-9);
+        const ln = Math.max(M.hypot(uc - mu, cy - mv), 1e-9);
         o.quad(MD(), seg, [[A_[i][0], A_[i][1], 0.0], [A_[i][0], A_[i][1], out], [A_[i + 1][0], A_[i + 1][1], out], [A_[i + 1][0], A_[i + 1][1], 0.0]],
           [sgn * (uc - mu) / ln, sgn * (cy - mv) / ln, 0], cm);
       }
     }
     for (const [i, j] of [[0, 1], [P.length - 1, P.length - 2]]) {
-      const du = P[i][0] - P[j][0], dv = P[i][1] - P[j][1], ln = Math.max(Math.hypot(du, dv), 1e-9);
+      const du = P[i][0] - P[j][0], dv = P[i][1] - P[j][1], ln = Math.max(M.hypot(du, dv), 1e-9);
       o.quad(MD(), seg, [[P[i][0], P[i][1], 0.0], [P[i][0], P[i][1], out], [Q[i][0], Q[i][1], out], [Q[i][0], Q[i][1], 0.0]], [du / ln, dv / ln, 0], cm);
     }
   }
 
   portalInfill(seg, a, c, v0, v1, D, rise, glass, fr) {
+    this.out.trace?.mark(23);
     const o = this.out, fm = cell(fr.material), fw = fr.width, wf = -D + 0.07;
     const [uc, cy, R, vs, th] = archGeom(a, c, v1, rise);
     const pts = archOutline(a, c, v0, v1, rise).map(([u, v]) => [u, v, -D]);
@@ -679,21 +760,24 @@ class Builder {
     const P = arc(uc, cy, R, th), Q = arc(uc, cy, Math.max(R - fw, 1e-3), th);
     for (let i = 0; i < P.length - 1; i++)
       o.quad(MD(), seg, [[P[i][0], P[i][1], wf], [P[i + 1][0], P[i + 1][1], wf], [Q[i + 1][0], Q[i + 1][1], wf], [Q[i][0], Q[i][1], wf]], [0, 0, 1], fm);
-    const ytop = (u) => (u > a && u < c) ? cy + Math.sqrt(Math.max(R * R - (u - uc) ** 2, 0.0)) : vs;
+    const ytop = (u) => (u > a && u < c) ? cy + M.sqrt(Math.max(R * R - square(u - uc), 0.0)) : vs;
     for (const m of fr.mullions) {
       const top = Math.min(ytop(m - 0.5 * fw), ytop(m + 0.5 * fw), v1) - 0.5 * fw;
+      o.trace?.mark(23, m - 0.5 * fw > a && m + 0.5 * fw < c ? 1 : 2);
       if (top > v0 + fw)
         o.quad(MD(), seg, [[m - 0.5 * fw, v0, wf], [m + 0.5 * fw, v0, wf], [m + 0.5 * fw, top, wf], [m - 0.5 * fw, top, wf]], [0, 0, 1], fm);
     }
     for (const t of fr.transoms) {
-      const hw = t <= vs ? 0.5 * (c - a) : Math.sqrt(Math.max(R * R - (t - cy) ** 2, 0.0));
+      const hw = t <= vs ? 0.5 * (c - a) : M.sqrt(Math.max(R * R - square(t - cy), 0.0));
       const x0 = Math.max(a, uc - hw) + fw, x1 = Math.min(c, uc + hw) - fw;
+      o.trace?.mark(23, t <= vs ? 3 : 4);
       if (x1 - x0 > 0.2)
         o.quad(MD(), seg, [[x0, t - 0.5 * fw, wf], [x1, t - 0.5 * fw, wf], [x1, t + 0.5 * fw, wf], [x0, t + 0.5 * fw, wf]], [0, 0, 1], fm);
     }
   }
 
   voussoirs(seg, a, c, v1, rise, ring) {
+    this.out.trace?.mark(22);
     const o = this.out, cm = cell(ring.material), h = ring.h, n = ring.n;
     const [uc, cy, R, , th] = archGeom(a, c, v1, rise);
     const t0 = th[0], t1 = th[th.length - 1], jt = 0.005 / (R + 0.5 * h);
@@ -702,23 +786,25 @@ class Builder {
       const pa = t0 + (t1 - t0) * j / n - (j > 0 ? jt : 0.0);
       const pb = t0 + (t1 - t0) * (j + 1) / n + (j < n - 1 ? jt : 0.0);
       const out = ring.out + (pmod(j - Math.floor(n / 2), 2) === 0 ? 0.025 : 0.0);
-      const I0 = [uc + R * Math.cos(pa), cy + R * Math.sin(pa)], I1 = [uc + R * Math.cos(pb), cy + R * Math.sin(pb)];
-      const X0 = [uc + (R + h) * Math.cos(pa), cy + (R + h) * Math.sin(pa)];
-      const X1 = [uc + (R + h) * Math.cos(pb), cy + (R + h) * Math.sin(pb)];
+      const I0 = [uc + R * M.cos(pa), cy + R * M.sin(pa)], I1 = [uc + R * M.cos(pb), cy + R * M.sin(pb)];
+      const X0 = [uc + (R + h) * M.cos(pa), cy + (R + h) * M.sin(pa)];
+      const X1 = [uc + (R + h) * M.cos(pb), cy + (R + h) * M.sin(pb)];
       o.quad(MD(), seg, [[...I0, out], [...I1, out], [...X1, out], [...X0, out]], [0, 0, 1], cm);
       const pm = 0.5 * (pa + pb);
-      o.quad(MD(), seg, [[...I0, 0.0], [...I0, out], [...I1, out], [...I1, 0.0]], [-Math.cos(pm), -Math.sin(pm), 0], cm);
-      o.quad(MD(), seg, [[...X0, 0.0], [...X0, out], [...X1, out], [...X1, 0.0]], [Math.cos(pm), Math.sin(pm), 0], cm);
-      o.quad(MD(), seg, [[...I0, 0.0], [...I0, out], [...X0, out], [...X0, 0.0]], [-Math.sin(pa), Math.cos(pa), 0], cm);
-      o.quad(MD(), seg, [[...I1, 0.0], [...I1, out], [...X1, out], [...X1, 0.0]], [Math.sin(pb), -Math.cos(pb), 0], cm);
+      o.quad(MD(), seg, [[...I0, 0.0], [...I0, out], [...I1, out], [...I1, 0.0]], [-M.cos(pm), -M.sin(pm), 0], cm);
+      o.quad(MD(), seg, [[...X0, 0.0], [...X0, out], [...X1, out], [...X1, 0.0]], [M.cos(pm), M.sin(pm), 0], cm);
+      o.quad(MD(), seg, [[...I0, 0.0], [...I0, out], [...X0, out], [...X0, 0.0]], [-M.sin(pa), M.cos(pa), 0], cm);
+      o.quad(MD(), seg, [[...I1, 0.0], [...I1, out], [...X1, out], [...X1, 0.0]], [M.sin(pb), -M.cos(pb), 0], cm);
     }
   }
 
   keystone(seg, uc, v1, key) {
+    this.out.trace?.mark(26);
     this.out.box(MD(), seg, uc - 0.5 * key.w, uc + 0.5 * key.w, v1 - 0.06, v1 - 0.06 + key.h, 0.0, key.out, "ftblr", cell(key.material));
   }
 
   surround(seg, a, c, v0, v1, ar, sr) {
+    this.out.trace?.mark(27);
     const o = this.out, cm = cell(sr.material), w = sr.w, out = sr.out, hh = sr.head, ped = sr.ped;
     let base = v1;
     if (ar && truthy(ar.trim)) base = v1 + ar.trim.h + 0.02;
@@ -729,15 +815,17 @@ class Builder {
     const L = la - 0.05, Rr = rc + 0.05, wp = out + 0.03;
     o.box(MD(), seg, L, Rr, base, base + hh, 0.0, wp, "ftblr", cm);
     if (ped > 0) {
+      this.out.trace?.mark(27, 1);
       const hb = base + hh, um = 0.5 * (L + Rr);
       o.quad(MD(), seg, [[L, hb, wp], [Rr, hb, wp], [um, hb + ped, wp]], [0, 0, 1], cm.slice(0, 3));
-      const ln = Math.hypot(ped, um - L);
+      const ln = M.hypot(ped, um - L);
       o.quad(MD(), seg, [[L, hb, 0.0], [L, hb, wp], [um, hb + ped, wp], [um, hb + ped, 0.0]], [-ped / ln, (um - L) / ln, 0], cm);
       o.quad(MD(), seg, [[um, hb + ped, 0.0], [um, hb + ped, wp], [Rr, hb, wp], [Rr, hb, 0.0]], [ped / ln, (Rr - um) / ln, 0], cm);
     }
   }
 
   column(seg, e) {
+    this.out.trace?.mark(24);
     const o = this.out, [a, c] = e.u, [vb, vt] = e.v;
     const D = c - a, r = 0.5 * D, uc = 0.5 * (a + c), wc = e.gap + r, cm = cell(e.material), bh = e.base, ch = e.cap;
     const ang = [];
@@ -747,9 +835,9 @@ class Builder {
       for (let k = 0; k < 12; k++) {
         const p = ang[k], q = ang[(k + 1) % 12];
         const m = k < 11 ? 0.5 * (p + q) : p + Math.PI / 12;
-        o.quad(MD(), seg, [[uc + r0 * Math.cos(p), z0, wc + r0 * Math.sin(p)], [uc + r0 * Math.cos(q), z0, wc + r0 * Math.sin(q)],
-          [uc + r1 * Math.cos(q), z1, wc + r1 * Math.sin(q)], [uc + r1 * Math.cos(p), z1, wc + r1 * Math.sin(p)]],
-        [Math.cos(m), sl, Math.sin(m)], cm);
+        o.quad(MD(), seg, [[uc + r0 * M.cos(p), z0, wc + r0 * M.sin(p)], [uc + r0 * M.cos(q), z0, wc + r0 * M.sin(q)],
+          [uc + r1 * M.cos(q), z1, wc + r1 * M.sin(q)], [uc + r1 * M.cos(p), z1, wc + r1 * M.sin(p)]],
+        [M.cos(m), sl, M.sin(m)], cm);
       }
     };
     const block = (hw, z0, z1) => {
@@ -764,6 +852,7 @@ class Builder {
   }
 
   balconette(seg, e) {
+    this.out.trace?.mark(30);
     const o = this.out, [a, c] = e.u, [vb, vt] = e.v, d = e.depth, cm = cell(e.material);
     o.box(MD(), seg, a, c, vt - 0.04, vt, d - 0.045, d, "ftblr", cm);
     o.box(MD(), seg, a, c, vb, vb + 0.035, d - 0.035, d, "ftlr", cm);
@@ -779,6 +868,7 @@ class Builder {
   }
 
   oriel(seg, e) {
+    this.out.trace?.mark(32);
     const o = this.out, [u0, u1] = e.u, [vb, vt] = e.v, d = e.depth, shape = e.shape, mat = e.material;
     const wm = wallMat(mat), rep = TB.oriel_wall_repeat[mat];
     if (!rep) throw new Error(`facade tables: unknown oriel wall ${mat}`);
@@ -804,11 +894,13 @@ class Builder {
         vprev = b;
         const ins = shape !== "round" ? rd : 0.5 * rd;
         const g = [at(p, t, n, s0, a, ins), at(p, t, n, s1, a, ins), at(p, t, n, s1, b, ins), at(p, t, n, s0, b, ins)];
+        this.out.trace?.mark(32, 1);
         o.quad(MD(), seg, g, nl, cell(gl));
         for (const [[sa, va], [sb, vb_], rn] of [[[s0, b], [s1, b], [0.0, -1.0, 0.0]], [[s1, a], [s0, a], [0.0, 1.0, 0.0]]]) {
           const q = [at(p, t, n, sa, va), at(p, t, n, sb, vb_), at(p, t, n, sb, vb_, ins), at(p, t, n, sa, va, ins)];
           o.quad(wm, seg, q, rn, q.map((x) => [x[0] / ru, x[1] / rv]));
         }
+        this.out.trace?.mark(32);
         if (s0 > 0) {
           for (const [sx, sgn] of [[s0, 1.0], [s1, -1.0]]) {
             const q = [at(p, t, n, sx, a), at(p, t, n, sx, a, ins), at(p, t, n, sx, b, ins), at(p, t, n, sx, b)];
@@ -835,6 +927,7 @@ class Builder {
   }
 
   balcony(seg, e) {
+    this.out.trace?.mark(31);
     const [u0, u1] = e.u, [zb, z] = e.v, depth = e.depth, kind = get(e, "kind", "slab"), h = z + get(e, "rail_h", 1.05);
     const o = this.out, rail = cell(e.rail);
     if (e.shape === "round") {
@@ -863,19 +956,22 @@ class Builder {
   }
 
   jackArch(seg, a, c, v0, v1, out, splay, material) {
+    this.out.trace?.mark(15);
     const o = this.out, uv = cell(material);
     o.quad(MD(), seg, [[a, v0, out], [c, v0, out], [c + splay, v1, out], [a - splay, v1, out]], [0, 0, 1], uv);
     o.quad(MD(), seg, [[a - splay, v1, out], [c + splay, v1, out], [c + splay, v1, 0.0], [a - splay, v1, 0.0]], [0, 1, 0], uv);
-    const h = v1 - v0, n = Math.hypot(h, splay);
+    const h = v1 - v0, n = M.hypot(h, splay);
     o.quad(MD(), seg, [[a, v0, 0.0], [a, v0, out], [a - splay, v1, out], [a - splay, v1, 0.0]], [-h / n, -splay / n, 0.0], uv);
     o.quad(MD(), seg, [[c, v0, out], [c, v0, 0.0], [c + splay, v1, 0.0], [c + splay, v1, out]], [h / n, -splay / n, 0.0], uv);
   }
 
   stoop(seg, e) {
+    this.out.trace?.mark(37);
     const o = this.out, [a, c] = e.u, [v0, v1] = e.v, n = e.steps, depth = e.depth;
     const r = (v1 - v0) / n, t = depth / n, uv = cell(e.material);
     for (let i = 0; i < n; i++) o.box(MD(), seg, a, c, v0 + i * r, v0 + (i + 1) * r, 0.0, depth - i * t, "ftlr", uv);
     if (truthy(e.rail)) {
+      this.out.trace?.mark(37, 1);
       const ruv = cell(e.rail), h = 0.9;
       for (const u of [a + 0.02, c - 0.06]) {
         for (const [w, base] of [[depth - 0.5 * t, v0 + r], [0.04, v1]])
@@ -889,6 +985,7 @@ class Builder {
   }
 
   shutter(seg, e) {
+    this.out.trace?.mark(38);
     const o = this.out, [a, c] = e.u, [v0, v1] = e.v, d = e.depth, uv = cell(e.material);
     const base = 0.45 * d;
     o.box(MD(), seg, a, c, v0, v1, 0.0, base, "ftblr", uv);
@@ -905,7 +1002,7 @@ class Builder {
       const n = Math.max(2, Math.trunc((y1 - y0) / 0.11)), p = (y1 - y0) / n;
       for (let i = 0; i < n; i++) {
         const lo = y0 + i * p + 0.015, hi = y0 + (i + 1) * p;
-        const ny = d - base, nz = hi - lo, k = Math.hypot(ny, nz);
+        const ny = d - base, nz = hi - lo, k = M.hypot(ny, nz);
         o.quad(MD(), seg, [[a + rim, lo, d], [c - rim, lo, d], [c - rim, hi, base], [a + rim, hi, base]], [0.0, ny / k, nz / k], uv);
         o.quad(MD(), seg, [[a + rim, lo, base], [c - rim, lo, base], [c - rim, lo, d], [a + rim, lo, d]], [0.0, -1.0, 0.0], uv);
       }
@@ -913,6 +1010,7 @@ class Builder {
   }
 
   cornice(seg, e) {
+    this.out.trace?.mark(33);
     const o = this.out, [a, c] = e.u, [v0, v1] = e.v, d = e.depth, uv = cell(e.material);
     const ch = v1 - v0, crown = Math.min(0.13, 0.35 * ch), under = v1 - crown;
     o.box(MD(), seg, a, c, v0, under, 0.0, 0.035, "fblr", cell(get(e, "frieze", e.material)));
@@ -926,17 +1024,19 @@ class Builder {
     if (c - a > bw) for (let i = 0; i < n + 1; i++) starts.push(a + i * (c - a - bw) / n);
     const bd = 0.72 * d, low = v0 + 0.01;
     const prof = [[low, 0.035], [low, 0.08], [low + 0.5 * (under - low), 0.4 * bd], [under - 0.1 * (under - low), bd], [under, bd], [under, 0.035]];
+    this.out.trace?.mark(34);
     for (const x of starts) {
       for (const [u, nu] of [[x, -1.0], [x + bw, 1.0]]) {
         o.quad(MD(), seg, [prof[0], prof[1], prof[4], prof[5]].map(([v, w]) => [u, v, w]), [nu, 0, 0], uv);
         o.quad(MD(), seg, [prof[1], prof[2], prof[3], prof[4]].map(([v, w]) => [u, v, w]), [nu, 0, 0], uv);
       }
       for (let i = 1; i < 4; i++) {
-        const [va, wa] = prof[i], [vb, wb] = prof[i + 1], k = Math.hypot(vb - va, wb - wa);
+        const [va, wa] = prof[i], [vb, wb] = prof[i + 1], k = M.hypot(vb - va, wb - wa);
         o.quad(MD(), seg, [[x, va, wa], [x + bw, va, wa], [x + bw, vb, wb], [x, vb, wb]], [0.0, -(wb - wa) / k, (vb - va) / k], uv);
       }
     }
     if (truthy(e.dentils)) {
+      this.out.trace?.mark(35);
       for (let s = 0; s < starts.length - 1; s++) {
         const x0 = starts[s], x1 = starts[s + 1], gap0 = x0 + bw + 0.05, gap1 = x1 - 0.05;
         const m = Math.trunc((gap1 - gap0 + 0.07) / 0.16);
@@ -961,7 +1061,7 @@ class Builder {
     const nrm = seg.worldN(0, 0, 1);
     const cuts = truthy(uSpans) ? [...new Set(uSpans.flatMap((sp) => sp.u.map(Number)))].sort((x, y) => x - y) : [];
     const self = this;
-    const emitOne = (poly, A = null) => {
+    const emitOne = (part, sub, poly, A) => {
       if (poly.length < 3 || Math.abs(area(poly)) < 1e-7) return;
       let X;
       if (A === null) X = self.lift(seg, poly);
@@ -972,9 +1072,13 @@ class Builder {
       for (const [u, v] of poly) d.UV.push((u + seg.phase) / ru, v / rv);
       d.nv += poly.length;
       for (let k = 1; k < poly.length - 1; k++) d.T.push(b0, b0 + k, b0 + k + 1);
+      if (self.out.trace) {
+        self.out.trace.mark(part, sub);
+        self.out.trace.record(d, b0);
+      }
     };
-    const emit = (poly, A = null) => {
-      if (!cuts.length) return emitOne(poly, A);
+    const emit = (tag, poly, A = null) => {
+      if (!cuts.length) return emitOne(tag, 0, poly, A);
       const eds = [-1e9, ...cuts, 1e9];
       for (let i = 0; i < eds.length - 1; i++) {
         const part = clip(clip(poly.slice(), 0, eds[i], true), 0, eds[i + 1], false);
@@ -982,10 +1086,11 @@ class Builder {
         let su = 0, sv = 0;
         for (const p of part) { su += p[0]; sv += p[1]; }
         const um = su / part.length, vm = sv / part.length;
-        const m = (zones && zoneMat(zones, vm, null)) || spanMat(uSpans, um, wtype);
+        const zone = zones && zoneMat(zones, vm, null);
+        const m = zone || spanMat(uSpans, um, wtype);
         [ru, rv] = wallRep(m);
         d = this.out.get(wallMat(m));
-        emitOne(part, A);
+        emitOne(tag, zone ? 1 : 2, part, A);
       }
     };
     for (let bi = 0; bi < vs.length - 1; bi++) {
@@ -1003,10 +1108,10 @@ class Builder {
         let cur = a;
         for (const [c, e] of hsSorted) {
           if (e <= cur || c >= b) continue;
-          if (c > cur) emit([[cur, va], [c, va], [c, vb], [cur, vb]]);
+          if (c > cur) emit(1, [[cur, va], [c, va], [c, vb], [cur, vb]]);
           cur = Math.max(cur, e);
         }
-        if (b > cur) emit([[cur, va], [b, va], [b, vb], [cur, vb]]);
+        if (b > cur) emit(1, [[cur, va], [b, va], [b, vb], [cur, vb]]);
       }
       const excl = merge([...spans, ...hs], 0.0);
       const gaps = [];
@@ -1022,7 +1127,7 @@ class Builder {
         for (const p of poly) { loU = Math.min(loU, p[0]); hiU = Math.max(hiU, p[0]); }
         for (const [g0, g1] of gaps) {
           if (g1 <= loU || g0 >= hiU) continue;
-          emit(clip(clip(poly, 0, g0, true), 0, g1, false), A);
+          emit(2, clip(clip(poly, 0, g0, true), 0, g1, false), A);
         }
       }
     }
@@ -1032,7 +1137,7 @@ class Builder {
       const zt = zones ? zoneMat(zones, sv / poly.length, wtype) : wtype;
       [ru, rv] = wallRep(zt);
       d = this.out.get(wallMat(zt));
-      emit(poly);
+      emit(3, poly);
     }
   }
 
@@ -1061,7 +1166,7 @@ function soupArrays(tris9, rep) {   // -> {P, N, UV} like M.face_normals + M.cor
     const e1 = [c[1][0] - c[0][0], c[1][1] - c[0][1], c[1][2] - c[0][2]];
     const e2 = [c[2][0] - c[0][0], c[2][1] - c[0][1], c[2][2] - c[0][2]];
     const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-    const ln = Math.max(Math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), 1e-18);
+    const ln = Math.max(M.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), 1e-18);
     const fn = [n[0] / ln, n[1] / ln, n[2] / ln];
     const an = fn.map(Math.abs);
     let ax = 0;
@@ -1084,18 +1189,21 @@ export function makeSegments(segIn) {
   return segs;
 }
 
-export function expandBuilding(inp) {
+// Optional tap(record) receives one world-space fan or triangle soup per append.
+export function expandBuilding(inp, tap = null) {
   if (TB === null) throw new Error("facade tables not set");
   const layout = inp.layout;
   const segs = inp.segments || makeSegments(inp.segs);
-  const out = new Out(inp.mats === undefined ? null : inp.mats, inp.roof);
+  const out = new Out(inp.mats === undefined ? null : inp.mats, inp.roof, tap);
   const b = new Builder(out);
   b.build(segs, layout);
   const wt = layout.wall_material;
-  for (const [mat, tris, rep] of [[wallMat(wt), inp.restWall, wallRep(wt)],
-    [TB.const.MAT_ROOF, inp.restRoof, [TB.const.ROOF_REPEAT, TB.const.ROOF_REPEAT]]]) {
+  for (const [part, mat, tris, rep] of [[4, wallMat(wt), inp.restWall, wallRep(wt)],
+    [5, TB.const.MAT_ROOF, inp.restRoof, [TB.const.ROOF_REPEAT, TB.const.ROOF_REPEAT]]]) {
     if (!tris || !tris.length) continue;
     const s = soupArrays(tris, rep);
+    out.trace?.context(NONE);
+    out.trace?.mark(part);
     out.soup(mat, s.P, s.N, s.UV);
   }
   return { mats: out.m, rejected: b.rejected, segments: segs };
