@@ -437,7 +437,7 @@ class Site5(unittest.TestCase):
 
 
 def check_reader_build(site, build):
-    """Reproduce the two build hashes independently, changing only the reader manifest."""
+    """Reproduce the archive hash and independently verify the C-3a migration with both readers."""
     import hashlib
     from compiler.web import objects5, facades
     ref = _site_base(SITE)
@@ -467,7 +467,37 @@ def check_reader_build(site, build):
         h.update(json.dumps([old["views"], daylight, old["attribution"], old["disclaimer"]], sort_keys=True).encode())
         return h.hexdigest()[:16]
     assert digest(list(old["objects"]["files"].items())) == ref.name
-    assert digest(files) == build == base.name
+    # C-3a: the archive retains its original path. Recompute the new identity
+    # with an independent JS encoder, including each reader file and placement.
+    result = _node("-e", """
+      const read = p => JSON.parse(require("fs").readFileSync(p));
+      function encode(x) {
+        if (Array.isArray(x)) return "[" + x.map(encode).join(",") + "]";
+        if (x && typeof x === "object") return "{" + Object.keys(x).sort().map(
+          k => JSON.stringify(k) + ":" + encode(x[k])).join(",") + "}";
+        return JSON.stringify(x);
+      }
+      const hash = x => require("crypto").createHash("sha256").update(encode(x)).digest("hex");
+      const index = read(process.argv[1]);
+      delete index.build;
+      const current = hash(index);
+      index.objects.files = read(process.argv[2]).objects.files;
+      console.log(JSON.stringify([current, hash(index), hash(read(process.argv[3]).daylight ?? null)]));
+    """, base / "index.json", ref / "index.json", LEVEL / "build_report.json")
+    assert result.returncode == 0, result.stderr
+    current, archived, sunlight = json.loads(result.stdout)
+    assert current[:16] == build == base.name
+    assert archived[:16] == "92c00e71d66ceb73"
+    assert json.loads((base.parent / "latest.json").read_bytes()) == dict(build=build, manifest_sha256=current)
+    # Compare every new field before returning the old shape for R2-4c's
+    # independent check against the pre-bake reference.
+    frame = json.loads((LEVEL / "build_report.json").read_bytes())["frame"]
+    assert fresh.pop("manifest") == dict(version=1, frame=frame, crs_epsg=6347, cell_m=[2048, 512, 128],
+                                          daylight_sha256=sunlight, materials_sha256=hashlib.sha256(lib).hexdigest(),
+                                          store_plan_sha256=None)
+    for n in fresh["nodes"]:
+        o = n["obj"]
+        assert o.pop("sha256") == hashlib.sha256((base / o["file"]).read_bytes()).hexdigest()
     old["build"] = build
     old["objects"]["files"] = dict(files)
     assert fresh == old

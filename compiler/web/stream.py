@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import resource
 import shutil
 import tempfile
@@ -22,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from . import build as WB
-from . import geoms, gltf, objects5, scan, tilewriter
+from . import geoms, gltf, manifest, objects5, scan, tilewriter
 from .diskbudget import DiskBudget, DiskFloor, disk_error, run_lock
 from .dae_read import level_to_gl
 from .store import Store, StoreError, key_name, parse_key
@@ -247,7 +248,15 @@ def open_stores(work: Path, names: list) -> list:
 def _store_hashes(work, names, stores):
     from .chunks import sha256_file
     table = work / "jobs.json"
-    jobs = json.loads(table.read_bytes())["jobs"] if table.exists() else None
+    doc = jobs = None
+    if table.exists():
+        try:
+            doc = manifest.loads(table.read_bytes())
+            jobs = doc["jobs"]
+        except (KeyError, ValueError, TypeError) as e:
+            raise StitchError("invalid job table") from e
+        if not isinstance(jobs, dict):
+            raise StitchError("invalid job table")
     if jobs is not None and set(jobs) != set(names):
         raise StitchError("run and job table name different chunks")
     hashes = []
@@ -258,7 +267,10 @@ def _store_hashes(work, names, stores):
             if row["state"] != "done" or row["order"] != rank or row["sha256"] != digest:
                 raise StitchError(f"{name}: incomplete, reordered or damaged chunk store")
         hashes.append((name, digest))
-    return hashes
+    plan = doc.get("plan") if doc is not None else None
+    if jobs is not None and (not isinstance(plan, str) or not re.fullmatch("[0-9a-f]{64}", plan)):
+        raise StitchError("missing or invalid store plan digest")
+    return hashes, manifest.digest({"plan": plan, "stores": hashes})
 
 
 def _object_tiles(cells, stores, fac_src, expected_frames):
@@ -358,7 +370,7 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
     zone = Zone(None)                                      # WEB-4 default: no zone geometry; `deny` keeps the text rule
     stores = open_stores(work, names)
     if format2:
-        hashes = _store_hashes(work, names, stores)
+        hashes, store_plan = _store_hashes(work, names, stores)
     amats, relmats, metas, att, dl, doc, daylight = {}, {}, [], set(), set(), None, None
     for name, s in zip(names, stores):
         m = s.get("meta")
@@ -602,8 +614,6 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
             index_nodes = [WB.object_node(key, rec) for key, rec in obj_info.items()]
             index_nodes.sort(key=lambda n: (n["lvl"], n["id"]))
             WB.link_nodes(index_nodes)
-            h = hashlib.sha256()
-            WB.hash_objects(h, obj_info, obj_files)
             if fac_src:
                 fac_info = {k[1:]: v["fac"] for k, v in obj_info.items() if v["fac"]}
             frames = any(v.get("frame") is not None for v in (fac_info or {}).values())
@@ -664,14 +674,33 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
                 for k in sorted(fac_info):
                     h.update(("f/" + fac_info[k]["file"]).encode() + bytes.fromhex(fac_info[k]["sha256"]))
                 h.update(json.dumps(fac_files).encode())
-        if frames:
-            h.update(json.dumps([[list(k), fac_info[k].get("frame")] for k in sorted(fac_info)]).encode())
-        h.update(json.dumps(library, sort_keys=True).encode())
         views = WB.start_views(work / "no-build", lo, hi, zone)
         if not views:
             raise StitchError("no start view")
-        h.update(json.dumps([views, daylight, WB.short_attribution(doc), WB.DISCLAIMER], sort_keys=True).encode())
-        build_id = h.hexdigest()[:16]
+        materials = json.dumps(library, separators=(",", ":"), sort_keys=True).encode()
+        index = {"schema": "o3e.web.index", "version": 1, "build": None, "area": area,
+                 "axes": "glTF (x, y, z) = (east, up, -north) metres, level frame",
+                 "roots": [n["id"] for n in index_nodes if n["lvl"] == 0], "nodes": index_nodes, "views": views,
+                 "sun": {k: daylight["sun"][k] for k in ("elevation_deg", "azimuth_deg")}
+                 if daylight else {"elevation_deg": 48.0, "azimuth_deg": 215.0},
+                 "attribution": WB.short_attribution(doc), "disclaimer": WB.DISCLAIMER, "materials": "materials.json"}
+        if format2:
+            index["requires"] = [objects5.REQUIRES] + ([FRAME_REQUIRES] if frames else [])
+            index["objects"] = objects5.index_block(geoms.parse_classes("all"), obj_files, bool(fac_src))
+        elif fac_info is not None:
+            index["requires"] = [FC.REQUIRES] + ([FRAME_REQUIRES] if frames else [])
+            index["facades"] = FC.index_block(fac_files)
+        if format2:
+            latest = WB.seal_objects(index, materials, fr.digest, region["crs_epsg"], daylight, store_plan)
+            build_id = latest["build"]
+        else:
+            if frames:
+                h.update(json.dumps([[list(k), fac_info[k].get("frame")] for k in sorted(fac_info)]).encode())
+            h.update(json.dumps(library, sort_keys=True).encode())
+            h.update(json.dumps([views, daylight, WB.short_attribution(doc), WB.DISCLAIMER], sort_keys=True).encode())
+            build_id = h.hexdigest()[:16]
+            latest = {"build": build_id}
+            index["build"] = build_id
         base = f"tiles/{area}/{build_id}"
         if format2:
             packs = {}
@@ -712,29 +741,17 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
                 for v in fac_info.values():
                     (stage / ".fac_objects" / v["file"]).rename(stage / base / "f" / v["file"])
                 (stage / ".fac_objects").rmdir()
-        index = {"schema": "o3e.web.index", "version": 1, "build": build_id, "area": area,
-                 "axes": "glTF (x, y, z) = (east, up, -north) metres, level frame",
-                 "roots": [n["id"] for n in index_nodes if n["lvl"] == 0], "nodes": index_nodes, "views": views,
-                 "sun": {k: daylight["sun"][k] for k in ("elevation_deg", "azimuth_deg")}
-                 if daylight else {"elevation_deg": 48.0, "azimuth_deg": 215.0},
-                 "attribution": WB.short_attribution(doc), "disclaimer": WB.DISCLAIMER, "materials": "materials.json"}
-        if format2:
-            index["requires"] = [objects5.REQUIRES] + ([FRAME_REQUIRES] if frames else [])
-            index["objects"] = objects5.index_block(geoms.parse_classes("all"), obj_files, bool(fac_src))
-        elif fac_info is not None:
-            index["requires"] = [FC.REQUIRES] + ([FRAME_REQUIRES] if frames else [])
-            index["facades"] = FC.index_block(fac_files)
         if format2:
             budget.complete(cache.index)
         write(stage / base / "index.json", json.dumps(index, separators=(",", ":")))
         if format2:
             budget.complete(len(json.dumps(library).encode()))
-        write(stage / base / "materials.json", json.dumps(library, separators=(",", ":"), sort_keys=True))
-        write(stage / f"tiles/{area}/latest.json", json.dumps({"build": build_id}))
+        write(stage / base / "materials.json", materials)
         for rel, data in shell(build_id):
             if format2:
                 budget.complete(len(data))
             write(stage / rel, data)
+        write(stage / f"tiles/{area}/latest.json", json.dumps(latest))
         phases["written"] = rss_mb()
         stats = scan.scan_site(stage, zone, deny, budget=budget, expected_frames=expected_frames)
         phases["scanned"] = rss_mb()

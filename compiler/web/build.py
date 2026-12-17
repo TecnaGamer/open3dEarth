@@ -28,13 +28,14 @@ from pathlib import Path
 
 import numpy as np
 
-from . import gltf, scan
+from . import gltf, manifest, scan
 from .dae_read import level_to_gl, read_visual
 from .zone import BASE_PREFIX, FOOTPRINT_PAD_M, Zone
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 L1_M, L0_M, PACK_M, L2_M = 512.0, 2048.0, 1024.0, 128.0
+CELL_M = [L0_M, L1_M, L2_M]
 ERR = {0: 16.0, 1: 2.0, 2: 0.0}
 QUANT_MARGIN_M = 0.05
 GROUND_CLASSES = ("terrain", "water", "footway", "road", "kerb", "bank_wall")
@@ -542,7 +543,11 @@ def _write(p: Path, data: bytes | str):
     p.parent.mkdir(parents=True, exist_ok=True)
     if isinstance(data, str):
         data = data.encode()
-    p.write_bytes(data)
+    if p.name in ("latest.json", "index.json"):
+        from .chunks import atomic_write
+        atomic_write(p, data)
+    else:
+        p.write_bytes(data)
 
 
 def credits_html(doc: dict, extra: dict) -> str:
@@ -741,6 +746,7 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     views = lambda lo, hi: start_views(build_dir, lo, hi, zone)       # noqa: E731
     return assemble(rel, l2_source(), amats, pkg, zone, deny, doc, report.get("daylight"), views, out, three_dir, area,
                     "Fells Point, Baltimore", zone_edge, log, t0, generic=generic, logos=logo_files,
+                    frame=report["frame"], crs_epsg=region["crs_epsg"],
                     **({"facades": fplan} if fplan is not None else {}), **({"geoms": gplan} if gplan is not None else {}))
 
 
@@ -855,21 +861,22 @@ def object_node(key, record, node=None):
             raise BuildError("invalid object bounds")
         node["bbox"] = fb if b is None else [round(min(b[i], fb[i]), 2) for i in range(3)] + [
             round(max(b[i], fb[i]), 2) for i in range(3, 6)]
-    node["obj"] = {"file": f"{O5.DIR}/" + record["file"], "root": record["root"],
+    node["obj"] = {"file": f"{O5.DIR}/" + record["file"], "root": record["root"], "sha256": record["sha256"],
                    "bytes": record["bytes"], "raw": record["raw"],
                    "bake": O5.bake_entry(lv, record["frame_fits"])}
     return node
 
 
-def hash_objects(h, obj_info, obj_files):
-    from . import objects5 as O5
-    for k in sorted(obj_info):
-        h.update((f"{O5.DIR}/" + obj_info[k]["file"]).encode() + bytes.fromhex(obj_info[k]["sha256"]))
-    h.update(json.dumps(obj_files).encode())
+def seal_objects(index, materials, frame, crs_epsg, daylight, store_plan_sha256=None):
+    try:
+        return manifest.seal(index, materials, frame, crs_epsg, CELL_M, daylight, store_plan_sha256)
+    except ValueError as e:
+        raise BuildError("invalid format-2 manifest") from e
 
 
 def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, out, three_dir, area, area_title,
-             zone_edge="blend", log=print, t0=None, generic=None, logos=None, facades=None, geoms=None) -> dict:
+             zone_edge="blend", log=print, t0=None, generic=None, logos=None, facades=None, geoms=None,
+             frame=None, crs_epsg=None) -> dict:
     """the site from loaded inputs (build_site for one adapter build; chunks.stitch for a chunked build).
     l2_source yields (L2 cell key, [(adapter material, [(pos level metres, nrm, uv, idx)])]) in key order.
     generic (WEB-3, load_generic): the plan's cut is filled from the generic level instead of public-base massing; no
@@ -880,6 +887,8 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
         raise BuildError("facade instruction objects need privacy_zone off")
     if geoms is not None and (generic is not None or not zone.empty):
         raise BuildError("geometry instruction objects need privacy_zone off")
+    if not area or area.startswith(".") or "/" in area:
+        raise BuildError("invalid site area")
     plan = None
     if zone_edge == "hard":
         R, inb = cut_region(zone, rel)
@@ -1185,27 +1194,29 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             obj_files = O5.site_files(stage)
             if fac_info is not None:
                 shutil.rmtree(stage / ".fac_objects")
-        h = hashlib.sha256()
-        for nid in sorted(blobs):
-            h.update(nid.encode() + hashlib.sha256(blobs[nid]).digest())
-        if fac_info is not None and obj_info is None:
-            for k in sorted(fac_info):
-                h.update(("f/" + fac_info[k]["file"]).encode() + bytes.fromhex(fac_info[k]["sha256"]))
-            h.update(json.dumps(fac_files).encode())
-        if geo_info is not None and obj_info is None:
-            for k in sorted(geo_info):
-                h.update(("g/" + geo_info[k]["file"]).encode() + bytes.fromhex(geo_info[k]["sha256"]))
-            h.update(json.dumps(geo_files).encode())
-        if obj_info is not None:
-            hash_objects(h, obj_info, obj_files)
-        h.update(json.dumps(library, sort_keys=True).encode())
         # start views (route cameras and overviews kept only when clear of the zone) are part of the build identity
         views = views_fn(lo, hi)
         if not views:
             raise BuildError("no start view is clear of the private zone")
-        h.update(json.dumps([views, daylight, short_attribution(doc), DISCLAIMER], sort_keys=True).encode())
-        build_id = h.hexdigest()[:16]
-        base = f"tiles/{area}/{build_id}"
+        # Mixed format-2 builds need final GLB pack offsets before naming the directory.
+        if obj_info is not None:
+            base = ".release"
+        else:
+            h = hashlib.sha256()
+            for nid in sorted(blobs):
+                h.update(nid.encode() + hashlib.sha256(blobs[nid]).digest())
+            if fac_info is not None:
+                for k in sorted(fac_info):
+                    h.update(("f/" + fac_info[k]["file"]).encode() + bytes.fromhex(fac_info[k]["sha256"]))
+                h.update(json.dumps(fac_files).encode())
+            if geo_info is not None:
+                for k in sorted(geo_info):
+                    h.update(("g/" + geo_info[k]["file"]).encode() + bytes.fromhex(geo_info[k]["sha256"]))
+                h.update(json.dumps(geo_files).encode())
+            h.update(json.dumps(library, sort_keys=True).encode())
+            h.update(json.dumps([views, daylight, short_attribution(doc), DISCLAIMER], sort_keys=True).encode())
+            build_id = h.hexdigest()[:16]
+            base = f"tiles/{area}/{build_id}"
         packs = {}
         for n in index_nodes:
             if n["id"] not in blobs:                     # INSTR-4: an object-only tile has no GLB and no pack entry
@@ -1214,6 +1225,8 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             k = (math.floor((b[0] + b[3]) / 2 / PACK_M), math.floor(-(b[2] + b[5]) / 2 / PACK_M))
             packs.setdefault(k, []).append(n)
             n["file"] = f"t/{n['id']}.glbz"
+            if obj_info is not None:
+                n["sha256"] = hashlib.sha256(blobs[n["id"]]).hexdigest()
             _write(stage / base / n["file"], blobs[n["id"]])
         for k, members in sorted(packs.items()):
             head = {"tiles": {}}
@@ -1242,7 +1255,7 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             for v in obj_info.values():
                 (stage / ".obj_objects" / v["file"]).rename(stage / base / O5.DIR / v["file"])
             (stage / ".obj_objects").rmdir()
-        index = {"schema": "o3e.web.index", "version": 1, "build": build_id, "area": area,
+        index = {"schema": "o3e.web.index", "version": 1, "build": None, "area": area,
                  "axes": "glTF (x, y, z) = (east, up, -north) metres, level frame",
                  "roots": [n["id"] for n in index_nodes if n["lvl"] == 0], "nodes": index_nodes, "views": views,
                  "sun": {k: daylight["sun"][k] for k in ("elevation_deg", "azimuth_deg")}
@@ -1254,12 +1267,20 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
         if geo_info is not None and obj_info is None:
             index["requires"] = index.get("requires", []) + [GM.REQUIRES]
             index["geoms"] = GM.index_block(geoms.classes, geo_files)
+        materials = json.dumps(library, separators=(",", ":"), sort_keys=True).encode()
         if obj_info is not None:
             index["requires"] = [O5.REQUIRES]
             index["objects"] = O5.index_block(geoms.classes, obj_files, any(v["fac"] for v in obj_info.values()))
+            latest = seal_objects(index, materials, frame, crs_epsg, daylight)
+            build_id = latest["build"]
+            base = f"tiles/{area}/{build_id}"
+            (stage / base).parent.mkdir(parents=True, exist_ok=True)
+            (stage / ".release").rename(stage / base)
+        else:
+            latest = {"build": build_id}
+            index["build"] = build_id
+        _write(stage / base / "materials.json", materials)
         _write(stage / base / "index.json", json.dumps(index, separators=(",", ":")))
-        _write(stage / base / "materials.json", json.dumps(library, separators=(",", ":"), sort_keys=True))
-        _write(stage / f"tiles/{area}/latest.json", json.dumps({"build": build_id}))
         # reader shell, vendored three.js r147, credits
         for f in STATIC:
             shutil.copyfile(HERE / "static" / f, stage / f)
@@ -1273,12 +1294,23 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             raise BuildError("the credits page names logos that were not loaded (load_logos)")
         for name, data in sorted((logos or {}).items()):          # WEB-5: required brand marks (Terms s.11)
             _write(stage / "credits" / name, data)
+        _write(stage / f"tiles/{area}/latest.json", json.dumps(latest))
         stats = scan.scan_site(stage, zone, deny, generic=gref)
-        # publish: replace the previous site (materials are content-addressed and can be shared)
-        if out.exists():
-            shutil.rmtree(out)
-        stage.rename(out)
-        stage = None
+        if obj_info is not None:
+            from .stitch_cache import publisher, _exchange, _sync, _tree
+            with publisher(out):
+                _tree(stage, sync=True)
+                if out.exists():
+                    _exchange(stage, out)  # finally removes only the retired generation
+                else:
+                    stage.rename(out)
+                    stage = None
+                _sync(out.parent)
+        else:
+            if out.exists():
+                shutil.rmtree(out)
+            stage.rename(out)
+            stage = None
     finally:
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)

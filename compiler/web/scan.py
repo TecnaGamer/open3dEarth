@@ -560,6 +560,31 @@ def scan_geoms(site: Path, base: Path, index: dict, library: dict, deny) -> int:
     return len(named)
 
 
+def _object_layout(index, expected_frames):
+    """Validate placement and feature declarations before any file lookups."""
+    from . import objects5 as O5
+    ob = index.get("objects")
+    framed = [n for n in index["nodes"] if "frame" in n.get("fac", {})]
+    want = [O5.REQUIRES] + ([FRAME_REQUIRES] if framed else [])
+    if index.get("requires") != want or not isinstance(ob, dict) or ob.get("format") != O5.FORMAT \
+            or "facades" in index or "geoms" in index:
+        raise ScanError("index: tile objects without exactly the format-2 block and requirement")
+    # A duplicate would shadow one placement in the ID or file lookup.
+    if len({n["id"] for n in index["nodes"]}) != len(index["nodes"]):
+        raise ScanError("index: duplicate format-2 node ID")
+    for n in framed:
+        check_facade_frame(n["id"], n["fac"]["frame"])
+    if expected_frames is not None and {n["id"]: n["fac"]["frame"] for n in framed} != expected_frames:
+        raise ScanError("index: facade frames differ from the source chunks")
+    for n in index["nodes"]:
+        if "frame" in n.get("geo", {}) or "frame" in n or "frame" in n.get("obj", {}):
+            raise ScanError(f"{n['id']}: frame outside the facade part")
+    named = {n["obj"]["file"]: n for n in index["nodes"] if "obj" in n}
+    if len(named) != sum("obj" in n for n in index["nodes"]):
+        raise ScanError("index: duplicate format-2 object file")
+    return ob, named
+
+
 def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny, *, budget=None,
                  expected_frames=None) -> dict:
     """INSTR-5 (format 2): ONE instruction object per tile o/<lvl>_<x>_<y>.o3i.br (research/places/instr5/DESIGN_NOTES.md).
@@ -580,19 +605,7 @@ def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny,
     from ..instr.codec import InstrError
     from . import facades as FC
     from . import objects5 as O5
-    ob = index.get("objects")
-    framed = [n for n in index["nodes"] if "frame" in n.get("fac", {})]
-    want = [O5.REQUIRES] + ([FRAME_REQUIRES] if framed else [])
-    if index.get("requires") != want or not isinstance(ob, dict) or ob.get("format") != O5.FORMAT \
-            or "facades" in index or "geoms" in index:
-        raise ScanError("index: tile objects without exactly the format-2 block and requirement")
-    # A duplicate would shadow one placement in the ID or file lookup.
-    if len({n["id"] for n in index["nodes"]}) != len(index["nodes"]):
-        raise ScanError("index: duplicate format-2 node ID")
-    for n in framed:
-        check_facade_frame(n["id"], n["fac"]["frame"])
-    if expected_frames is not None and {n["id"]: n["fac"]["frame"] for n in framed} != expected_frames:
-        raise ScanError("index: facade frames differ from the source chunks")
+    ob, named = _object_layout(index, expected_frames)
     if "bake" in ob:
         policy = ob["bake"]
         if (not isinstance(policy, dict) or type(policy.get("v")) is not int or policy["v"] != O5.BAKE["v"]
@@ -612,8 +625,6 @@ def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny,
     for n in index["nodes"]:
         if any("file" in n.get(k, {}) or "root" in n.get(k, {}) for k in ("fac", "geo")):
             raise ScanError(f"{n['id']}: a per-part object in a format-2 build")
-        if "frame" in n.get("geo", {}) or "frame" in n or "frame" in n.get("obj", {}):
-            raise ScanError(f"{n['id']}: frame outside the facade part")
         if "bake" in n.get("obj", {}):
             hint = n["obj"]["bake"]
             if ("bake" not in ob or not isinstance(hint, dict) or type(hint.get("fits")) is not bool
@@ -622,9 +633,6 @@ def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny,
                 raise ScanError(f"{n['id']}: invalid bake hint")
         if ("obj" in n) != ("fac" in n or "geo" in n):
             raise ScanError(f"{n['id']}: tile object and its parts disagree")
-    named = {n["obj"]["file"]: n for n in index["nodes"] if "obj" in n}
-    if len(named) != sum("obj" in n for n in index["nodes"]):
-        raise ScanError("index: duplicate format-2 object file")
     on_disk = {p.relative_to(base).as_posix() for p in (base / O5.DIR).rglob("*") if p.is_file()} \
         if (base / O5.DIR).exists() else set()
     if on_disk != set(named):
@@ -655,6 +663,8 @@ def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny,
                 except FC.FacadeError:
                     raise ScanError("a tile object is not a valid brotli stream") from None
                 for (src, dst), f in zip(pairs, batch):
+                    if "manifest" in index and hashlib.sha256(src.read_bytes()).hexdigest() != named[f]["obj"].get("sha256"):
+                        raise ScanError(f"{f}: manifest stored object digest mismatch")
                     yield src, named[f], dst.read_bytes()
 
     for src, n, buf in decoded():
@@ -719,6 +729,43 @@ def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny,
     return out
 
 
+def _site_index(ip, snapshots, expected_frames):
+    from . import build, manifest
+    base = ip.parent
+    latest = base.parent / "latest.json"
+    lib = base / "materials.json"
+    try:
+        data = ip.read_bytes()
+        index = manifest.loads(data)
+        materials = lib.read_bytes()
+        library = manifest.loads(materials)
+        raw = latest.read_bytes() if latest.exists() else None
+        pin = manifest.loads(raw) if raw is not None else {}
+        if ("manifest_sha256" in pin or "manifest" in index or "objects" in index or (base / "o").exists()
+                or any("obj" in n for n in index["nodes"])):
+            try:
+                manifest.verify(index, pin, base, materials, build.CELL_M)
+            except ValueError:
+                # Preserve specific frame, duplicate and requirement diagnostics.
+                _object_layout(index, expected_frames)
+                raise
+            # Reconstruct the only legal hierarchy with the writer's grid rule.
+            nodes = index["nodes"]
+            linked = [dict(id=n["id"], lvl=n["lvl"], children=[]) for n in nodes]
+            build.link_nodes(linked)
+            if (index["roots"] != [n["id"] for n in nodes if n["lvl"] == 0]
+                    or any(type(n["lvl"]) is not int or n["children"] != ref["children"]
+                           for n, ref in zip(nodes, linked))):
+                raise ScanError("invalid manifest hierarchy")
+            for path, content in ((ip, data), (latest, raw), (lib, materials)):
+                snapshots[path] = hashlib.sha256(content).digest()
+        return index, library
+    except ScanError:
+        raise
+    except (ValueError, OSError, TypeError, KeyError, AttributeError, RecursionError) as e:
+        raise ScanError("invalid or mismatched site manifest") from e
+
+
 def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRef | None = None, *,
               budget=None, expected_frames=None) -> dict:
     site = Path(site)
@@ -727,10 +774,10 @@ def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRe
     idx_paths = sorted(site.glob("tiles/*/*/index.json"))
     if not idx_paths:
         raise ScanError("site without a tile index")
+    snapshots = {}
     for ip in idx_paths:
-        index = json.loads(ip.read_text())
         base = ip.parent
-        library = json.loads((base / "materials.json").read_text())
+        index, library = _site_index(ip, snapshots, expected_frames)
         scan_library(library, site)
         for v in index.get("views", []):
             if zone is not None and not zone.point_clear(v["target"][0], v["target"][1]) \
@@ -751,7 +798,10 @@ def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRe
         for node in index["nodes"]:
             if packs_only or node["id"] in object_only:
                 continue
-            raw = zlib.decompress((base / node["file"]).read_bytes())
+            stored = (base / node["file"]).read_bytes()
+            if "manifest" in index and hashlib.sha256(stored).hexdigest() != node.get("sha256"):
+                raise ScanError("manifest GLB digest mismatch")
+            raw = zlib.decompress(stored)
             stats["triangles"] += scan_tile(raw, zone, deny, library, node["id"], generic, marks)["triangles"]
             stats["tiles"] += 1
             seen[node["id"]] = hashlib.sha256(raw).digest()
@@ -760,6 +810,12 @@ def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRe
         for pp in sorted(base.glob("packs/*.o3p")):
             data = pp.read_bytes()
             for tid, raw in read_pack(data).items():
+                if "manifest" in index and not packs_only:
+                    n = byid.get(tid)
+                    if (not n or tid in in_pack or n.get("pack") != f"packs/{pp.name}"
+                            or hashlib.sha256(data[n["off"]:n["off"] + n["len"]]).hexdigest() != n.get("sha256")):
+                        raise ScanError("manifest pack digest mismatch")
+                    in_pack.add(tid)
                 if packs_only:
                     n = byid.get(tid)
                     if n is None or tid in in_pack or n.get("pack") != f"packs/{pp.name}" or \
@@ -796,4 +852,10 @@ def scan_site(site: Path, zone, deny, vendor_ok=("vendor/",), generic: GenericRe
         if not rel.startswith(tuple(vendor_ok)) and public_text_problems(data.decode("utf-8", "replace")):
             raise ScanError(f"{rel}: fails the public-text check")
         stats["text_files"] += 1
+    for path, expected in snapshots.items():
+        try:
+            if hashlib.sha256(path.read_bytes()).digest() != expected:
+                raise ScanError("manifest changed during scan")
+        except OSError as e:
+            raise ScanError("manifest unavailable after scan") from e
     return stats
