@@ -488,3 +488,10 @@ Added to my gate list (city build stays on hold until all are done, on top of ow
 3. Disk floor: the city scheduler admits jobs on 4,000 + 60,000 MiB and the stitch loop has no floor guard, so it does not enforce the owner's 100 GB rule. One byte budget per filesystem covering in-flight reservations, temporaries, stitch and final replacement; recheck before bounded writes; stop resumably on low space or ENOSPC; tests exactly at the floor, one byte below, concurrent workers, restart.
 4. Placement identity: a canonical manifest digest over all spatial and dependency metadata (hierarchy, bounds, frames, LOD policy), requested tile key validated against the manifest, as in section 11 item 2.
 Not mine to plan now (their domain, listed for awareness): collision/contact payload and Earth-fixed datum for BeamNG, Rust companion plus Lua mod, B-1..6 experiments; B-4 at 8192 samples x 2 m cannot cover the configured 16.5 x 21 km box.
+
+## 13. Editor and release findings from the BeamNG-side review (about 10:10 PM EST; LOCAL-MEASURED by them, replay in their review section 11; not yet verified by me)
+
+1. The city `chunk_region` does not project editor ops: a toy log passes on the full region but the east half gives OPS_OUTSIDE_REGION for a tree and a review mark. Needed before editor edits can reach a city build (EDIT-32 follow-up).
+2. Two Fells releases share all 33 identical compressed objects (4,706,571 B) under different build URLs: use immutable digest-addressed object URLs, pin active releases, keep old dependencies, map approved edits by stable owner and support.
+3. Reader failures are terminal (`reader.js` about lines 566, 904, 955): add a transient-retry path. Candidate reader slice with R2-4g; not yet scheduled.
+No new city-build gates beyond section 12.
