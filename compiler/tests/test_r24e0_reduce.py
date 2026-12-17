@@ -1,0 +1,96 @@
+"""DEDUCED — offline controls for the production E reducer. No browser."""
+from pathlib import Path
+import subprocess
+
+TOOLS = Path(__file__).resolve().parents[2] / 'research/places/r2/tools'
+
+
+def node(script):
+    subprocess.run(['node', '--input-type=module', '-e', """
+import assert from 'node:assert/strict';
+import * as E from './analyse_r24e0.mjs';
+const black=Buffer.alloc(16*16*4);
+const changed=(n,d)=>{const b=Buffer.from(black);for(let i=0;i<n;i++)b[4*i]=d;return b};
+const check=(b=black,r=black,p=b,a=black)=>E.pixels({classic:a,repeat:r,perDraw:p,bake:b},16,16);
+""" + script], cwd=TOOLS, check=True)
+
+
+def test_pixels():
+    node("""
+assert(check().pass);
+assert(!check(black,changed(1,1)).rule1);
+assert(!check(black,black,changed(1,1)).rule1);
+assert(check(changed(1,16)).pass);
+const interior=Buffer.from(black);interior[4*136+3]=17;
+assert(!check(interior).rule2);
+assert.equal(check(interior).histogram[17],1);
+assert(check(changed(63,5)).pass);
+assert(check(changed(64,4)).pass);
+assert(!check(changed(64,5)).rule2);
+assert.throws(()=>check(Buffer.alloc(1)));
+""")
+
+
+def test_edge_band_and_diagonal_patch():
+    node("""
+const a=Buffer.from(black);
+for(let i=0;i<256;i++)if(i%16>=8)a[4*i]=17;
+function at(x){const b=Buffer.from(a);b[4*(128+x)]=90;return check(b,a,b,a)}
+assert(at(5).pass);assert(!at(4).pass);
+const b=Buffer.from(black);
+for(let i=0;i<32;i++){b[4*(Math.floor(i/8)*16+i%8)]=5;b[4*(72+Math.floor(i/8)*16+i%8)]=5}
+assert(!check(b).pass);
+""")
+
+
+def test_timing():
+    node("""
+const row=(render,calls=1000)=>({render,calls,triangles:7});
+const a=Array(100).fill(row(1)),b=Array(100).fill(row(1.5));
+assert(E.timing(a,b,true).pass);
+assert(!E.timing(a,a.map(()=>row(1.6)),true).T1);
+b.fill(row(2),94);assert(E.timing(a,b,true).T1);
+b.fill(row(2.1),94);assert(!E.timing(a,b,true).T1);
+b[0]=row(1,1001);assert(!E.timing(a,b,true).T2);
+assert.throws(()=>E.timing([],[],true));
+assert.throws(()=>E.timing(a,b.slice(1),true));
+""")
+
+
+def test_hash_and_plan():
+    node("""
+import {readFileSync} from 'node:fs';
+const p=readFileSync('../results_r24e0/plan_r24e0.json');
+const entries=E.checkedPlan(p);
+assert.equal(entries.length,40);
+assert.equal(entries.filter(x=>x.step==='B').length,32);
+assert.equal(entries.filter(x=>x.mode==='stream').map(x=>x.arm).join(), 'classic,bake,classic,bake,classic,bake');
+assert.throws(()=>E.checkedPlan(Buffer.concat([p,Buffer.from(' ')])),/hash/);
+""")
+
+
+def test_png_rows():
+    node("""
+import {inflateSync} from 'node:zlib';
+const pair=[Buffer.from([1,2,3,4,5,6,7,8]),Buffer.from([9,10,11,12,13,14,15,16])];
+const png=E.png(pair,1,2,0,2);
+assert.deepEqual([...inflateSync(png.subarray(41,41+png.readUInt32BE(33)))],
+ [0,5,6,7,8,0,1,2,3,4,0,13,14,15,16,0,9,10,11,12]);
+""")
+
+
+def test_dense_timing_and_unmatched_ceiling():
+    node("""
+const shown=Array.from({length:8},(_,i)=>({key:i+'/2/1',groups:99,charged:4}));
+const visible=shown.map((_,i)=>String(i));
+const run=[0,1,2].map(distance=>({distance,calls:100,triangles:20,render:1,visible}));
+const a={shown,run},b=structuredClone(a);
+b.run.push({...run[0],distance:3,calls:1001});
+assert(!E.streetPair(a,b).T2);
+b.run[3].masked=true;
+b.run[0].visible=[];
+b.run[1].render=b.run[2].render=1.6;
+assert(!E.streetPair(a,b).T1);
+b.run[1].visible=b.run[2].visible=visible.slice(1);
+assert.throws(()=>E.streetPair(a,b),/dense steady coverage/);
+""")

@@ -67,3 +67,38 @@ Decision: the per-vertex-depth form of the rule (limit = 2.0 mm x sqrt(3) in pix
 is a candidate replacement gate, proposed here only; it is NOT applied to this result and needs a reviewer's
 agreement before it is used. Step B (pixels on a GPU, with the Fable by-eye read) still decides branch C, so
 the F2 fixed-gate FAIL is carried into that review as an open residual rather than blocking the window.
+
+## Tooling
+
+DEDUCED — See tools/R2-4e0_RUN.md. The frozen plan binds 32 individual F captures,
+six ABABAB streams at 30 m/s and two seven-view batches of 300 frames per pose.
+ESTIMATE — 25 minutes including five minutes of margin under §3.6. No GPU result yet.
+
+DEDUCED — The D child manifest identifies the inherited corpus for D2 reduceRun.
+childHash separately binds the E child. One frozen plan hash covers all entries.
+The fixture converts level coordinates with L, fixes the drawing buffer and projection,
+primes the shadow pass and times renderer.render only. The two aerial views use
+index poses and marking uses the D rounded midpoint. B compares max absolute RGBA
+deltas, a per-channel classic Sobel magnitude of 68 (17-step axis edge), clamped
+borders, Euclidean radius two and 8-connected changed pixels as in the C fixture.
+The three native-scale bands are feature search regions. Unseen or absent details
+remain for manual review. No automatic visual clearance or resolution of F2.
+
+DEDUCED — D2 defines build, group-share warm, positive shared show and deferred
+charge. The median of three dense run-first p50s is report-only. T1 uses nearest-rank
+paired deltas, per static frame index or same-rep equal recorded route distance
+with a common visible dense run tile, covering all eight. D2 excludes show plus
+five frames and VAO frames. T2 includes all steady bake street frames independent
+of matching. Neither aerial frame is street-level. The extra visible-list sample
+runs after the render timer. Windows gates C. No timing claim for another device.
+
+LOCAL-MEASURED — The data root was read-only. The verified child and operator pair
+were staged under /tmp/claude-1000/r24e0-b/bundle. The runbook reproduces them.
+Initial red was missing reducer. 25 focused E and D tests passed. Offline smoke
+verified ten D raw hashes, reproduced 1,230 / 4,262 / 16,150 changed pixels with
+exact controls and measured dense charged bake p50s of 2.926 / 3.117 / 3.348 ms
+using D2 (the review's 3.10 ms describes build plus warm). All three D bake
+steady maxima were 1,261 calls. Historical files lack per-frame L2 visibility.
+The smoke rejects those rows for E, then uses synthetic membership, static samples
+and full-size solid images for integration. No historical dense T1 verdict.
+No browser, GPU, Windows session or real feature placement was tested here.
