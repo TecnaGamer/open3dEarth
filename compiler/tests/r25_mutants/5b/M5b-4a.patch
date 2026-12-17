@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/value.rs
++++ b/o3e-reader/src/value.rs
+@@ -30,5 +30,5 @@
+ }
+ pub fn present(v: Option<&Value>) -> bool {
+-    !matches!(v, None | Some(Value::Null))
++    truthy(v)
+ }
+ pub fn name(s: &str) -> Result<&str> {

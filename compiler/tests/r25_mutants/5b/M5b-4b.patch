@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/value.rs
++++ b/o3e-reader/src/value.rs
+@@ -96,5 +96,5 @@
+     }
+     pub fn get_or<'a>(&'a self, key: &str, default: &'a Value) -> Result<&'a Value> {
+-        Ok(self.get(key)?.unwrap_or(default))
++        Ok(self.get(key)?.filter(|v| !matches!(v, Value::Null)).unwrap_or(default))
+     }
+     pub fn list_or_empty(v: Option<&Self>) -> Result<&[Self]> {

@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/shell.rs
++++ b/o3e-reader/src/facade/shell.rs
+@@ -107,5 +107,5 @@
+         extent(nz, 8)?;
+         let z0 = layout.field("floors")?.field("z0")?.num()?;
+-        let z0q = fmath::js_round(z0 / q);
++        let z0q = (z0 / q).round_ties_even();
+         let zpal = palette(pz, nz, |a| (a + z0q) * q)?;
+         let mut segs = vec_for(nseg)?;

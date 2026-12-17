@@ -15,6 +15,7 @@ libm = { version = "=0.2.16", default-features = false }
 
 [features]
 harness = []
+r25-harness = []
 
 [[bin]]
 name = "r2_geo"
@@ -23,3 +24,7 @@ required-features = ["harness"]
 [[bin]]
 name = "r2_blob"
 required-features = ["harness"]
+
+[[bin]]
+name = "r25_decode"
+required-features = ["r25-harness"]

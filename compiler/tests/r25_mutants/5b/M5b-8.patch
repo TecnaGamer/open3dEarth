@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/shell.rs
++++ b/o3e-reader/src/facade/shell.rs
+@@ -102,5 +102,5 @@
+         let entries = extent(nseg, 3)?;
+         if nseg != walls.len() {
+-            return Err(RecordMismatch.at(0));
++            return Err(Count.at(0));
+         }
+         require(segments, entries)?;

@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/shell.rs
++++ b/o3e-reader/src/facade/shell.rs
+@@ -126,5 +126,5 @@
+                 let ui = iu.index()?;
+                 let zi = iz.index()?;
+-                let u = *upal.get(ui).ok_or(ShellCounts.at(0))?;
++                let u = *upal.get(ui + 1).ok_or(ShellCounts.at(0))?;
+                 let height = *zpal.get(zi).ok_or(ShellCounts.at(0))?;
+                 let ww = unzig(w.take()?) * q;

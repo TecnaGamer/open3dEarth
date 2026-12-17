@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/records.rs
++++ b/o3e-reader/src/facade/records.rs
+@@ -152,5 +152,5 @@
+                     return Err(RecordToken.at(0));
+                 }
+-                Value::Num(x)
++                Value::Num(x + 0.)
+             }
+             5 => {

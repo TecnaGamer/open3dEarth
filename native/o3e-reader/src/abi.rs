@@ -469,3 +469,56 @@ pub extern "C" fn o3e_tile_free(handle: u32) {
 pub extern "C" fn o3e_test_trap() {
     panic!("injected")
 }
+
+#[cfg(feature = "r25-harness")]
+mod decode_test {
+    use super::*;
+    use std::alloc::{GlobalAlloc, System};
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+    // Diagnostic builds only. Count live bytes, not wasm's monotone page count.
+    struct Counted;
+    static BYTES: AtomicUsize = AtomicUsize::new(0);
+    #[global_allocator]
+    static ALLOC: Counted = Counted;
+    // SAFETY: all allocation and deallocation use the unchanged System layout.
+    unsafe impl GlobalAlloc for Counted {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            let p = unsafe { System.alloc(l) };
+            if !p.is_null() {
+                BYTES.fetch_add(l.size(), Relaxed);
+            }
+            p
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            unsafe { System.dealloc(p, l) }
+            BYTES.fetch_sub(l.size(), Relaxed);
+        }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn r25_live() -> usize {
+        BYTES.load(Relaxed)
+    }
+
+    /// # Safety
+    /// Input is readable for n bytes, output disjoint and writable for cap bytes.
+    #[no_mangle]
+    pub unsafe extern "C" fn r25_decode(p: *const u8, n: u32, out: *mut u8, cap: u32) -> i32 {
+        guard(None, || {
+            if p.is_null() || out.is_null() || n as usize > container::MAX_OBJECT {
+                return Err(Argument.at(0));
+            }
+            let input = unsafe { slice::from_raw_parts(p, n as usize) };
+            let bytes = crate::decode_harness::run(input)?;
+            if bytes.len() > cap as usize {
+                return Err(Allocation.at(0));
+            }
+            unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
+            Ok(Some(bytes.len() as i32))
+        })
+        .unwrap_or_else(|| unsafe { o3e_last_error(ptr::null_mut()) }.saturating_neg())
+    }
+}
+#[cfg(feature = "r25-harness")]
+pub use decode_test::r25_live;

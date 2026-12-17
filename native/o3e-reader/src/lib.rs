@@ -23,3 +23,8 @@ pub mod pack;
 mod streams;
 mod out;
 pub mod tile;
+pub mod facade;
+pub mod tables;
+pub mod value;
+#[cfg(feature = "r25-harness")]
+pub mod decode_harness;

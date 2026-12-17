@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/records.rs
++++ b/o3e-reader/src/facade/records.rs
+@@ -144,5 +144,5 @@
+                 let d = size(t.saturating_sub(9))?;
+                 let scale = *POW10.get(d).ok_or(RecordToken.at(0))?;
+-                Value::Num(col.acc / scale)
++                Value::Num(col.acc * (1. / scale))
+             }
+             4 => {

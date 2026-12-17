@@ -1,0 +1,8 @@
+--- a/o3e-reader/src/tables.rs
++++ b/o3e-reader/src/tables.rs
+@@ -23,5 +23,4 @@
+ 
+     pub fn load(&mut self, bytes: &[u8], pin: &[u8; 32]) -> Result<&Value> {
+-        self.0 = None;
+         if sha256(bytes) != *pin {
+             return Err(TablesSha.at(0));

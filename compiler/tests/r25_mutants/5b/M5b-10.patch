@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/records.rs
++++ b/o3e-reader/src/facade/records.rs
+@@ -128,5 +128,5 @@
+         depth: usize,
+     ) -> Result<(Value, usize)> {
+-        if depth > 64 {
++        if depth > 63 {
+             return Err(RecordToken.at(0));
+         }

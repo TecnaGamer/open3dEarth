@@ -1,0 +1,9 @@
+--- a/o3e-reader/src/facade/records.rs
++++ b/o3e-reader/src/facade/records.rs
+@@ -22,5 +22,5 @@
+         let b = s.data.take(n).map_err(|_| RecordStream.at(0))?;
+         let text = std::str::from_utf8(b).map_err(|_| RecordStream.at(0))?;
+-        out.push(Rc::from(text.strip_prefix('\u{feff}').unwrap_or(text)));
++        out.push(Rc::from(text));
+     }
+     if !s.done() {

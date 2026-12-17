@@ -1,0 +1,20 @@
+--- a/o3e-reader/src/facade/records.rs
++++ b/o3e-reader/src/facade/records.rs
+@@ -78,4 +78,5 @@
+     path_bytes: usize,
+     slots: usize,
++    changed: bool,
+ }
+ 
+@@ -140,4 +141,5 @@
+             t @ (3 | 9..=24) => {
+                 let (i, z) = self.column(path, 8)?;
++                if t >= 9 && !self.changed { self.changed = true; self.columns.get_mut(i).ok_or(RecordStream.at(0))?.left += 1; }
+                 let col = self.paths.get_mut(i).ok_or(RecordStream.at(0))?;
+                 col.acc += unzig(z);
+@@ -259,4 +261,5 @@
+         path_bytes: 0,
+         slots,
++        changed: false,
+     };
+     let (value, _) = w.walk(&shapes, &mut String::new(), 0)?;
