@@ -850,6 +850,8 @@ function streamStep(){const t0=performance.now();let did=0;
 let inflight=0,mem=0,memPend=0,dirty=true,shadowDirty=true,lastShown='',frameNo=0,pendingNow=true,curShow=[],curWant=[],statusN=-1;
 const frustum=new THREE.Frustum(),pm=new THREE.Matrix4(),box=new THREE.Box3();
 function boxOf(n){if(!n.box)n.box=new THREE.Box3(new THREE.Vector3(n.bbox[0],n.bbox[1],n.bbox[2]),new THREE.Vector3(n.bbox[3],n.bbox[4],n.bbox[5]));return n.box;}
+// bbox describes this tile only. Expand the shared traversal box after linking, before any selection.
+function subtreeBox(n){for(const c of n.kidsN)n.box.union(subtreeBox(c));return n.box;}
 function sse(n){const d=Math.max(1,boxOf(n).distanceToPoint(cam.position));return n.err*renderer.domElement.clientHeight/(2*d*Math.tan(cam.fov*Math.PI/360));}
 function select(){
   pm.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);frustum.setFromProjectionMatrix(pm);
@@ -1233,6 +1235,7 @@ async function start(){
     index.nodes.forEach(function(n){n.kidsN=n.children.map(function(i){return byId[i];});boxOf(n);n.parentN=n.parentN||null;
       n.kidsN.forEach(function(c){c.parentN=n;});RQ.push(null);});
     rootsN=index.roots.map(function(i){return byId[i];});
+    rootsN.forEach(subtreeBox);
     renderer=V.renderer($('view'));Lk=V.scene(index.sun);root=new THREE.Group();Lk.scene.add(root);
     if(CORE){
       if(!index.objects||index.objects.worker!==PRE_URL){
