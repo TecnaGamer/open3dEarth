@@ -19,7 +19,7 @@ export function plan(stage){
   const entries=[];
   function add(pair,rep,speed,arm,mode='stream'){
     const id=[name(stage),pair,rep,speed,mode,arm].join('_');
-    const q='fly=street&speed='+speed+'&flymode='+mode+'&core=1&fix=10,14&prof=1&probe='+arm+(speed===82?'&pop=1':'');
+    const q='fly=street&speed='+speed+'&flymode='+mode+'&core=1&bake=0&fix=10,14&prof=1&probe='+arm+(speed===82?'&pop=1':'');
     entries.push({id,q,kind:'fly',timeout:400,siteHash:reader,wasmHash:wasm});
   }
   for(const arm of ['P0',...slow[stage],...(stage==='B'?['P4']:[])])add('prime',0,30,arm);
@@ -391,7 +391,11 @@ export function stageReport(stage,read){
     !done.errors.length&&!done.retries,'incomplete plan');
   const runs={},fastRuns={},pairs={},oracles=new Map(),streams=[];
   for(const e of entries){
-    const r=read(e.id),result=reduceRun(r,e);
+    const r=read(e.id);
+    // Retain byte-exact validation of archived attempts, one plan per campaign.
+    if(e===entries[0]&&!r?.entry?.q?.includes('&bake='))
+      for(const item of entries)item.q=item.q.replace('&bake=0','');
+    const result=reduceRun(r,e);
     const [,pair,rep,speed,mode,arm]=e.id.split('_');
     if(mode==='stream')streams.push({arm,permuted:result.permuted});
     if(pair==='prime')continue;
@@ -471,6 +475,7 @@ export function reframe(read){
     const e={...entry,siteHash:legacyReader};
     const r=read(e.id);
     if(!r)continue;
+    if(!r.entry?.q.includes('&bake='))e.q=e.q.replace('&bake=0','');
     try{runs[e.id]=ingest(r,e,true);}
     catch(error){rejected[e.id]=error.message;}
   }

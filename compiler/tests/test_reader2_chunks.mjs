@@ -6,7 +6,8 @@ import {brotliDecompressSync} from 'node:zlib';
 import {Worker, parentPort, workerData} from 'node:worker_threads';
 import {setTimeout as turn} from 'node:timers/promises';
 import {checkHold} from '../instr/js/bench_kernels.mjs';
-import {readBlob} from '../instr/js/core_glue.mjs';
+import {createHash} from 'node:crypto';
+import {canonicalManifest,readBlob} from '../instr/js/core_glue.mjs';
 
 if(parentPort){
   globalThis.self={postMessage:(m,tr)=>parentPort.postMessage(m,tr)};
@@ -28,16 +29,18 @@ async function main(){
   assert.equal(T.REVISION,'147');
   T.GLTFLoader=class {};
   T.OrbitControls=class{target=new T.Vector3();update(){}addEventListener(){}};
-  const el={style:{},appendChild(){},addEventListener(){}};
+  const el={clientHeight:600,style:{},appendChild(){},addEventListener(){}};
   Object.assign(globalThis,{window:globalThis,document:{getElementById:()=>el,createElement:()=>el},
     innerWidth:800,innerHeight:600,addEventListener(){},requestAnimationFrame(){}});
   Object.defineProperty(globalThis,'navigator',{value:{hardwareConcurrency:2,userAgent:''}});
   // Expose closure state only in the test. Keep the real asynchronous start() and module import.
-  const src=readFileSync(site+'/reader.js','utf8')
-    .replace("import('./instr/core_glue.mjs')","import('"+site+"/instr/core_glue.mjs')")
+  const instrument=source=>source
+    .replaceAll("import('./instr/core_glue.mjs')","import('"+site+"/instr/core_glue.mjs')")
     .replace('start();\n})();',`globalThis.boot=start().then(()=>({load,evict,warmQ,waitT,root,renderer,Lk,cam,slotGet,fadeSet,fadeClear,texNeed,warmRender,warmRun,chunkBuild,material,lib,core:S.core,nodes:index.nodes,
       step(){frameNo++;this.aged=warmQ.some(n=>frameNo-n.warmF>=4);if(SMS)streamStep();else if(warmQ.length)warmStep();},
+      show(){cam.updateMatrixWorld();select();return shownKey();},
       get mem(){return mem;},get frame(){return frameNo;}}));})();`);
+  const src=instrument(readFileSync(site+'/reader.js','utf8'));
   Function(readFileSync(site+'/view.js','utf8'))();
   const view=globalThis.O3E_VIEW;
   view.makeEnv=()=>new T.CubeTexture();
@@ -140,28 +143,41 @@ async function main(){
     const page=new URL('https://fixture/index.html?core=0&bake=0&warmup=0&fix=1,2');
     if(opts.get('core')==='1')page.searchParams.set('fix','10');
     for(const [key,value] of opts)page.searchParams.set(key,value);
+    // Only the default contract test removes switches from an explicit URL.
+    for(const key of hooks.omit??[])page.searchParams.delete(key);
     globalThis.location=page;
+    const sha=b=>createHash('sha256').update(b).digest('hex');
+    const base=site+'/tiles/fellspoint/'+build+'/';
+    const json=name=>{
+      const data=JSON.parse(readFileSync(base+name));
+      return hooks.json?.(name,data)??data;
+    };
+    const ix=json('index.json'),materials=JSON.stringify(json('materials.json'));
+    if(fault==='parts')delete ix.nodes.find(n=>n.id==='2_1_1').geo;
+    if(fault==='legacy'){
+      delete ix.objects;delete ix.manifest;delete ix.requires;
+      for(const n of ix.nodes){delete n.obj;delete n.fac;delete n.geo;}
+    }else ix.manifest.materials_sha256=sha(materials);
+    const manifest_sha256=sha(canonicalManifest(ix));
+    ix.build=manifest_sha256.slice(0,16);
     globalThis.fetch=async url=>{
-      if(url.endsWith('latest.json'))return Response.json({build});
+      if(url.startsWith('objects/'))hooks.object?.(url);
+      if(url.endsWith('latest.json'))return Response.json(fault==='legacy'?{build:ix.build}:{build:ix.build,manifest_sha256});
+      if(url.endsWith('index.json'))return Response.json(ix);
+      if(url.endsWith('materials.json'))return new Response(materials);
       if(url.endsWith('.wasm')){
         assert.ok(query.includes('core=1')&&!query.includes('fix=off'));
         if(fault==='missing')return new Response(null,{status:404});
         return new Response(readFileSync(site+'/'+url),{headers:{'Content-Type':'application/wasm'}});
       }
-      if(url.endsWith('/wide.o3i')&&hooks.wide)return new Response(hooks.wide);
+      if(hooks.wide&&url.includes(sha(hooks.wide)))return new Response(hooks.wide);
       const b=readFileSync(site+'/'+url);
-      if(hooks.json&&url.endsWith('.json'))return Response.json(hooks.json(url,JSON.parse(b)));
-      if(url.endsWith('index.json')&&fault==='parts'){
-        const ix=JSON.parse(b),n=ix.nodes.find(n=>n.id==='2_1_1');
-        assert.ok(n.fac&&n.geo);delete n.geo;return Response.json(ix); // Worker needs the facade origin to decode.
-      }
-      if(url.endsWith('index.json')&&fault==='legacy'){
-        const ix=JSON.parse(b);delete ix.objects;return Response.json(ix);
-      }
       return new Response(url.endsWith('.br')?brotliDecompressSync(b):b);
     };
-    const compile=WebAssembly.compileStreaming;
-    WebAssembly.compileStreaming=async r=>{const m=await compile(r);compiled=true;return m;};
+    const compile=WebAssembly.compile,streaming=WebAssembly.compileStreaming;
+    WebAssembly.compile=async r=>{const m=await compile(r);compiled=true;return m;};
+    // Only the pre-flip reference uses compileStreaming.
+    WebAssembly.compileStreaming=async r=>{const m=await streaming(r);compiled=true;return m;};
     globalThis.Worker=class{
       constructor(url){
         if(url.endsWith('core_worker.mjs'))assert.ok(compiled||fault==='missing','early worker spawn');
@@ -192,8 +208,14 @@ async function main(){
     Function(precompile?source.replace('function tex(url,srgb){',`function tex(url,srgb){
       const mock=new THREE.Texture();if(srgb)mock.encoding=THREE.sRGBEncoding;return mock;`):source)();
     api=await globalThis.boot;
-    WebAssembly.compileStreaming=compile;
+    WebAssembly.compile=compile;WebAssembly.compileStreaming=streaming;
     const S=globalThis.O3E_STATS;
+    if(fault==='missing'){
+      assert.equal(api.core.why,'unavailable');
+      assert.match(api.core.reason,/wasm 404/);
+      assert.equal(S.tilesLoaded,0);assert.equal(workers.length,0);
+      return;
+    }
     assert.deepEqual(S.errors,[]);
     if(api.core.on)assert.deepEqual([S.core.warmN,S.core.warmIso],[cap,isolate]);
     if(precompile){
@@ -331,6 +353,50 @@ async function main(){
   }
   const sms='&sms=1.5&smsnow=3';
   const reader=readFileSync(site+'/reader.js','utf8');
+  if(process.argv[4]==='defaults'){
+    const rows=readFileSync(new URL('../../research/places/r2/R2-6e_digest_map.csv',import.meta.url),'utf8')
+      .trim().split('\n').slice(1).map(line=>line.split(','));
+    assert.equal(rows.length,66);
+    async function trace(layout,omit,source){
+      const requests=[],shown=[],objects=[];
+      const run=await open('core=1&bake='+(layout===2?1:0)+'&prof=1','',{
+        omit,source,object:url=>objects.push(url),request(m){if(m.type==='tile')requests.push([m.key,m.layout]);}
+      });
+      try{
+        for(let i=0;i<33;i++){
+          await run.load(i);
+          shown.push(run.api.show());
+          const blob=run.blobs.get(i+1);
+          assert.ok(blob,'missing core blob '+i);
+          assert.equal(createHash('sha256').update(new Uint8Array(blob)).digest('hex'),
+            rows.find(r=>+r[0]===i+1&&+r[1]===layout)[3]);
+        }
+        const {core,prof}=run.S;
+        assert.ok(core.on);assert.equal(core.warmup,false);
+        assert.equal(core.bake['tiles'+layout],33);
+        assert.deepEqual([core.fallbacks,core.badBlob,core.bake.refused],[[],0,[]]);
+        assert.equal(requests.length,33);assert.ok(requests.every(r=>r[1]===layout));
+        const units=prof.units.map(u=>[u[0],u[2],u[3],...u.slice(5,9)]);
+        assert.ok(units.length&&shown.some(Boolean));
+        assert.equal(new Set(objects).size,33);
+        return {objects,requests,units,shown,fix:run.S.fix};
+      }finally{await run.close();}
+    }
+    const previous=()=>instrument(readFileSync(process.argv[5],'utf8'));
+    const explicit=await trace(2,['fix','warmup'],previous);
+    assert.deepEqual(await trace(2,['fix','warmup']),explicit);
+    assert.deepEqual(await trace(2,['core','bake','fix','warmup']),explicit);
+    assert.deepEqual(await trace(0,['core','fix','warmup']),await trace(0,['fix','warmup'],previous));
+    // A real per-job option error still reaches the JS geometry decoder.
+    const retry=await open('core=1&bake=1','',{request(m){if(m.type==='init')m.core.chunkLimit=-1;}});
+    try{
+      const node=await retry.load(0);
+      assert.deepEqual(retry.S.core.fallbacks.map(f=>[f.tile,f.stage,f.code]),[[node.id,'opts',601]]);
+      assert.equal(retry.blobs.size,0);
+      assert.ok(node.geoBytes>0);
+    }finally{await retry.close();}
+    return;
+  }
   if(process.argv[4]==='bake'){
     const {run}=await import('./test_r24c_bake.mjs');
     return run({open,meshes,T,reader,boundaries,replay,view});
@@ -386,13 +452,15 @@ async function main(){
     assert.equal(reader.split(from).length,2);
     assert.throws(()=>shaderProbe(reader.replace(from,to)),why);
   }
-  const mixed=await open('core=1','mixed');
-  await mixed.load(0);
+  const mixed=await open('core=1&bake=0','mixed');
+  await mixed.advance(mixed.api.nodes[0]);
   assert.deepEqual(mixed.S.core.workers,[{on:true,why:null},{on:false,why:'no-module'}]);
   assert.equal(mixed.S.core.on,false);
-  assert.equal(mixed.S.core.why,'no-module');
+  assert.equal(mixed.S.core.why,'unavailable');
+  assert.equal(mixed.S.tilesLoaded,0);
+  assert.match(mixed.S.errors.join(),/no-module/);
   await mixed.close();
-  const js=await open('core=0'),core=await open('core=1&sms=1&prof=1&warmn=24');
+  const js=await open('core=0&bake=0'),core=await open('core=1&bake=0&sms=1&prof=1&warmn=24');
   const {S,api}=core;
   let expected=0;
   assert.equal(api.nodes.length,33);
@@ -640,7 +708,7 @@ async function main(){
     assert.throws(()=>boundaries(reader.replace(from,to)),why,from);
   }
   // Compare the experimental arms to the already verified classic corpus.
-  const bounded=await open('core=0&fix=12,14'),frozen=await open('core=1&fix=10,12,13,14&prof=1&sms=1');
+  const bounded=await open('core=0&bake=0&fix=12,14'),frozen=await open('core=1&bake=0&fix=10,12,13,14&prof=1&sms=1');
   const cameras=[];
   for(let i=0;i<12;i++){
     const cam=new T.PerspectiveCamera(45,1.6,.5,9000);
@@ -741,7 +809,7 @@ async function main(){
     api.evict(n);
   }
   await core.close();
-  const auto=await open('core=1&sms=1.5&coreinject=2&prof=1');
+  const auto=await open('core=1&bake=0&sms=1.5&coreinject=2&prof=1');
   const stamps=[];
   auto.api.warmQ.push=function(n){
     stamps.push([n.warmF,auto.api.frame]);
@@ -755,7 +823,7 @@ async function main(){
   assert.equal(stamps[0][0],stamps[0][1],'chunk load stamp');
   assert.equal(stamps[1][0],undefined,'fallback load stamp');
   await auto.close();
-  const single=await open('core=1&coreinject=2&prof=1&fix=8&warmn=24');
+  const single=await open('core=1&bake=0&coreinject=2&prof=1&fix=8&warmn=24');
   compare(await single.load(i),js.api.nodes[i],single.blobs.get(1));
   assert.equal(single.S.prof.bufferData.reduce((a,b)=>a+b,0),single.count);
   assert.ok(single.bigFrames.size>1);
@@ -764,11 +832,11 @@ async function main(){
   assert.equal(fallback.memE,js.api.nodes[0].memE);
   compare(await single.load(1),js.api.nodes[1],single.blobs.get(3));
   await single.close();await js.close();
-  for(const [fault,why] of [['missing','no-module'],['legacy','format-1'],['corrupt',null],['level',null],['parts',null],['','unavailable']]){
-    const r=await open('core=1'+(fault?'':'&fix=off'),fault);
+  await open('core=1&bake=0','missing');
+  for(const [fault,why] of [['legacy','format-1'],['corrupt',null],['level',null],['parts',null],['','unavailable']]){
+    const r=await open('core=1&bake=0'+(fault?'':'&fix=off'),fault);
     if(fault!=='legacy')await r.load(fault==='parts'?i:0);
     assert.equal(r.S.core.why,why);
-    if(fault==='missing')assert.equal(r.S.core.fallbacks[0].stage,why);
     if(fault==='level'||fault==='parts')assert.match(r.S.errors[0],/blob disagrees with index or options/);
     if(why===null)assert.deepEqual([r.S.core.badBlob,r.api.mem,r.S.errors.length,r.S.core.fallbacks.length],[1,0,1,0]);
     await r.close();

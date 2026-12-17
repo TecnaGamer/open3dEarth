@@ -14,7 +14,7 @@
 (function(){
 'use strict';
 const V=window.O3E_VIEW,$=function(id){return document.getElementById(id);};
-const Q=new URLSearchParams(location.search),AREA=Q.get('area')||'fellspoint',CORE_REQUESTED=Q.get('core')==='1';
+const Q=new URLSearchParams(location.search),AREA=Q.get('area')||'fellspoint',CORE_REQUESTED=Q.get('core')!=='0';
 // Keep historical all stable. Core defaults survive fallback. Prefix numeric additions with + (decoded as space) or %2B.
 const FIXES=[1,2,3,4,5,6,7,8,9],FX={},KNOWN_FIXES=FIXES.concat([10,12,13,14]),FIX_ON=[1,2],OLD=(Q.get('fix')||'').split(',').indexOf('off')>=0;
 (function(){const f=Q.get('fix')||'';if(!OLD)FIX_ON.forEach(function(k){FX[k]=true;});
@@ -45,7 +45,7 @@ S.core={on:false,why:CORE_REQUESTED?'unavailable':'off',tiles:0,chunks:0,draws:0
 const CORE=CORE_REQUESTED&&!OLD,CHUNK_LIMIT=524288,WARM_N=Math.max(1,Math.floor(qn('warmn',96))),
   WARM_AUTO=CORE&&SMS>0&&qn('warmn',null)===null,WARM_FIXED_MS=0.15,
   WARM_ISO=Q.has('warmiso')?Q.get('warmiso')==='1':WARM_N===24;
-const BAKE=CORE&&Q.get('bake')==='1',WARMUP=CORE&&Q.get('warmup')==='1';
+const BAKE=CORE&&Q.get('bake')!=='0',WARMUP=CORE&&Q.get('warmup')==='1';
 const bake={on:BAKE,ok:false,tiles2:0,tiles0:0,refused:[],noVerdict:0,demoted:0,transparent:0,groups:0};
 if(CORE){S.core.warmN=WARM_N;S.core.warmIso=WARM_ISO;}
 if(CORE&&!FX[10])S.core.notes=['Explicit fix list disables default 10. Use fix=+14 to add 14 or include 10 in the list.'];
@@ -60,17 +60,22 @@ function coreFallback(stage){
   S.core.on=false;S.core.why=stage;S.core.fallbacks.push({stage});
   console.warn('reader core fallback',stage);
 }
+const WASM='instr/o3e_reader.wasm',TABLES='instr/facade_tables.json';
+function unavailable(error){
+  S.core.on=false;S.core.why='unavailable';
+  S.core.reason=String(error?.message||error);
+  return Error('reader core unavailable: '+S.core.reason);
+}
 async function prepareCore(){
-  // Import the ABI validator only on opt-in. The worker also imports this module.
-  try{({readBlob}=await import('./instr/core_glue.mjs'));}catch(e){return null;}
+  let compileReader;
+  try{({readBlob,compileReader}=await import('./instr/core_glue.mjs'));}catch(e){return null;}
   const t=performance.now();
   try{
-    if(new Uint8Array(new Uint16Array([1]).buffer)[0]!==1)return null;
-    const r=await fetch('instr/o3e_reader.wasm');
-    if(!r.ok)return null;
-    return await (WebAssembly.compileStreaming&&r.headers.get('Content-Type')==='application/wasm'?
-      WebAssembly.compileStreaming(r):WebAssembly.compile(await r.arrayBuffer()));
-  }catch(e){return null;}finally{S.core.compileMs=performance.now()-t;}
+    if(!readBlob||!compileReader)throw Error('incompatible reader glue');
+    if(new Uint8Array(new Uint16Array([1]).buffer)[0]!==1)throw Error('unsupported byte order');
+    const ix=index.objects;
+    return await compileReader(WASM,ix.files[WASM],ix.tables,ix.tables_sha256);
+  }catch(e){throw unavailable(e);}finally{S.core.compileMs=performance.now()-t;}
 }
 if(performance.setResourceTimingBufferSize)performance.setResourceTimingBufferSize(10000);
 // bytes over the network: every resource of the page (HTML, scripts, index, tiles, textures), body size as served. Each URL
@@ -121,6 +126,14 @@ async function openRelease(){
     const glue=await import('./instr/core_glue.mjs');
     await glue.verifyManifest(ix,pin,materials);
     verifyDigest=glue.verifyDigest;
+    const {files,tables,tables_sha256}=ix.objects;
+    for(const name of [WASM,'instr/core_glue.mjs','instr/core_worker.mjs',ix.objects.worker]){
+      if(!/^[a-f0-9]{64}$/.test(files?.[name]))throw unavailable('missing pin for '+name);
+    }
+    if(tables||ix.nodes.some(n=>n.fac)){
+      if(tables!==TABLES||!/^[a-f0-9]{64}$/.test(tables_sha256)||tables_sha256!==files[TABLES])
+        throw unavailable('invalid facade tables pin');
+    }
   }else if(ix.facades||ix.requires?.includes('o3e-facade-frame@1')||ix.nodes.some(n=>n.fac)){
     (await import('./instr/core_glue.mjs')).verifyFrames(ix,false);
   }
@@ -465,7 +478,8 @@ function objInit(){if(objReady)return objReady;
           if(config){
             const why=m.core?null:m.why||'unavailable';
             S.core.workers[slot]={on:!!m.core,why};
-            if(why)S.core.why=why;
+            if(config.tables&&m.core&&m.tablesSha256!==ix.tables_sha256){
+              no(Error('worker tables acknowledgement mismatch'));return;}
           }ok();return;}
         if(m.type==='error'&&m.id===undefined){no(new Error(m.error));return;}
         const q=objWait[m.id];if(!q||q[2]!==w)return;delete objWait[m.id];w.busy--;
@@ -473,13 +487,18 @@ function objInit(){if(objReady)return objReady;
         if(FX[9])pump();};
       w.onerror=function(e){no(new Error('tile worker: '+(e.message||'failed')));
         Object.keys(objWait).forEach(function(k){if(objWait[k][2]===w){objWait[k][1](new Error('tile worker: '+(e.message||'failed')));delete objWait[k];}});};
-      const init={type:'init',frame:index.manifest.frame,tablesUrl:ix.tables?new URL(ix.tables,location.href).href:null,tablesSha256:ix.tables_sha256||null,lazy:LAZY_FAC};
+      const init={type:'init',frame:index.manifest.frame,wasmSha256:ix.files[WASM],tablesUrl:ix.tables?new URL(ix.tables,location.href).href:null,tablesSha256:ix.tables_sha256||null,lazy:LAZY_FAC};
       if(config)init.core=config;
       w.postMessage(init);}));});
   objReady=Promise.all(all);
-  if(config)objReady=objReady.then(function(){S.core.on=!S.core.why;},function(){
-    // No jobs have been transferred yet. Replace the entire failed pool once.
-    ws.forEach(w=>w.terminate());objW=[];objReady=null;coreConfig=null;coreFallback('worker-init');return objInit();
+  if(config)objReady=objReady.then(function(){
+    const failed=S.core.workers.find(w=>!w.on);
+    if(failed)throw Error(failed.why);
+    S.core.on=true;
+  }).catch(function(error){
+    // A rejected module, worker handshake or table install invalidates
+    // the whole pool. Keep the rejected promise for concurrent loads.
+    ws.forEach(w=>w.terminate());objW=[];throw unavailable(error);
   });
   return objReady;}
 function layoutFor(n){
@@ -1285,7 +1304,6 @@ function loadScript(src){return new Promise(function(ok,no){const s=document.cre
 async function start(){
   try{
     if(FLY)await loadScript('fly.js');
-    const coreP=CORE?prepareCore():null;
     await openRelease();
     index.nodes.forEach(function(n){byId[n.id]=n;n.ob=n.obj||null;n.obj=null;});
     index.nodes.forEach(function(n){n.kidsN=n.children.map(function(i){return byId[i];});boxOf(n);n.parentN=n.parentN||null;
@@ -1297,7 +1315,7 @@ async function start(){
       if(!index.objects||index.objects.worker!==PRE_URL){
         S.core.why=index.objects?'unknown-worker':'format-1';console.warn('reader core disabled',S.core.why);
       }else{
-        const module=await coreP;
+        const assets=await prepareCore();
         if(!readBlob)coreFallback('glue');
         else{
           S.core.why=null;
@@ -1305,7 +1323,7 @@ async function start(){
           bake.ok=policy?.v===1&&Number.isInteger(maxGroups)&&maxGroups>=0&&maxGroups<=65535;
           if(BAKE)for(const n of index.nodes)if(n.ob&&(!bake.ok||!n.ob.bake))bake.noVerdict++;
           Object.assign(S.core,{bake,objects:0,warmup:WARMUP});
-          coreConfig={module,maxGroups,chunkLimit:CHUNK_LIMIT,inject:qn('coreinject',0),webgl2:renderer.capabilities.isWebGL2};
+          coreConfig={...assets,maxGroups,chunkLimit:CHUNK_LIMIT,inject:qn('coreinject',0),webgl2:renderer.capabilities.isWebGL2};
         }
       }
     }

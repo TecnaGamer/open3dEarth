@@ -22,7 +22,7 @@ if(parentPort){
   parentPort.on('message',data=>self.onmessage({data}));
 }else if(!site){
   const Dummy=class {};
-  Object.assign(globalThis,{window:globalThis,location:{search:''},THREE:new Proxy({},{get:()=>Dummy})});
+  Object.assign(globalThis,{window:globalThis,location:{search:'?core=0&bake=0'},THREE:new Proxy({},{get:()=>Dummy})});
   Function(source.replace('start();\n})();','window.parse=parseJSON;\n})();'))();
   const canonical=s=>glue.canonicalManifest(parse(encoder.encode(s)));
   for(const v of vectors.valid){
@@ -96,15 +96,16 @@ async function main(){
   const url=o=>'objects/'+o.sha256.slice(0,2)+'/'+o.sha256+'.o3i.br';
   const workers=[];
   const close=()=>Promise.all(workers.splice(0).map(w=>w.terminate()));
-  async function start({map='test',index=original,latest=pin,query='',change,legacy=false,material,missing=false,duplicate,alter,stored,glb}={}){
+  async function start({map='test',index=original,latest=pin,query='&core=0&bake=0',change,legacy=false,material,missing=false,duplicate,alter,stored,glb,assets}={}){
     await close();
     const dir=legacy?site+'/../legacy':site;
     const requests=[];
-    globalThis.location={search:'?area='+map+'&ring=0'+query+'&fix=0',href:'file:///'};
+    for(const key of ['core','bake'])assert.ok(new URLSearchParams(query).has(key));
+    globalThis.location={search:'?'+query.slice(1)+'&area='+map+'&ring=0&fix=0',href:'file:///'};
     globalThis.fetch=async (path,options)=>{
       requests.push(path);
       if(path.endsWith('latest.json'))assert.equal(options?.cache,'no-store');
-      if(path.endsWith('.wasm'))return new Response(read(wasm));
+      if(path.startsWith('instr/'))return new Response(assets?.[path]??read(dir+'/'+path));
       if(legacy){const b=read(dir+'/'+path);return new Response(path.endsWith('.br')?brotliDecompressSync(b):b);}
       if(path.endsWith('latest.json'))return Response.json(latest);
       assert.ok(path.startsWith('tiles/'+map+'/'+latest.build+'/')||path.endsWith('.br'),path);
@@ -167,6 +168,46 @@ async function main(){
     return n;
   }
   try{
+    const modulePath='instr/o3e_reader.wasm',tablesPath='instr/facade_tables.json';
+    const module=read(site+'/'+modulePath),tables=read(site+'/'+tablesPath);
+    const flip=b=>{const copy=Buffer.from(b);copy[copy.length-1]^=1;return copy;};
+    const assetQuery='&core=1&bake=1';
+    await new Response('').arrayBuffer(); // Initialize Node's fetch implementation before spying on WASM.
+    async function unavailable(opts,pattern,expectedCompiles=0){
+      let count=0;
+      const compile=WebAssembly.compile,streaming=WebAssembly.compileStreaming;
+      WebAssembly.compile=(...args)=>{count++;return compile(...args);};
+      WebAssembly.compileStreaming=(...args)=>{count++;return streaming(...args);};
+      try{
+        const api=await start({...opts,query:assetQuery});
+        // ABI/style failures surface on worker init. Trigger it if needed.
+        if(!api.stats.errors.length)await api.load(api.index.nodes[0]);
+        assert.equal(api.stats.core.why,'unavailable');
+        assert.match(api.stats.core.reason,pattern);
+        assert.match(api.stats.errors.join(),/unavailable/);
+        assert.equal(count,expectedCompiles);
+        assert.equal(api.stats.tilesLoaded,0);
+        assert.equal(api.stats.obj.tiles,0);
+        assert.ok(!api.requests.some(p=>p.startsWith('objects/')));
+      }finally{WebAssembly.compile=compile;WebAssembly.compileStreaming=streaming;}
+    }
+    await unavailable({assets:{[modulePath]:flip(module)}},/wasm digest/);
+    // Valid tiny module exporting o3e_abi_version() = 3.
+    const staleAbi=Buffer.from('0061736d010000000105016000017f030201000713010f'+
+      '6f33655f6162695f76657273696f6e00000a0601040041030b','hex');
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(staleAbi)).exports.o3e_abi_version(),3);
+    await unavailable({assets:{[modulePath]:staleAbi}},/wasm digest/);
+    await unavailable({assets:{[tablesPath]:flip(tables)}},/tables digest/);
+    await unavailable(reseal(i=>i.objects.tables_sha256='a'.repeat(64)),/tables pin/);
+    for(const name of [modulePath,'instr/core_glue.mjs','instr/core_worker.mjs','instr/tile_worker.mjs'])
+      await unavailable(reseal(i=>delete i.objects.files[name]),/missing pin/);
+    // A consistent digest is insufficient for an old ABI or rule version.
+    await unavailable({...reseal(i=>i.objects.files[modulePath]=sha(staleAbi)),assets:{[modulePath]:staleAbi}},/abi/,1);
+    const stale=Buffer.from(tables.toString().replace('o3e-facade@1','o3e-facade@2'));
+    assert.notDeepEqual(tables,stale);
+    await unavailable({...reseal(i=>i.objects.files[tablesPath]=i.objects.tables_sha256=sha(stale)),
+      assets:{[tablesPath]:stale}},/tables .*405/,1);
+    await unavailable({alter:m=>m.type==='ready'?{...m,tablesSha256:undefined}:m},/acknowledgement/,1);
     const pointer='invalid manifest pointer',digest='manifest digest mismatch, reload needed';
     const build='manifest area, version or build mismatch, reload needed';
     const metadata='invalid format-2 manifest metadata',requirements='incorrect tile or facade frame requirements';
@@ -183,7 +224,7 @@ async function main(){
       await refused({index},digest);
     }
     await refused({duplicate:true},'duplicate JSON key');
-    await refused({material:'{}',query:'&fix=8'},'material digest mismatch, reload needed');
+    await refused({material:'{}',query:'&core=0&bake=0&fix=8'},'material digest mismatch, reload needed');
     for(const edit of [
       i=>i.requires.pop(), i=>i.requires.reverse(), i=>i.requires.push(i.requires[1]),
       i=>delete wall(i).fac.frame
@@ -252,7 +293,7 @@ async function main(){
       const [a,b]=i.nodes;
       a.obj={...b.obj,file:a.obj.file};
     });
-    for(const query of ['', '&core=1','&core=1&coreinject=1']){
+    for(const query of ['&core=0&bake=0','&core=1&bake=0','&core=1&bake=0&coreinject=1']){
       await load({...swapped,query},original.nodes[0].id,/key/);
       await load({query,change:m=>m.key[2]++},undefined,/key/);
       await load({query,change:m=>delete m.key},undefined,/^tile object: invalid expected tile key$/);
@@ -293,7 +334,7 @@ async function main(){
     await api.load(n);
     assert.equal(api.root.children.length,1);
     assert.deepEqual(api.stats.errors,[]);
-    const queued=await start({query:'&sms=1&core=1'}),tile=wall(queued.index);
+    const queued=await start({query:'&core=1&bake=0&sms=1'}),tile=wall(queued.index);
     const building=queued.load(tile);
     for(let k=0;k<2000&&!queued.buildQ.length&&tile.state==='loading';k++)await delay(2);
     assert.equal(queued.buildQ.length,1);

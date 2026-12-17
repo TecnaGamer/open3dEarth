@@ -9,8 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from compiler.tests.reader_sim import SIM, simulation
+
 ROOT = Path(__file__).resolve().parents[2]
-SIM = ROOT / "research/places/r1/tools/sim.cjs"
 READER = ROOT / "compiler/web/static/reader.js"
 TOOLS = ROOT / "research/places/r2/tools"
 DATA = Path(os.environ.get("O3E_DATA_ROOT") or Path.home() / "open3dearth-data")
@@ -53,14 +54,14 @@ def simulate(query, reader=None, *, raw=False, compile_probe=False, historical_b
     # CPU replays share this entry point. Preserve raw + and %2B parser fixtures.
     from urllib.parse import parse_qs
     params = parse_qs(query, keep_blank_values=True)
-    for key in ("core", "bake", "warmup"):
-        if key not in params:
-            query += f"&{key}=0"
+    assert all(params.get(k) in (["0"], ["1"]) for k in ("core", "bake"))
+    if "warmup" not in params:
+        query += "&warmup=0"
     # The precedence test specifically exercises absence versus an empty fix.
     if "fix" not in params and not compile_probe:
         query += "&fix=10" if params.get("core") == ["1"] else "&fix=1,2"
     enabled = "prof=1" in query
-    src = SIM.read_text().replace("function makeRenderer()", GL + "function makeRenderer()")
+    src = simulation().replace("function makeRenderer()", GL + "function makeRenderer()")
     src = src.replace("return {getExtension:function(){return null;}};", "return gl;")
     if historical_bounds:
         # R2-4g. Feed only the historical reader conservative input boxes. Scatter
@@ -100,7 +101,7 @@ for (const [id, , , bounds] of NODES) {
     return result.stdout if raw else data
 
 
-Q = "fly=street&speed=30&dur=2&sms=1.5&core=0"
+Q = "fly=street&speed=30&dur=2&sms=1.5&core=0&bake=0"
 
 
 def check(data):
@@ -242,7 +243,7 @@ def test_site_failure(tmp_path):
 @pytest.mark.parametrize("revision", ["b9a2bfa", "7e471bc", "282980f"])
 def test_r23f_replay(opts, revision):
     old = subprocess.check_output(["git", "show", f"{revision}:compiler/web/static/reader.js"], cwd=ROOT, text=True)
-    q = "fly=street&dur=2" + opts
+    q = "core=0&bake=0&fly=street&dur=2" + opts
     current = simulate(q, raw=True)
     # R2-4g. At speed 82 a wider root retains its L1 child on frames 35–45.
     # Compare the complete trace against the old algorithm on enclosed input.
@@ -252,7 +253,7 @@ def test_r23f_replay(opts, revision):
 
 
 def test_r23f_fly():
-    q = "fly=street&speed=82&dur=15&sms=1.5&prof=1&fix=10,12,13&budget=30"
+    q = "core=0&bake=0&fly=street&speed=82&dur=15&sms=1.5&prof=1&fix=10,12,13&budget=30"
     # Snapshot before freeze, outside the transient warm traversal.
     snapshot = """
     const frozen = new WeakMap();

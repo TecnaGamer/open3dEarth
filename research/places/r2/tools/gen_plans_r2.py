@@ -8,7 +8,7 @@ OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home() / "open3dearth-dat
 
 def fly(tag, speed=30, mode="stream", variant="base", extra=""):
     return {"id": f"{tag}_street{speed}_{mode}_{variant}", "kind": "fly", "timeout": 400,
-            "q": f"fly=street&speed={speed}&flymode={mode}&core=0{extra}"}
+            "q": f"fly=street&speed={speed}&flymode={mode}&core=0&bake=0{extra}"}
 
 
 def write(name, runs):

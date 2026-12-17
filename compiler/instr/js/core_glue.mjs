@@ -26,6 +26,24 @@ const sha=s=>typeof s==="string" && /^[a-f0-9]{64}$/.test(s);
 const framePin=s=>typeof s==="string" && /^sha256:[a-f0-9]{64}$/.test(s);
 const same=(a,b)=>Array.isArray(a)&&a.length===b.length&&a.every((v,i)=>v===b[i]);
 
+// Format 2 binds the two inputs to the same verified index. Fetch once,
+// then compile exactly the checked buffer. A streamed compile would start
+// before the final byte was authenticated.
+export async function compileReader(wasmUrl,wasmSha256,tablesUrl,tablesSha256){
+  async function checked(url,pin,name){
+    const response=await fetch(url);
+    if(!response.ok)throw Error(name+" "+response.status);
+    const bytes=new Uint8Array(await response.arrayBuffer());
+    await verifyDigest(bytes,pin,name);
+    return bytes;
+  }
+  const [wasm,tables]=await Promise.all([
+    checked(wasmUrl,wasmSha256,"reader wasm"),
+    tablesUrl?checked(tablesUrl,tablesSha256,"facade tables"):null
+  ]);
+  return {module:await WebAssembly.compile(wasm),tables};
+}
+
 // Column-major chunk-to-site transform, same test as scan.check_facade_frame.
 function rigid(m){
   if(!Array.isArray(m)||m.length!==16||!m.every(Number.isFinite)||

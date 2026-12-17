@@ -21,7 +21,7 @@ export function verify(site){
   }
 }
 const arms=['classic','bake','upload'];
-const flags=arm=>arm==='classic'||arm==='repeat'?'':'&bake=1'+(arm==='upload'?'&warmup=1':arm==='perDraw'?'&perDraw=1':'');
+const flags=arm=>arm==='classic'||arm==='repeat'?'&bake=0':'&bake=1'+(arm==='upload'?'&warmup=1':arm==='perDraw'?'&perDraw=1':'');
 const views={pendry:'107.0,-199.0,4.0,107.0,-226.0,10.0',overview:'',
   street1:'223.37,217.41,7.82,183.42,215.34,7.32',terrain:'301.61,-100.0,150.0,100.0,-200.0,0.0',
   road:'-20.03,147.87,6.03,-18.42,107.9,5.53'};
@@ -404,6 +404,9 @@ export function report(get){
   let oracle,env;
   for(const e of entries){
     const r=get(e.id);
+    // The pinned campaign predates explicit classic flags. Match one whole plan.
+    if(e===entries[0]&&r.entry?.q==='core=1')
+      for(const item of entries)item.q=item.q.replace('&bake=0','');
     assert.deepEqual(r.entry,e);
     assert(r.id===e.id&&r.attempt===1&&!r.error,'invalid result '+e.id);
     if(e.page==='pixel.html'){frames[e.arm]=r;continue;}

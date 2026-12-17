@@ -8,6 +8,7 @@ const pending=new Map();
 const now=()=>performance.now();
 function warm(){
   return loading ??= (async()=>{
+    if(config.tables)return config.tables;
     if(!source.tablesUrl)throw new CoreError(413,"tables");
     const response=await fetch(source.tablesUrl);
     if(!response.ok) throw Error("facade tables "+response.status);
@@ -28,8 +29,10 @@ async function init(msg){
   }catch(e){
     unavailable=e instanceof CoreError?e:new CoreError(900,"instantiate");
   }
-  if(core&&!msg.lazy&&source.tablesUrl)await install();
-  self.postMessage({type:"ready",frame:source.frame,core:!!core,why:unavailable?.stage});
+  if(core&&(config.tables||(!msg.lazy&&source.tablesUrl)))await install();
+  const ready={type:"ready",frame:source.frame,core:!!core,why:unavailable?.stage};
+  if(core&&config.tables)ready.tablesSha256=source.tablesSha256;
+  self.postMessage(ready);
 }
 function checkpoint(job){
   return new Promise(resolve=>{

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {readBlob} from '../instr/js/core_glue.mjs';
 
 import {brotliDecompressSync} from 'node:zlib';
@@ -196,7 +197,7 @@ export async function run(ctx){
     return cache.get(name);
   }
   const checkLayout=layout=>m=>{if(m.type==='tile')assert.equal(m.layout,layout,'request layout');};
-  const a=await open('core=1&fix=8,10,11','',{material,request:checkLayout(0)});
+  const a=await open('core=1&bake=0&fix=8,10,11','',{material,request:checkLayout(0)});
   const b=await open(query+'&sms=1.5&prof=1&fade=200','',{material,request:checkLayout(2)});
   assert.ok(!a.S.fix.includes(11));
   const counts=[[],[],[]];
@@ -412,7 +413,9 @@ async function mixedScene({open}){
         for(const i of classic)data.nodes[i].obj.bake.layout=0;
         delete data.nodes[9].obj.bake;
         const n=structuredClone(data.nodes[4]);
-        n.id='1_8_8';n.children=[];n.obj={file:'wide.o3i',root:wide.subarray(32,64).toString('hex'),bake:{layout:2,fits:true}};
+        n.id='1_1_1';n.children=[];n.geo.origin=[512,512,0];
+        data.nodes.find(p=>p.id==='0_0_0').children.push(n.id);
+        n.obj={file:'o/1_1_1.o3i.br',raw:wide.length,bytes:wide.length,sha256:createHash('sha256').update(wide).digest('hex'),root:wide.subarray(32,64).toString('hex'),bake:{layout:2,fits:true}};
         data.nodes.push(n);
       }else for(const name of ['0','256','512'])data[name]={};
       return data;
@@ -434,7 +437,7 @@ async function mixedScene({open}){
   assert.deepEqual([draws,S.gpu().total,api.mem],[2251,80507314,80507314]);
   await arm.load(33);
   assert.deepEqual(S.core.fallbacks.map(f=>f.tile),[api.nodes[js].id]);
-  assert.deepEqual(S.core.bake.refused,[{tile:'1_8_8',code:208}]);
+  assert.deepEqual(S.core.bake.refused,[{tile:'1_1_1',code:208}]);
   assert.deepEqual([S.core.bake.tiles2,S.core.bake.tiles0,S.core.bake.noVerdict,S.core.badBlob],[28,5,1,0]);
   const total=S.gpu().total;
   for(let k=0;k<100;k++){

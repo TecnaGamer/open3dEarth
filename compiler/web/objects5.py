@@ -12,6 +12,8 @@ from pathlib import Path
 
 from . import facades as FC
 
+# Build, streamed cache admission and scan share this inventory.
+# FC.READER includes the ABI 4 release wasm, glue, classic transport and tables.
 SITE_JS = ("tile_worker.mjs", "o3i_read.mjs", "core_worker.mjs", *FC.READER,
            "geo2_decode.mjs", "geom_decode.mjs", "geom_l0.mjs")
 SITE_DIR = "instr"
@@ -54,6 +56,7 @@ def merge(out_dir: Path, fac_dir: Path | None, fac_info: dict | None, geo_dir: P
 
 
 def site_files(stage: Path, *, budget=None) -> list:
+    """Stage independent copies and pin the bytes included in the release."""
     out = []
     for name in SITE_JS:
         data = FC.reader_bytes(name)
@@ -61,7 +64,8 @@ def site_files(stage: Path, *, budget=None) -> list:
         p.parent.mkdir(parents=True, exist_ok=True)
         if budget:
             budget.check(len(data), path=p.parent)
-        p.write_bytes(data)
+        if p.write_bytes(data) != len(data):
+            raise ObjectError(f"short reader asset write: {name}")
         out.append((f"{SITE_DIR}/{name}", hashlib.sha256(data).hexdigest()))
     return out
 

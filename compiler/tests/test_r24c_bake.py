@@ -1,5 +1,4 @@
 """R2-4c-2. Real workers and three r147, CPU raycasts, simulated GL."""
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,40 +9,22 @@ import pytest
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from compiler.tests.r25_lint import preflight
 from compiler.tests import test_reader2_chunks as chunks, test_reader2_prof as prof
-from compiler.tests.test_r24c_index import STAMP, TOOLS, wide  # noqa: F401
+from compiler.tests.test_r24c_index import wide  # noqa: F401
 
-ROOT, DATA, BUILD, TARGET = chunks.ROOT, chunks.DATA, chunks.BUILD, chunks.TARGET
+ROOT = chunks.ROOT
 
 
 @pytest.fixture(scope="module")
 def baked_site(tmp_path_factory):
-    if not all(shutil.which(tool) for tool in ("node", "rustc", "cargo")) or not prof.THREE.exists():
-        pytest.skip("requires local three, node and rust")
-    if not (DATA / "instr5/site/tiles/fellspoint" / BUILD / "index.json").exists():
-        pytest.skip("requires pinned Fells site")
-    lib = subprocess.check_output(["rustc", "--print", "target-libdir", "--target", TARGET], text=True)
-    if not list(Path(lib.strip()).glob("libstd-*.rlib")):
-        pytest.skip("requires installed wasm32 target")
-    tmp = tmp_path_factory.mktemp("bake")
-    target = Path(os.environ.get("CARGO_TARGET_DIR", tmp / "target")).resolve()
-    preflight(ROOT / "native")
-    subprocess.run(["nice", "-n", "19", "cargo", "build", "--offline", "--locked", "-j1", "--release",
-                    "-p", "o3e-reader", "--lib", "--target", TARGET, "--target-dir", target],
-                   cwd=ROOT / "native", check=True)
-    (tmp / "instr5").symlink_to(DATA / "instr5")
-    child = tmp / "r2/site"
-    subprocess.run(["sh", TOOLS / "make_site_r2.sh", child, target / TARGET / "release/o3e_reader.wasm"],
-                   env=dict(os.environ, O3E_DATA_ROOT=str(tmp)), check=True)
-    subprocess.run([*STAMP, child], check=True)
-    return child
+    return chunks.fells_site(tmp_path_factory.mktemp("bake"))
 
 
+@pytest.mark.parametrize("wide", [(1, 1)], indirect=True)
 def test_bake(baked_site, wide):
     subprocess.run(["nice", "-n", "19", "node", "--max-old-space-size=4096", "--disable-wasm-trap-handler",
                     "--wasm-max-mem-pages=8192", Path(chunks.__file__).with_suffix(".mjs"),
-                    baked_site, BUILD, "bake", wide], cwd=ROOT, timeout=1200, check=True)
+                    baked_site, chunks.build_id(baked_site), "bake", wide], cwd=ROOT, timeout=1200, check=True)
 
 
 @pytest.mark.parametrize("core", [0, 1])
@@ -53,7 +34,7 @@ def test_default_replay(core, opts):
     if not shutil.which("node") or not prof.THREE.is_file():
         pytest.skip("requires node and three")
     old = subprocess.check_output(["git", "show", "04648f0:compiler/web/static/reader.js"], cwd=ROOT, text=True)
-    query = f"fly=street&dur=2&core={core}" + opts
+    query = f"fly=street&dur=2&core={core}&bake=0" + opts
     # R2-4g. Both core arms retain the same extra L1 child from frame 94 at
     # speed 30. Enclose the historical input so the bake comparison stays exact.
     assert prof.simulate(query, raw=True) == prof.simulate(query, old, raw=True, historical_bounds=True)
@@ -186,7 +167,7 @@ def browser_run(site, scratch):
     # Private sibling tree so neither the reader nor the stamped site's links change.
     local = scratch / "site"
     local.mkdir()
-    for f in ("tiles", "materials", "vendor", "instr", "view.js", "reader.css"):
+    for f in ("tiles", "objects", "materials", "vendor", "instr", "view.js", "reader.css"):
         (local / f).symlink_to(site / f)
     script = Path(__file__).with_name("test_r24c_browser.mjs").read_text()
     src = (site / "reader.js").read_text()

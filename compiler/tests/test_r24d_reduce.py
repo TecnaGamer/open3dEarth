@@ -48,7 +48,8 @@ for(const [i,e] of entries.entries()){
   const q=new URLSearchParams(e.q);
   assert(!q.has('probe'));
   assert.equal(q.has('warmup'),e.arm==='upload');
-  assert.equal(q.has('bake'),!['classic','repeat'].includes(e.arm));
+  assert.equal(q.get('core'),'1');
+  assert.equal(q.get('bake'),['classic','repeat'].includes(e.arm)?'0':'1');
   if(e.rep&&e.mode==='stream')assert.equal(entries[i-1].id,e.id.replace('_stream_','_oracle_'));
 }
 for(const n of [1,2,3])for(const s of [13.9,30,82]){
@@ -182,7 +183,7 @@ def test_pins():
         digest, name = line.split('  ')
         assert sha256((TOOLS.parents[3] / name).read_bytes()).hexdigest() == digest
     assert sha256((TOOLS / 'analyse_r24pre.mjs').read_bytes()).hexdigest() == (
-        '63544dbf67ce3111942b24b6c3f6e0a94c79ee16c2d8b7c917c6fa5464e04ee3')
+        'd84972752b776e8d1f53d37bc6c6a94d20b7c68f6440c5c8581365b30549e4c5')
 
 
 def test_timing_accounting():

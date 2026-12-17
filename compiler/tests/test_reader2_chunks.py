@@ -1,4 +1,5 @@
 """R2-3c. Local test site, production WASM, real workers and three r147, simulated GL."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,42 +8,69 @@ import subprocess
 
 import pytest
 
-from compiler.tests.r25_lint import preflight
+from compiler.web import manifest, objects5
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = Path(os.environ.get("O3E_DATA_ROOT") or Path.home() / "open3dearth-data")
-BUILD = "5b04c17b6c86582b"
-TARGET = "wasm32-unknown-unknown"
+AREA = Path("tiles/fellspoint")
+
+
+def fells_site(tmp):
+    """Project the frozen objects through the current site inventory and digest store."""
+    archive = DATA / "instr5/site_r24c2"
+    src = archive / AREA / "11d01dc0870ed760"
+    if not shutil.which("node") or not (src / "index.json").is_file():
+        pytest.skip("requires node and local Fells archive")
+    site = tmp / "site"
+    files = objects5.site_files(site)
+    for name in ("vendor", "materials", "index.html", "reader.css"):
+        (site / name).symlink_to(archive / name)
+    for name in ("reader.js", "view.js", "fly.js"):
+        shutil.copyfile(ROOT / "compiler/web/static" / name, site / name)
+    index = json.loads((src / "index.json").read_bytes())
+    index["objects"] = objects5.index_block(index["objects"]["classes"], files, True)
+    for node in index["nodes"]:
+        obj = node["obj"]
+        stored = (src / obj["file"]).read_bytes()
+        sha = obj["sha256"] = hashlib.sha256(stored).hexdigest()
+        path = site / "objects" / sha[:2] / (sha + ".o3i.br")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(stored)
+    materials = (src / "materials.json").read_bytes()
+    pin = manifest.seal(index, materials, "sha256:" + "1" * 64, 6347, [2048, 512, 128], index["sun"])
+    base = site / AREA / pin["build"]
+    base.mkdir(parents=True)
+    (base / "index.json").write_text(json.dumps(index))
+    (base / "materials.json").write_bytes(materials)
+    (base / "o").symlink_to(src / "o")
+    (base.parent / "latest.json").write_text(json.dumps(pin))
+    return site
+
+
+def build_id(site):
+    return json.loads((site / AREA / "latest.json").read_bytes())["build"]
+
+
+def test_default_fells(tmp_path):
+    site = fells_site(tmp_path)
+    previous = tmp_path / "reader-71345ca.js"
+    previous.write_bytes(subprocess.check_output(["git", "show", "71345ca:compiler/web/static/reader.js"], cwd=ROOT))
+    subprocess.run(["node", Path(__file__).with_suffix(".mjs"), site, build_id(site), "defaults", previous],
+                   cwd=ROOT, check=True, timeout=180)
 
 
 def test_chunks(tmp_path):
-    if not all(shutil.which(tool) for tool in ("node", "rustc", "cargo")):
-        pytest.skip("requires node and rust")
-    if not (DATA / "instr5/site/tiles/fellspoint" / BUILD / "index.json").exists():
-        pytest.skip("requires local INSTR-5 Fells site")
-    lib = subprocess.check_output(["rustc", "--print", "target-libdir", "--target", TARGET], text=True)
-    if not list(Path(lib.strip()).glob("libstd-*.rlib")):
-        pytest.skip("requires wasm32 target")
-    target = Path(os.environ.get("CARGO_TARGET_DIR", tmp_path / "target")).resolve()
+    site = fells_site(tmp_path)
     subprocess.run(["node", "--input-type=module", "-e",
                     "import {checkHold} from './compiler/instr/js/bench_kernels.mjs'; checkHold()"],
                    cwd=ROOT, check=True)
-    preflight(ROOT / "native")
-    subprocess.run(["nice", "-n", "19", "cargo", "build", "--offline", "--locked", "-j1", "--release",
-                    "-p", "o3e-reader", "--lib", "--target", TARGET, "--target-dir", target],
-                   cwd=ROOT / "native", check=True)
-    (tmp_path / "instr5").symlink_to(DATA / "instr5", target_is_directory=True)
-    site = tmp_path / "r2/site"
-    subprocess.run(["sh", ROOT / "research/places/r2/tools/make_site_r2.sh", site,
-                    target / TARGET / "release/o3e_reader.wasm"],
-                   env=dict(os.environ, O3E_DATA_ROOT=str(tmp_path)), check=True)
     baseline = tmp_path / "reader-282980f.js"
     baseline.write_bytes(subprocess.check_output(
         ["git", "show", "282980f:compiler/web/static/reader.js"], cwd=ROOT))
     # Avoid multi-GiB virtual reservations per worker under the local address-space cap.
     subprocess.run(["nice", "-n", "19", "node", "--max-old-space-size=4096",
                     "--disable-wasm-trap-handler", "--wasm-max-mem-pages=8192",
-                    Path(__file__).with_suffix(".mjs"), site, BUILD, baseline],
+                    Path(__file__).with_suffix(".mjs"), site, build_id(site), baseline],
                    cwd=ROOT, check=True, timeout=180)
 
 
@@ -56,8 +84,10 @@ def test_core_default_off_replay(options):
     old = subprocess.check_output(
         ["git", "show", "126e41ff1ed7a5ad85f005db4c13bffbbca377d9:compiler/web/static/reader.js"],
         cwd=ROOT, text=True)
-    query = "fly=street&dur=2" + options
+    query = "core=0&bake=0&fly=street&dur=2" + options
     current = prof.simulate(query)
+    before = subprocess.check_output(["git", "show", "71345ca:compiler/web/static/reader.js"], cwd=ROOT, text=True)
+    assert current == prof.simulate(query, before)
     if "prof=1" in options:
         assert current["result"]["core"]["why"] == "off"
     # R2-4g. On the speed-30 arms the old root prunes a child from frame 94.

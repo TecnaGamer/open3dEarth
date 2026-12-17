@@ -1,20 +1,17 @@
 // Legacy worker transport for format 1 and ungrouped format 2.
 // All geometry in a facade tile comes from one verified Rust transaction.
-import {instantiate,readBlob} from "./core_glue.mjs";
+import {compileReader,instantiate,readBlob} from "./core_glue.mjs";
 
-export function reader({tablesUrl,tablesSha256}){
+export function reader({tablesUrl,tablesSha256,wasmSha256,frame}){
   let loading;
   return ()=>loading??=(async()=>{
     if(!tablesUrl)throw Error("missing tables");
-    const fetchBytes=async url=>{
-      const r=await fetch(url);
-      if(!r.ok)throw Error("reader asset "+r.status);
-      return new Uint8Array(await r.arrayBuffer());
-    };
-    const [module,bytes]=await Promise.all([
-      fetchBytes(new URL("./o3e_reader.wasm",import.meta.url)).then(b=>WebAssembly.compile(b)),
-      fetchBytes(tablesUrl)
-    ]);
+    const url=new URL("./o3e_reader.wasm",import.meta.url);
+    // Keep descriptor workers lazy. Only format 1 and standalone codec
+    // probes lack a sealed manifest with a wasm digest.
+    const {module,tables:bytes}=frame===undefined
+      ?await legacyAssets(url,tablesUrl)
+      :await compileReader(url,wasmSha256,tablesUrl,tablesSha256);
     const core=instantiate(module);
     core.loadTables(bytes,tablesSha256);
     // The glue may discard an oversized instance after a transaction.
@@ -27,6 +24,18 @@ export function reader({tablesUrl,tablesSha256}){
       }
     }};
   })();
+}
+
+async function legacyAssets(url,tablesUrl){
+  const fetchBytes=async url=>{
+    const r=await fetch(url);
+    if(!r.ok)throw Error("reader asset "+r.status);
+    return new Uint8Array(await r.arrayBuffer());
+  };
+  const [module,tables]=await Promise.all([
+    fetchBytes(url).then(b=>WebAssembly.compile(b)),fetchBytes(tablesUrl)
+  ]);
+  return {module,tables};
 }
 
 function unquantised(buffer){

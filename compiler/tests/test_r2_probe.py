@@ -40,7 +40,7 @@ T.GLTFLoader=class {};
 const source=fs.readFileSync(0,'utf8'),base=fs.readFileSync(reader,'utf8');
 function run(src,arm,fail=false,heavy=false,flags=null){
   const trace=[],win={O3E_VIEW:{}};
-  const query=flags??('?core=1&fix=10,14&prof=1'+(arm?'&probe='+arm:''));
+  const query=flags??('?core=1&bake=0&fix=10,14&prof=1'+(arm?'&probe='+arm:''));
   let time=0;
   const body=src.replace('start();\n})();',`
     root=new THREE.Group();Lk={scene:new THREE.Scene(),sky:new THREE.Object3D()};
@@ -210,7 +210,7 @@ if(upload){
 }
 if(variant==='P0'){
   for(const bad of ['probe=P5','core=0','sms=1','warmn=24','fix=10','prof=0','fade=1','warmiso=1','warmmb=3']){
-    const q=new URLSearchParams('core=1&fix=10,14&prof=1&probe=P0');
+    const q=new URLSearchParams('core=1&bake=0&fix=10,14&prof=1&probe=P0');
     q.set(...bad.split('='));
     assert.throws(()=>run(source,variant,false,false,'?'+q),/probe needs/);
   }

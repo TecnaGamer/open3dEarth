@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync as read} from 'node:fs';
 import {homedir} from 'node:os';
 import {brotliDecompressSync} from 'node:zlib';
-import {tile,loadTables} from '../../../../compiler/instr/js/tile_worker.mjs';
+import {tile,loadTables} from '../../../../compiler/instr/js/oracle_tile.mjs';
 import {readO3I} from '../../../../compiler/instr/js/o3i_read.mjs';
 import {hgrdDecode} from '../../../../compiler/instr/js/geom_l0.mjs';
 import {checkHold} from '../../../../compiler/instr/js/bench_kernels.mjs';

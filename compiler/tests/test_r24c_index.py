@@ -102,10 +102,10 @@ def test_stamp_pin(tmp_path):
 
 
 @pytest.fixture
-def wide(tmp_path):
+def wide(tmp_path, request):
     meshes = [(str(x), np.array([[x, 0., 0.], [x, 1., 0.], [x, 0., 1.]]),
                None, None, np.array([[0, 1, 2]])) for x in (0, 256, 512)]
-    return i5.write_case(tmp_path, meshes, lvl=1).with_name("o.o3i")
+    return i5.write_case(tmp_path, meshes, lvl=1, xy=getattr(request, "param", (0, 0))).with_name("o.o3i")
 
 
 def test_stamp_wide(tmp_path, wide):

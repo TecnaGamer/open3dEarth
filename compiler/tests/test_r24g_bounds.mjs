@@ -39,7 +39,8 @@ function replaceOnce(src,from,to){
 
 // Run actual start() through index setup. Stop before renderer creation and expose only CPU paths.
 async function boot(input,fast=false,sse=24,source=reader){
-  const files={'tiles/fellspoint/latest.json':{build},[path]:{...input,materials:'materials.json'},
+  const files={'tiles/fellspoint/latest.json':{build},[path]:{schema:'o3e.web.index',version:1,area:'fellspoint',build,
+      roots:input.roots,nodes:input.nodes.map(({id,lvl,bbox,err,children})=>({id,lvl,bbox,err,children})),materials:'materials.json'},
     ['tiles/fellspoint/'+build+'/materials.json']:{}};
   const fetch=async url=>{
     assert.ok(Object.hasOwn(files,url),url);
@@ -58,7 +59,7 @@ async function boot(input,fast=false,sse=24,source=reader){
     }};
     renderer=V.renderer(`);
   src=replaceOnce(src,'start();\n})();','window.ready=start();\n})();');
-  const window={},search=(fast?'?fix=5':'?')+(sse===24?'':'&sse='+sse);
+  const window={},search='?core=0&bake=0'+(fast?'&fix=5':'')+(sse===24?'':'&sse='+sse);
   Function('THREE','window','document','navigator','location','fetch',src)(
     {...T,GLTFLoader:class{}},window,{getElementById:()=>({style:{}})},{userAgent:''},{search},fetch);
   const api=await window.ready;
