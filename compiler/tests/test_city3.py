@@ -304,6 +304,9 @@ def test_registration_end_to_end(bundle, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(coverage.subprocess, "check_output", lambda *a: terms.REGISTRY_PATH.read_bytes())
     assert cli.main(build) == 0
     assert calls[0]["outside_city"] == plan["outside_city"]
+    with monkeypatch.context() as patch:
+        patch.setattr(chunks, "dirty_overlay", lambda: ["compiler/adapters/beamng/release.py"])
+        assert cli.main(build) == 1 and len(calls) == 1  # REV-CITY-4 N2: a registered build never runs uncommitted code
     for name in [coverage.DENSITY, coverage.OSM]:
         path = tmp_path / name
         original = path.read_bytes()

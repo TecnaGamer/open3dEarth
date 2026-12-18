@@ -407,7 +407,10 @@ def build(cfg_path, region_path, work, root, py):
                   facade_truth=bool(cfg["flags"]["facade_truth"]),
                   disk_requests={c["name"]: c["disk_bytes"] for c in estimates})
     flags = chunks.chunk_safe_flags(root, stable_seed=bool(cfg["flags"]["stable_seed"]))
+    overlay = chunks.dirty_overlay()
+    if overlay:
+        raise CityError("registered city build needs a clean pinned checkout: uncommitted " + ", ".join(overlay[:5]))
     return chunks.build_run(region_path, 0, 0, cfg["halo_m"], work, root, py, flags,
-                            overlay=chunks.dirty_overlay(), workers=int(cfg["workers"]),
+                            overlay=overlay, workers=int(cfg["workers"]),
                             hold_paths=[str(Path(p).expanduser()) for p in cfg["hold_files"]],
                             max_attempts=int(cfg["max_attempts"]), city=policy)

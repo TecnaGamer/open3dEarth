@@ -67,12 +67,39 @@ def _frame_of(record) -> LocalFrame:
     return LocalFrame.from_record(record)
 
 
+def _city_absence(directory):
+    """A whole omitted M3-V group requires the digest-bound city declaration."""
+    path = directory / "manifest.json"
+    if not path.is_file():
+        return False
+    manifest = json.loads(path.read_bytes())
+    cfg = manifest.get("config", {})
+    params = cfg.get("params", {})
+    if "city_m3v_absence" not in params:
+        return False
+    from compiler import build, city_release
+    checked = build.verify_release(directory)
+    if checked["status"] != "OK" or checked["manifest"] != manifest:
+        raise ReleaseError("unverified city release")
+    names = [i["name"] for i in manifest["inputs"]]
+    if (manifest["region"] != cfg["region"]
+            or not city_release.declared(cfg["region"], cfg["profile"], params, names)
+            or set(cfg["declarations"]) != set(names)
+            or set(manifest["products"]) != set(build.RELEASE_FILES)):
+        raise ReleaseError("invalid or contradictory city M3-V absence")
+    return True
+
+
 class Release:
     """Decoded products of one release directory. All coordinates are release-frame ENU metres (float64)."""
 
     def __init__(self, rel_dir):
         self.dir = Path(rel_dir)
-        for f in ("visual.glb", "collision.o3col", "materials.json", "instances.arrow", "assets.glb"):
+        absent = _city_absence(self.dir)
+        required = ("visual.glb", "collision.o3col")
+        if not absent:
+            required += ("materials.json", "instances.arrow", "assets.glb")
+        for f in required:
             if not (self.dir / f).is_file():
                 raise ReleaseError(f"{self.dir}: missing released product {f}")
         self.collision = pf.read_o3col((self.dir / "collision.o3col").read_bytes())
@@ -84,11 +111,20 @@ class Release:
         vf = self.glb["asset"].get("extras", {}).get("o3e_frame")
         if vf is None or canon.digest_obj(vf) != self.frame_digest:
             raise ReleaseError("visual.glb frame differs from collision.o3col frame")
-        self.materials = json.loads((self.dir / "materials.json").read_text())
-        self.instances = pf.read_instances_arrow((self.dir / "instances.arrow").read_bytes())
-        if canon.digest_obj(self.instances["frame_record"]) != self.frame_digest:
-            raise ReleaseError("instances.arrow frame differs from collision.o3col frame")
-        self.assets_glb, self.assets_bin = read_glb(self.dir / "assets.glb")
+        if absent:
+            from compiler.real.materials import materials_doc
+            features = pf.read_features(self.dir)
+            if any("asset_id" in dict(f["attributes"]) for f in features):
+                raise ReleaseError("city release references an absent asset")
+            self.materials = json.loads(materials_doc(features))
+            self.instances = {"rows": [], "assets": [], "frame_record": vf}
+            self.assets_glb, self.assets_bin = {"meshes": []}, b""
+        else:
+            self.materials = json.loads((self.dir / "materials.json").read_text())
+            self.instances = pf.read_instances_arrow((self.dir / "instances.arrow").read_bytes())
+            if canon.digest_obj(self.instances["frame_record"]) != self.frame_digest:
+                raise ReleaseError("instances.arrow frame differs from collision.o3col frame")
+            self.assets_glb, self.assets_bin = read_glb(self.dir / "assets.glb")
         mk = self.dir / "markings.json"
         self.markings = json.loads(mk.read_text()) if mk.is_file() else None
         if self.markings is not None and self.markings.get("frame") != self.frame_digest:
