@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 from . import build as WB
-from . import geoms, gltf, manifest, objects5, scan, tilewriter
+from . import frame_record, geoms, gltf, manifest, objects5, scan, tilewriter
 from .diskbudget import DiskBudget, DiskFloor, disk_error, run_lock
 from .dae_read import level_to_gl
 from .store import Store, StoreError, key_name, parse_key
@@ -750,6 +750,7 @@ def _stitch(work, region_path, out_dir, denylist_path, three_dir, data_root, are
             budget.complete(cache.index)
         write(stage / base / "index.json", json.dumps(index, separators=(",", ":")))
         if format2:
+            write(stage / base / frame_record.NAME, frame_record.record_bytes(fr.to_record()))
             budget.complete(len(json.dumps(library).encode()))
         write(stage / base / "materials.json", materials)
         for rel, data in shell(build_id):

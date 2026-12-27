@@ -65,6 +65,37 @@ The host has no persistent state or retry loop. Retry transient input faults
 with bounded attempts in the caller. Treat integrity failures as terminal
 for the pinned request.
 
+## DEDUCED — Library for hosts that draw single buildings
+
+`o3e_reader_host` is the same code as a library. The instruction files stay
+the only source. It writes no file and keeps no decoded form between calls.
+
+- `store::Site::open(dir, area, pin)` checks one build once: pointer, pin,
+  index, tables, materials and `frame.json`. With a pin it does not read
+  latest.json, so a build stays usable after the next one is published.
+  `Site` is plain data that threads can share. `near` lists the cells around
+  a box and `object` returns one checked O3I.
+- `frame::area_frame(record, digest)` reads the frame record that new builds
+  store as `tiles/AREA/BUILD/frame.json`. Its SHA-256 must be the frame of
+  the index. It gives latitude and longitude in degrees and the ellipsoidal
+  height in metres (GRS 80). The axes must be east, north and up there.
+  Sites without the file, or with cells more than 2 km from the origin, are
+  refused.
+- `buildings::Batch::load(site, cells)` decodes cells. `list` gives each
+  building with its record id, outline, heights and a reason if it must not
+  be drawn. `full` gives it as the browser draws it, in level metres. `plain`
+  gives uncut walls, the roof and one flat picture for each element.
+- Facades name their building. Roofs are merged by material, so each roof
+  triangle goes to the outline below its centre, moved 5 cm inwards. The
+  search covers the neighbouring cells, and the lowest id wins. A building
+  is drawn only if its outline closes within 1 cm and its main roof covers
+  0.97 to 1.10 of it. Chimneys, parapets and dormers are drawn too, but do
+  not count for that.
+- `Error::transient` tells which errors are worth another try.
+
+`o3e-audit SITE [--json]` reports how much of a site can be drawn that way.
+It prints counts, areas and shares, and no id, name or coordinate.
+
 ## DEDUCED — Shared reader interface
 
 `Tile::read_at(bytes, root, opts, tables, (x,y))` and the additive export
@@ -102,8 +133,17 @@ assets. The runner uses `PYTHON` (default python3), `O3E_TEST_CPU` (default
 15) and a fresh directory under `TMPDIR`. If setting `CARGO_TARGET_DIR`,
 reserve it for this run. Mutants compile serially in a scratch source copy.
 
+Without the archive, `check.sh --synthetic` runs everything except the ABI
+probe and the frozen Fells digests on the made-up site.
+
+DEDUCED — Both forms first write two made-up sites with
+`compiler/tests/synthetic_site.py`, so `PYTHON` needs the packages of
+`compiler/requirements.lock`. The library tests compare every building with
+what the compiler was given. `cargo test` alone skips them and says so,
+unless `O3E_SYNTHETIC` lists folders with `site` and `truth.json`.
+
 DEDUCED — Coverage includes the ABI probe, typed refusals, shared
-`compiler/tests/manifest_vectors.json` cases, nine executed mutants and
+`compiler/tests/manifest_vectors.json` cases, executed mutants and
 132 complete outputs checked against the frozen R2-6e map and ordered
 digests. The profile rows give the edit path, value, JS error and host
 error. Null errors mean acceptance. `node` selects the first facade tile.

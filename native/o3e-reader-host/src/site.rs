@@ -1,12 +1,12 @@
 //! C-3a index and C-4a store. No manifest-supplied filename is opened.
-use crate::{canonical, hex, Error::*, Request, Result};
+use crate::{canonical, hex, read, Error::*, Result};
 use o3e_reader::{
     container::MAX_OBJECT,
     digest::sha256,
     tables::{parse_manifest, Tables, RULES},
     value::Value,
 };
-use std::collections::HashMap;
+use std::{collections::HashMap, path::Path};
 
 pub struct Object {
     pub level: u8,
@@ -17,6 +17,16 @@ pub struct Object {
     pub root: [u8; 32],
     pub bytes: usize,
     pub raw: usize,
+    /// Facade placement, column-major in glTF axes, applied after the origin.
+    pub frame: Option<[f64; 16]>,
+    /// Level metres: east, north, east, north.
+    pub bbox: [f64; 4],
+}
+
+impl Object {
+    pub fn read(&self, site: &Path) -> Result<Vec<u8>> {
+        crate::stored(site, &self.sha, self.bytes, self.raw)
+    }
 }
 
 pub struct Release {
@@ -25,7 +35,7 @@ pub struct Release {
     pub object: Object,
 }
 
-fn hash(s: &str) -> Result<[u8; 32]> {
+pub(crate) fn hash(s: &str) -> Result<[u8; 32]> {
     if s.len() != 64
         || !s
             .bytes()
@@ -50,11 +60,15 @@ fn pin(data: &[u8]) -> Result<String> {
     Ok(sha.to_owned())
 }
 
-pub fn latest(req: &Request) -> Result<String> {
-    pin(&req.read(&format!("tiles/{}/latest.json", req.area))?)
+pub fn latest(site: &Path, area: &str) -> Result<String> {
+    pin(&read(
+        site,
+        &format!("tiles/{area}/latest.json"),
+        MAX_OBJECT,
+    )?)
 }
 
-fn vector<const N: usize>(value: &Value) -> Result<[f64; N]> {
+pub(crate) fn vector<const N: usize>(value: &Value) -> Result<[f64; N]> {
     let list = value.list()?;
     if list.len() != N {
         return Err(Integrity("vector"));
@@ -66,7 +80,7 @@ fn vector<const N: usize>(value: &Value) -> Result<[f64; N]> {
     Ok(values)
 }
 
-fn check_frame(value: &Value) -> Result<()> {
+fn check_frame(value: &Value) -> Result<[f64; 16]> {
     // Column-major glTF. Check homogeneous row and proper orthonormal rotation.
     let m: [f64; 16] = vector(value)?;
     if [m[3], m[7], m[11], m[15]] != [0., 0., 0., 1.] {
@@ -85,7 +99,7 @@ fn check_frame(value: &Value) -> Result<()> {
     if det <= 0. {
         return Err(Integrity("frame"));
     }
-    Ok(())
+    Ok(m)
 }
 
 fn key(s: &str) -> Result<(u8, i32, i32)> {
@@ -115,10 +129,13 @@ fn size(v: &Value) -> Result<usize> {
 
 const CELL: [f64; 3] = [2048., 512., 128.];
 
-fn select(index: &Value, wanted: &str) -> Result<Object> {
+// Check the whole graph and visit every node in index order.
+pub(crate) fn walk(
+    index: &Value,
+    mut visit: impl FnMut(&str, u8, Option<Object>) -> Result<()>,
+) -> Result<()> {
     let mut children = HashMap::new();
     let mut roots = index.field("roots")?.list()?.iter();
-    let mut selected = None;
     let mut framed = false;
     let nodes = index.field("nodes")?.list()?;
     for node in nodes {
@@ -153,12 +170,13 @@ fn select(index: &Value, wanted: &str) -> Result<Object> {
                 return Err(Integrity("origin"));
             }
         }
+        let mut placement = None;
         if let Some(f) = fac {
             if level != 2 {
                 return Err(Integrity("facade-level"));
             }
             if let Some(frame) = f.get("frame")? {
-                check_frame(frame)?;
+                placement = Some(check_frame(frame)?);
                 framed = true;
             }
         }
@@ -179,20 +197,21 @@ fn select(index: &Value, wanted: &str) -> Result<Object> {
             let root = hash(o.field("root")?.str()?)?;
             let bytes = size(o.field("bytes")?)?;
             let raw = size(o.field("raw")?)?;
-            if id == wanted {
-                selected = Some(Object {
-                    level,
-                    xy: (x, y),
-                    origin: fac.map(|_| expected),
-                    geo: geo.is_some(),
-                    sha: sha.to_owned(),
-                    root,
-                    bytes,
-                    raw,
-                });
-            }
-        } else if id == wanted {
-            return Err(Unsupported("no-instructions"));
+            let object = Object {
+                level,
+                xy: (x, y),
+                origin: fac.map(|_| expected),
+                geo: geo.is_some(),
+                sha: sha.to_owned(),
+                root,
+                bytes,
+                raw,
+                frame: placement,
+                bbox: [bbox[0], -bbox[5], bbox[3], -bbox[2]],
+            };
+            visit(id, level, Some(object))?;
+        } else {
+            visit(id, level, None)?;
         }
     }
     // Reconstruct build.link_nodes in index order, including negative cells.
@@ -222,25 +241,25 @@ fn select(index: &Value, wanted: &str) -> Result<Object> {
     if !supported {
         return Err(Unsupported("requires"));
     }
-    selected.ok_or(Integrity("missing-tile"))
+    Ok(())
 }
 
-pub fn resolve(req: &Request) -> Result<Release> {
-    key(&req.id)?;
-    let pin_sha = latest(req)?;
-    if req.manifest.as_ref().is_some_and(|s| s != &pin_sha) {
-        return Err(Integrity("stale"));
-    }
+pub(crate) fn base(area: &str, pin: &str) -> String {
+    format!("tiles/{area}/{}", &pin[..16])
+}
+
+/// The index of one build, checked against its full digest.
+pub(crate) fn index(site: &Path, area: &str, pin_sha: &str, want: Option<&str>) -> Result<Value> {
     let build = &pin_sha[..16];
-    let base = format!("tiles/{}/{build}", req.area);
-    if pin(&req.read(&format!("{base}/pin.json"))?)? != pin_sha {
+    let base = base(area, pin_sha);
+    if pin(&read(site, &format!("{base}/pin.json"), MAX_OBJECT)?)? != pin_sha {
         return Err(Integrity("release"));
     }
-    let index = parse_manifest(&req.read(&format!("{base}/index.json"))?)
+    let index = parse_manifest(&read(site, &format!("{base}/index.json"), MAX_OBJECT)?)
         .map_err(|_| Integrity("index-json"))?;
     if hex(&canonical::digest(&index)?) != pin_sha
         || index.field("build")?.str()? != build
-        || index.field("area")?.str()? != req.area
+        || index.field("area")?.str()? != area
         || index.get("manifest_sha256")?.is_some()
     {
         return Err(Integrity("manifest"));
@@ -262,7 +281,7 @@ pub fn resolve(req: &Request) -> Result<Release> {
     let frame = meta.field("frame")?.str()?;
     hash(frame.strip_prefix("sha256:").ok_or(Integrity("frame"))?)?;
     let crs = meta.field("crs_epsg")?.num()?;
-    if req.frame.as_ref().is_some_and(|s| s != frame)
+    if want.is_some_and(|s| s != frame)
         || crs <= 0.
         || crs.fract() != 0.
         || vector(meta.field("cell_m")?)? != CELL
@@ -275,28 +294,68 @@ pub fn resolve(req: &Request) -> Result<Release> {
     if !matches!(plan, Value::Null) {
         hash(plan.str()?)?;
     }
-    let object = select(&index, &req.id)?;
-    if index.field("materials")?.str()? != "materials.json"
-        || hash(meta.field("materials_sha256")?.str()?)?
-            != sha256(&req.read(&format!("{base}/materials.json"))?)
+    Ok(index)
+}
+
+pub(crate) fn materials(site: &Path, base: &str, index: &Value) -> Result<Vec<u8>> {
+    let bad = Integrity("materials");
+    if index.field("materials")?.str()? != "materials.json" {
+        return Err(bad);
+    }
+    let expected = hash(index.field("manifest")?.field("materials_sha256")?.str()?)?;
+    let data = read(site, &format!("{base}/materials.json"), MAX_OBJECT)?;
+    if sha256(&data) != expected {
+        return Err(bad);
+    }
+    Ok(data)
+}
+
+pub(crate) fn tables(site: &Path, index: &Value) -> Result<(Vec<u8>, Tables)> {
+    const PATH: &str = "instr/facade_tables.json";
+    let objects = index.field("objects")?;
+    if objects.field("style")?.str()? != RULES
+        || objects.field("tables")?.str()? != PATH
+        || objects.field("quant")?.str()? != "u16-pos/i8-nrm/f16-uv@1"
     {
-        return Err(Integrity("materials"));
+        return Err(Unsupported("rules"));
     }
+    let expected = hash(objects.field("tables_sha256")?.str()?)?;
+    if hash(objects.field("files")?.field(PATH)?.str()?)? != expected {
+        return Err(Integrity("table-pin"));
+    }
+    let data = read(site, PATH, MAX_OBJECT)?;
     let mut tables = Tables::default();
-    if object.origin.is_some() {
-        const PATH: &str = "instr/facade_tables.json";
-        if objects.field("style")?.str()? != RULES
-            || objects.field("tables")?.str()? != PATH
-            || objects.field("quant")?.str()? != "u16-pos/i8-nrm/f16-uv@1"
-        {
-            return Err(Unsupported("rules"));
-        }
-        let expected = hash(objects.field("tables_sha256")?.str()?)?;
-        if hash(objects.field("files")?.field(PATH)?.str()?)? != expected {
-            return Err(Integrity("table-pin"));
-        }
-        tables.load(&req.read(PATH)?, &expected)?;
+    tables.load(&data, &expected)?;
+    Ok((data, tables))
+}
+
+/// Everything one tile needs. `manifest` refuses any other current build.
+pub fn resolve(
+    site: &Path,
+    area: &str,
+    id: &str,
+    manifest: Option<&str>,
+    frame: Option<&str>,
+) -> Result<Release> {
+    key(id)?;
+    let pin_sha = latest(site, area)?;
+    if manifest.is_some_and(|s| s != pin_sha) {
+        return Err(Integrity("stale"));
     }
+    let index = index(site, area, &pin_sha, frame)?;
+    let mut selected = None;
+    walk(&index, |name, _, object| {
+        if name == id {
+            selected = Some(object.ok_or(Unsupported("no-instructions"))?);
+        }
+        Ok(())
+    })?;
+    let object = selected.ok_or(Integrity("missing-tile"))?;
+    materials(site, &base(area, &pin_sha), &index)?;
+    let tables = match object.origin {
+        Some(_) => tables(site, &index)?.1,
+        None => Tables::default(),
+    };
     Ok(Release {
         pin: pin_sha,
         tables,

@@ -29,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import gltf, manifest, scan
+from . import frame_record, gltf, manifest, scan
 from .dae_read import level_to_gl, read_visual
 from .zone import BASE_PREFIX, FOOTPRINT_PAD_M, Zone
 
@@ -748,6 +748,7 @@ def build_site(build_dir, release_dir, region_path, out_dir, denylist_path, thre
     return assemble(rel, l2_source(), amats, pkg, zone, deny, doc, report.get("daylight"), views, out, three_dir, area,
                     "Fells Point, Baltimore", zone_edge, log, t0, generic=generic, logos=logo_files,
                     frame=report["frame"], crs_epsg=region["crs_epsg"],
+                    frame_rec=_json(release_dir / "manifest.json")["frame"]["record"] if instr_format == 2 else None,
                     **({"facades": fplan} if fplan is not None else {}), **({"geoms": gplan} if gplan is not None else {}))
 
 
@@ -877,12 +878,13 @@ def seal_objects(index, materials, frame, crs_epsg, daylight, store_plan_sha256=
 
 def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, out, three_dir, area, area_title,
              zone_edge="blend", log=print, t0=None, generic=None, logos=None, facades=None, geoms=None,
-             frame=None, crs_epsg=None) -> dict:
+             frame=None, crs_epsg=None, frame_rec=None) -> dict:
     """the site from loaded inputs (build_site for one adapter build; chunks.stitch for a chunked build).
     l2_source yields (L2 cell key, [(adapter material, [(pos level metres, nrm, uv, idx)])]) in key order.
     generic (WEB-3, load_generic): the plan's cut is filled from the generic level instead of public-base massing; no
     texture fade; every tile is scanned against the generic level (scan.GenericRef) and for zone-only materials.
-    facades (INSTR-3, compiler/web/facades.Plan): facade materials leave the L2 tiles; one instruction object per L2 tile."""
+    facades (INSTR-3, compiler/web/facades.Plan): facade materials leave the L2 tiles; one instruction object per L2 tile.
+    frame_rec: the record behind `frame`, published beside a format-2 index (frame_record.py)."""
     t0 = time.time() if t0 is None else t0
     if facades is not None and (generic is not None or not zone.empty):
         raise BuildError("facade instruction objects need privacy_zone off")
@@ -1306,6 +1308,8 @@ def assemble(rel, l2_source, amats, pkg, zone, deny, doc, daylight, views_fn, ou
             index["build"] = build_id
         write(stage / base / "materials.json", materials)
         write(stage / base / "index.json", json.dumps(index, separators=(",", ":")))
+        if obj_info is not None and frame_rec is not None:
+            write(stage / base / frame_record.NAME, frame_record.record_bytes(frame_rec))
         # reader shell, vendored three.js r147, credits
         for f in STATIC:
             write(stage / f, (HERE / "static" / f).read_bytes())

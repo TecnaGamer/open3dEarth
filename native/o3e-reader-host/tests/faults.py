@@ -16,6 +16,8 @@ repo = Path(__file__).resolve().parents[3]
 pointer = runpy.run_path(str(repo / "compiler/web/manifest.py"))["pointer"]
 binary, source = Path(sys.argv[1]), Path(sys.argv[2])
 folder = source / "tiles/fellspoint"
+if not folder.exists():                                    # the made-up site of synthetic_site.py
+    folder = source / "tiles/synthetic"
 original_pin = json.loads((folder / "latest.json").read_bytes())
 base = folder / original_pin["build"]
 original = json.loads((base / "index.json").read_bytes())
@@ -44,7 +46,7 @@ def put(file, content):
 def fixture(doc, name, data, seal=True):
     pin = pointer(doc) if seal else original_pin
     doc["build"] = pin["build"]
-    assert doc["area"] in ("fellspoint", "a.b")
+    assert doc["area"] in (folder.name, "a.b")
     area = site / "tiles" / doc["area"]
     current = area / pin["build"]
     put(area / "latest.json", json.dumps(pin).encode())
@@ -56,7 +58,7 @@ def fixture(doc, name, data, seal=True):
     return current
 
 
-def invoke(case, expected, name=tile, *extra, map_area="fellspoint"):
+def invoke(case, expected, name=tile, *extra, map_area=folder.name):
     run = subprocess.run([binary, site, map_area, name, "0", output, *extra], capture_output=True)
     detail = run.stderr.decode().strip()
     if not expected:
@@ -190,12 +192,17 @@ def cases():
     fixture(d, tile, repacked)
     invoke("stored", "INTEGRITY stored")
 
+    # The frame belongs to the index. It never changes the blob.
+    fixture(deepcopy(original), fac, stored(fac))
+    control = invoke("control", None, fac)
+    if folder.name == "fellspoint":
+        assert control == "5b2b2ea3291b70e5bfb84275bb2744457f9f949e8cc6480005429eeb5b4fd107"
     d = deepcopy(original)
     d["requires"].append("o3e-facade-frame@1")
     frame = [0,1,0,0,-1,0,0,0,0,0,1,0,100,50,0,1]
     d["nodes"][8]["fac"]["frame"] = frame
     fixture(d, fac, stored(fac))
-    assert invoke("rigid", None, fac) == "5b2b2ea3291b70e5bfb84275bb2744457f9f949e8cc6480005429eeb5b4fd107"
+    assert invoke("rigid", None, fac) == control
     frame[1] = -1
     fixture(d, fac, stored(fac))
     invoke("reflection", "INTEGRITY frame", fac)
@@ -243,7 +250,7 @@ def cases():
                   "floats": [2.0**i for i in range(-1074, 53)]}
     fixture(d, tile, stored(tile))
     invoke("canonical", None)
-    cmd = [binary, site, "fellspoint", tile, "0", output]
+    cmd = [binary, site, folder.name, tile, "0", output]
     jobs = [subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2)]
     results = sorted(job.communicate() for job in jobs)
     assert results == [(b"", b"TRANSIENT AlreadyExists\n"),
@@ -255,7 +262,7 @@ def cases():
 
 with tempfile.TemporaryDirectory() as tmp:
     site = Path(tmp) / "fixture"
-    area = site / "tiles/fellspoint"
+    area = site / "tiles" / folder.name
     output = Path(tmp) / "result"
     profile()
     cases()

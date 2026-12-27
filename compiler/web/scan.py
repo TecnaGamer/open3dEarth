@@ -751,7 +751,7 @@ def scan_objects(site: Path, base: Path, index: dict, library: dict, zone, deny,
 
 
 def _site_index(ip, pin_path, snapshots, expected_frames):
-    from . import build, manifest
+    from . import build, frame_record, manifest
     base = ip.parent
     lib = base / "materials.json"
     try:
@@ -779,6 +779,13 @@ def _site_index(ip, pin_path, snapshots, expected_frames):
                 raise ScanError("invalid manifest hierarchy")
             for path, content in ((ip, data), (pin_path, raw), (lib, materials)):
                 snapshots[path] = hashlib.sha256(content).digest()
+            record = base / frame_record.NAME                # optional: older builds have none
+            if record.is_symlink() or record.exists():
+                try:
+                    content = frame_record.check(record.read_bytes(), index["manifest"]["frame"])
+                except (ValueError, OSError) as e:
+                    raise ScanError("invalid frame record") from e
+                snapshots[record] = hashlib.sha256(content).digest()
         return index, library
     except ScanError:
         raise
