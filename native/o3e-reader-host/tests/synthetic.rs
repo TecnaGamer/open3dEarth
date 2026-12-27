@@ -251,7 +251,13 @@ fn every_roof_has_one_owner() {
             let t = &truth[&b.id[2]];
             assert!((b.cover - 1.).abs() < 0.001, "{}: {}", t.name, b.cover);
             assert!(b.closure < 0.003, "{}: {}", t.name, b.closure);
-            assert_eq!(b.flat, t.numbers["top_z"] - t.numbers["eave_z"] < 0.8);
+            // The attic falls to its back in the south, the gable to south and
+            // north, and the place is turned by 2.9 degrees. The step has two
+            // decks.
+            let sloped = matches!(&*t.name, "attic" | "gable");
+            assert_eq!((b.flat, b.down.is_none()), (!sloped, !sloped), "{}", t.name);
+            assert!(b.down.map_or(true, |d| (d - 177.1).abs() < 0.05), "{b:?}");
+            assert_eq!(b.one_way, t.name == "attic");
             let split = |t: &Tri| {
                 let cell = |k: usize| ((t[0][k] + t[1][k] + t[2][k]) / 3. / 128.).floor() as i32;
                 (cell(0), cell(1)) != b.cell
@@ -471,14 +477,17 @@ fn objects_are_checked_at_every_read() {
         assert!(site.object(cell).is_ok());
 
         // An index that names the right file with another root or size.
-        let root = site.cells[&cell].root;
+        let (root, raw) = (site.cells[&cell].root, site.cells[&cell].raw);
         site.cells.get_mut(&cell).unwrap().root = [0; 32];
         expect(&site, Core(Code::Index), false);
         site.cells.get_mut(&cell).unwrap().root = root;
         site.cells.get_mut(&cell).unwrap().raw += 1;
         expect(&site, Integrity("brotli"), false);
-        site.cells.get_mut(&cell).unwrap().raw = 33 << 20;
+        site.cells.get_mut(&cell).unwrap().raw = (4 << 20) + 1;
         expect(&site, Unsupported("object-size"), false);
+        site.cells.get_mut(&cell).unwrap().raw = raw;
+        site.cells.get_mut(&cell).unwrap().bytes += 1;
+        expect(&site, Integrity("stored-size"), false);
     }
 }
 

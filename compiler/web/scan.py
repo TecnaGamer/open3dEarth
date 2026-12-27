@@ -780,7 +780,9 @@ def _site_index(ip, pin_path, snapshots, expected_frames):
             for path, content in ((ip, data), (pin_path, raw), (lib, materials)):
                 snapshots[path] = hashlib.sha256(content).digest()
             record = base / frame_record.NAME                # optional: older builds have none
-            if record.is_symlink() or record.exists():
+            if record.is_symlink():
+                raise ScanError("symlink in site")
+            if record.exists():
                 try:
                     content = frame_record.check(record.read_bytes(), index["manifest"]["frame"])
                 except (ValueError, OSError) as e:

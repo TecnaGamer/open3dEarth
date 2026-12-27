@@ -50,19 +50,27 @@ def test_old_site_still_passes(old_site):
     scan.scan_site(old_site[0], None, None)
 
 
-@pytest.mark.parametrize("bad", ["byte", "space", "other", "link", "empty"])
+@pytest.mark.parametrize("bad", ["byte", "space", "other", "empty"])
 def test_scan_refuses_a_changed_record(city, tmp_path, bad):
     city(instr_format=2)
     base, _ = read_site(tmp_path / "site")
     path = base / "frame.json"
     data = path.read_bytes()
-    if bad == "link":
-        path.unlink()
-        path.symlink_to(tmp_path / "gone")
-    else:
-        path.write_bytes({"byte": data.replace(b"6317", b"6318"), "space": data + b"\n", "empty": b"",
-                          "other": frame_record.record_bytes(frame(1000).to_record())}[bad])
+    path.write_bytes({"byte": data.replace(b"6317", b"6318"), "space": data + b"\n", "empty": b"",
+                      "other": frame_record.record_bytes(frame(1000).to_record())}[bad])
     with pytest.raises(scan.ScanError, match="frame record"):
+        scan.scan_site(tmp_path / "site", None, None)
+
+
+@pytest.mark.parametrize("target", ["outside.json", "gone"])
+def test_scan_refuses_a_link(city, tmp_path, target):
+    """Not even to the right bytes: no reader follows links, so the site would pass here and open nowhere."""
+    city(instr_format=2)
+    base, _ = read_site(tmp_path / "site")
+    path = base / "frame.json"
+    path.rename(tmp_path / "outside.json")
+    path.symlink_to(tmp_path / target)
+    with pytest.raises(scan.ScanError, match="symlink in site"):
         scan.scan_site(tmp_path / "site", None, None)
 
 

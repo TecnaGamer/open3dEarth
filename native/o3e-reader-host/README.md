@@ -87,10 +87,18 @@ the only source. It writes no file and keeps no decoded form between calls.
   gives uncut walls, the roof and one flat picture for each element.
 - Facades name their building. Roofs are merged by material, so each roof
   triangle goes to the outline below its centre, moved 5 cm inwards. The
-  search covers the neighbouring cells, and the lowest id wins. A building
-  is drawn only if its outline closes within 1 cm and its main roof covers
-  0.97 to 1.10 of it. Chimneys, parapets and dormers are drawn too, but do
-  not count for that.
+  search covers the neighbouring cells. The smallest outline wins, so a house
+  inside the outline of another keeps its roof. A building is drawn only if
+  its outline closes within 1 cm and its main roof covers 0.97 to 1.10 of it.
+  Chimneys, parapets and dormers are drawn too, but do not count for that.
+- For a coarse form of the roof, `flat` says that nine tenths of the main roof
+  are no steeper than 10 degrees, at one height or at several. Otherwise
+  `down` is the direction most of it falls to, and `one_way` marks a lean-to.
+- A record that cannot be read refuses its own building only (`rules`). Work
+  is limited for each cell: outlines of more than 1024 edges stay open
+  (`ring`), and walls with too many openings times faces are refused
+  (`caps`). A cell of more than 4 MiB is skipped. A call that would keep more
+  than 1 GiB fails, whatever the machine has.
 - `Error::transient` tells which errors are worth another try.
 
 `o3e-audit SITE [--json]` reports how much of a site can be drawn that way.

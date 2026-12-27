@@ -10,7 +10,7 @@ the writers, in level metres of the site frame. The truth is never written into 
 
 Stand-ins: a constant undulation instead of the GEOID18 grid, flat test textures, a dummy three.js, an empty denylist, one
 invented roof colour (real ones come from imagery and are refused in a published site: scan.REFUSED_SECTIONS).
-The external keys are invented; a reader may match them, but they name nothing in OpenStreetMap.
+The external keys are invented: a way with such a number may exist in OpenStreetMap, but nothing here is taken from it.
 
 Run: <venv python> -B -m compiler.tests.synthetic_site OUT [--truth FILE] [--synthetic-ids] [--no-elements] [--chunk-frame]
 OUT must not exist, and its parent folder is locked while the site is written. About 15 s, needs node.

@@ -38,9 +38,9 @@ of their windows, doors and bands instead; none is left out. L1 and L0 are not u
 | I3 | One drawer per footprint at every distance; a failed check returns the whole building to BNE |
 | I4 | No building is left out to save vertices |
 | I5 | Decoded coordinates are never altered; placement is one pure function of the frame record and the target frame |
-| I6 | The choice file or BNE does not depend on tile, distance, budget or load order |
-| I7 | Same bytes in, same bytes out, whatever the order or process |
-| I8 | A cache key changes only for tiles that touch a changed cell or its neighbours; folder paths never enter a key |
+| I6 | The choice file or BNE does not depend on tile, budget or load order. Exceptions: near tiles are compared on graded ground and far tiles on raw ground, so a building within some centimetres of a ground limit can be the file's near and BNE's far; and a tile that would need too much memory is BNE's as a whole (real files should not come near that, section 5) |
+| I7 | The same files and the same map rows in the same order give the same bytes in every process. Another order of the map rows gives the same buildings in another order in the tile file |
+| I8 | A changed cell changes the keys only of tiles within about 430 m of it (175 m around the tile, plus two cells of 128 m). That is more than can show it, never less; folder paths never enter a key |
 | I9 | No place name, area name or coordinate in the code |
 | I10 | A missing or failing file is never kept in a cache as a finished result |
 
@@ -63,8 +63,13 @@ Wall shells, windows and doors are stored per building. Ordinary roofs are not: 
 get an owner by geometry, with no format change:
 1. A building's foot is the closed ring of its wall edges at the shell's lowest level (within 5 mm; the ends must meet within 1 cm).
 2. A roof triangle of the cell or of its eight neighbours belongs to the building whose foot contains the triangle's middle in plan, after
-   moving that point 5 cm against the triangle's normal. If several do, the lowest stable id wins. If none does, it is not drawn, and counted.
+   moving that point 5 cm against the triangle's normal. If several do, the smallest foot wins (a tower inside the foot of its podium keeps
+   its own roof), then the lowest stable id. If none does, it is not drawn, and counted.
 3. The roof area must cover 0.97 to 1.10 of the foot, else BNE draws the building. Chimneys, parapets and other extras are drawn, not counted.
+
+Limits on work count within one cell, so they give the same answer in every tile: 1024 edges per foot, and sums for closing the feet, for
+finding the owners and for cutting walls along openings. A made-up site of 3,302 row houses used less than a hundredth of each sum
+(LOCAL-MEASURED). What is over a limit goes back to BNE. Only the 1 GiB that one call may keep is counted per call.
 
 On the synthetic site (25 buildings: stepped, L-shaped, round, across a cell edge, with parapet, chimney and dormer) all are accepted, each
 roof covers 0.999 to 1.001 of its foot, and no roof area is without an owner or claimed twice (LOCAL-MEASURED with `o3e-audit`). On real
