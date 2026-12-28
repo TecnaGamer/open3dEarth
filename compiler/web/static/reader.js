@@ -1291,6 +1291,9 @@ function loadScript(src){return new Promise(function(ok,no){const s=document.cre
   s.onerror=function(){no(new Error(src+' did not load'));};document.head.appendChild(s);});}
 async function start(){
   try{
+    // ?terrain=<area>: the ground layer alone (terrain.mjs), without the tiles of a map area
+    const ground=Q.get('terrain')||(Q.has('area')?'':document.documentElement.dataset.terrain);
+    if(ground){await (await import('./terrain.mjs')).start(V,ground);return;}
     if(FLY)await loadScript('fly.js');
     await openRelease();
     index.nodes.forEach(function(n){byId[n.id]=n;n.ob=n.obj||null;n.obj=null;});

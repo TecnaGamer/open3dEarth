@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["o3e-core", "o3e-reader", "o3e-reader-host", "o3e-terrain"]
+members = ["o3e-core", "o3e-reader", "o3e-reader-host", "o3e-terrain", "o3e-terrain-wasm"]
 
 [workspace.package]
 edition = "2021"

@@ -116,7 +116,7 @@ source, licence, and whether the ground is measured, a surface model, derived or
 A missing tile below a present one means its parent is good enough. A listed object that cannot be read is an error.
 
 Not decided, not done:
-1. **Reading it** in the page and in BeamNG.Earth. Nothing reads the layer yet.
+1. **Reading it in BeamNG.Earth.** And in the page together with a site's buildings: section 8 shows the ground alone.
 2. **Publishing**: the next publish of a site drops folders it does not know (`compiler/web/object_store.py`, `_retain`), and the site scanner does
    not know the layer. Those files are being changed elsewhere now, so the layer is written on its own.
 3. **Global grid**: the test layers lie in the survey's own flat grid. Owner decision before anything is distributed (`../bne1/STORAGE.md`).
@@ -128,3 +128,22 @@ Not decided, not done:
 Storing each level by itself (today): pays for the same ground again at every level. Multiples of the step as heights: staircases, more
 bytes. Straight-line prediction: 5 to 11 % more bytes at steps of 5 to 25 cm. Choosing the smoother of the two curves: 1 % fewer bytes, more
 rules (both measured with the rounded prediction).
+
+## 8. The ground in the browser viewer
+Show the layers of a site that holds only ground:
+
+    <venv python> -m compiler.web.terrain_view SITE --three <three-0.147.0 dir>
+    python3 -I -B compiler/web/serve.py --dir SITE
+
+`reader.js` starts `terrain.mjs` for `?terrain=<area>`, or when the page itself names an area. Without either, nothing changes. `?px=` is the
+size on screen, in pixels, above which a cell is split (3); `?budget=` the graphics memory in MB (400); `?stats` shows counts.
+
+What must stay true:
+- The page draws from the instruction file: pin, index, objects, each checked against its SHA-256. No baked mesh or picture is served.
+- One decoder: `compiler/instr/js/o3e_terrain.wasm` is `native/o3e-terrain` built by `native/o3e-terrain-wasm`
+  (`cargo build --release -p o3e-terrain-wasm --target wasm32-unknown-unknown`). Rebuild and commit it when that code changes.
+- A parent quarter stays until its finer tile is ready, so loading never opens a hole. Pieces of different detail do not meet exactly; walls hang
+  from their edges, as deep as the widest gap that the shown levels can have (`gaps`). There is none on the outer border.
+- Colours come from steepness alone and the page says so. Nothing in the file knows the ground cover.
+
+Tests: `compiler/tests/test_terrain_view.py` (pieces against the native program, edges, page in a browser).
