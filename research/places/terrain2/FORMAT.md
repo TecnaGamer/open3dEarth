@@ -116,7 +116,9 @@ source, licence, and whether the ground is measured, a surface model, derived or
 A missing tile below a present one means its parent is good enough. A listed object that cannot be read is an error.
 
 Not decided, not done:
-1. **Reading it in BeamNG.Earth.** And in the page together with a site's buildings: section 8 shows the ground alone.
+1. **In the page together with a site's buildings**: section 8 shows the ground alone. (BeamNG.Earth reads the layer: its
+   `server/o3iground.py` and `docs/INSTRUCTION_FILES.md`. Off by default; not tested in the game. LOCAL-MEASURED 2026-12-28:
+   its height tiles at zoom 15 and 16 stay within 0.10 m of the thirteen USGS samples.)
 2. **Publishing**: the next publish of a site drops folders it does not know (`compiler/web/object_store.py`, `_retain`), and the site scanner does
    not know the layer. Those files are being changed elsewhere now, so the layer is written on its own.
 3. **Global grid**: the test layers lie in the survey's own flat grid. Owner decision before anything is distributed (`../bne1/STORAGE.md`).
@@ -124,7 +126,7 @@ Not decided, not done:
 5. **Holes** (water without a bed, no data): refused by the writer. A separate mask or the water layer.
 6. **Kerbs, walls and cuts**: a height grid cannot hold them; they come from the road and building recipes.
 
-## 8. Rejected
+## 9. Rejected
 Storing each level by itself (today): pays for the same ground again at every level. Multiples of the step as heights: staircases, more
 bytes. Straight-line prediction: 5 to 11 % more bytes at steps of 5 to 25 cm. Choosing the smoother of the two curves: 1 % fewer bytes, more
 rules (both measured with the rounded prediction).
