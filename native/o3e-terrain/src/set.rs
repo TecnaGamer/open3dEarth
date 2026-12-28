@@ -2,7 +2,7 @@
 //! lies within the tolerance of the ground a reader draws, where it draws a
 //! bilinear patch between the posts of the finest tile it has. A tile that
 //! this does not need is not made.
-use crate::{encode, quarter, Edge, Error, Head, Result, MAX_K};
+use crate::{decode, encode, quarter, Edge, Error, Head, Result, MAX_K};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug)]
@@ -15,6 +15,8 @@ pub struct Plan {
     pub roots: (usize, usize),
     /// Corrections are multiples of so many millimetres.
     pub step: u16,
+    /// Each coarser spacing has half the step of the next, so many times.
+    pub finer: u8,
     /// Millimetres. At least half a step.
     pub tolerance: u32,
 }
@@ -33,6 +35,7 @@ impl Plan {
             || self.roots.1 == 0
             || self.roots.0.max(self.roots.1) > 1 << 12
             || self.step == 0
+            || self.finer > 15
             || self.tolerance > 1 << 24
             || self.tolerance * 2 < u32::from(self.step);
         if bad {
@@ -92,6 +95,8 @@ pub fn build(plan: &Plan, src: &[i32]) -> Result<BTreeMap<Key, Vec<u8>>> {
     }
     for level in 0..=plan.levels {
         let gap = 1usize << (plan.levels - level);
+        let above = plan.finer.min(plan.levels - level);
+        let step = (plan.step >> above).max(1);
         let across = (plan.roots.0 << level, plan.roots.1 << level);
         let here: BTreeSet<_> = wanted.keys().copied().collect();
         let mut next = BTreeMap::new();
@@ -106,7 +111,7 @@ pub fn build(plan: &Plan, src: &[i32]) -> Result<BTreeMap<Key, Vec<u8>>> {
                 if there && !here.contains(&(x, y)) {
                     Edge::Locked
                 } else {
-                    Edge::Step(plan.step)
+                    Edge::Step(step)
                 }
             };
             let head = Head {
@@ -114,7 +119,8 @@ pub fn build(plan: &Plan, src: &[i32]) -> Result<BTreeMap<Key, Vec<u8>>> {
                 start: if level == 0 { 0 } else { plan.k - 1 },
                 child: level > 0,
                 restate: false,
-                step: plan.step,
+                step,
+                finer: plan.finer - above,
                 edges: [
                     edge(y > 0, x, y.wrapping_sub(1)),
                     edge(y + 1 < across.1, x, y + 1),
@@ -144,6 +150,70 @@ pub fn build(plan: &Plan, src: &[i32]) -> Result<BTreeMap<Key, Vec<u8>>> {
             }
         }
         wanted = next;
+    }
+    Ok(out)
+}
+
+/// The ground a reader draws, at every post of the last level, in whole
+/// millimetres. A quarter without a tile is its parent's patch.
+pub fn surface(plan: &Plan, tiles: &BTreeMap<Key, Vec<u8>>) -> Result<Vec<i32>> {
+    plan.check()?;
+    let (width, height) = plan.posts();
+    let cells = 1usize << plan.k;
+    let mut out = vec![0; width * height];
+    let mut above: BTreeMap<(usize, usize), Vec<i32>> = BTreeMap::new();
+    let mut seen = 0;
+    for level in 0..=plan.levels {
+        let g = 1usize << (plan.levels - level);
+        let mut here = BTreeMap::new();
+        for (&(_, x, y), bytes) in tiles.range((level, 0, 0)..=(level, usize::MAX, usize::MAX)) {
+            if x >= plan.roots.0 << level || y >= plan.roots.1 << level {
+                return Err(Error::Size);
+            }
+            let base = match level {
+                0 => None,
+                _ => {
+                    let parent = above.get(&(x / 2, y / 2)).ok_or(Error::Base)?;
+                    Some(quarter(parent, plan.k, x % 2, y % 2)?)
+                }
+            };
+            let (head, posts) = decode(bytes, base.as_deref())?;
+            if head.k != plan.k
+                || head.child != (level > 0)
+                || (head.child && head.start != plan.k - 1)
+            {
+                return Err(Error::Header);
+            }
+            for j in 0..=cells * g {
+                let (row, b) = (
+                    (j / g).min(cells - 1),
+                    (j - (j / g).min(cells - 1) * g) as i64,
+                );
+                let to = &mut out[(y * cells * g + j) * width + x * cells * g..][..=cells * g];
+                for (i, post) in to.iter_mut().enumerate() {
+                    let col = (i / g).min(cells - 1);
+                    let (a, g) = ((i - col * g) as i64, g as i64);
+                    let at = |c: usize, r: usize| i64::from(posts[r * (cells + 1) + c]);
+                    let top = at(col, row) * (g - a) + at(col + 1, row) * a;
+                    let low = at(col, row + 1) * (g - a) + at(col + 1, row + 1) * a;
+                    let sum = top * (g - b) + low * b;
+                    *post = (2 * sum + g * g).div_euclid(2 * g * g) as i32;
+                }
+            }
+            seen += 1;
+            here.insert((x, y), posts);
+        }
+        above = here;
+    }
+    for y in 0..plan.roots.1 {
+        for x in 0..plan.roots.0 {
+            if !tiles.contains_key(&(0, x, y)) {
+                return Err(Error::Base);
+            }
+        }
+    }
+    if seen != tiles.len() {
+        return Err(Error::Size);
     }
     Ok(out)
 }

@@ -19,14 +19,19 @@ MUTANTS = [
     ("code.rs", "- near(-3) - near(3) + 8", "- near(-3) - near(3) + 7"),
     ("code.rs", "9 * (b + c)", "8 * (b + c)"),
     ("code.rs", "if v.abs() > i64::from(MAX_HEIGHT)", "if false"),
-    ("code.rs", "self.edge(i, s, w, s, e)?;", "self.edge(i, s, w, s, Edge::Step(head.step))?;"),
+    ("code.rs", "Edge::Locked => Edge::Locked", "Edge::Locked => Edge::Step(self.step)"),
     ("code.rs", "(self.height(p.0, p.1) + self.height(q.0, q.1) + 1) >> 1", "self.height(p.0, p.1)"),
     ("code.rs", "if head.restate {", "if false {"),
     ("code.rs", "b[0] != VERSION ||", ""),
     ("code.rs", "|| self.k > MAX_K", ""),
     ("code.rs", "Some(b) if head.child && b.len() == side * side", "Some(b) if head.child"),
     ("set.rs", "plan.tolerance) *", "plan.tolerance) * 2 *"),
+    ("code.rs", "if was_finer { 1 }", "if was_finer { 2 }"),
+    ("code.rs", "Edge::Step(self.at(step, s).0)", "Edge::Step(step)"),
+    ("set.rs", "plan.step >> above", "plan.step"),
     ("set.rs", "if there && !here.contains(&(x, y))", "if false"),
+    ("set.rs", "low * b;\n                    *post", "low * a;\n                    *post"),
+    ("set.rs", "if !tiles.contains_key(&(0, x, y))", "if false"),
     ("lib.rs", "(y * half + r)", "(r)"),
 ]
 
@@ -45,7 +50,7 @@ def run(job):
     path.write_text(text.replace(old, new, 1))
     build = subprocess.run(["cargo", "test", "--offline", "-q", "--no-run"], cwd=crate, capture_output=True, text=True)
     if build.returncode:
-        return f"{name}: '{old}' does not compile\n{build.stderr[-600:]}"
+        return f"{name}: '{old}' does not compile"
     try:
         test = subprocess.run(["cargo", "test", "--offline", "-q"], cwd=crate, capture_output=True, timeout=120)
     except subprocess.TimeoutExpired:
@@ -55,6 +60,8 @@ def run(job):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="o3e-terrain.") as folder, ThreadPoolExecutor(3) as pool:
+        if (clean := run((-1, ("lib.rs", "x > 1", "x > 1"), folder))) is None or "survived" not in clean:
+            sys.exit(f"the unchanged crate must pass first: {clean}")
         bad = [r for r in pool.map(run, ((i, m, folder) for i, m in enumerate(MUTANTS))) if r]
     print("\n".join(bad) or f"{len(MUTANTS)} wrong versions, all caught")
     sys.exit(bool(bad))

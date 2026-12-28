@@ -57,6 +57,7 @@ fn main() {
                 child: false,
                 restate: false,
                 step,
+                finer: 1,
                 edges: [Edge::Step(step); 4],
             };
             let (mut e, mut d, mut own, mut n) = (0f64, 0f64, 0f64, 0f64);
@@ -79,13 +80,14 @@ fn main() {
     }
     println!("tolerance mm | step mm | k | KB per km2: mean, median, 90th | tiles kept | table share | decode MB/s of i32");
     for tolerance in [50u32, 100, 250, 500, 1000, 2000] {
-        for (num, den) in [(2u32, 1u32), (1, 1)] {
+        for (num, den) in [(2u32, 1u32)] {
             for k in [7u8, 8].into_iter().filter(|&k| k <= log2) {
                 let plan = Plan {
                     k,
                     levels: log2 - k,
                     roots: (1, 1),
                     step: (tolerance * num / den).min(65535) as u16,
+                    finer: 1,
                     tolerance,
                 };
                 let (mut kb, mut kept, mut table, mut posts) = (Vec::new(), 0, 0, 0);

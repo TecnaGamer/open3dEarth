@@ -18,19 +18,21 @@ UNARY, CAP, HALF = 14, 1 << 20, 1 << 14
 @dataclass(frozen=True)
 class Head:
     k: int                      # 2^k cells a side
-    step: int                   # corrections are multiples of so many millimetres
+    step: int                   # corrections of the last halving are multiples of so many millimetres
     edges: tuple = None         # row 0, last row, column 0, last column; 0 = the parent's straight line
     start: int = 0              # a child starts from 2^start cells a side
     child: bool = False
     restate: bool = False       # the parent's posts are corrected too
+    finer: int = 0              # each coarser halving has half the step of the next, so many times
 
     def pack(self):
         self.check()
-        return struct.pack("<4B5H", 1, self.k, self.start, self.child * CHILD | self.restate * RESTATE, self.step,
+        return struct.pack("<4B5H", 1, self.k, self.start, self.child * CHILD | self.restate * RESTATE | self.finer << 4,
+                           self.step,
                            *(self.edges or (self.step,) * 4))
 
     def check(self):
-        if not (1 <= self.k <= MAX_K and 0 < self.step < 65536 and (not self.restate or self.child)
+        if not (1 <= self.k <= MAX_K and 0 < self.step < 65536 and 0 <= self.finer < 16 and (not self.restate or self.child)
                 and (1 <= self.start < self.k if self.child else self.start == 0)):
             raise InstrError("terrain: header")
 
@@ -39,11 +41,15 @@ class Head:
         if len(b) < 14:
             raise InstrError("terrain: short")
         version, k, start, flags, step, *edges = struct.unpack_from("<4B5H", b)
-        if version != 1 or flags & ~(CHILD | RESTATE):
+        if version != 1 or flags & 12:
             raise InstrError("terrain: header")
-        head = cls(k, step, tuple(edges), start, bool(flags & CHILD), bool(flags & RESTATE))
+        head = cls(k, step, tuple(edges), start, bool(flags & CHILD), bool(flags & RESTATE), flags >> 4)
         head.check()
         return head
+
+
+def _step(step, finer, s):
+    return max(step >> min(s.bit_length() - 1, finer), 1)
 
 
 class _Reader:
@@ -160,6 +166,7 @@ class _Tile:
 
     def edge(self, i, first, by, half):
         step = (self.head.edges or (self.head.step,) * 4)[i]
+        step = step and _step(step, self.head.finer, first)
         for a in range(first, self.n, by):
             def height(a):
                 x, y = ((a, 0), (a, self.n), (0, a), (self.n, a))[i]
@@ -172,15 +179,17 @@ class _Tile:
                 self.h[y][x] = guess
 
     def parents(self, w):
+        step = _step(self.head.step, self.head.finer, w)
         for i in range(4):
             self.edge(i, w, w, 0)
         for y in range(w, self.n, w):
             for x in range(w, self.n, w):
                 rough = self.around((x - w, y, 3), (x, y - w, 3), (x + w, y - w, 2))
-                self.post(x, y, self.h[y][x], rough, PARENT, self.head.step)
+                self.post(x, y, self.h[y][x], rough, PARENT, step)
 
     def refine(self, w):
-        n, s, step = self.n, w // 2, self.head.step
+        n, s = self.n, w // 2
+        step, part = _step(self.head.step, self.head.finer, s), 1 if s.bit_length() - 1 < self.head.finer else 2
         for i in range(4):
             self.edge(i, s, w, s)
 
@@ -189,7 +198,7 @@ class _Tile:
         for y in range(s, n, w):
             for x in range(s, n, w):
                 a, b = self.line(x, y, s, s), self.line(x, y, s, -s)
-                coarse = 2 * sum(self.size(x + i, y + j) for i in (-s, s) for j in (-s, s))
+                coarse = part * sum(self.size(x + i, y + j) for i in (-s, s) for j in (-s, s))
                 same = self.around((x - w, y, 3), (x, y - w, 3), (x + w, y - w, 2))
                 rough = (coarse + apart(a, b)) // 2 if same is None else (same * 3 + coarse + apart(a, b) * 2) // 6
                 self.post(x, y, (a + b + 1) >> 1, rough, CENTRE, step)

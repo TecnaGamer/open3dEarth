@@ -29,6 +29,7 @@ def cases():
     yield "smallest", H(1, 1), [[5, -3, 8], [0, 7, 1], [2, 2, -9]], None
     yield "smooth", H(5, 100), ground(32, 1), None
     yield "rough", H(4, 7), ground(16, 2, 60000), None
+    yield "finer", H(5, 100, finer=1), ground(32, 7, 50), None
     yield "wide", H(3, 1), [[T.MAX_HEIGHT * (-1) ** (x + y) for x in range(9)] for y in range(9)], None
     parent = T.encode(H(4, 300), ground(16, 3))[1]
     fine = ground(32, 3, 40)
@@ -36,6 +37,7 @@ def cases():
     yield "child", H(4, 100, (100, 0, 0, 100), 3, True), [r[:17] for r in fine[:17]], quarter
     yield "restated", H(4, 20, (20, 5, 0, 20), 3, True, True), [r[16:] for r in fine[:17]], quarter
     yield "two steps", H(5, 50, (0, 0, 0, 0), 3, True), fine, quarter
+    yield "all at once", H(5, 60, (60, 0, 9, 1), 3, True, True, 3), fine, quarter
 
 
 def text(rows):

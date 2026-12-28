@@ -210,8 +210,7 @@ frame provider, so the global key can replace it without touching the expansion 
 - Case C has not been built. No facade, roof or junction recipe was sized on real data; the Fells files are not on this machine.
 - Areas of farmland and forest, building count, way length, tree count: ESTIMATE (memory).
 - Format-2 class split (scaled from format 1). Whether Bergen or the 27 windows (mostly Europe and US road sites) represent natural land.
-- The adaptive coder's sizes above are computed code lengths. Since then the format was written and measured, and it is smaller than
-  assumed here: `../terrain2/FORMAT.md`. The totals in this file are not updated.
+- The adaptive coder's sizes above are computed code lengths. Since then the format was written and measured on real laser ground: `../terrain2/FORMAT.md`. The totals in this file are not updated.
 - The 12 % coverage is per z12 tile and by source list, not by true footprint or lidar quality.
 - Compile rates were not re-run. Baltimore is a plan, not a finished build. Acquisition time is unmeasured.
 - Licence statements repeat repo notes. PROJ result uses the published transform, not checked against a survey mark.

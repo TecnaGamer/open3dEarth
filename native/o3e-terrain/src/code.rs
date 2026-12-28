@@ -32,8 +32,10 @@ pub struct Head {
     pub child: bool,
     /// The parent's posts are corrected too: another source, or finer steps.
     pub restate: bool,
-    /// Corrections are multiples of so many millimetres.
+    /// Corrections of the last halving are multiples of so many millimetres.
     pub step: u16,
+    /// Each coarser halving has half the step of the next, so many times.
+    pub finer: u8,
     /// Row 0, last row, column 0, last column.
     pub edges: [Edge; 4],
 }
@@ -46,6 +48,7 @@ impl Head {
             || !start.contains(&self.start)
             || (self.restate && !self.child)
             || self.step == 0
+            || self.finer > 15
             || self.edges.contains(&Edge::Step(0));
         if bad {
             return Err(Header);
@@ -54,7 +57,8 @@ impl Head {
     }
 
     fn write(&self) -> Vec<u8> {
-        let flags = (u8::from(self.child) * CHILD) | (u8::from(self.restate) * RESTATE);
+        let flags =
+            (u8::from(self.child) * CHILD) | (u8::from(self.restate) * RESTATE) | (self.finer << 4);
         let mut out = vec![VERSION, self.k, self.start, flags];
         out.extend(self.step.to_le_bytes());
         for e in self.edges {
@@ -80,13 +84,29 @@ impl Head {
             child: b[3] & CHILD != 0,
             restate: b[3] & RESTATE != 0,
             step: half(4),
+            finer: b[3] >> 4,
             edges: [edge(0), edge(1), edge(2), edge(3)],
         };
-        if b[0] != VERSION || b[3] & !(CHILD | RESTATE) != 0 {
+        if b[0] != VERSION || b[3] & 0b1100 != 0 {
             return Err(Header);
         }
         head.check()?;
         Ok(head)
+    }
+
+    /// The step where posts are `s` cells apart, and whether the halving
+    /// before had a smaller one.
+    fn at(&self, step: u16, s: i32) -> (u16, bool) {
+        let depth = s.trailing_zeros();
+        let shift = depth.min(u32::from(self.finer));
+        ((step >> shift).max(1), depth < u32::from(self.finer))
+    }
+
+    fn edge(&self, edge: Edge, s: i32) -> Edge {
+        match edge {
+            Edge::Locked => Edge::Locked,
+            Edge::Step(step) => Edge::Step(self.at(step, s).0),
+        }
     }
 
     /// The four corners are stored as they are.
@@ -246,8 +266,9 @@ impl<B: Bits> Tile<'_, B> {
     }
 
     fn parents(&mut self, head: &Head, w: i32) -> Result<()> {
+        let step = head.at(head.step, w).0;
         for (i, &e) in head.edges.iter().enumerate() {
-            self.edge(i, w, w, 0, e)?;
+            self.edge(i, w, w, 0, head.edge(e, w))?;
         }
         for y in (w..self.n).step_by(w as usize) {
             for x in (w..self.n).step_by(w as usize) {
@@ -255,7 +276,7 @@ impl<B: Bits> Tile<'_, B> {
                 let rough = self
                     .around([(x - w, y, 3), (x, y - w, 3), (x + w, y - w, 2)])
                     .unwrap_or(16);
-                self.post(x, y, self.height(x, y), rough, Kind::Parent, head.step)?;
+                self.post(x, y, self.height(x, y), rough, Kind::Parent, step)?;
             }
         }
         Ok(())
@@ -263,11 +284,12 @@ impl<B: Bits> Tile<'_, B> {
 
     /// Halves the spacing from `w` to `s`.
     fn refine(&mut self, head: &Head, w: i32) -> Result<()> {
-        let (n, s, step) = (self.n, w / 2, i32::from(head.step));
+        let (n, s) = (self.n, w / 2);
+        let (step, was_finer) = head.at(head.step, s);
         for (i, &e) in head.edges.iter().enumerate() {
-            self.edge(i, s, w, s, e)?;
+            self.edge(i, s, w, s, head.edge(e, s))?;
         }
-        let apart = |a: i32, b: i32| ((a - b).abs() * 8 / step).min(1 << 20);
+        let apart = |a: i32, b: i32| ((a - b).abs() * 8 / i32::from(step)).min(1 << 20);
         for y in (s..n).step_by(w as usize) {
             for x in (s..n).step_by(w as usize) {
                 let (a, b) = (self.line(x, y, s, s), self.line(x, y, s, -s));
@@ -276,12 +298,12 @@ impl<B: Bits> Tile<'_, B> {
                     .iter()
                     .map(|&(i, j)| self.miss(x + i, y + j).min(1 << 20))
                     .sum::<i32>()
-                    * 2;
+                    * if was_finer { 1 } else { 2 };
                 let rough = match self.around([(x - w, y, 3), (x, y - w, 3), (x + w, y - w, 2)]) {
                     Some(same) => (same * 3 + coarse + apart(a, b) * 2) / 6,
                     None => (coarse + apart(a, b)) / 2,
                 };
-                self.post(x, y, (a + b + 1) >> 1, rough, Kind::Centre, head.step)?;
+                self.post(x, y, (a + b + 1) >> 1, rough, Kind::Centre, step)?;
             }
         }
         for y in (s..n).step_by(s as usize) {
@@ -298,7 +320,7 @@ impl<B: Bits> Tile<'_, B> {
                     Some(same) => (same + centre + apart(a, b)) / 3,
                     None => (centre + apart(a, b)) / 2,
                 };
-                self.post(x, y, (a + b + 1) >> 1, rough, Kind::Middle, head.step)?;
+                self.post(x, y, (a + b + 1) >> 1, rough, Kind::Middle, step)?;
             }
         }
         Ok(())

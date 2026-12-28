@@ -1,6 +1,6 @@
 use o3e_terrain::{
     decode, encode, quarter,
-    set::{build, Key, Plan},
+    set::{build, surface, Key, Plan},
     Edge, Error, Head, MAX_HEIGHT,
 };
 use std::collections::BTreeMap;
@@ -60,6 +60,7 @@ fn own(k: u8, step: u16) -> Head {
         child: false,
         restate: false,
         step,
+        finer: 0,
         edges: [Edge::Step(step); 4],
     }
 }
@@ -67,18 +68,30 @@ fn own(k: u8, step: u16) -> Head {
 #[test]
 fn a_tile_comes_back_within_half_a_step() {
     for k in 1..=8u8 {
-        for step in [1u16, 7, 100, 1000, 65535] {
+        for (step, finer) in [
+            (1u16, 0u8),
+            (7, 3),
+            (100, 0),
+            (100, 1),
+            (1000, 2),
+            (65535, 0),
+            (65535, 15),
+        ] {
             for noise in [0, 50, 100_000] {
                 let n = (1usize << k) + 1;
                 let src = ground(n, n, u64::from(k) * 77 + u64::from(step), noise);
-                let (bytes, seen) = encode(&own(k, step), &src, None).unwrap();
-                let (head, h) = decode(&bytes, None).unwrap();
-                assert_eq!((head, &h), (own(k, step), &seen));
-                for (a, b) in h.iter().zip(&src) {
-                    assert!(
-                        (a - b).abs() * 2 <= i32::from(step) + 1,
-                        "{k} {step} {a} {b}"
-                    );
+                let head = Head {
+                    finer,
+                    ..own(k, step)
+                };
+                let (bytes, seen) = encode(&head, &src, None).unwrap();
+                let (read, h) = decode(&bytes, None).unwrap();
+                assert_eq!((read, &h), (head, &seen));
+                for (i, (a, b)) in h.iter().zip(&src).enumerate() {
+                    // Posts of coarser halvings are more exact.
+                    let depth = ((i / n) | (i % n)).trailing_zeros().min(u32::from(finer));
+                    let step = (i32::from(step) >> depth).max(1);
+                    assert!((a - b).abs() * 2 <= step + 1, "{k} {step} {a} {b}");
                 }
             }
         }
@@ -123,6 +136,7 @@ fn a_child_of_another_source() {
         child: true,
         restate: true,
         step: 20,
+        finer: 0,
         edges: [Edge::Step(20); 4],
     };
     let (bytes, h) = encode(&head, &src, Some(&base)).unwrap();
@@ -189,18 +203,19 @@ fn drawn(plan: &Plan, tiles: &BTreeMap<Key, Vec<u8>>) -> Vec<f64> {
 
 #[test]
 fn every_source_height_is_within_the_tolerance_and_nothing_cracks() {
-    for (k, levels, step, tolerance, noise) in [
-        (4, 4, 100, 150, 0),
-        (5, 3, 50, 25, 30),
-        (3, 5, 200, 1000, 0),
-        (6, 2, 10, 2000, 0),
-        (4, 3, 1000, 500, 90),
+    for (k, levels, step, finer, tolerance, noise) in [
+        (4, 4, 100, 0, 150, 0),
+        (5, 3, 50, 1, 25, 30),
+        (3, 5, 200, 4, 1000, 0),
+        (6, 2, 10, 2, 2000, 0),
+        (4, 3, 1000, 1, 500, 90),
     ] {
         let plan = Plan {
             k,
             levels,
             roots: (2, 1),
             step,
+            finer,
             tolerance,
         };
         let (w, h) = plan.posts();
@@ -218,6 +233,23 @@ fn every_source_height_is_within_the_tolerance_and_nothing_cracks() {
                 "{a} {b} {plan:?}"
             );
         }
+        for (&(level, ..), tile) in &tiles {
+            let coarser = (levels - level).min(finer);
+            assert_eq!(Head::read(tile).unwrap().step, (step >> coarser).max(1));
+        }
+        // The crate's own drawing says the same as the plain one above.
+        for (a, b) in drawn(&plan, &tiles)
+            .iter()
+            .zip(surface(&plan, &tiles).unwrap())
+        {
+            assert!((a - f64::from(b)).abs() <= 2.5, "{a} {b}");
+        }
+        let mut orphans = tiles.clone();
+        orphans.remove(&(0, 1, 0));
+        assert!(surface(&plan, &orphans).is_err());
+        // Ground without any tile is an error as well, not height 0.
+        orphans.retain(|&(level, x, _), _| (level, x) == (0, 0));
+        assert_eq!(surface(&plan, &orphans).unwrap_err(), Error::Base);
         assert!(tiles.len() > 2);
         assert!(noise > 0 || tiles.len() < all, "flat parts need no tiles");
     }
@@ -233,6 +265,7 @@ fn damaged_bytes_never_panic() {
         child: true,
         restate: true,
         step: 10,
+        finer: 0,
         edges: [Edge::Step(3), Edge::Locked, Edge::Step(1), Edge::Step(10)],
     };
     let whole = [
@@ -272,7 +305,7 @@ fn the_python_reference_agrees() {
         (s != "-").then(|| s.split(' ').map(|v| v.parse().unwrap()).collect())
     };
     let lines: Vec<_> = include_str!("vectors.txt").lines().skip(1).collect();
-    assert_eq!(lines.len(), 8 * 5);
+    assert_eq!(lines.len(), 10 * 5);
     for v in lines.chunks_exact(5) {
         let tile: Vec<u8> = (0..v[1].len() / 2)
             .map(|i| u8::from_str_radix(&v[1][2 * i..2 * i + 2], 16).unwrap())
@@ -297,7 +330,16 @@ fn the_python_reference_agrees() {
 fn headers_and_heights_out_of_range_are_refused() {
     let src = ground(17, 17, 2, 9);
     let good = encode(&own(4, 10), &src, None).unwrap().0;
-    for (at, value) in [(0, 0), (0, 2), (1, 0), (1, 9), (2, 1), (3, 2), (3, 4)] {
+    for (at, value) in [
+        (0, 0),
+        (0, 2),
+        (1, 0),
+        (1, 9),
+        (2, 1),
+        (3, 2),
+        (3, 4),
+        (3, 8),
+    ] {
         let mut b = good.clone();
         b[at] = value;
         assert_eq!(decode(&b, None).unwrap_err(), Error::Header, "{at} {value}");
